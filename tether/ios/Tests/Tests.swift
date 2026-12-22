@@ -2676,50 +2676,6 @@ final class BranchStateTests: XCTestCase {
         XCTAssertNil(memoryChatState(["on": true, "memory": false]), "Project memory is off")
         XCTAssertNil(memoryChatState(["on": true, "memory": true, "off": true, "root": true]), "a subagent chat")
     }
-    /// Suggest for memory: the menu item shows only while the memory is used in this chat; one ask or accept at a time;
-    /// an accept that the Mac already saved counts as saved; Reject sends nothing.
-    func testMemorySuggest() async {
-        XCTAssertTrue(memorySuggestState(["on": true, "memory": true, "off": false]))
-        XCTAssertTrue(memorySuggestState(["on": false, "memory": true, "off": true]), "the per-chat switch counts only while its feature is on")
-        XCTAssertFalse(memorySuggestState(["on": true, "memory": true, "off": true]), "the memory is off in this chat")
-        XCTAssertFalse(memorySuggestState(["on": true, "memory": false]), "Project memory is off")
-        XCTAssertFalse(memorySuggestState(["on": true, "memory": true, "root": true]), "a subagent chat")
-        var bodies: [J] = []
-        var gate: CheckedContinuation<Void, Never>?
-        var hold = false; var answer: Error?
-        let s = MemorySuggester { b in
-            bodies.append(b)
-            if b["accept"] != nil {
-                if hold { await withCheckedContinuation { gate = $0 } }
-                if let answer { throw answer }
-                return ["saved": true]
-            }
-            return ["id": "k1", "skipped": 1, "suggestions": [["text": "The user uses yarn", "why": "L2"], ["text": "Deploy with make release", "topic": "deploy", "global": true], ["why": "no text"]]]
-        }
-        let asked = await s.ask("session-1")
-        XCTAssertTrue(asked); XCTAssertEqual(s.items.map(\.text), ["The user uses yarn", "Deploy with make release"]); XCTAssertEqual(s.skipped, 1)
-        XCTAssertEqual(s.items[1].topic, "deploy"); XCTAssertTrue(s.items[1].global)
-        hold = true
-        let saving = Task { await s.accept(0) }
-        while gate == nil { await Task.yield() }
-        XCTAssertEqual(s.busy, "accept"); XCTAssertEqual(s.items[0].state, "saving")
-        let second = await s.accept(1); let again = await s.ask("session-1"); s.reject(1)
-        XCTAssertFalse(second); XCTAssertFalse(again); XCTAssertEqual(s.items[1].state, "new", "no Reject while a note is saved")
-        hold = false; gate?.resume(); gate = nil
-        let done = await saving.value
-        XCTAssertTrue(done); XCTAssertEqual(s.items[0].state, "saved")
-        let twice = await s.accept(0)
-        XCTAssertFalse(twice)
-        XCTAssertEqual(bodies.count, 2); XCTAssertEqual((bodies[1]["accept"] as? J)?["id"] as? String, "k1"); XCTAssertEqual((bodies[1]["accept"] as? J)?["index"] as? Int, 0)
-        answer = Fail("this suggestion is already saved", status: 409)
-        _ = await s.accept(1)
-        XCTAssertEqual(s.items[1].state, "saved"); XCTAssertNil(s.failed)
-        _ = await s.ask("session-1"); answer = Fail("Nothing was saved: MEMORY.md is full", status: 409)
-        let refused = await s.accept(0)
-        XCTAssertFalse(refused); XCTAssertEqual(s.items[0].state, "new"); XCTAssertEqual(s.failed, "Nothing was saved: MEMORY.md is full")
-        s.reject(0); XCTAssertEqual(s.items[0].state, "rejected")
-        XCTAssertEqual(bodies.count, 5, "Reject sends nothing")
-    }
     /// Memory note source link: a note's source chat and message come from the Mac's list; a note without one has none.
     func testNoteSource() {
         let g = memoryGroups(["projects": [["id": "p1", "name": "acme", "count": 2, "files": [["topic": NSNull(), "entries": [

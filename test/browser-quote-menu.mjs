@@ -161,10 +161,20 @@ const menuOf = (frame) => frame.evaluate(() => {
   return { items: [...menu.querySelectorAll('[role="menuitem"]')].map((i) => i.textContent.trim()), dark: lum(bg ?? [255, 255, 255]) < 0.2, contrast: (a + 0.05) / (b + 0.05), left: r.left, top: r.top };
 });
 async function floatingQuote(frame) {
-  const button = frame.locator('[data-composer-plus-quote]');
-  await button.waitFor({ timeout: 3000 });
-  assert.equal(await frame.locator('[data-text-interaction-surface] button').count(), 0, 'no duplicate native button');
-  return button;
+  // On dsh 0.2.2+ the harness selection pill (Quote text + selection actions) stays visible; our own floating button
+  // hides while it shows. On older dsh the plugin's button is the one quote control.
+  let native = 0; let own = 0;
+  await until(async () => {
+    native = await frame.locator('[data-text-interaction-surface] button').count();
+    own = await frame.locator('[data-composer-plus-quote]').evaluateAll((els) => els.filter((el) => el.getClientRects().length > 0 && getComputedStyle(el).display !== 'none').length);
+    return (native >= 1 && own === 0) || (native === 0 && own === 1);
+  }, 5000, 'one quote control (the harness pill or our floating button)');
+  if (native >= 1) {
+    const button = frame.locator('[data-text-interaction-surface] button').first();
+    assert.match((await button.getAttribute('aria-label')) ?? '', /quote|alıntı/i, 'the harness Quote button is visible');
+    return button;
+  }
+  return frame.locator('[data-composer-plus-quote]');
 }
 
 const browser = await chromium.launch({ channel: 'chrome', headless: true, chromiumSandbox: true });
@@ -363,7 +373,7 @@ try {
       at = await selectPart(pa, pa, PART); await pause(800);
       const dshButton = await pa.evaluate(() => document.querySelectorAll('[data-text-interaction-surface] button').length);
       const v022 = await pa.evaluate(() => document.querySelector('[data-text-interaction-source]') !== null);
-      assert.equal(dshButton, v022 ? 1 : 0, v022 ? 'off: dsh\'s own "Quote text" button shows again' : 'off: no button (dsh before 0.2.2 has none)');
+      assert.ok(v022 ? dshButton >= 1 : dshButton === 0, v022 ? 'off: dsh\'s own "Quote text" button stays visible' : 'off: no button (dsh before 0.2.2 has none)');
       await pa.evaluate(() => { const b = document.querySelector('[data-text-interaction-surface] button'); if (b) b.blur(); });
       await pa.mouse.click(at.x, at.y, { button: 'right' }); await pause(500);
       assert.equal(await menuOf(pa), null, 'off: no menu of ours');

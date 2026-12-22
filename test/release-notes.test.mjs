@@ -80,12 +80,17 @@ assert.equal(shippedNotes(text({ version: '1.2.3', notes: { en: '  ', tr: 7 } })
 const odd = shippedNotes('{"version":"1.2.3","notes":{"__proto__":"P.","EN_us":"B.","x":"C.","pt-BR":"Ok."}}', '1.2.3');
 assert.deepEqual(Object.keys(odd), ['pt-BR'], 'only language ids'); assert.equal(Object.getPrototypeOf(odd), Object.prototype);
 assert.equal(shippedNotes(text({ version: '1.2.3', notes: { en: 'a'.repeat(NOTES_MAX + 9) } }), '1.2.3').en.length, NOTES_MAX);
-// The 1.51.0 release: the English notes name UI animations, the Problem card title link and the tab rule, and every
-// language has a translated copy of the bullets.
-// Behavior is tested elsewhere: test/ui-motion.test.mjs, test/browser-motion.mjs, test/browser-dismiss-task.mjs.
+// The 1.52.0 release: the English notes name the auto queue, critical status panel, quote parity, compact canvas and
+// memory suggestions/routine work fixes, and every language has a translated copy of the bullets.
+// Behavior is tested elsewhere: test/assistant-queue-dispatch.test.mjs, test/assistant-todos-client.test.mjs,
+// test/status-canvas.test.mjs, test/quote-reply.test.mjs.
 const en = file.notes.en;
-assert.match(en, /\*\*UI animations\*\*/, 'the English notes name UI animations');
-assert.match(en, /\*\*Full text\*\* \/ \*\*Show less\*\*/, 'the English notes name the Problem title link');
-assert.match(en, /tabs stay on the last one you chose/, 'the English notes name the tab rule');
+assert.match(en, /\*\*Automatic queue review\*\*/, 'the English notes name Automatic queue review');
+assert.match(en, /\*\*Assistant status panel\*\*/, 'the English notes name Assistant status panel');
+assert.match(en, /\*\*Quote in reply\*\*/, 'the English notes name Quote in reply');
+assert.match(en, /\*\*Open the canvas\*\*/, 'the English notes name Open the canvas');
+assert.match(en, /\*\*Automatic memory suggestions\*\*/, 'the English notes name Automatic memory suggestions');
+assert.match(en, /live deploys still need explicit approval/, 'the English notes name the live deploy rule');
+assert.match(en, /only critical items/, 'the English notes name the critical-only panel');
 for (const id of NOTES_LANGUAGES) assert.ok(file.notes[id].length > 80, `${id}: the release notes are translated`);
 console.log(`release notes checks passed (${NOTES_LANGUAGES.length} languages)`);

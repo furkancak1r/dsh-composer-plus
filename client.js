@@ -247,13 +247,12 @@ window.__ModuleLoader__.load({
 
     /** ponytail: use dsh's chat rows until it offers a message action slot. */
     const QUOTE_MAX = 2000;
-    const QUOTE_ANSWER = '[data-chat-flow-kind="assistant-step"][data-turn-process-answer="true"] [data-slot="conversation.chat.node"]';
-    const QUOTE_SOURCE = `${QUOTE_ANSWER}, [data-text-interaction-source], [data-chat-flow-kind="user"], [data-chat-flow-kind="steering"]`;
-    /** dsh 0.2.2 and later show a floating "Quote text" button over a selection (dsh-message-quotes, entry `quote` of this
-     * slot). Quote in reply puts Quote in the right-click menu, so it shadows that entry (same key, lower priority) with
-     * nothing. Switched off, dsh's button shows again. */
-    const QUOTE_SURFACE = 'conversation.chat.text-interaction';
-    const NoQuoteButton = () => null;
+    const QUOTE_SOURCE = '[data-text-interaction-source], [data-chat-flow-kind="assistant-step"] [data-slot="conversation.chat.node"], [data-chat-flow-kind="user"], [data-chat-flow-kind="steering"]';
+    /** dsh 0.2.2 and later render their own floating selection pill (Quote text + the selection-actions slot, which on
+     * 0.3.0 also carries the harness Copy action). Composer Plus lets that pill show (Furkan, 2026-12-22: "Seçimde
+     * alıntılama yine çıksın. Eklentinin ve harness'in görünümü aynı olsun") and only keeps its own floating button for
+     * older dsh and file-preview selections (no native surface there). */
+    const NATIVE_QUOTE_PILL = '[data-text-interaction-surface] button';
     /** The parts of a message that dsh's own Quote leaves out (dsh-client-ui-chat `excluded`): a code block's language
      * label, KaTeX's MathML copy, hidden text, a button that is not in code. */
     const QUOTE_SKIP = '[data-text-interaction-exclude], .katex-mathml, [hidden], .sr-only, [aria-hidden="true"]:not(.katex-html), :not(code) > button';
@@ -289,9 +288,17 @@ window.__ModuleLoader__.load({
     function quoteTarget(selection, sessionId) {
       if (selection === null || selection === undefined || selection.rangeCount !== 1 || selection.isCollapsed) return null;
       const el = (node) => (node?.nodeType === 1 ? node : node?.parentElement ?? null);
-      const a = el(selection.anchorNode)?.closest?.(QUOTE_SOURCE) ?? null;
-      if (a === null || a !== el(selection.focusNode)?.closest?.(QUOTE_SOURCE)) return null;
-      if (a.closest('[data-cp-rolled-back], [data-pending-steering], [data-submission-echo]') || a.matches?.('[class*="thinkBody"]')) return null;
+      const sourceOf = (node) => el(node)?.closest?.(QUOTE_SOURCE) ?? null;
+      let a = sourceOf(selection.anchorNode); let b = sourceOf(selection.focusNode);
+      if (a !== null && a !== b) {
+        // A selection over two Markdown blocks of one message (0.2.2+/0.3.0 puts data-text-interaction-source on each
+        // block): accept it when both ends are in the same chat row.
+        const rowOf = (node) => el(node)?.closest?.('[data-chat-anchor-key], [data-chat-node-key], [data-chat-flow-kind="assistant-step"]') ?? null;
+        const ra = rowOf(selection.anchorNode); const rb = rowOf(selection.focusNode);
+        a = ra !== null && ra === rb && ra.querySelector?.('[data-text-interaction-source], [data-slot="conversation.chat.node"]') ? ra : null;
+      }
+      if (a === null) return null;
+      if (a.closest('[data-cp-rolled-back], [data-pending-steering], [data-submission-echo]') || a.matches?.('[class*="thinkBody"]') || a.closest?.('[class*="thinkBody"]')) return null;
       if (!inConversation(a, sessionId)) return null;
       return selection.toString().trim() === '' ? null : a;
     }
@@ -332,8 +339,9 @@ window.__ModuleLoader__.load({
             || !Number.isSafeInteger(seq) || seq < 0 || inSpans(rollback.of(sessionId).withdrawn, seq)) { setAt(null); return false; }
         }
         let done;
-        // Whole messages use Markdown even on newer dsh to bypass the selection length limit.
-        if (menu && !at.whole && typeof inputActions.insertQuote === 'function') done = inputActions.insertQuote(quoteCut(at.text.trim()));
+        // dsh 0.2.2+ has its own quote chip in the composer (QuotePreview); use it for selections and whole messages so
+        // the composer and sent message look like the harness. Older dsh and file-preview quotes use `> ` Markdown.
+        if (menu && typeof inputActions.insertQuote === 'function') done = inputActions.insertQuote(at.whole ? at.text.replace(/\r\n?/g, '\n') : quoteCut(at.text.trim()));
         else {
           const span = inputActions.captureInsertion();
           // ponytail: the span counts a file chip as one character, the draft as its text: with a chip before the caret the
@@ -425,7 +433,7 @@ window.__ModuleLoader__.load({
         // mousedown would clear the selection before the click: keep it.
         onMouseDown: (event) => event.preventDefault(),
         onClick: () => insert(),
-      }, React.createElement('style', null, QUOTE_CSS), React.createElement('span', { 'aria-hidden': true }, '❝ '), t('quote.button')), document.body));
+      }, React.createElement('style', null, QUOTE_CSS), t('quote.button')), document.body));
     }
     /** Quote in reply's text: the selection as `> ` lines. */
     const quoteFormat = (at, before, after) => at.whole ? quoteSpaced(quoteLines(at.text), before, after) : quoteText(at.text, before, after);
@@ -514,7 +522,10 @@ window.__ModuleLoader__.load({
       return quoteSpaced(`${codeSpan(ref)}\n${quoteLines(t)}`, before, after);
     }
     const previewFormat = (at, before, after, cwd) => previewText({ kind: at.target.kind, path: relativePath(at.target.path, cwd), ...previewSpan(at.target.kind, at.range) }, at.text, before, after);
-    const QUOTE_CSS = '.cp-quote{padding:4px 10px;border-radius:8px;border:.5px solid var(--dsw-alias-border-l3,rgba(127,127,127,.35));background:var(--dsw-alias-bg-l1,#fff);color:var(--dsw-alias-label-primary,#111);font:inherit;font-size:13px;box-shadow:0 2px 8px rgba(0,0,0,.12);cursor:pointer}.cp-quote:hover{background:var(--dsw-alias-bg-l2,#f4f4f5)}';
+    const QUOTE_CSS = '.cp-quote{padding:5px 10px;border:0;border-radius:999px;corner-shape:round;background:var(--dsw-alias-button-floating-fill,var(--dsw-alias-bg-l1,#fff));color:var(--dsw-alias-label-primary,#111);font:var(--dsw-font-xs-13,13px);box-shadow:var(--dsw-elevation-panel,0 2px 8px rgba(0,0,0,.12));--dsw-elevation-stroke-color:var(--dsw-alias-border-l3);cursor:pointer}'
+      + '.cp-quote:hover,.cp-quote:focus-visible{background:var(--dsw-alias-button-floating-hover,var(--dsw-alias-bg-l2,#f4f4f5))}'
+      // The harness's own selection pill (dsh 0.2.2+): one Quote control on screen, with the harness look.
+      + `body:has(${NATIVE_QUOTE_PILL}) .cp-quote{display:none}`;
 
     /** Input phases in which dsh makes the composer read-only: it resolves or runs a slash command. */
     const BUSY_PHASES = ['adjudicating', 'submitting'];
@@ -908,7 +919,8 @@ ${row} [data-composer-plus-grants] { flex: none; white-space: nowrap; }`;
       step();
       return stop;
     }
-    const MESSAGE_ACTION_CSS = '.cp-ml-btn{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:6px;border:0;border-radius:var(--dsw-radius-sm,6px);background:transparent;color:var(--dsw-alias-label-tertiary);cursor:pointer}'
+    const MESSAGE_ACTION_CSS = '.cp-ml-btn{display:inline-flex;align-items:center;justify-content:center;width:calc(28px + var(--dsh-content-font-delta,0px));height:calc(28px + var(--dsh-content-font-delta,0px));padding:6px;border:0;border-radius:var(--dsw-radius-sm,6px);background:transparent;color:var(--dsw-alias-label-tertiary);cursor:pointer}'
+      + '.cp-ml-btn svg{width:calc(16px + var(--dsh-content-font-delta,0px));height:calc(16px + var(--dsh-content-font-delta,0px))}'
       + '.cp-ml-btn:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary)}';
     const JUMP_CSS = `@keyframes cp-jump{0%,100%{box-shadow:none}50%{box-shadow:0 0 0 2px var(--dsw-alias-state-business-primary,#3b6cf6);background:var(--dsw-alias-interactive-bg-hover)}}`
       + `[${JUMP}]{animation:cp-jump 1s ease-in-out 2;border-radius:var(--dsw-radius-md,8px)}`
@@ -1095,7 +1107,7 @@ ${row} [data-composer-plus-grants] { flex: none; white-space: nowrap; }`;
     const rollbackSeqOf = (node, spans) => ((node?.kind === 'user' || node?.kind === 'steering') && typeof node.data?.seq === 'number'
       && !inSpans(spans, node.anchorSeq) ? node.data.seq : undefined);
     const ROLLBACK_CSS = `
-.cp-rb-btn{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-tertiary);cursor:pointer}
+.cp-rb-btn{display:inline-flex;align-items:center;justify-content:center;width:calc(28px + var(--dsh-content-font-delta,0px));height:calc(28px + var(--dsh-content-font-delta,0px));padding:6px;border:0;border-radius:var(--dsw-radius-sm,6px);background:transparent;color:var(--dsw-alias-label-tertiary);cursor:pointer}
 .cp-rb-btn:hover,.cp-rb-btn[aria-expanded=true]{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
 .cp-rb-btn:disabled{opacity:.5;cursor:default}
 .cp-rb-pop{position:fixed;z-index:40;isolation:isolate;width:340px;max-width:calc(100vw - 24px);padding:10px;border-radius:12px;box-shadow:var(--dsw-elevation-prominent);font-size:13px;line-height:18px;color:var(--dsw-alias-label-primary)}
@@ -4615,7 +4627,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       + `[${TODOS_ATTR}] .cp-st-pfempty{padding:4px 10px;color:var(--dsw-alias-label-tertiary);font-size:12px}`
       + `[${TODOS_ATTR}] .cp-st-time,[${TODOS_ATTR}] .cp-td-count{color:var(--dsw-alias-label-tertiary);font-size:11px;font-variant-numeric:tabular-nums;white-space:nowrap}[${TODOS_ATTR}] .cp-st-time{flex:1 1 auto;width:0;overflow:hidden;text-overflow:ellipsis;text-align:left;font-weight:500}`
       + `[${TODOS_ATTR}] .cp-st-time[data-split]{display:flex;flex-direction:column-reverse;height:18px}[${TODOS_ATTR}] .cp-st-tx{flex:none;overflow:hidden;text-overflow:ellipsis;white-space:normal}[${TODOS_ATTR}] .cp-st-tx>span{white-space:nowrap}`
-      + `[${TODOS_ATTR}] .cp-st-body{overflow-y:auto;padding:0 6px 6px}`
+      + `[${TODOS_ATTR}] .cp-st-body{overflow-y:auto;padding:8px 6px 6px}`
       + `[${TODOS_ATTR}] section:where(:not(.cp-rc *)){padding-top:6px}[${TODOS_ATTR}] h3:where(:not(.cp-rc *)){display:flex;gap:6px;padding:4px;font-size:12px;font-weight:600;color:var(--dsw-alias-label-secondary)}`
       + `[${TODOS_ATTR}] ul:where(:not(.cp-rc *)){margin:0;padding:0;list-style:none}`
       + `[${TODOS_ATTR}] li:where(:not(.cp-rc *)){display:flex;align-items:flex-start;gap:6px;padding:6px 4px;border-top:.5px solid var(--dsw-alias-border-l3)}`
@@ -4675,27 +4687,27 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       + `[${TODOS_ATTR}] .cp-cv-world{position:absolute;left:0;top:0;transform-origin:0 0}`
       + `[${TODOS_ATTR}] .cp-cv-lines{position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;pointer-events:none}[${TODOS_ATTR}] .cp-cv-lines path{fill:none;stroke:var(--dsw-alias-border-l3,rgba(127,127,127,.45));stroke-width:2}[${TODOS_ATTR}] .cp-cv-lines circle{fill:var(--dsw-alias-bg-base);stroke:var(--dsw-alias-border-l3,rgba(127,127,127,.45));stroke-width:2}`
       + `[${TODOS_ATTR}] .cp-cv-lines path.run{stroke:var(--dsw-alias-state-business-primary,#3b6cf6);stroke-width:3;stroke-dasharray:12 10}[${TODOS_ATTR}] .cp-cv-lines circle.run{fill:var(--dsw-alias-state-business-primary,#3b6cf6);stroke:var(--dsw-alias-state-business-primary,#3b6cf6)}`
-      + `[${TODOS_ATTR}] .cp-cv-hub{position:absolute;left:-104px;top:-104px;box-sizing:border-box;width:208px;height:208px;display:grid;place-content:center;gap:4px;border:.5px solid var(--dsw-alias-border-l3,rgba(127,127,127,.45));border-radius:50%;corner-shape:round;background:var(--dsw-alias-bg-base);text-align:center}`
-      + `[${TODOS_ATTR}] .cp-cv-hub b{font-size:34px;line-height:40px;font-weight:600}[${TODOS_ATTR}] .cp-cv-hub span{font-size:16px;line-height:22px;color:var(--dsw-alias-label-secondary)}`
-      + `[${TODOS_ATTR}] .cp-cv-isl{position:absolute;max-height:420px;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;cursor:auto;box-sizing:border-box;width:400px;padding:16px;border:.5px solid var(--dsw-alias-border-l1);border-radius:20px;background:var(--dsw-alias-bg-base);box-shadow:0 1px 2px rgba(0,0,0,.05)}`
-      + `[${TODOS_ATTR}] .cp-cv-ih{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;width:100%;margin:0 0 12px;padding:4px;border:0;border-radius:10px;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}`
-      + `[${TODOS_ATTR}] .cp-cv-ih b{font-size:24px;line-height:32px;font-weight:600}[${TODOS_ATTR}] .cp-cv-ih span{font-size:16px;color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums}`
-      + `[${TODOS_ATTR}] .cp-cv-cards{display:grid;gap:10px}[${TODOS_ATTR}] .cp-cv-isl section{padding-top:0}[${TODOS_ATTR}] .cp-cv-isl .cp-cs-chips{padding:0 0 8px}[${TODOS_ATTR}] .cp-cv-quiet{margin:0;padding:0 4px;font-size:15px;color:var(--dsw-alias-label-tertiary)}`
-      // A card on the canvas: the mockup's card (a colored left border, a larger title); the panel's own element.
-      + `[${TODOS_ATTR}] :is(.cp-cv-isl,.cp-cv-side) .cp-cs-card{margin:0;padding:12px 14px;border:.5px solid var(--dsw-alias-border-l1);border-left:5px solid var(--cp-co);border-radius:12px;font-size:14px;line-height:20px;cursor:pointer}`
-      + `[${TODOS_ATTR}] :is(.cp-cv-isl,.cp-cv-side) .cp-cs-title{font-size:17px;line-height:24px;font-weight:500}[${TODOS_ATTR}] :is(.cp-cv-isl,.cp-cv-side) .cp-st-sub{font-size:13px;line-height:18px}[${TODOS_ATTR}] :is(.cp-cv-isl,.cp-cv-side) .cp-cs-sym{width:20px;font-size:16px;line-height:24px}`
+      + `[${TODOS_ATTR}] .cp-cv-hub{position:absolute;left:-64px;top:-64px;box-sizing:border-box;width:128px;height:128px;display:grid;place-content:center;gap:2px;border:.5px solid var(--dsw-alias-border-l3,rgba(127,127,127,.45));border-radius:50%;corner-shape:round;background:var(--dsw-alias-bg-base);text-align:center}`
+      + `[${TODOS_ATTR}] .cp-cv-hub b{font-size:24px;line-height:28px;font-weight:600}[${TODOS_ATTR}] .cp-cv-hub span{font-size:12px;line-height:16px;color:var(--dsw-alias-label-secondary)}`
+      + `[${TODOS_ATTR}] .cp-cv-isl{position:absolute;max-height:180px;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;cursor:auto;box-sizing:border-box;width:280px;padding:12px;border:.5px solid var(--dsw-alias-border-l1);border-radius:14px;background:var(--dsw-alias-bg-base);box-shadow:0 1px 2px rgba(0,0,0,.05)}`
+      + `[${TODOS_ATTR}] .cp-cv-ih{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;width:100%;margin:0 0 8px;padding:2px;border:0;border-radius:8px;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}`
+      + `[${TODOS_ATTR}] .cp-cv-ih b{font-size:18px;line-height:24px;font-weight:600}[${TODOS_ATTR}] .cp-cv-ih span{font-size:13px;color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums}`
+      + `[${TODOS_ATTR}] .cp-cv-cards{display:grid;gap:8px}[${TODOS_ATTR}] .cp-cv-isl section{padding-top:0}[${TODOS_ATTR}] .cp-cv-isl .cp-cs-chips{padding:0 0 6px}[${TODOS_ATTR}] .cp-cv-quiet{margin:0;padding:0 2px;font-size:13px;color:var(--dsw-alias-label-tertiary)}`
+      // A card on the canvas: the panel's own element, compact enough that all islands fit the chat body.
+      + `[${TODOS_ATTR}] :is(.cp-cv-isl,.cp-cv-side) .cp-cs-card{margin:0;padding:8px 10px;border:.5px solid var(--dsw-alias-border-l1);border-left:4px solid var(--cp-co);border-radius:10px;font-size:13px;line-height:18px;cursor:pointer}`
+      + `[${TODOS_ATTR}] :is(.cp-cv-isl,.cp-cv-side) .cp-cs-title{font-size:15px;line-height:20px;font-weight:500}[${TODOS_ATTR}] :is(.cp-cv-isl,.cp-cv-side) .cp-st-sub{font-size:12px;line-height:16px}[${TODOS_ATTR}] :is(.cp-cv-isl,.cp-cv-side) .cp-cs-sym{width:16px;font-size:14px;line-height:20px}`
       + `[${TODOS_ATTR}] .cp-cv-isl [data-cv-key][data-sel]{outline:3px solid var(--dsw-alias-label-primary);outline-offset:2px}`
       + `[${TODOS_ATTR}] .cp-cv-world[data-zoom="far"] :is(.cp-cv-body,.cp-cv-quiet){display:none}[${TODOS_ATTR}] .cp-cv-world[data-zoom="far"] .cp-cv-ih{margin:0}[${TODOS_ATTR}] .cp-cv-world[data-zoom="far"] .cp-cv-ih b{font-size:40px;line-height:50px}[${TODOS_ATTR}] .cp-cv-world[data-zoom="far"] .cp-cv-ih span{font-size:34px;line-height:44px;font-weight:600;color:var(--dsw-alias-label-primary)}[${TODOS_ATTR}] .cp-cv-world[data-zoom="far"] .cp-cv-hub b{font-size:44px;line-height:52px}`
       + `[${TODOS_ATTR}] .cp-cv-world[data-zoom="near"] :is(.cp-cs-main>.cp-st-sub~.cp-st-sub,.cp-rc-body,.cp-rc-details){display:none}`
       + `[${TODOS_ATTR}] .cp-cv-world[data-only] [data-cv-key]:not([data-mine]){display:none}[${TODOS_ATTR}] .cp-cv-world[data-only] .cp-cv-isl:not([data-hasmine]){border-style:dashed}[${TODOS_ATTR}] .cp-cv-world[data-only] .cp-cv-isl:not([data-hasmine]) :is(.cp-cv-ih,.cp-cv-ih span),[${TODOS_ATTR}] .cp-cv-world[data-only] .cp-cv-isl:not([data-hasmine])>*{color:var(--dsw-alias-label-secondary)}`
-      + `[${TODOS_ATTR}] .cp-cv-zm{position:absolute;left:12px;bottom:12px;z-index:2;display:grid;gap:4px;justify-items:center}[${TODOS_ATTR}] .cp-cv-zm .cp-td-btn{width:34px;height:34px;border:.5px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font-size:18px}`
-      + `[${TODOS_ATTR}] .cp-cv-mm{position:absolute;right:12px;bottom:12px;z-index:2;box-sizing:border-box;width:184px;height:132px;border:.5px solid var(--dsw-alias-border-l3,rgba(127,127,127,.45));border-radius:10px;background:var(--dsw-alias-bg-base);cursor:pointer;overflow:hidden}[${TODOS_ATTR}] .cp-cv-mm svg{display:block;width:100%;height:100%}`
+      + `[${TODOS_ATTR}] .cp-cv-zm{position:absolute;left:10px;bottom:10px;z-index:2;display:grid;gap:3px;justify-items:center}[${TODOS_ATTR}] .cp-cv-zm .cp-td-btn{width:30px;height:30px;border:.5px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font-size:16px}`
+      + `[${TODOS_ATTR}] .cp-cv-mm{position:absolute;right:10px;bottom:10px;z-index:2;box-sizing:border-box;width:144px;height:104px;border:.5px solid var(--dsw-alias-border-l3,rgba(127,127,127,.45));border-radius:10px;background:var(--dsw-alias-bg-base);cursor:pointer;overflow:hidden}[${TODOS_ATTR}] .cp-cv-mm svg{display:block;width:100%;height:100%}`
       + `[${TODOS_ATTR}] .cp-cv-mm .isl{fill:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.15));stroke:var(--dsw-alias-border-l3,rgba(127,127,127,.45))}[${TODOS_ATTR}] .cp-cv-mm .hub{fill:var(--dsw-alias-label-primary)}[${TODOS_ATTR}] .cp-cv-mm .vp{fill:none;stroke:var(--dsw-alias-label-primary)}`
-      + `[${TODOS_ATTR}] .cp-cv-side{position:absolute;top:0;right:0;bottom:0;z-index:5;box-sizing:border-box;width:min(400px,100%);padding:20px;border-left:.5px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-base);overflow:auto;cursor:auto;user-select:text;-webkit-user-select:text}`
+      + `[${TODOS_ATTR}] .cp-cv-side{position:absolute;top:0;right:0;bottom:0;z-index:5;box-sizing:border-box;width:min(360px,100%);padding:16px;border-left:.5px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-base);overflow:auto;cursor:auto;user-select:text;-webkit-user-select:text}`
       + `[${TODOS_ATTR}] .cp-cv-side>.cp-cv-x{position:absolute;top:12px;right:12px}[${TODOS_ATTR}] .cp-cv-side h3{margin:0 40px 12px 0;padding:0;font-size:13px;line-height:18px;font-weight:600;color:var(--dsw-alias-label-secondary)}[${TODOS_ATTR}] .cp-cv-side h3:focus{outline:none}`
       + `[${TODOS_ATTR}] :is(.cp-cv-view,.cp-cv-mm,[data-cv-key]):focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:-2px}`
       + `@media (hover:hover){[${TODOS_ATTR}] .cp-cv-ih:hover,[${TODOS_ATTR}] .cp-cv-back:hover:not([aria-pressed="true"]){background:var(--dsw-alias-interactive-bg-hover)}}`
-      + `@media (max-width:600px){[${TODOS_ATTR}] .cp-cv-side{top:auto;width:100%;height:82%;border-left:0;border-top:.5px solid var(--dsw-alias-border-l1);border-radius:16px 16px 0 0}[${TODOS_ATTR}] .cp-cv-mm{width:128px;height:92px}[${TODOS_ATTR}] .cp-cv-hint{display:none}}`;
+      + `@media (max-width:600px){[${TODOS_ATTR}] .cp-cv-side{top:auto;width:100%;height:82%;border-left:0;border-top:.5px solid var(--dsw-alias-border-l1);border-radius:16px 16px 0 0}[${TODOS_ATTR}] .cp-cv-mm{width:112px;height:80px}[${TODOS_ATTR}] .cp-cv-hint{display:none}}`;
     const finite = (n) => typeof n === 'number' && Number.isFinite(n);
     /** The canvas view that this browser keeps: { view: {x, y, k} | null }; junk reads as empty, and the card places that an
      * older version saved (`pos`) are left out: the islands have fixed places now. */
@@ -4708,9 +4720,11 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
     /** The islands of the canvas, in the mockup's layout around the Damon hub at (0, 0): your groups in the left column, the
      * work in the right one, the reply cards above the hub, the summary below it. */
     const CANVAS_LEFT = ['onay', 'senden', 'sorun']; const CANVAS_RIGHT = ['suruyor', 'bitti', 'kararlar'];
-    const ISLAND_W = 400; const ISLAND_GAP = 48;
+    const ISLAND_W = 280; const ISLAND_GAP = 10; const HUB_R = 64; const HUB_GAP = 10;
     /** The fixed places `{ key: { x, y, w, h, side } }` of the islands with a height in `heights` (their measured heights):
-     * each column is centered at the hub's height; the top island grows up from 160 px above the hub. No two overlap. */
+     * each column is centered at the hub's height; the reply cards sit above the hub and the summary below it. The compact
+     * columns keep every island within the chat body at 100% (Furkan, 2026-12-22: the canvas grew too far up and was
+     * hard to use). No two overlap. */
     function canvasLayout(heights) {
       const out = {};
       const col = (keys, x, side) => {
@@ -4718,17 +4732,17 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
         let y = -(shown.reduce((n, k) => n + heights[k], 0) + ISLAND_GAP * Math.max(0, shown.length - 1)) / 2;
         for (const k of shown) { out[k] = { x, y, w: ISLAND_W, h: heights[k], side }; y += heights[k] + ISLAND_GAP; }
       };
-      col(CANVAS_LEFT, -720, 'l'); col(CANVAS_RIGHT, 320, 'r');
-      if (finite(heights.updates)) out.updates = { x: -ISLAND_W / 2, y: -160 - heights.updates, w: ISLAND_W, h: heights.updates, side: 't' };
-      if (finite(heights.ozet)) out.ozet = { x: -ISLAND_W / 2, y: 160, w: ISLAND_W, h: heights.ozet, side: 'b' };
+      col(CANVAS_LEFT, -420, 'l'); col(CANVAS_RIGHT, 140, 'r');
+      if (finite(heights.updates)) out.updates = { x: -ISLAND_W / 2, y: -HUB_R - HUB_GAP - heights.updates, w: ISLAND_W, h: heights.updates, side: 't' };
+      if (finite(heights.ozet)) out.ozet = { x: -ISLAND_W / 2, y: HUB_R + HUB_GAP, w: ISLAND_W, h: heights.ozet, side: 'b' };
       return out;
     }
     /** Where a line from the hub meets island `o`, aimed at the height `y` (a card's middle) where the island has it. */
     const canvasEdge = (o, y = o.y + o.h / 2) => (o.side === 't' ? [0, o.y + o.h] : o.side === 'b' ? [0, o.y]
       : [o.side === 'l' ? o.x + o.w : o.x, Math.max(o.y + 28, Math.min(o.y + o.h - 28, y))]);
-    /** The box around the islands and the hub (radius 104). */
+    /** The box around the islands and the hub (radius 64). */
     function canvasBounds(places) {
-      const r = [{ x: -104, y: -104, w: 208, h: 208 }, ...Object.values(places)];
+      const r = [{ x: -HUB_R, y: -HUB_R, w: HUB_R * 2, h: HUB_R * 2 }, ...Object.values(places)];
       const x = Math.min(...r.map((o) => o.x)); const y = Math.min(...r.map((o) => o.y));
       return { x, y, w: Math.max(...r.map((o) => o.x + o.w)) - x, h: Math.max(...r.map((o) => o.y + o.h)) - y };
     }
@@ -4768,6 +4782,26 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       const of = (id) => chats.get(id) ?? EMPTY;
       const patch = (id, next) => { chats.set(id, Object.freeze({ ...of(id), ...next })); emit(); };
       const items = (data) => (Array.isArray(data?.items) ? data.items : null);
+      /** Stop the Get suggestions request on the Host (one stop POST). Used by stopSuggest and by a cancel that was
+       * asked while the ask POST was still running (2026-12-22: "Yeni öneri getirme işlemi başlatıldığında istenirse
+       * iptal edilebilsin"). */
+      const sendStop = async (id) => {
+        const run = runs; let failure;
+        try {
+          const response = await fetch(TODOS_ROUTE, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sessionId: id, action: 'suggestStop' }) });
+          const data = await response.json().catch(() => ({}));
+          if (run !== runs) return false;
+          if (response.ok) {
+            patch(id, { sgAsk: Object.freeze({ ...of(id).sgAsk, state: data.stopped === true ? 'stopped' : 'waiting' }) });
+            if (data.stopped !== true) store.schedule(id);
+            return true;
+          }
+          failure = data?.error ?? `HTTP ${response.status}`;
+        } catch (error) { failure = String(error?.message ?? error); }
+        if (run !== runs) return false;
+        patch(id, { sgAsk: Object.freeze({ ...of(id).sgAsk, state: 'waiting', stopError: failure }) });
+        return true;
+      };
       const store = {
         of,
         detailsOf: (id, project) => details.get(`${id}|${project}`),
@@ -4886,6 +4920,11 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
             const data = await response.json().catch(() => ({}));
             if (run !== runs) return false;
             if (response.ok && Number.isFinite(data.asked)) {
+              const cur = of(id).sgAsk;
+              if (cur?.cancel === true) {
+                patch(id, { sgAsk: Object.freeze({ ...cur, state: 'stopping', cancel: undefined, asked: data.asked }) });
+                return await sendStop(id);
+              }
               const ready = (of(id).suggest?.at ?? -Infinity) >= data.asked;
               patch(id, { sgAsk: Object.freeze({ state: ready ? 'done' : 'waiting', asked: data.asked, from: (seqs.get(id) ?? 0) + 1 }) });
               if (!ready) store.schedule(id);
@@ -4897,27 +4936,16 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
           patch(id, { sgAsk: Object.freeze({ state: 'error', error: failure }) });
           return true;
         },
-        /** Durdur in the suggestions window: the Host stops the request's notes subagent; the last cards stay. Only while
-         * the request runs, one stop at a time (false otherwise). A failed stop keeps the request running with the reason;
-         * `{stopped: false}` (the Host had ended it) leaves the answer to the next read. */
+        /** Durdur in the suggestions window (or the panel row): the Host stops the request's notes subagent; the last
+         * cards stay. A stop clicked while the ask POST still runs is remembered and sent as soon as the Host has the
+         * request; otherwise one stop at a time (false otherwise). A failed stop keeps the request running with the
+         * reason; `{stopped: false}` (the Host had ended it) leaves the answer to the next read. */
         async stopSuggest(id) {
-          if (of(id).sgAsk?.state !== 'waiting') return false;
-          patch(id, { sgAsk: Object.freeze({ ...of(id).sgAsk, state: 'stopping', stopError: undefined }) });
-          const run = runs; let failure;
-          try {
-            const response = await fetch(TODOS_ROUTE, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sessionId: id, action: 'suggestStop' }) });
-            const data = await response.json().catch(() => ({}));
-            if (run !== runs) return false;
-            if (response.ok) {
-              patch(id, { sgAsk: Object.freeze({ ...of(id).sgAsk, state: data.stopped === true ? 'stopped' : 'waiting' }) });
-              if (data.stopped !== true) store.schedule(id);
-              return true;
-            }
-            failure = data?.error ?? `HTTP ${response.status}`;
-          } catch (error) { failure = String(error?.message ?? error); }
-          if (run !== runs) return false;
-          patch(id, { sgAsk: Object.freeze({ ...of(id).sgAsk, state: 'waiting', stopError: failure }) });
-          return true;
+          const cur = of(id).sgAsk;
+          if (cur?.state === 'asking') { patch(id, { sgAsk: Object.freeze({ ...cur, cancel: true }) }); return true; }
+          if (cur?.state !== 'waiting') return false;
+          patch(id, { sgAsk: Object.freeze({ ...cur, state: 'stopping', stopError: undefined }) });
+          return sendStop(id);
         },
         /** × of a suggestion card: removes that card on the Host (it is never proposed again). One delete runs per
          * chat: false while one runs. The answer's cards win over a read that started before it (as in `act`). */
@@ -5618,7 +5646,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
      * next card; the recommended option is preselected, and Gönder (never off) and Enter send the card's own "Başka bir
      * cevap" text, else that option. The item stays on the list (Damon removes it). `peek`: DecidePeek opened it by itself:
      * not modal, and it takes no focus, so what you type stays in the message box. */
-    function DecisionDialog({ sessionId, notes, choice, duplicates = [], notesOnly = false, decide, setDecide, picks, remove, busy = false, actError = null, t, lang, onClose, peek = false }) {
+    function DecisionDialog({ sessionId, notes, choice, duplicates = [], notesOnly = false, withNotes = false, decide, setDecide, picks, remove, busy = false, actError = null, t, lang, onClose, peek = false }) {
       const ref = React.useRef(null);
       const [skipped, setSkipped] = React.useState(() => new Set()); // Atla: in this opening only
       const [noteSkips, setNoteSkips] = React.useState(() => new Set());
@@ -5649,7 +5677,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       const index = found >= 0 ? found : place.current < live.length ? place.current : 0; // after the last card: the first
       const current = live[index];
       pinned.current = current?.id ?? null; place.current = index;
-      const shownNotes = notesOnly ? others.filter((i) => !noteSkips.has(i.id)) : [];
+      const shownNotes = notesOnly || withNotes ? others.filter((i) => !noteSkips.has(i.id)) : [];
       const skippedCount = decisions.filter((i) => skipped.has(i.id)).length;
       // After the last decision or note is answered, skipped or removed there is nothing left to show: the dialog
       // closes by itself (Furkan, 2026-12-21: "şu uyarı çıkmasın tamam gönder diyorum zaten"), no "Hepsi bitti" screen.
@@ -5886,8 +5914,8 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       }, []);
       const sgWait = sgAsk?.state === 'asking' || sgAsk?.state === 'waiting' || sgAsk?.state === 'stopping';
       const sgStopped = sgAsk?.state === 'stopped';
-      const sgItems = (Array.isArray(suggest?.items) ? suggest.items : []).map((item, i) => ({ item, index: suggest.indices?.[i] ?? i, key: JSON.stringify([suggest.at, item]), message: suggestionMessage(item, t) })).filter((s) => s.message !== null);
       const sgSent = decide.suggested ?? new Set();
+      const sgItems = (Array.isArray(suggest?.items) ? suggest.items : []).map((item, i) => ({ item, index: suggest.indices?.[i] ?? i, key: JSON.stringify([suggest.at, item]), message: suggestionMessage(item, t) })).filter((s) => s.message !== null && !sgSent.has(s.key));
       const sendSuggestion = (s) => {
         const { item, key, message } = s;
         if (removing.current.has(key) || sgSent.has(key) || sending.current.has(key) || !ready()) return undefined;
@@ -5908,11 +5936,11 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       const deleteSuggestion = (s, consumed = false) => {
         if (onDismiss === undefined || sending.current.has(s.key) || removing.current.has(s.key) || (!consumed && !ready())) return undefined;
         removing.current.add(s.key); setError(null);
-        const last = sgItems.length === 1;
+        const remaining = sgItems.filter((x) => x.key !== s.key).length;
         const done = Promise.resolve().then(() => onDismiss(s.index, suggest.at, s.item)).catch(() => false);
         return done.then((ok) => {
           removing.current.delete(s.key);
-          if (ok) { if (last) close.current(); return; }
+          if (ok) { if (remaining === 0) close.current(); return; }
           setError(t('suggest.deleteFailed'));
         });
       };
@@ -5920,7 +5948,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       const titleId = `cp-sg-${sessionId}-title`;
       // One button: "Durdur" while a request runs (it waits while the ask or the stop POST runs), else the ask. The click
       // guard keeps a double click on the ask from stopping the request that it started.
-      const stopOff = sgAsk?.state !== 'waiting';
+      const stopOff = !(sgAsk?.state === 'waiting' || sgAsk?.state === 'asking');
       const sgAct = sgWait
         ? React.createElement('button', { key: 'sg-act', type: 'button', className: 'cp-dc-btn', 'data-dc': 'suggest-stop', 'aria-disabled': stopOff, onClick: () => { if (!stopOff && ready()) void onStop?.(); } }, t('suggest.stop'))
         : React.createElement('button', { key: 'sg-act', type: 'button', className: 'cp-dc-btn', 'data-primary': '', 'data-dc': 'suggest', title: t('suggest.rowHint', { name: ASSISTANT_NAME }), onClick: () => { if (ready()) void onAsk?.(); } },
@@ -6650,6 +6678,8 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       const rawOffer = React.useSyncExternalStore(offers.subscribe, () => offers.of(sessionId));
       const name = ASSISTANT_NAME;
       const { state, matches } = assistantProjectScope(all, projectId);
+      const selectedProject = projectId ? all.projects.find((p) => p.id === projectId) : undefined;
+      const projectTitle = (p) => (uniqueStatusProject(all.projects, p.title) ? p.title : `${p.title} · ${p.id}`);
       // Approval sentences and their context belong to the whole chat, including under a project filter.
       const offerNow = projectId ? undefined : rawOffer;
       const [open, setOpen] = React.useState(true);
@@ -6900,11 +6930,11 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       const now = Date.now();
       const offer = offerNow?.offer;
       const cards = statusCards(state, now, { approvals: offer?.options.length ?? 0, seen: dismissed, newSince: doneSeen });
-      // Structured blockers stay actionable. Routine reminders remain accessible through Notes.
+      // Senden holds only critical items (Furkan, 2026-12-22: "Yalnız kritik olanlar gelsin"); routine items stay off
+      // the panel (a card with a task keeps its task in Sürüyor; Notes shows critical only too).
       cards.groups.senden = cards.groups.senden.filter((c) => {
-        if (c.item.waiting || criticalItem(c.item)) return true;
-        if (c.item.owner === 'user') cards.notes.push(c.item);
-        if (c.task || c.item.owner === 'agent') cards.groups.suruyor.push({ ...c, group: 'suruyor' });
+        if (criticalItem(c.item)) return true;
+        if (c.task) cards.groups.suruyor.push({ ...c, group: 'suruyor' });
         return false;
       });
       const parts = statusParts(state, now, state.shown);
@@ -7104,10 +7134,11 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
             React.createElement('span', { className: 'cp-cs-main' }, cardMark(i.text).title, sub(clockText(i.created, lang))),
             React.createElement('button', { type: 'button', className: 'cp-st-link', 'aria-label': t('todos.remove', { item: i.text }), 'data-act': 'close', 'aria-disabled': state.busy, onClick: () => { act(i.id, 'remove'); } }, t('todos.removeShort'))))))));
       const onayCard = onayCardOf();
-      const dq = decisionQueue(cards.notes, decide, choice);
+      const dq = decisionQueue(cards.notes.filter(criticalItem), decide, choice);
       const decisionCount = dq.decisions.length + (choice ? 1 : 0);
+      const openDecisions = decisionCount + dq.notes.length;
       const tabCount = { sorun: cards.groups.sorun.length, senden: cards.groups.senden.length, suruyor: runs.length + queued.length,
-        bitti: cards.groups.bitti.length, notes: dq.notes.filter(criticalItem).length };
+        bitti: cards.groups.bitti.length, notes: openDecisions };
       const tabs = ['sorun', 'senden', 'suruyor', 'bitti', 'notes'].filter((g) => g !== 'sorun' || tabCount.sorun > 0);
       // The tabs never move by themselves between Senden, Sürüyor, Bitti and Notlar: the last pick stays (also after a
       // refresh, a card leaving or the panel folding). A new Sorun card takes the panel to Sorun once (Furkan,
@@ -7171,9 +7202,9 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
         setDecideOpen(false);
         if (focusSeat.current) return;
         if (was === 'peek') { if (inside) setTimeout(() => focusInput?.(sessionId), 0); return; }
-        setTimeout(() => { (doc?.getElementById?.(`${headId}-${was === 'notes' ? 'notes' : 'decide'}`) ?? doc?.getElementById?.(homeId))?.focus?.(); }, 0);
+        setTimeout(() => { (doc?.getElementById?.(`${headId}-decide`) ?? doc?.getElementById?.(homeId))?.focus?.(); }, 0);
       };
-      const none = decisionCount === 0;
+      const none = openDecisions === 0;
       // Get suggestions (Furkan, 2026-12-03: "sağ panelde kararlar yazan kısmın altına taşımak istiyorum pop-up içinde yer
       // almasın"): one row right under the Kararlar button (the next Tab stop); the line under it shows the request's
       // state. 2026-12-15 (Furkan: "yeni öneri getir 8 yazıyor göremiyorum ne gelmiş tıkladım tekrar başladı
@@ -7195,7 +7226,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
         React.createElement('span', null, t(sgOpens ? 'suggest.title' : 'suggest.row')),
         sgUnseen ? React.createElement('span', { className: 'cp-dc-badge', 'data-suggest-count': '' }, String(sgValid.length)) : null),
         sgWait ? React.createElement('button', { key: 'stop', type: 'button', className: 'cp-td-group', 'data-dc': 'suggest-stop',
-          disabled: state.sgAsk.state !== 'waiting', onClick: () => void store.stopSuggest(sessionId) }, t('suggest.stop')) : null,
+          disabled: !(state.sgAsk.state === 'waiting' || state.sgAsk.state === 'asking'), onClick: () => void store.stopSuggest(sessionId) }, t('suggest.stop')) : null,
         sgWait && state.sgAsk.stopError ? React.createElement('p', { key: 'stop-error', role: 'alert', className: 'cp-td-err' }, state.sgAsk.stopError) : null,
         // One live region (empty while nothing waits or came), as the dialog's "Gönderildi" line.
         React.createElement('p', { key: 'suggest-wait', className: 'cp-st-note cp-sg-line', role: 'status', 'data-suggest-state': sgWait ? 'loading' : sgReady ? 'done' : '' },
@@ -7208,19 +7239,19 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
         React.createElement('p', { key: 'corvid-state', className: 'cp-st-note cp-sg-line', role: 'status', 'data-corvid-state': corvidState.ingesting ? 'indexing' : corvidState.available ? 'ready' : 'unavailable' },
           corvidState.ingesting ? t('vm.indexing') : corvidState.available ? t('vm.ready', { pages: corvidState.pages }) : t('vm.unavailable')),
       ];
-      const notes = React.createElement('section', { key: 'notes', 'data-group': 'notes' },
-        React.createElement('button', { id: `${headId}-notes`, type: 'button', className: 'cp-td-group', 'aria-haspopup': 'dialog',
-          'aria-label': t('decide.notesCount', { count: dq.notes.length }), 'aria-expanded': decideOpen === 'notes', onClick: () => setDecideOpen('notes') }, t('decide.notesTitle'), ' · ', t('decide.notesCount', { count: dq.notes.length })), corvidRow);
-      const center = React.createElement('section', { key: 'decisions', 'data-group': 'decisions' },
+      // One decision center, inside the Notlar tab (Furkan, 2026-12-22: "İki karar merkezi olmasın, tek yer olsun"):
+      // Kararlar opens the dialog with the critical decisions and critical notes; Öneri getir sits under it.
+      const notlar = React.createElement('section', { key: 'decisions', 'data-group': 'decisions' },
         decideOpen || decide.error == null ? null : React.createElement('p', { className: 'cp-td-err', role: 'alert', 'data-decide-error': '' }, decide.error),
-        React.createElement('button', { id: `${headId}-decide`, type: 'button', className: 'cp-td-group cp-dc-open', 'aria-label': `${t('decide.title')}: ${decisionCount}`, 'aria-haspopup': 'dialog', 'aria-expanded': decideOpen === true,
+        React.createElement('button', { id: `${headId}-decide`, type: 'button', className: 'cp-td-group cp-dc-open', 'data-composer-plus-decide': '',
+          'aria-label': `${t('decide.title')}: ${openDecisions}`, 'aria-haspopup': 'dialog', 'aria-expanded': decideOpen === true,
           onClick: () => setDecideOpen(true), ...(none ? { 'data-decide-none': '' } : {}) },
         React.createElement('span', { 'aria-hidden': true }, CARD_SYMBOL.karar), React.createElement('span', null, t('decide.title')),
         none ? React.createElement('span', { className: 'cp-td-count' }, t('decide.noDecisions'))
-          : React.createElement('span', { className: 'cp-dc-badge', 'data-decide-count': '' }, String(decisionCount))),
-        suggestRow);
+          : React.createElement('span', { className: 'cp-dc-badge', 'data-decide-count': '' }, String(openDecisions))),
+        suggestRow, corvidRow);
       const decideDialog = !decideOpen || createPortal === undefined || globalThis.document?.body == null ? null
-        : createPortal(React.createElement(DecisionDialog, { sessionId, notesOnly: decideOpen === 'notes', notes: decideOpen === 'notes' ? dq.notes : dq.decisions, choice: decideOpen === 'notes' ? undefined : choice, duplicates: dq.duplicates, decide, setDecide, picks, t, lang, onClose: closeDecide, peek: decideOpen === 'peek',
+        : createPortal(React.createElement(DecisionDialog, { sessionId, notes: [...dq.decisions, ...dq.notes], withNotes: true, choice, duplicates: dq.duplicates, decide, setDecide, picks, t, lang, onClose: closeDecide, peek: decideOpen === 'peek',
           remove: (id) => act(id, 'remove'), busy: state.busy, actError: state.errorKind === 'act' ? state.error : null,
           }), globalThis.document.body, `${sessionId}-decide`);
       // A new decision opens the dialog by itself (DecidePeek), not on the canvas (its own view) and not while one is open.
@@ -7348,13 +7379,25 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       const actError = state.error === null || state.errorKind === 'read' ? null : React.createElement('p', { key: 'act-error', className: 'cp-td-err', role: 'alert' }, t('todos.failed', { error: state.error }));
       // The open tab's content: only this part scrolls (the header, the Onay card and the tabs stay).
       const tabItems = tab === 'suruyor' ? runShown.map((c) => card(c)) : tab === 'notes' ? [] : cards.groups[tab].map((c) => card(c));
-      const tabBody = tab === 'notes' ? [notes] : [
+      const tabBody = tab === 'notes' ? [notlar] : [
         tab === 'suruyor' ? React.createElement('p', { key: 'runline', className: 'cp-st-runline' }, `${t('cards.running', { count: runs.length })} · ${t('cards.queued', { count: queued.length })}`) : null,
         tab === 'suruyor' ? runChips() : null,
         tabItems.length === 0 ? React.createElement('p', { key: 'empty', className: 'cp-td-empty', ...(tab === 'suruyor' ? { 'data-composer-plus-run-empty': '' } : {}) }, t('cards.filterEmpty'))
           : React.createElement('ul', { key: 'list', style: { margin: 0, padding: 0 } }, tabItems)];
+      // A selected project shows its own conversations in the panel (Furkan, 2026-12-22: "yandan bir proje seçince
+      // yalnız o projeyle ve o konuyla ilgili konuşmaları gösteren bir panel açılsın"): the chats of that workspace,
+      // with a link to the full searchable project drawer.
+      const projectPanel = selectedProject === undefined ? null : React.createElement('section', { key: 'project-chats', 'data-group': 'project-chats',
+        'data-project-panel': projectId, 'aria-label': t('status.projectConversations', { project: selectedProject.title }) },
+        React.createElement('h3', null, React.createElement('span', { className: 'cp-st-name' }, t('status.projectConversations', { project: projectTitle(selectedProject) })),
+          React.createElement('button', { type: 'button', className: 'cp-st-link', 'data-composer-plus-project-search': projectId,
+            onClick: () => projectSearchRequest.open(projectId) }, t('status.projectSearch'))),
+        selectedProject.chats.length === 0 ? React.createElement('p', { className: 'cp-td-empty' }, t('status.projectNoResults'))
+          : React.createElement('ul', null, selectedProject.chats.slice(0, 8).map((c) => React.createElement('li', { key: c.id },
+            React.createElement('button', { type: 'button', className: 'cp-st-row', 'data-project-session': c.id, onClick: () => openSession(c.id) }, c.title),
+            React.createElement('span', { className: 'cp-st-sub' }, c.running ? React.createElement('span', { 'data-state': 'running' }, t('status.task.running')) : boardWhen(c.updated, lang))))));
       const scroll = React.createElement('div', { id: `${headId}-panel`, role: 'tabpanel', 'aria-labelledby': `${headId}-tab-${tab}`, 'data-tab': tab, className: 'cp-st-body', 'data-refreshing': String(state.refreshing), 'aria-busy': state.refreshing },
-        projects, ...tabBody, outageNote, actError);
+        projects, projectPanel, ...tabBody, outageNote, actError);
       // The canvas bar's icon buttons (Furkan, 2026-11-23): each label is the tooltip and the name for a screen reader.
       const summarizeBtn = React.createElement('button', { key: 'summarize', id: `${headId}-summarize`, type: 'button', className: 'cp-td-btn cp-st-ask', 'aria-disabled': asking, 'data-waiting': String(waitInHead),
         'aria-label': waitInHead ? t('status.summaryWaiting') : t('status.summarize'), title: waitInHead ? t('status.summaryWaiting') : t('status.summarize'), onClick: () => { store.askSummary(sessionId); } },
@@ -7417,8 +7460,6 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
           anchor: React.createElement('button', { id: `${headId}-menu`, type: 'button', className: 'cp-td-btn', 'aria-haspopup': 'menu', 'aria-expanded': menuOpen, 'aria-label': menuLabel, title: menuLabel,
             'data-composer-plus-status-menu': '', onClick: () => setMenuKey(menuOpen ? null : 'head') }, React.createElement(TodoIcon, { name: 'IconEllipsisOutlineRegular', glyph: '…' })) }, ...headRows);
       escRef.current = closeCanvas;
-      const projectTitle = (p) => (uniqueStatusProject(all.projects, p.title) ? p.title : `${p.title} · ${p.id}`);
-      const selectedProject = projectId ? all.projects.find((p) => p.id === projectId) : undefined;
       const projectLabel = projectId ? (selectedProject ? projectTitle(selectedProject) : projectId) : t('board.allProjects');
       const projectTerms = statusFold(projectQuery.trim()).split(/\s+/).filter(Boolean);
       const shownProjectOptions = projectOptions.filter((p) => projectTerms.every((term) => statusFold(p.title).includes(term) || statusFold(p.id).includes(term)));
@@ -7484,7 +7525,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
           { key: 'sorun', title: t('cards.sorun'), count: cards.groups.sorun.length, tone: 'error', cards: cards.groups.sorun.map(cardOf) },
           { key: 'suruyor', title: t('cards.suruyor'), count: runs.length, tone: 'business', body: [runChips()], quiet: t('cards.filterEmpty'), empty: runShown.length === 0, cards: runShown.map(cardOf) },
           { key: 'bitti', title: t('cards.bitti'), count: cards.groups.bitti.length, tone: 'success', cards: cards.groups.bitti.map(cardOf), after: [outageNote] },
-          { key: 'kararlar', title: t('decide.title'), count: decisionCount, tone: 'warn', mine: decisionCount > 0, body: [center, notes], cards: [] },
+          { key: 'kararlar', title: t('decide.title'), count: openDecisions, tone: 'warn', mine: openDecisions > 0, body: [notlar], cards: [] },
           ...(state.shown || projects !== null ? [{ key: 'ozet', title: t('status.summary'), tone: 'tertiary', body: [summaryCard, projects], cards: [] }] : []),
         ];
         const back = React.createElement('button', { key: 'back', id: `${headId}-back`, type: 'button', className: 'cp-cv-back', 'data-composer-plus-canvas-close': '', onClick: closeCanvas }, t('canvas.close'));
@@ -7530,7 +7571,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
           projectFilter, globalApproval,
           open ? summaryCard : null,
           // The Onay card and the tabs stay in sight while the tab's content scrolls, also in a folded panel.
-          open ? center : null, onayCard, tabList),
+          onayCard, tabList),
         open ? scroll : null, decideDialog, decidePeek, summaryDialog, suggestDialog, renewDialog);
     }
     function focusCanvasCard(card) {
@@ -7724,7 +7765,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
           ...islands.filter((i) => places[i.key] !== undefined).map((i) => { const o = places[i.key]; return React.createElement('g', { key: i.key },
             React.createElement('rect', { className: 'isl', x: o.x, y: o.y, width: o.w, height: o.h, rx: 28, strokeWidth: 6 }),
             (i.count ?? 0) > 0 && TONE[i.tone] ? React.createElement('circle', { cx: o.x + o.w - 50, cy: o.y + 50, r: 34, style: { fill: TONE[i.tone] } }) : null); }),
-          React.createElement('circle', { className: 'hub', cx: 0, cy: 0, r: 104 }),
+          React.createElement('circle', { className: 'hub', cx: 0, cy: 0, r: HUB_R }),
           React.createElement('rect', { className: 'vp', x: -view.x / view.k, y: -view.y / view.k, width: box.w / view.k, height: box.h / view.k, strokeWidth: vb.w / 120 })));
       const island = (i) => {
         const o = places[i.key]; const hasMine = i.mine === true || i.cards.some((c) => c.mine);
@@ -16480,7 +16521,7 @@ a.cpi-btn{text-decoration:none;color:var(--dsw-alias-state-business-primary,#3b6
             focusComposer: () => { try { const actx = ctx.sessions.scope(sessionId); actx.get('conversation').input.for(actx).focus(); } catch { /* the session closed meanwhile */ } },
             notify: (level, text) => { try { const actx = ctx.sessions.scope(sessionId); actx.get('conversation').input.for(actx).notify(level, text); } catch { /* notice is best-effort */ } },
           }),
-        }, QuoteReply)), ctx.slots.inject(QUOTE_SURFACE, () => ctx.slots.register({ name: QUOTE_SURFACE, key: 'quote', priority: -1 }, NoQuoteButton))]);
+        }, QuoteReply))]);
         // Quote from file preview: the same row with the preview's rule and text (a stable `pick`: the listener stays).
         feature('previewQuote', () => [ctx.slots.inject('conversation.input.right', () => ctx.slots.register({
           name: 'conversation.input.right',

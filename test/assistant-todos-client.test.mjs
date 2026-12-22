@@ -355,11 +355,11 @@ assert.doesNotMatch(text(root), /Prosolocal'i internete açmak/, 'the note is in
 assert.equal(find(root, (n) => n.t === 'button' && /todos\.handover:/.test(n.p['aria-label'] ?? '')).length, 0, 'no → of a note in the panel');
 const decideBtn = (tr) => find(tr, (n) => n.t === 'button' && /-decide$/.test(n.p.id ?? ''))[0];
 {
-  // Decisions and suggestions are directly accessible on every tab.
-  const b = decideBtn(root);
+  // One decision center, inside the Notlar tab (Furkan, 2026-12-22): the panel has no Kararlar button above the tabs.
+  assert.equal(decideBtn(root), undefined, 'no decision center above the tabs');
+  const b = decideBtn(tabPanel(showTab('notes')));
   assert.ok(b); assert.equal(b.p['aria-haspopup'], 'dialog'); assert.equal(b.p['aria-expanded'], false);
   assert.equal(b.p['aria-label'], 'decide.title: 0');
-  assert.equal(decideBtn(tabPanel(showTab('notes'))), undefined);
   assert.equal(find(b, (n) => n.p?.['data-decide-count'] !== undefined).length, 0);
   showTab('suruyor');
 }
@@ -630,18 +630,19 @@ const cardsOf = (tr, g) => find(tr, (n) => n.t === 'li' && n.p.className === 'cp
   // leave the badge at once (Damon removes them from the list later).
   tr = showTab('notes');
   let b = decideBtn(tr);
-  assert.match(text(tabPanel(tr)), /decide\.notesCount:\{"count":2\}/);
+  assert.match(text(tabPanel(tr)), /decide\.title decide\.noDecisions/);
+  assert.doesNotMatch(text(tabPanel(tr)), /decide\.notesCount/, 'the old Notes row is gone: one decision center');
   const dialogOf = (t2) => find(t2, (n) => n.t?.name === 'DecisionDialog')[0];
   assert.equal(dialogOf(tr), undefined, 'closed at first');
   b.p.onClick(); tr = panel();
   const portal = find(tr, (n) => n.portal?.t?.name === 'DecisionDialog')[0];
   assert.equal(portal.host, globalThis.document.body, 'over the whole page: portaled into the body');
   assert.equal(decideBtn(tr).p['aria-expanded'], true);
-  assert.deepEqual(dialogOf(tr).p.notes.map((i) => i.id), [], 'ordinary notes stay outside Decisions');
+  assert.deepEqual(dialogOf(tr).p.notes.map((i) => i.id), [], 'ordinary (non-critical) notes stay off the panel');
   dialogOf(tr).p.onClose(); await new Promise((r) => setTimeout(r, 5)); tr = panel();
   assert.equal(dialogOf(tr), undefined, 'closed'); assert.equal(focused.at(-1), 'cp-td-s-assistant-decide', 'the focus goes back to the button');
-  // Decisions: a "Karar ver" note (or a note with options) is a decision; the badge counts them.
-  items = [...items, { id: '66666666', text: 'Karar ver: rapor şablonu', owner: 'user', created: 6, options: ['Kısa (Önerilen)', 'Uzun'] }, { id: '77777777', text: 'Karar ver: yedek saati', owner: 'user', created: 7 }];
+  // Decisions: a critical "Karar ver" note (or a critical note with options) is a decision; the badge counts them.
+  items = [...items, { id: '66666666', critical: true, text: 'Karar ver: rapor şablonu', owner: 'user', created: 6, options: ['Kısa (Önerilen)', 'Uzun'] }, { id: '77777777', critical: true, text: 'Karar ver: yedek saati', owner: 'user', created: 7 }];
   await panelProps.store.load('s-assistant'); tr = panel(); b = decideBtn(tr);
   assert.equal(text(find(b, (n) => n.p?.['data-decide-count'] !== undefined)[0]), '2', 'the badge: the open decisions');
   assert.equal(b.p['aria-label'], 'decide.title: 2');
@@ -734,7 +735,7 @@ const cardsOf = (tr, g) => find(tr, (n) => n.t === 'li' && n.p.className === 'cp
   dialogOf(tr).p.onClose(); await new Promise((r) => setTimeout(r, 5)); globalThis.document.getElementById = byId;
   assert.equal(focused.at(-1), 'cp-td-s-assistant', 'the focus goes to the panel title when the button is gone');
   tr = panel();
-  assert.equal(find(tr, (n) => n.t === 'section' && n.p['data-group'] === 'notes').length, 1, 'the place stays');
+  assert.equal(find(tr, (n) => n.t === 'section' && n.p['data-group'] === 'decisions').length, 1, 'the place stays');
   // Get suggestions (Furkan, 2026-12-03: "sağ panelde kararlar yazan kısmın altına taşımak istiyorum pop-up içinde yer
   // almasın"): one button right under the Kararlar button in the panel (the next button of the same section, so the
   // next Tab stop); the line under it shows the state; the Kararlar dialog has no ask button. 2026-12-15 (Furkan: "yeni
@@ -856,8 +857,8 @@ const cardsOf = (tr, g) => find(tr, (n) => n.t === 'li' && n.p.className === 'cp
 // nothing by itself.
 {
   const saved = items; const p0 = posts.length;
-  items = [{ id: '11111111', text: 'U1', owner: 'user', created: 1 }, { id: '22222222', text: 'Install ANR', owner: 'agent', created: 2, waiting: { reason: 'Needs the game folder path', since: Date.now() - 3 * 3600000 } },
-    { id: '33333333', text: 'Old ask', owner: 'agent', created: 3, waiting: { reason: 'Needs the license key', since: Date.now() - 25 * 3600000 } }, { id: '44444444', text: 'A free', owner: 'agent', created: 4 }];
+  items = [{ id: '11111111', text: 'U1', owner: 'user', created: 1 }, { id: '22222222', critical: true, text: 'Install ANR', owner: 'agent', created: 2, waiting: { reason: 'Needs the game folder path', since: Date.now() - 3 * 3600000 } },
+    { id: '33333333', critical: true, text: 'Old ask', owner: 'agent', created: 3, waiting: { reason: 'Needs the license key', since: Date.now() - 25 * 3600000 } }, { id: '44444444', text: 'A free', owner: 'agent', created: 4 }];
   await panelProps.store.load('s-assistant');
   let tr = showTab('senden');
   assert.deepEqual(cardsOf(tr, 'senden').map((n) => n.p['data-key']), ['33333333', '22222222'], 'overdue first, then the longest wait');
@@ -900,7 +901,7 @@ const cardsOf = (tr, g) => find(tr, (n) => n.t === 'li' && n.p.className === 'cp
 // canvas; an action that writes into the composer shows the chat first; the view is kept in this browser.
 {
   const saved = items; const savedTasks = tasks;
-  items = [{ id: 'n1', text: 'Kırtasiye', owner: 'user', created: 1 }, { id: 's1', critical: true, text: 'Senden: SAP alanını aç', owner: 'user', created: 2 },
+  items = [{ id: 'n1', critical: true, text: 'Kırtasiye', owner: 'user', created: 1 }, { id: 's1', critical: true, text: 'Senden: SAP alanını aç', owner: 'user', created: 2 },
     { id: 'p1', text: 'Sorun: Gece denetimi hata verdi', owner: 'agent', created: NOW - 60000 }, { id: 'o1', text: 'Onay: rapor dalı birleştirilsin', owner: 'user', created: NOW - 5000 }];
   tasks = [{ id: 'c-run', title: 'Research Rome', state: 'running', started: NOW - 125000 }, { id: 'c-done', title: 'Flights', state: 'done', started: NOW - 600000, ended: NOW - 60000 }];
   mem.delete('dsh-composer-plus.status-canvas');
@@ -982,8 +983,8 @@ const cardsOf = (tr, g) => find(tr, (n) => n.t === 'li' && n.p.className === 'cp
   // Your notes on the canvas: the panel's Kararlar button; it opens the same decision dialog (portaled into the body).
   {
     const decideOnCanvas = find(r.cvTree, (n) => n.t === 'button' && /-decide$/.test(n.p.id ?? ''))[0];
-    assert.equal(decideOnCanvas.p['aria-label'], 'decide.title: 0');
-    find(r.cvTree, (n) => n.t === 'button' && /-notes$/.test(n.p.id ?? ''))[0].p.onClick(); r = draw();
+    assert.equal(decideOnCanvas.p['aria-label'], 'decide.title: 1');
+    decideOnCanvas.p.onClick(); r = draw();
     const dialog = find(r.tr, (n) => n.portal?.t?.name === 'DecisionDialog')[0];
     assert.equal(dialog?.host, globalThis.document.body, 'the decision dialog opens over the canvas'); assert.ok(r.cv, 'the canvas stays open');
     assert.deepEqual(dialog.portal.p.notes.map((i) => i.id), ['n1'], 'the same notes');
@@ -996,7 +997,7 @@ const cardsOf = (tr, g) => find(tr, (n) => n.t === 'li' && n.p.className === 'cp
     sideMenu.p.onSelect('remove'); await tick();
     assert.deepEqual(posts.slice(p0), [{ sessionId: 's-assistant', id: 's1', action: 'remove' }], 'the item is removed through the store');
     dialog.portal.p.onClose(); r = draw(); assert.equal(find(r.tr, (n) => n.portal?.t?.name === 'DecisionDialog').length, 0, 'closed');
-    await new Promise((res) => setTimeout(res, 5)); assert.equal(focused.at(-1), 'cp-td-s-assistant-notes', 'the focus goes back to the Notes button');
+    await new Promise((res) => setTimeout(res, 5)); assert.equal(focused.at(-1), 'cp-td-s-assistant-decide', 'the focus goes back to the Kararlar button');
     // No button any more (all answered): the focus goes to the canvas, not to the page (review 4).
     const byId = globalThis.document.getElementById;
     globalThis.document.getElementById = (id) => (id === 'cp-td-s-assistant-decide' ? null : byId(id));
@@ -1211,7 +1212,7 @@ const cardsOf = (tr, g) => find(tr, (n) => n.t === 'li' && n.p.className === 'cp
     { id: 'a0000006', text: 'Stok raporunu güncelle', owner: 'agent', created: NOW - 4000 },
     { id: 'a0000007', text: 'Satınalma sorgularını çalıştır', owner: 'agent', created: NOW - 3000 },
     { id: 'a0000008', text: 'Haftalık stok raporu', owner: 'agent', created: NOW - 2000 },
-    { id: 'a0000009', text: 'ANR kur', owner: 'agent', created: NOW - 1000, waiting: { reason: 'Klasör yolu', since: NOW - 60000 } }];
+    { id: 'a0000009', critical: true, text: 'ANR kur', owner: 'agent', created: NOW - 1000, waiting: { reason: 'Klasör yolu', since: NOW - 60000 } }];
   tasks = [{ id: 'c-r1', title: 'Satınalma sorgularını çalıştır', state: 'running', started: NOW - 125000 },
     { id: 'c-r2', title: 'Montaj testi dalı', state: 'running', started: NOW - 65000 },
     { id: 'c-r3', title: 'Hava durumu CLI', state: 'running', started: NOW - 5000, chat: true },
@@ -1710,6 +1711,24 @@ assert.equal(gets.length - reads, 1, 'a burst is merged into one read');
     sgMissed = false; sgStopped = true; await store.load('s-assistant'); assert.equal(sg(), null, 'a stopped request after a reload: nothing');
     sgStopped = false; sgAskedAt = null; await store.load('s-assistant');
   }
+  // Cancel while the ask POST is still in flight: the stop goes to the Host as soon as the request exists.
+  {
+    sgAskedAt = null; await store.load('s-assistant');
+    let releaseAsk; const realFetch = globalThis.fetch;
+    globalThis.fetch = async (url, init) => {
+      if (JSON.parse(init?.body ?? '{}').action === 'suggest') await new Promise((r) => { releaseAsk = r; });
+      return realFetch(url, init);
+    };
+    const asking = store.askSuggest('s-assistant'); await tick();
+    assert.equal(sg().state, 'asking');
+    assert.equal(await store.stopSuggest('s-assistant'), true, 'a cancel while asking is accepted');
+    const pd2 = posts.length;
+    releaseAsk(); globalThis.fetch = realFetch;
+    assert.equal(await asking, true);
+    assert.deepEqual(posts.slice(pd2).map((p) => p.action), ['suggest', 'suggestStop'], 'the stop follows the ask');
+    assert.equal(sg().state, 'stopped', 'the request is stopped');
+    sgAskedAt = null; sgStopped = false; await store.load('s-assistant');
+  }
   // A refused request: error with the reason.
   sgFail = 'the assistant chat is not available'; await store.askSuggest('s-assistant'); sgFail = null;
   assert.deepEqual({ ...sg() }, { state: 'error', error: 'the assistant chat is not available' });
@@ -1861,6 +1880,51 @@ assert.equal(store.of('s-assistant').ask, null, 'off ends the open summary reque
 }
 await settings.inject().setFeature('assistantTodos', true); await tick();
 assert.ok(entry('shell.overlay', 'assistant-status'), 'on again');
+// 2026-12-22: Senden, Kararlar and notes show critical items only; one decision center in the Notlar tab; a selected
+// project shows its own conversations in the panel.
+{
+  const savedItems = items; const savedTasks = tasks; const savedProjects = projects;
+  items = [
+    { id: 'c1', critical: true, text: 'Senden: Kritik adım', owner: 'user', created: NOW },
+    { id: 'c2', text: 'Senden: Rutin adım', owner: 'user', created: NOW },
+    { id: 'c3', text: 'Kritik: önemli not', owner: 'user', created: NOW },
+    { id: 'c4', text: 'Rutin not', owner: 'user', created: NOW },
+    { id: 'c5', critical: true, text: 'Karar ver: kritik seçim', owner: 'user', created: NOW, options: ['A (Önerilen)', 'B'] },
+    { id: 'c6', text: 'Karar ver: rutin seçim', owner: 'user', created: NOW, options: ['A (Önerilen)', 'B'] },
+  ];
+  tasks = [];
+  projects = [{ id: 'w-web', title: 'acme-web', count: 2, updated: NOW, chats: [{ id: 's-web', title: 'Login page', updated: NOW - 1000 }, { id: 's-web2', title: 'Billing', updated: NOW - 2000 }] }];
+  await panelProps.store.load('s-assistant'); rt.clear();
+  let tr = showTab('senden');
+  assert.deepEqual(cardsOf(tr, 'senden').map((n) => n.p['data-key']), ['c1'], 'Senden holds only the critical item');
+  assert.equal(tabCount(tabBtn(tr, 'senden')), '1');
+  tr = showTab('notes');
+  const b = find(tr, (n) => n.t === 'button' && /-decide$/.test(n.p.id ?? ''))[0];
+  assert.equal(b.p['aria-label'], 'decide.title: 2', 'the Kararlar button counts critical decisions and critical notes');
+  assert.equal(text(find(b, (n) => n.p?.['data-decide-count'] !== undefined)[0]), '2');
+  assert.equal(find(tr, (n) => n.t === 'button' && n.p.id === 'cp-td-s-assistant-notes').length, 0, 'no second decision center');
+  b.p.onClick(); tr = panel();
+  const dlg = find(tr, (n) => n.portal?.t?.name === 'DecisionDialog')[0].portal;
+  assert.deepEqual(dlg.p.notes.map((i) => i.id).sort(), ['c3', 'c5'], 'only critical notes and decisions reach the dialog');
+  dlg.p.onClose();
+  // A project filter shows that project's conversations in the panel and a link to the searchable drawer.
+  tr = panel();
+  const filter = find(tr, (n) => n.t === 'button' && n.p.id?.endsWith('-project-filter'))[0];
+  filter.p.onClick(); tr = panel();
+  find(tr, (n) => n.t === 'button' && n.p['data-cp-status-project'] === 'w-web')[0].p.onClick(); tr = panel();
+  const panelSec = find(tr, (n) => n.p?.['data-project-panel'] === 'w-web')[0];
+  assert.ok(panelSec, 'the project panel shows for the selected project');
+  assert.deepEqual(find(panelSec, (n) => n.t === 'button' && n.p['data-project-session'] !== undefined).map((n) => n.p['data-project-session']), ['s-web', 's-web2']);
+  assert.equal(find(panelSec, (n) => n.t === 'button' && n.p['data-composer-plus-project-search'] === 'w-web').length, 1);
+  // Clear the filter.
+  const filter2 = find(tr, (n) => n.t === 'button' && n.p.id?.endsWith('-project-filter'))[0];
+  filter2.p.onClick(); tr = panel();
+  find(tr, (n) => n.t === 'button' && n.p['data-cp-status-project'] === '')[0].p.onClick(); tr = panel();
+  assert.equal(find(tr, (n) => n.p?.['data-project-panel'] !== undefined).length, 0, 'All projects: no project panel');
+  items = savedItems; tasks = savedTasks; projects = savedProjects;
+  await panelProps.store.load('s-assistant'); rt.clear(); tr = panel();
+  assert.equal(tabPanel(tr).p['data-tab'], 'notes', 'restored on the picked tab');
+}
 store.stop(); for (const off of cleanups) off();
 // Search in this project: no message icon beside a project; the project context menu carries the search item.
 const clientSrc = readFileSync(new URL('../client.js', import.meta.url), 'utf8');

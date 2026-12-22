@@ -2703,16 +2703,15 @@ final class Pinner: NSObject, URLSessionTaskDelegate {
     /// One change at a time: the menu item is off while one runs.
     @Published private(set) var memoryChatBusy = false
     /// Suggest for memory shows for this chat: Project memory is on and used in it (not a subagent chat).
-    @Published var memorySuggestable = false
     func loadMemoryChat(_ sid: String) async {
-        guard plus.contains("memory-chat"), let o = try? await plusCall("memory-chat", query: ["sessionId": sid]), current == sid, !memoryChatBusy else { if !plus.contains("memory-chat") { memoryChatOff = nil; memorySuggestable = false }; return }
-        memoryChatOff = memoryChatState(o); memorySuggestable = memorySuggestState(o)
+        guard plus.contains("memory-chat"), let o = try? await plusCall("memory-chat", query: ["sessionId": sid]), current == sid, !memoryChatBusy else { if !plus.contains("memory-chat") { memoryChatOff = nil }; return }
+        memoryChatOff = memoryChatState(o)
     }
     func setMemoryChat(_ off: Bool) async {
         guard let sid = current, !memoryChatBusy else { return }
         memoryChatBusy = true
         defer { memoryChatBusy = false }
-        do { let o = try await plusCall("memory-chat", body: ["sessionId": sid, "off": off], wait: 30); if current == sid { memoryChatOff = o["off"] as? Bool == true; memorySuggestable = memorySuggestState(o) } }
+        do { let o = try await plusCall("memory-chat", body: ["sessionId": sid, "off": off], wait: 30); if current == sid { memoryChatOff = o["off"] as? Bool == true } }
         catch { self.error = userText(error) }
     }
 
@@ -3620,7 +3619,7 @@ final class Pinner: NSObject, URLSessionTaskDelegate {
         running = currentSess?.running ?? false
         loadingChat = true
         openFollow(sid)
-        memoryChatOff = nil; memorySuggestable = false
+        memoryChatOff = nil
         Task { await loadCommands(); await loadGoal(); await loadRollback(sid); await loadBranch(sid); await loadMemoryChat(sid); await loadSide(sid) }
     }
 
@@ -4688,60 +4687,9 @@ func memoryChatState(_ o: J) -> Bool? {
     guard o["on"] as? Bool == true, o["memory"] as? Bool == true, o["root"] as? Bool != true else { return nil }
     return o["off"] as? Bool == true
 }
-/// Suggest for memory: only while Project memory is on, the chat is not a subagent chat and its memory is not switched off
-/// (the switch counts only while Do not use memory in this chat is on).
-func memorySuggestState(_ o: J) -> Bool {
-    o["memory"] as? Bool == true && o["root"] as? Bool != true && !(o["on"] as? Bool == true && o["off"] as? Bool == true)
-}
 func memoryVersion(_ v: J) -> MemoryEditor.Version? {
     guard let id = v["id"] as? String else { return nil }
     return MemoryEditor.Version(id: id, time: v["time"] as? Double ?? 0, actor: v["actor"] as? String ?? "", notes: v["notes"] as? Int ?? 0)
-}
-
-/// Suggest for memory (`/plus/memory-suggest`): the chat's model suggests notes; nothing is saved before Accept. One ask or
-/// accept at a time from every button; Reject stays on the phone.
-@MainActor final class MemorySuggester: ObservableObject {
-    struct Item: Identifiable, Equatable { let id: Int; let text: String; let why: String; let global: Bool; let topic: String?; var state: String }
-    /// "ask" or "accept" while one runs.
-    @Published private(set) var busy: String?
-    @Published private(set) var items: [Item] = []
-    @Published private(set) var skipped = 0
-    @Published private(set) var asked = false
-    @Published var failed: String?
-    private var key: String?
-    private var call: (J) async throws -> J
-    init(call: @escaping (J) async throws -> J) { self.call = call }
-    func bind(_ call: @escaping (J) async throws -> J) { self.call = call }
-    @discardableResult func ask(_ sessionId: String) async -> Bool {
-        guard busy == nil else { return false }
-        busy = "ask"; failed = nil; items = []; skipped = 0; key = nil
-        defer { busy = nil; asked = true }
-        do {
-            let o = try await call(["sessionId": sessionId])
-            key = o["id"] as? String; skipped = o["skipped"] as? Int ?? 0
-            items = (o["suggestions"] as? [J] ?? []).enumerated().compactMap { i, s in
-                guard let text = s["text"] as? String else { return nil }
-                return Item(id: i, text: text, why: s["why"] as? String ?? "", global: s["global"] as? Bool == true, topic: s["topic"] as? String, state: "new")
-            }
-            return true
-        } catch { failed = userText(error); return false }
-    }
-    @discardableResult func accept(_ index: Int) async -> Bool {
-        guard busy == nil, let key, let at = items.firstIndex(where: { $0.id == index }), items[at].state == "new" else { return false }
-        busy = "accept"; failed = nil; items[at].state = "saving"
-        defer { busy = nil }
-        do { _ = try await call(["accept": ["id": key, "index": index]]); items[at].state = "saved"; return true }
-        catch {
-            let saved = (error as? Fail)?.status == 409 && userText(error).contains("already saved")
-            items[at].state = saved ? "saved" : "new"
-            if !saved { failed = userText(error) }
-            return false
-        }
-    }
-    func reject(_ index: Int) {
-        guard busy != "accept", let at = items.firstIndex(where: { $0.id == index }), items[at].state == "new" else { return }
-        items[at].state = "rejected"
-    }
 }
 
 /// Continue in a new chat (Composer Plus on the Mac): the Mac writes a handoff note with the chat's own model; the user

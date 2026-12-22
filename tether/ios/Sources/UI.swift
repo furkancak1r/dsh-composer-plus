@@ -635,7 +635,6 @@ struct ConversationView: View {
     @State private var showChanges = false
     @State private var showIdeas = false
     @State private var showMemory = false
-    @State private var showSuggest = false
     @State private var showHandoff = false
     @State private var showSide = false
     @State private var showContext = false
@@ -706,7 +705,6 @@ struct ConversationView: View {
             .sheet(isPresented: $showChanges) { if let id = c.current { ChangesSheet(sessionId: id, map: c.plus.contains("graph")) } }
             .sheet(isPresented: $showIdeas) { if let id = c.current { IdeasSheet(sessionId: id) } }
             .sheet(isPresented: $showMemory) { MemorySheet(cwd: c.currentSess?.cwd ?? "") }
-            .sheet(isPresented: $showSuggest) { if let id = c.current { MemorySuggestSheet(sessionId: id) } }
             .sheet(isPresented: $showHandoff) { if let id = c.current { HandoffSheet(sessionId: id) } }
             .sheet(isPresented: $showSide) { if let id = c.current { SideChatSheet(sessionId: id) } }
             .sheet(isPresented: $showContext) { if let id = c.current { ContextSheet(sessionId: id) } }
@@ -944,7 +942,6 @@ struct ConversationView: View {
                             Toggle(isOn: Binding(get: { !off }, set: { on in Task { await c.setMemoryChat(!on) } })) { Label("Use project memory", systemImage: "brain.head.profile").foregroundStyle(.primary) }
                                 .tint(.green).disabled(c.memoryChatBusy)
                         }
-                        if c.plus.contains("memory-suggest"), c.memorySuggestable { row("Suggest for memory", "sparkles") { showSuggest = true } }
                         if c.plus.contains("context") { row("Context", "chart.bar.doc.horizontal") { showContext = true } }
                         if showsBoardRow(plus: c.plus, on: c.boardOn) { row("Task board", "rectangle.split.3x1") { showBoard = true } }
                         if c.plus.contains("handoff"), c.currentSess?.parent == nil { row("Continue in a new chat", "arrow.right.doc.on.clipboard") { showHandoff = true } }
@@ -4608,51 +4605,6 @@ struct IssueReportSheet: View {
             .interactiveDismissDisabled(r.busy == "open")
             // The draft is a model call on the Mac; an open runs gh there (at most 60 s) and must run to its end.
             .task { r.bind { [c] body in try await c.plusCall("issue-report", body: body, wait: body["open"] == nil ? 190 : 75) } }
-        }
-    }
-}
-
-/// Suggest for memory (Composer Plus on the Mac): the chat's model on the Mac suggests notes from this chat (one model call
-/// when the sheet opens or on Ask again); Accept saves one note with this chat as its source, Reject only hides it here.
-struct MemorySuggestSheet: View {
-    @EnvironmentObject var c: Client
-    @Environment(\.dismiss) private var dismiss
-    let sessionId: String
-    @StateObject private var s = MemorySuggester(call: { _ in [:] })
-    var body: some View {
-        NavigationStack {
-            List {
-                if s.busy == "ask" { HStack(spacing: 8) { ProgressView(); Text("The chat’s model reads the chat…") }.font(.footnote).foregroundStyle(.secondary) }
-                else if s.asked, s.failed == nil, s.items.isEmpty { Text("The model found nothing new worth keeping.").font(.footnote).foregroundStyle(.secondary) }
-                ForEach(s.items) { x in
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(verbatim: x.text).strikethrough(x.state == "rejected").foregroundStyle(x.state == "rejected" ? .secondary : .primary)
-                        let meta = [x.global ? String(localized: "Global memory") : nil, x.topic.map { String(localized: "Topic: \($0)") }, x.why.isEmpty ? nil : x.why].compactMap { $0 }.joined(separator: " · ")
-                        if !meta.isEmpty { Text(verbatim: meta).font(.caption).foregroundStyle(.secondary) }
-                        switch x.state {
-                        case "saved": Label("Saved", systemImage: "checkmark.circle.fill").font(.caption).foregroundStyle(.green)
-                        case "rejected": Text("Rejected").font(.caption).foregroundStyle(.secondary)
-                        default:
-                            HStack {
-                                Button("Reject") { s.reject(x.id) }.buttonStyle(.bordered).disabled(s.busy != nil)
-                                Button("Accept") { Task { await s.accept(x.id) } }.buttonStyle(.borderedProminent).disabled(s.busy != nil)
-                                if x.state == "saving" { ProgressView() }
-                            }.font(.callout)
-                        }
-                    }
-                    .padding(.vertical, 2)
-                }
-                if s.skipped > 0 { Text("\(s.skipped) suggestion(s) were left out: already saved, too long, or looked like a key or password.").font(.footnote).foregroundStyle(.orange) }
-                if let f = s.failed { Text("Failed: \(f)").font(.footnote).foregroundStyle(.red) }
-                if s.asked, s.busy == nil { Button("Ask again") { Task { await s.ask(sessionId) } } }
-            }
-            .navigationTitle("Suggest for memory").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
-            .task {
-                // A model call on the Mac; an Accept must run to its end there (the gateway never stops it).
-                s.bind { [c] body in try await c.plusCall("memory-suggest", body: body, wait: body["accept"] == nil ? 190 : 60) }
-                if !s.asked { await s.ask(sessionId) }
-            }
         }
     }
 }

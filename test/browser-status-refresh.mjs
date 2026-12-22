@@ -63,7 +63,7 @@ const fake = createServer((req, res) => {
     calls.push({ newest, after });
     if (after) return say('ok');
     if (/Morning summary please/.test(newest)) return tool('status_summary_set', { projects: [{ project: 'acme-api', text: 'Giriş sayfası yapılıyor.' }] });
-    if (/Remember: buy milk/.test(newest)) return tool('todo_list_add', { text: 'Süt al', owner: 'user' });
+    if (/Remember: buy milk/.test(newest)) return tool('todo_list_add', { text: 'Süt al', owner: 'user', critical: true });
     if (/Plan the morning summary/.test(newest)) return tool('schedule_create', model.rrule
       ? { title: 'Morning summary', prompt: 'Morning summary time.', target: 'this_session', rrule: `DTSTART:${new Date(Date.now() + 15000).toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z')}\nRRULE:FREQ=DAILY;COUNT=1` }
       : { title: 'Morning summary', prompt: 'Morning summary time.', after_seconds: 15 });
@@ -196,7 +196,7 @@ try {
       const notesTab = panel.locator('[role="tab"][data-tab="notes"]'); await notesTab.waitFor({ timeout: 30000 });
       if ((await notesTab.getAttribute('aria-selected')) !== 'true') await notesTab.click();
       await until(async () => (await notesTab.getAttribute('aria-selected')) === 'true', 'the Notlar tab shows', 5000);
-      await until(async () => (await decide.count()) === 1 && (await decide.getAttribute('aria-label')) === 'Kararlar: 0 karar ve 1 not bekliyor. Karar kartlarını aç', 'the Kararlar button counts the note', 30000);
+      await until(async () => (await decide.count()) === 1 && (await decide.getAttribute('aria-label')) === 'Kararlar: 1', 'the Kararlar button counts the note', 30000);
       await decide.waitFor({ state: 'visible', timeout: 5000 });
       await pause(1500); await page.mouse.move(10, 10);
       assert.equal(await card.count(), 0, 'no summary card by default');
@@ -221,7 +221,7 @@ try {
       await shot(`${version}-1-refreshing`);
       assert.equal(await spoken(), 'Yenileniyor…', 'the polite status line says it');
       assert.equal(await decide.isVisible(), true, 'the old content stays in place');
-      await until(async () => Number(await panel.locator('section[data-group="notes"]').evaluate((el) => getComputedStyle(el).opacity)) < 0.6, 'and is dimmed (after its .15 s fade)', 400);
+      await until(async () => Number(await panel.locator('section[data-group="decisions"]').evaluate((el) => getComputedStyle(el).opacity)) < 0.6, 'and is dimmed (after its .15 s fade)', 400);
       const clickedAt = Date.now(); const read = await listRead; await read.finished();
       assert.ok(Date.now() - clickedAt < 1000, 'the lists come back in less than a second');
       await until(async () => (await refresh.getAttribute('aria-disabled')) === 'false', 'Refreshing ends after the read', 3000);

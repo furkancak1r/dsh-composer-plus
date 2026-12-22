@@ -499,7 +499,7 @@ for (const h of hooks) h?.off?.(); assert.equal(dialog.open, false); assert.equa
   draw();
   assert.equal(find(tree, (n) => n.p?.['data-suggestion'] !== undefined).length, 0, 'nothing asked: no cards in the window');
   canAsk('nothing asked', 'Öneri getir'); assert.equal(find(tree, (n) => n.p?.['data-dc-suggest'] !== undefined).length, 0, 'nothing asked, no card: no suggestions part');
-  sgAsk = { state: 'asking' }; draw(); canStop('asking', true);
+  sgAsk = { state: 'asking' }; draw(); canStop('asking', false);
   sgAsk = { state: 'waiting', asked: 1 }; draw(); canStop('waiting', false); noLate('waiting');
   assert.match(text(find(tree, (n) => n.p?.['data-dc-suggest-state'] === 'loading')[0]), /Damon öneri hazırlıyor/, 'the loading line');
   sgAsk = { state: 'stopping', asked: 1 }; draw(); canStop('stopping', true); noLate('stopping');

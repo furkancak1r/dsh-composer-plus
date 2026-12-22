@@ -1011,6 +1011,11 @@ try {
   assert.match(APPROVE_SECTION, /Write at most one `onay` block in the chat at a time\. When several approvals are pending, put them in one sentence in one block \(only the newest block gets a button\)\./, 'one block for the pending approvals');
   assert.match(APPROVE_SECTION, /Never repeat an unchanged request because of news, a reminder, an agent result or another user message/);
   assert.match(APPROVE_SECTION, /Reissue only for changed scope, expired consent, a new guard requirement or an explicit request to show it again/);
+  // "yap" / an already-given scope is the authorization: no new `onay` block and no prettier approval card for the same
+  // work; only a new/unapproved action, changed scope, expired/revoked consent or a live deploy needs a block.
+  assert.match(APPROVE_SECTION, /already tells you to do the task \("yap", "yapabilirsin", "tamam yap", "do it", "go ahead", "onaylıyorum", in any language\) or has approved that scope[^\n]*without writing a new `onay` block for the same task or scope[^\n]*do not re-ask the same work in another prettier approval card/);
+  assert.match(APPROVE_SECTION, /Write an `onay` block only for a new or unapproved action, a changed scope, an expired or revoked consent, or a live deploy\./);
+  assert.match(APPROVE_SECTION, /Never infer a live deploy approval from "yap" or another task approval: every live deploy still needs its exact explicit confirmation\./);
   assert.match(APPROVE_SECTION, /Never bundle a live deploy with any other approval/);
   // The rule's limit is the client's limit (approvable: a longer block gets no button), one value on both halves.
   assert.equal(HOST_MAX, APPROVAL_MAX, 'the Host and the client use the same limit');

@@ -369,11 +369,11 @@ await check('item 7: no script outside the repository in a delegated turn', asyn
 });
 
 await check('item 9: no stop word in a decision option', async () => {
-  const add = (options) => damon.registered.get('todo_list_add').execute({ text: 'Karar ver: onay kartı', options }, as);
+  const add = (options) => damon.registered.get('todo_list_add').execute({ text: 'Karar ver: onay kartı', critical: true, options }, as);
   await assert.rejects(add(['Böyle kalsın, Auto review o tıklamayı zaten reddediyor (Önerilen)', 'Kartı değiştir']),
     (e) => e.message === 'An option label has the stop word "kalsın": the answer comes back as the user\'s message, and Auto review then reads later relayed approvals as a possible revoke. Write the option with other words (for example "Aynen devam" instead of "Böyle kalsın").');
   await assert.rejects(add(['Evet', 'Hayır']), /stop word "hayır"/, 'hayır');
-  assert.match(await add(['Aynen devam (Önerilen)', 'Kartı değiştir']), /^Added [0-9a-f]{8} \(owner user, 2 options\)/, 'options without a stop word');
+  assert.match(await add(['Aynen devam (Önerilen)', 'Kartı değiştir']), /^Added [0-9a-f]{8} \(owner user, critical, 2 options\)/, 'options without a stop word');
   // Review 3 (P3): the Kararlar dialog shows a text that starts with "Karar ver" / "Decide" or has "karar ver:" as a
   // decision without options too (client.js isDecision), and its answer "Karar: <text> → <answer>" is the user's message.
   const note = (text) => damon.registered.get('todo_list_add').execute({ text }, as);
@@ -394,8 +394,8 @@ await check('item 9: no stop word in a decision option', async () => {
   }
   // Review 4 ("Not verified"): options for an item with the same key keep the stored text, so the stored text counts.
   assert.match(await note('Plan: vazgeç'), /^Added [0-9a-f]{8}/, 'a note with a stop word');
-  await assert.rejects(damon.registered.get('todo_list_add').execute({ text: 'Plan: vazgec', options: ['A yolu', 'B yolu'] }, as), (e) => e.message.startsWith('The decision text has the stop word "vazgeç"'), 'options for the stored text');
-  assert.equal((await damon.registered.get('todo_list_add').execute({ text: 'Plan: vazgec', options: ['A yolu', 'B yolu'] }, as).catch(() => 'refused')), 'refused', 'a refusal changes nothing (no options were saved)');
+  await assert.rejects(damon.registered.get('todo_list_add').execute({ text: 'Plan: vazgec', critical: true, options: ['A yolu', 'B yolu'] }, as), (e) => e.message.startsWith('The decision text has the stop word "vazgeç"'), 'options for the stored text');
+  assert.equal((await damon.registered.get('todo_list_add').execute({ text: 'Plan: vazgec', critical: true, options: ['A yolu', 'B yolu'] }, as).catch(() => 'refused')), 'refused', 'a refusal changes nothing (no options were saved)');
 });
 
 await check('items 4 and 10: the after_review merge line', async () => {

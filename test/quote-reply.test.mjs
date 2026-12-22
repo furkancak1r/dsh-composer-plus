@@ -202,7 +202,7 @@ const rightClick = (on, x = 410, y = 220, more = {}) => { let prevented = false;
     assert.equal(selection, null);
     assert.equal(v.render().p.open, false);
   }
-  inputActions.insertQuote = () => assert.fail('native selection cap must not apply to whole messages');
+  const wholeQuoted = []; inputActions.insertQuote = (text) => { wholeQuoted.push(text); return true; };
   const tail = '😀'.repeat(2100) + ' last';
   const chat = { nodes: new Map([
     ['u', { kind: 'user', data: { seq: 1, content: [{ type: 'text', text: 'first line\r\n' }, { type: 'image', text: 'skip' }, { type: 'text', text: tail }] } }],
@@ -252,16 +252,16 @@ const rightClick = (on, x = 410, y = 220, more = {}) => { let prevented = false;
     chat.nodes.set('step', { kind: 'assistant-step', data: { finalNode: { seq: 5 } } });
     selected();
     assert.equal(quoted, 2, 'tail and assistant-step selections use native insertion');
-    inputActions.insertQuote = () => assert.fail('whole messages bypass native selection cap');
+    wholeQuoted.length = 0;
+    inputActions.insertQuote = (text) => { wholeQuoted.push(text); return true; };
     for (const button of buttons) {
-      const count = inserts.length;
       button.onClick({ currentTarget: user, stopPropagation() {} });
-      assert.deepEqual(inserts.slice(count), [[`\n\n> first line\n> ${tail}\n\n\n`, span]], 'full text at the draft caret without a selection cap');
     }
+    assert.deepEqual(wholeQuoted, [`first line\n${tail}`, `first line\n${tail}`], 'whole messages use the native quote chip with the full text');
     withdrawn.push([1, 2]);
-    const count = inserts.length;
+    const count = wholeQuoted.length;
     buttons[0].onClick({ currentTarget: user, stopPropagation() {} });
-    assert.equal(inserts.length, count, 'a stale button cannot quote a newly withdrawn message');
+    assert.equal(wholeQuoted.length, count, 'a stale button cannot quote a newly withdrawn message');
   } finally {
     links.unmount(); whole.unmount();
     delete globalThis.HTMLElement; delete globalThis.MutationObserver;
@@ -311,17 +311,25 @@ const rightClick = (on, x = 410, y = 220, more = {}) => { let prevented = false;
   };
   globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({ on: true }) });
   const row = () => [...regs].find(([o]) => o.id === 'quote-reply');
-  // dsh's floating "Quote text" button (dsh 0.2.2+: key `quote` of conversation.chat.text-interaction) is shadowed by nothing.
+  // dsh's floating "Quote text" pill (dsh 0.2.2+: key `quote` of conversation.chat.text-interaction) is left visible.
   const hide = () => [...regs].find(([o]) => o.name === 'conversation.chat.text-interaction');
   plugin.apply(ctx);
   assert.ok(row(), 'on by default'); assert.equal(row()[0].name, 'conversation.input.right'); assert.equal(row()[1], QuoteReply);
   const injected = row()[0].inject('S');
   assert.equal(injected.sessionId, 'S'); assert.equal(injected.menu, true); assert.equal(typeof injected.focusComposer, 'function'); injected.focusComposer(); injected.notify('info', 'x');
-  assert.deepEqual(hide()?.[0], { name: 'conversation.chat.text-interaction', key: 'quote', priority: -1 }, "dsh's button: the same key, a lower priority");
-  assert.equal(hide()[1](), null, 'it draws nothing');
+  assert.equal(hide(), undefined, "dsh's selection pill is not shadowed");
   const toggles = JSON.parse(mem.get('dsh-composer-plus.features') ?? '{}');
   mem.set('dsh-composer-plus.features', JSON.stringify({ ...toggles, quoteReply: false }));
   regs.clear(); plugin.apply(ctx);
   assert.equal(row(), undefined, 'off: no slot'); assert.equal(hide(), undefined, "off: dsh's own button shows again");
+}
+// The harness selection pill stays visible on dsh 0.2.2+; our own floating button hides while that pill shows (the
+// harness look, one Quote control) and uses the same floating tokens on older dsh and in file previews.
+{
+  const src = readFileSync(new URL('../client.js', import.meta.url), 'utf8');
+  assert.ok(src.includes('body:has(${NATIVE_QUOTE_PILL}) .cp-quote{display:none}'), 'our floating button yields to the harness pill');
+  assert.match(src, /const NATIVE_QUOTE_PILL = '\[data-text-interaction-surface\] button'/, 'the pill selector is the harness text-interaction surface');
+  assert.match(src, /\.cp-quote\{[^}]*var\(--dsw-alias-button-floating-fill/, 'the floating button uses the harness tokens');
+  assert.doesNotMatch(src, /❝/, 'no extra glyph in the quote button');
 }
 console.log('quote-reply: ok');

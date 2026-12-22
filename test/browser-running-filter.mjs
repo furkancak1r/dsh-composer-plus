@@ -37,8 +37,8 @@ const fixture = () => {
   const items = [
     { id: 'f0000001', text: RUNNING[0], owner: 'agent', created: now - 15 * min },
     ...TODOS.map((text, i) => ({ id: `f00000${10 + i}`, text, owner: 'agent', created: now - (300 - i * 40) * min })),
-    { id: 'f0000020', text: 'ANR kur', owner: 'agent', created: now - 50 * min, waiting: { reason: 'Oyun klasörünün yolu gerekiyor', since: now - 45 * min } },
-    { id: 'f0000030', text: 'Kırtasiye siparişini ver', owner: 'user', created: now - 600 * min }, { id: 'f0000031', text: 'Toplantı notlarını oku', owner: 'user', created: now - 590 * min }];
+    { id: 'f0000020', critical: true, text: 'ANR kur', owner: 'agent', created: now - 50 * min, waiting: { reason: 'Oyun klasörünün yolu gerekiyor', since: now - 45 * min } },
+    { id: 'f0000030', critical: true, text: 'Kırtasiye siparişini ver', owner: 'user', created: now - 600 * min }, { id: 'f0000031', critical: true, text: 'Toplantı notlarını oku', owner: 'user', created: now - 590 * min }];
   const tasks = [
     { id: 'c-run-1', title: RUNNING[0], state: 'running', started: now - 12 * min },
     { id: 'c-run-2', title: RUNNING[1], state: 'running', started: now - 4 * min, chat: true, result: 'acme-web · feat/montaj-testi' },

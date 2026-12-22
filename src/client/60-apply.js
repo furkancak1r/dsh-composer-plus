@@ -79,7 +79,7 @@
             focusComposer: () => { try { const actx = ctx.sessions.scope(sessionId); actx.get('conversation').input.for(actx).focus(); } catch { /* the session closed meanwhile */ } },
             notify: (level, text) => { try { const actx = ctx.sessions.scope(sessionId); actx.get('conversation').input.for(actx).notify(level, text); } catch { /* notice is best-effort */ } },
           }),
-        }, QuoteReply)), ctx.slots.inject(QUOTE_SURFACE, () => ctx.slots.register({ name: QUOTE_SURFACE, key: 'quote', priority: -1 }, NoQuoteButton))]);
+        }, QuoteReply))]);
         // Quote from file preview: the same row with the preview's rule and text (a stable `pick`: the listener stays).
         feature('previewQuote', () => [ctx.slots.inject('conversation.input.right', () => ctx.slots.register({
           name: 'conversation.input.right',

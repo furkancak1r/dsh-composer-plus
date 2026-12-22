@@ -355,7 +355,7 @@ try {
         await updates.getByText(new RegExp(`^(Update|Güncelleme) ${n}:`)).first().waitFor({ timeout: 30000 });
       }
       await updates.locator('.cp-cv-ih').press('Enter'); await pause(300);
-      assert.ok(await canvas.locator('[data-cv-island]').evaluateAll((els) => els.every((el) => el.offsetHeight <= 420)), 'bounded islands at close zoom');
+      assert.ok(await canvas.locator('[data-cv-island]').evaluateAll((els) => els.every((el) => el.offsetHeight <= 180)), 'bounded islands at close zoom');
       const cards = updates.locator('[data-cv-key]');
       assert.ok(await cards.count() >= 7, 'no unread cards dropped');
       assert.ok(await updates.evaluate((el) => el.tabIndex === 0 && el.matches('[role="region"][aria-label]') && el.scrollHeight > el.clientHeight), 'named, focusable scroll region');

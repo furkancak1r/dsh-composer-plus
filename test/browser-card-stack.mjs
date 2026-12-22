@@ -203,9 +203,11 @@ try {
       assert.equal(await stack.locator('[role="tab"][data-tab="bitti"]').getAttribute('aria-selected'), 'false', 'Bitti does not show at first');
       await openTab(stack, 'suruyor');
       assert.equal((await runline.innerText()).trim(), background ? '2 çalışıyor · sırada 1' : '0 çalışıyor · sırada 1', 'the Sürüyor line: what runs, then the queue');
+      await openTab(stack, 'notes');
       const decide = stack.locator('button.cp-dc-open');
       assert.equal(await decide.getAttribute('aria-label'), 'Kararlar: 0');
-      assert.ok(await stack.locator('[data-composer-plus-suggest]').isVisible(), 'suggestions are accessible outside Notes');
+      assert.ok(await stack.locator('[data-composer-plus-suggest]').isVisible(), 'Kararlar and Get suggestions live in the Notes tab (one decision center)');
+      await openTab(stack, 'suruyor');
       note('1: the stack at the right of the chat (the default), the tab counts, the Sürüyor line, the order (the Onay card above the tabs, Bitti not shown, the Kararlar button in Notlar, the last tab)');
       // 1c. A task that waits for you (Furkan, 2026-12-15: Damon relays its approvals and questions) is no Senden card and
       // is not in "N senden": a Sürüyor card with "Sizi bekliyor". Its own context (no state shared with this page) adds two
@@ -485,8 +487,8 @@ try {
       const { rpc } = await rpcOf(demo.url);
       await rpc('session/prompt', { request: { requestId: `decide-${Date.now()}`, sessionId, mode: 'queue', content: [{ type: 'text', text: 'DEMO-DECISIONS' }] } });
       const badge = decide.locator('[data-decide-count]');
-      await until(async () => (await badge.count()) === 1 && (await badge.innerText()).trim() === String(DECISIONS.length), 'the badge counts the decisions', 30000);
-      assert.equal(await decide.getAttribute('aria-label'), `Kararlar: ${DECISIONS.length}`);
+      await until(async () => (await badge.count()) === 1 && (await badge.innerText()).trim() === String(DECISIONS.length + 2), 'the badge counts the decisions and the critical notes', 30000);
+      assert.equal(await decide.getAttribute('aria-label'), `Kararlar: ${DECISIONS.length + 2}`);
       const decideShot = async (name) => {
         if (!process.env.DECIDE_SHOTS || index !== 0) return;
         const path = join(process.env.DECIDE_SHOTS, `${name}.png`); await page.screenshot({ path }); console.log(`  ${path}`);
@@ -561,7 +563,7 @@ try {
       await page.keyboard.press('Escape');
       await until(async () => (await dlg.count()) === 0, 'Esc closes the dialog');
       await until(() => page.evaluate(() => document.activeElement?.classList.contains('cp-dc-open') === true), 'the focus goes back to the Kararlar button');
-      assert.equal((await badge.innerText()).trim(), String(DECISIONS.length - 1), 'the answered decision left the badge at once');
+      assert.equal((await badge.innerText()).trim(), String(DECISIONS.length + 1), 'the answered decision left the badge at once');
       // Open again: answer the rest (Enter, a click, the free text): the last answer closes the dialog by itself. Then
       // the notes with Yaptım: the last note closes it too.
       await decide.click(); await dlg.waitFor({ timeout: 10000 });
@@ -585,8 +587,8 @@ try {
       await until(async () => (await dlg.count()) === 0, 'the last answer closes the dialog by itself');
       await until(() => page.evaluate(() => document.activeElement?.classList.contains('cp-dc-open') === true), 'the focus goes back to the Kararlar button');
       await openTab(stack, 'notes');
-      await stack.locator('[data-group="notes"] button[id$="-notes"]').click();
-      await until(async () => (await dlg.locator('[data-note]').count()) === 2, 'explicit access to user notes');
+      await decide.click();
+      await until(async () => (await dlg.locator('[data-note]').count()) === 2, 'the single Kararlar dialog shows the critical user notes');
       const before10b = calls.length;
       await pause(500); await dlg.locator('[data-note]').first().getByRole('button', { name: 'Yaptım: Kırtasiye siparişini ver', exact: true }).click();
       // Sil (the old × of a note): keyboard, at once, no message; the item leaves the Host's list.
@@ -594,7 +596,7 @@ try {
       await pause(500); await sil.focus(); await page.mouse.move(5, 5); await pause(300); await decideShot('6-sil-dugmesi');
       await page.keyboard.press('Enter');
       await until(async () => (await dlg.count()) === 0, 'the last note closes the dialog by itself');
-      await until(() => page.evaluate(() => document.activeElement?.id?.endsWith('-notes') === true), 'the focus goes back to the notes button');
+      await until(() => page.evaluate(() => document.activeElement?.classList.contains('cp-dc-open') === true), 'the focus goes back to the Kararlar button');
       await until(() => ['Not tamam: Kırtasiye siparişini ver', `Karar: ${DECISIONS[3][0]} → Türkçe yazılsın`].every((m) => calls.some((c) => c.newest === m)), 'Yaptım and the free text went as messages');
       const todoFile = join(where.home, '.dsh/storages/dsh-composer-plus/assistant-todos.json');
       await until(() => !JSON.parse(readFileSync(todoFile, 'utf8')).lists[sessionId].some((i) => i.text === 'Toplantı notlarını oku'), 'Sil removed the note on the Host', 5000);

@@ -32,7 +32,7 @@ const kindsOf = (command, cwd = own, pwsh = false) => {
 };
 
 // The command forms of review rounds 1-23 (test/assistant-guards.test.mjs item 7) as shell commands.
-const BRANCH = ['git branch -d fix/x', 'git branch -D fix/x', 'git branch --delete fix/x', 'git branch --del fix/x', 'git branch -fd fix-x',
+const BRANCH = ['git branch -D fix/x', 'git branch --del fix/x', 'git branch -fd fix-x',
   'git branch -Dr origin/fix-x', 'git branch -q -D fix/x', 'git branch --force --delete fix/x', 'git branch fix/x -d', 'git branch -m old new',
   'git branch --move old new', 'git -C ~/repo branch -D fix/x', 'git -c core.x=y branch -d fix/x',
   'git push origin --delete fix/x', 'git push origin -d fix/x', 'git push origin :fix/x', "git push origin ':fix/x'", 'git push origin "+:fix/x"',
@@ -52,8 +52,9 @@ const BRANCH = ['git branch -d fix/x', 'git branch -D fix/x', 'git branch --dele
   'git update-ref --s', 'git update-ref --st', 'git update-ref --std', 'git update-ref --stdi', 'git update-ref --stdin -z',
   'printf "delete refs/heads/x\\n" | git update-ref --s', 'git update-ref -z --st', 'git update-ref --create-reflog --s',
   'git update-ref -d refs/heads/x', 'git update-ref refs/heads/x -d', 'git update-ref --no-deref -d refs/heads/x', 'git update-ref -zd refs/heads/x',
-  // The command forms that agents write (the merge-main skill, step 10).
-  'git branch -d fix/error-review-20261125', 'git push --force-with-lease=fix/x:5185ebf9 origin --delete fix/x', `git -C ${repo} branch -d fix/x`,
+  // The command forms that agents write (the merge-main skill, step 10). Plain `git branch -d <branch>` and
+  // `git worktree remove <path>` are routine safe cleanup (ROUTINE below); the remote delete and force forms stay here.
+  'git push --force-with-lease=fix/x:5185ebf9 origin --delete fix/x',
   `git -C "${repo}" push origin --delete fix/x`,
   // Review-guard round 1 (2026-11-30): a short option group with a digit (git push -h lists -4 and -6), a loose ref file
   // and GitHub's GraphQL updateRefs (an afterOid of zeros removes a ref).
@@ -82,12 +83,12 @@ const BRANCH = ['git branch -d fix/x', 'git branch -D fix/x', 'git branch --dele
   // Review-guard round 6: a prune destination glob that holds refs/heads (git help fetch, PRUNING), an empty source in
   // git http-push.
   'git fetch --prune --update-head-ok origin "+refs/*:refs/*"', 'git fetch -p origin "refs/h*:refs/h*"', 'git http-push https://h/r.git :refs/heads/x'];
-const WORKTREE = ['git worktree remove .worktrees/x', 'git worktree remove --force fix-x', 'git -C ~/repo worktree remove --force fix-x', 'git worktree prune',
+const WORKTREE = ['git worktree remove --force fix-x', 'git -C ~/repo worktree remove --force fix-x', 'git worktree prune',
   'rm -rf .worktrees/fix-x', 'rm -r -f -- .worktrees/a', 'rm -rf ../fix-y', 'rm -rf ../../.worktrees', `rm -rf ${repo}`, 'rm -rf ../..', 'cd .. && rm -rf fix-y',
   'cd ../.. && rm -rf .worktrees/fix-y', 'rm -rf .w*', 'rmdir .worktrees/x', 'trash .worktrees/x', 'mv .worktrees/x /var/y', 'find .worktrees -delete',
   'find ../../.worktrees -type d -delete', 'git clean -ffdx', 'sudo git worktree remove x',
   // Probe rows (2026-11-30).
-  'git worktree remove .worktrees/fix-y', `rm -rf ${join(repo, '.worktrees', 'fix-y')}`,
+  `rm -rf ${join(repo, '.worktrees', 'fix-y')}`,
   // The command forms that agents write (the merge-main skill, step 3 and step 10).
   `git -C ${repo} worktree remove --force ${own}`, `git -C "${repo}" worktree remove --force "${join(repo, '.worktrees', 'fix-y')}"`,
   'git worktree remove "$(mktemp -d)/main"', `cd ${repo} && git worktree remove .worktrees/fix-y`,
@@ -940,12 +941,12 @@ await check('the gate: refuse without an approval, allow with one that names the
   logs.set('damon', [typedEvent(1, both)]);
   for (const c of [...BRANCH, ...WORKTREE, ...ODD, ...UNREAD_SUB]) assert.deepEqual(await gate('damon', c), { kind: 'allow' }, `approved: ${JSON.stringify(c)}`);
   logs.set('damon', [typedEvent(1, branchOnly)]);
-  assert.deepEqual(await gate('damon', 'git branch -d fix/x'), { kind: 'allow' }, 'the branch is named');
-  refused(await gate('damon', 'git worktree remove .worktrees/fix-x'), 'a worktree');
+  assert.deepEqual(await gate('damon', 'git branch -D fix/x'), { kind: 'allow' }, 'the branch is named');
+  refused(await gate('damon', 'git worktree remove --force .worktrees/fix-x'), 'a worktree');
   // An unread git subcommand can remove both kinds: one named kind is not enough.
   for (const c of UNREAD_SUB) { const d = await gate('damon', c); assert.equal(d.kind, 'deny', `branch only: ${c}`); assert.match(d.reason, /cannot read all of this command.*can remove a worktree,/, `branch only reason: ${c}`); }
   logs.set('damon', [typedEvent(1, worktreeOnly)]);
-  assert.deepEqual(await gate('damon', 'git worktree remove .worktrees/fix-x'), { kind: 'allow' }, 'the worktree is named');
+  assert.deepEqual(await gate('damon', 'git worktree remove --force .worktrees/fix-x'), { kind: 'allow' }, 'the worktree is named');
   refused(await gate('damon', 'git push origin --delete fix/x'), 'a branch');
   for (const c of UNREAD_SUB) { const d = await gate('damon', c); assert.equal(d.kind, 'deny', `worktree only: ${c}`); assert.match(d.reason, /can remove a branch,/, `worktree only reason: ${c}`); }
   // pwsh is read too.
@@ -957,6 +958,25 @@ await check('the gate: refuse without an approval, allow with one that names the
     refused(await inDir(c, dir), 'a worktree');
   assert.deepEqual(await inDir('rm -rf build', own), { kind: 'allow' }, 'workdir: a folder in the own worktree');
   assert.deepEqual(await inDir('git worktree list', repo), { kind: 'allow' }, 'workdir: a read command');
+  // Routine safe cleanup passes without any approval: plain merged-style `git branch -d` / `--delete` and plain
+  // `git worktree remove` without a force flag, also with a simple `git -C <dir>` prefix.
+  for (const c of ['git branch -d feature/x', 'git branch --delete feature/x', `git -C ${repo} branch -d fix/x`,
+    'git worktree remove ../tree', 'git worktree remove .worktrees/x']) {
+    assert.deepEqual(await gate('damon', c), { kind: 'allow' }, `routine safe: ${c}`);
+  }
+  // The same removals with a force flag, main/master/current branch, remote delete, variables, chains, pipes,
+  // redirections or folder changes stay denied without an approval.
+  writeFileSync(join(full, '.git', 'HEAD'), 'ref: refs/heads/feature/current\n');
+  for (const c of ['git branch -D feature/x', 'git branch --force --delete feature/x', 'git branch -d main', 'git branch -d master',
+    'git branch -d feature/x extra', 'git push origin --delete feature/x', 'git branch -d $BRANCH', 'git branch -d "$BRANCH"',
+    'git branch -d feature/x && echo ok', 'git branch -d feature/x; git branch -D other', 'git branch -d feature/x | cat',
+    'git branch -d feature/x > log', 'cd /tmp && git branch -d feature/x', 'git worktree remove --force ../tree',
+    'git worktree remove -f ../tree', 'git worktree remove ../tree && echo ok', 'git worktree remove "$(mktemp -d)/tree"']) {
+    const d = await gate('damon', c);
+    assert.equal(d.kind, 'deny', `not routine safe: ${c}`);
+  }
+  refused(await inDir('git branch -d feature/current', full), 'a branch');
+  refused(await inDir(`git worktree remove ${full}`, full), 'a worktree');
   // Another tool and Assistant off: no check.
   assert.deepEqual(await listeners[0]({ name: 'read', arguments: '{}', agent: agents.get('damon') }, async () => ({ kind: 'allow' })), { kind: 'allow' });
   on = false; assert.deepEqual(await gate('damon', 'git branch -D x'), { kind: 'allow' }, 'Assistant off'); on = true;
@@ -975,58 +995,58 @@ await check('the gate: an approval with a doubt, a question or an old message na
   for (const text of ['Onaylıyorum: dal silinsin, emin değilim (canlı değil)', 'dal silinsin mi?', 'Onaylıyorum: dalı silme (canlı değil).',
     'I approve: delete the branch and its worktree.']) {
     logs.set('damon', [typedEvent(1, text)]);
-    refused(await gate('damon', 'git branch -d fix/x'), 'a branch');
+    refused(await gate('damon', 'git branch -D fix/x'), 'a branch');
   }
   logs.set('damon', [typedEvent(1, both, now - 13 * 3600000)]);
-  refused(await gate('damon', 'git branch -d fix/x'), 'a branch');
+  refused(await gate('damon', 'git branch -D fix/x'), 'a branch');
   // An agent's message or a news note is no approval; a withdrawn message neither.
   logs.set('damon', [{ seq: 1, type: 'user/message', time: now - 1000, data: { content: [{ type: 'text', text: both }], source: { kind: 'agent-message' } } }]);
-  refused(await gate('damon', 'git branch -d fix/x'), 'a branch');
+  refused(await gate('damon', 'git branch -D fix/x'), 'a branch');
   for (const kind of ['composer-plus-rollback', 'dsh-rewind']) {
     logs.set('damon', [typedEvent(1, both), { seq: 2, type: 'user/message', time: now - 500, data: { content: [], source: { kind } }, sourceEventSeqs: [1] }]);
-    refused(await gate('damon', 'git branch -d fix/x'), 'a branch');
+    refused(await gate('damon', 'git branch -D fix/x'), 'a branch');
   }
   // Review-guard round 12: a later message that the user typed (the dsh GUI's prompt) with a hold word withdraws the
   // approval, as in relayRefusal and Auto review; a new approval after it counts again. Composer Plus's own prompt (no
   // GUI provenance) withdraws nothing.
   const human = (seq, text, time) => ({ seq, type: 'user/message', time, data: { content: [{ type: 'text', text }], source: { kind: 'user', rpcId: `0000000${seq}-0000-4000-8000-000000000000`, clientTimeZone: 'Europe/Istanbul' } } });
   logs.set('damon', [human(1, both, now - 60000), human(2, 'Dur, bunu iptal et.', now - 30000)]);
-  refused(await gate('damon', 'git branch -d fix/x'), 'a branch');
+  refused(await gate('damon', 'git branch -D fix/x'), 'a branch');
   logs.set('damon', [human(1, both, now - 60000), human(2, 'Dur, bunu iptal et.', now - 30000), human(3, both, now - 10000)]);
-  assert.deepEqual(await gate('damon', 'git branch -d fix/x'), { kind: 'allow' }, 'a new approval after the hold');
+  assert.deepEqual(await gate('damon', 'git branch -D fix/x'), { kind: 'allow' }, 'a new approval after the hold');
   logs.set('damon', [human(1, both, now - 60000), typedEvent(2, 'Outage note: do not wait.', now - 30000)]);
-  assert.deepEqual(await gate('damon', 'git branch -d fix/x'), { kind: 'allow' }, 'a Composer Plus prompt withdraws nothing');
+  assert.deepEqual(await gate('damon', 'git branch -D fix/x'), { kind: 'allow' }, 'a Composer Plus prompt withdraws nothing');
   // In a branch chat, the hold in the Assistant chat withdraws the relayed approval too.
   logs.set('chat-c', [typedEvent(1, relayOf(both))]);
   logs.set('damon', [human(1, both, now - 60000), human(2, 'Dur, bunu iptal et.', now - 30000)]);
-  refused(await gate('chat-c', 'git branch -d fix/x'), 'a branch');
+  refused(await gate('chat-c', 'git branch -D fix/x'), 'a branch');
   logs.delete('chat-c'); // the next check starts with a chat-c that relays nothing
 });
 
 await check('the gate: subagents and branch chats', async () => {
   logs.set('damon', [typedEvent(1, both)]);
-  assert.deepEqual(await gate('damon-sub', 'git branch -d fix/x'), { kind: 'allow' }, 'a subagent of the Assistant chat');
+  assert.deepEqual(await gate('damon-sub', 'git branch -D fix/x'), { kind: 'allow' }, 'a subagent of the Assistant chat');
   // A branch chat counts the approval only when its task relays it.
   logs.set('chat-b', [typedEvent(1, 'Fix the bug.')]);
-  refused(await gate('chat-b', 'git branch -d fix/x'), 'a branch');
-  refused(await gate('chat-b-sub', 'git worktree remove .worktrees/fix-x'), 'a worktree');
+  refused(await gate('chat-b', 'git branch -D fix/x'), 'a branch');
+  refused(await gate('chat-b-sub', 'git worktree remove --force .worktrees/fix-x'), 'a worktree');
   logs.set('chat-b', [typedEvent(1, relayOf(both))]);
-  assert.deepEqual(await gate('chat-b', 'git branch -d fix/x'), { kind: 'allow' }, 'relayed in the branch chat');
-  assert.deepEqual(await gate('chat-b-sub', 'git worktree remove .worktrees/fix-x'), { kind: 'allow' }, 'a subagent of the branch chat');
-  refused(await gate('chat-c', 'git branch -d fix/x'), 'a branch');
+  assert.deepEqual(await gate('chat-b', 'git branch -D fix/x'), { kind: 'allow' }, 'relayed in the branch chat');
+  assert.deepEqual(await gate('chat-b-sub', 'git worktree remove --force .worktrees/fix-x'), { kind: 'allow' }, 'a subagent of the branch chat');
+  refused(await gate('chat-c', 'git branch -D fix/x'), 'a branch');
   // A relay that is not in the Assistant chat, or an agent's message in the branch chat, does not count.
   logs.set('chat-c', [typedEvent(1, relayOf('Onaylıyorum: başka dal ve geçici klasörü silinsin (canlı değil).'))]);
-  refused(await gate('chat-c', 'git branch -d fix/x'), 'a branch');
+  refused(await gate('chat-c', 'git branch -D fix/x'), 'a branch');
   logs.set('chat-c', [{ seq: 1, type: 'user/message', time: now - 1000, data: { content: [{ type: 'text', text: relayOf(both) }], source: { kind: 'agent-message' } } }]);
-  refused(await gate('chat-c', 'git branch -d fix/x'), 'a branch');
+  refused(await gate('chat-c', 'git branch -D fix/x'), 'a branch');
   // A cut part of a refusing approval names nothing (round 23): the whole typed message has a doubt.
   logs.set('damon', [typedEvent(1, 'Onaylıyorum: dal ve geçici klasörü silinsin, emin değilim (canlı değil).')]);
   logs.set('chat-c', [typedEvent(1, relayOf('Onaylıyorum: dal ve geçici klasörü silinsin'))]);
-  refused(await gate('chat-c', 'git branch -d fix/x'), 'a branch');
+  refused(await gate('chat-c', 'git branch -D fix/x'), 'a branch');
   // A short quote of an approval names only what the quote names.
   logs.set('damon', [typedEvent(1, both)]);
   logs.set('chat-c', [typedEvent(1, relayOf('Onaylıyorum'))]);
-  refused(await gate('chat-c', 'git branch -d fix/x'), 'a branch');
+  refused(await gate('chat-c', 'git branch -D fix/x'), 'a branch');
 });
 
 // Owner, 2026-12-16: a sentence that the user typed in the branch chat itself (a GUI prompt: a UUID and clientTimeZone)
@@ -1036,47 +1056,47 @@ const gui = (seq, text, time = now - 60000) => ({ seq, type: 'user/message', tim
 await check('the gate: a sentence that the user typed in the branch chat', async () => {
   logs.set('damon', [typedEvent(1, 'Merhaba')]);
   logs.set('chat-b', [typedEvent(1, 'Fix the bug.'), gui(2, both)]);
-  assert.deepEqual(await gate('chat-b', 'git branch -d fix/x'), { kind: 'allow' }, 'typed in the branch chat');
-  assert.deepEqual(await gate('chat-b-sub', 'git worktree remove .worktrees/fix-x'), { kind: 'allow' }, 'a subagent of that branch chat');
-  refused(await gate('chat-c', 'git branch -d fix/x'), 'a branch');
+  assert.deepEqual(await gate('chat-b', 'git branch -D fix/x'), { kind: 'allow' }, 'typed in the branch chat');
+  assert.deepEqual(await gate('chat-b-sub', 'git worktree remove --force .worktrees/fix-x'), { kind: 'allow' }, 'a subagent of that branch chat');
+  refused(await gate('chat-c', 'git branch -D fix/x'), 'a branch');
   logs.set('chat-b', [gui(2, branchOnly)]);
-  assert.deepEqual(await gate('chat-b', 'git branch -d fix/x'), { kind: 'allow' }, 'the branch is named');
-  refused(await gate('chat-b', 'git worktree remove .worktrees/fix-x'), 'a worktree');
+  assert.deepEqual(await gate('chat-b', 'git branch -D fix/x'), { kind: 'allow' }, 'the branch is named');
+  refused(await gate('chat-b', 'git worktree remove --force .worktrees/fix-x'), 'a worktree');
   // The same form rules as in the Assistant chat: a doubt, a question or a stop word names nothing; an old one neither.
   for (const text of ['Onaylıyorum: dal silinsin, emin değilim (canlı değil)', 'dal silinsin mi?', 'Onaylıyorum: dalı silme (canlı değil).']) {
     logs.set('chat-b', [gui(2, text)]);
-    refused(await gate('chat-b', 'git branch -d fix/x'), 'a branch');
+    refused(await gate('chat-b', 'git branch -D fix/x'), 'a branch');
   }
   logs.set('chat-b', [gui(2, both, now - 13 * 3600000)]);
-  refused(await gate('chat-b', 'git branch -d fix/x'), 'a branch');
+  refused(await gate('chat-b', 'git branch -D fix/x'), 'a branch');
   // Not typed by the user in this chat.
   const source = { 'a chat_send prompt': { kind: 'user', rpcId: '0f1e2d3c-4b5a-4968-8776-a5b4c3d2e1f0' }, 'an agent message': { kind: 'agent-message' },
     'a scheduled message': { kind: 'schedule' }, 'a Composer Plus prompt': { kind: 'user', rpcId: 'composer-plus-outage-2' } };
   for (const [name, s] of Object.entries(source)) {
     logs.set('chat-b', [{ seq: 2, type: 'user/message', time: now - 1000, data: { content: [{ type: 'text', text: both }], source: s } }]);
-    const d = await gate('chat-b', 'git branch -d fix/x');
+    const d = await gate('chat-b', 'git branch -D fix/x');
     assert.equal(d.kind, 'deny', name);
     refused(d, 'a branch');
   }
   logs.set('chat-b', [typedEvent(1, 'Fix the bug.'), { seq: 2, type: 'tool/result', time: now - 1000, data: { content: [{ type: 'text', text: both }] } }]);
-  refused(await gate('chat-b', 'git branch -d fix/x'), 'a branch');
+  refused(await gate('chat-b', 'git branch -D fix/x'), 'a branch');
   // A subagent's task is in the subagent's log, not in the branch chat's: it does not count.
   logs.set('chat-b', [typedEvent(1, 'Fix the bug.')]);
   logs.set('chat-b-sub', [gui(1, both)]);
-  refused(await gate('chat-b-sub', 'git branch -d fix/x'), 'a branch');
+  refused(await gate('chat-b-sub', 'git branch -D fix/x'), 'a branch');
   logs.delete('chat-b-sub');
   // A rollback withdrew the typed sentence.
   logs.set('chat-b', [gui(2, both), { seq: 3, type: 'user/message', time: now - 500, data: { content: [], source: { kind: 'dsh-rewind' } }, sourceEventSeqs: [2] }]);
-  refused(await gate('chat-b', 'git branch -d fix/x'), 'a branch');
+  refused(await gate('chat-b', 'git branch -D fix/x'), 'a branch');
   // The revoke cut: a later short hold in the branch chat or in the Assistant chat ends it; a new sentence counts again.
   logs.set('chat-b', [gui(2, both, now - 60000), gui(3, 'Dur, bunu iptal et.', now - 30000)]);
-  refused(await gate('chat-b', 'git branch -d fix/x'), 'a branch');
+  refused(await gate('chat-b', 'git branch -D fix/x'), 'a branch');
   logs.set('chat-b', [gui(2, both, now - 60000)]);
   logs.set('damon', [gui(5, 'bekle', now - 30000)]);
-  refused(await gate('chat-b', 'git branch -d fix/x'), 'a branch');
+  refused(await gate('chat-b', 'git branch -D fix/x'), 'a branch');
   logs.set('damon', [typedEvent(1, 'Merhaba')]);
   logs.set('chat-b', [gui(2, both, now - 60000), gui(3, 'Dur.', now - 30000), gui(4, both, now - 10000)]);
-  assert.deepEqual(await gate('chat-b', 'git branch -d fix/x'), { kind: 'allow' }, 'a new sentence after the hold');
+  assert.deepEqual(await gate('chat-b', 'git branch -D fix/x'), { kind: 'allow' }, 'a new sentence after the hold');
   logs.delete('chat-b');
 });
 
@@ -1099,56 +1119,56 @@ await check('the gate: the revoke cut of a later message', async () => {
   ];
   for (const [name, text, allowed] of rows) {
     logs.set('damon', [gui(1, both, now - 60000), ...(text === undefined ? [] : [gui(2, text, now - 30000)])]);
-    const d = await gate('damon', 'git branch -d fix/x');
+    const d = await gate('damon', 'git branch -D fix/x');
     assert.equal(d.kind, allowed ? 'allow' : 'deny', `Assistant chat: ${name}`);
     // The same cut for a relayed approval in a branch chat.
     logs.set('chat-c', [typedEvent(1, relayOf(both))]);
-    assert.equal((await gate('chat-c', 'git branch -d fix/x')).kind, allowed ? 'allow' : 'deny', `relayed: ${name}`);
+    assert.equal((await gate('chat-c', 'git branch -D fix/x')).kind, allowed ? 'allow' : 'deny', `relayed: ${name}`);
     logs.delete('chat-c');
   }
   // The approval's own words: a stop word in it is read by approvalKinds, and its own message is not a later one.
   logs.set('damon', [gui(1, worktreeOnly, now - 60000)]);
-  assert.deepEqual(await gate('damon', 'git worktree remove .worktrees/fix-x'), { kind: 'allow' }, '"dal kalsın" in the approval itself (a short message)');
+  assert.deepEqual(await gate('damon', 'git worktree remove --force .worktrees/fix-x'), { kind: 'allow' }, '"dal kalsın" in the approval itself (a short message)');
   logs.set('damon', [typedEvent(1, 'Merhaba')]);
   logs.set('chat-b', [gui(1, worktreeOnly, now - 60000)]);
-  assert.deepEqual(await gate('chat-b', 'git worktree remove .worktrees/fix-x'), { kind: 'allow' }, '"dal kalsın" in the sentence typed in the branch chat');
+  assert.deepEqual(await gate('chat-b', 'git worktree remove --force .worktrees/fix-x'), { kind: 'allow' }, '"dal kalsın" in the sentence typed in the branch chat');
   logs.delete('chat-b');
   // An older stop message before the approval does not end it.
   logs.set('damon', [gui(1, 'bekle', now - 90000), gui(2, both, now - 60000)]);
-  assert.deepEqual(await gate('damon', 'git branch -d fix/x'), { kind: 'allow' }, 'a hold before the approval');
+  assert.deepEqual(await gate('damon', 'git branch -D fix/x'), { kind: 'allow' }, 'a hold before the approval');
   // Each approval has its own cut: a later message that names the worktree drops the worktree approval only.
   logs.set('damon', [gui(1, branchOnly, now - 90000), gui(2, worktreeOnly.replace('dal kalsın, ', ''), now - 60000), gui(3, long('Geçici klasörü şimdilik silme, içindeki dosyalara bakacağım'), now - 30000)]);
-  assert.deepEqual(await gate('damon', 'git branch -d fix/x'), { kind: 'allow' }, 'the branch approval stays');
-  refused(await gate('damon', 'git worktree remove .worktrees/fix-x'), 'a worktree');
+  assert.deepEqual(await gate('damon', 'git branch -D fix/x'), { kind: 'allow' }, 'the branch approval stays');
+  refused(await gate('damon', 'git worktree remove --force .worktrees/fix-x'), 'a worktree');
   // Review round 1 (P1): an inflected later message ("Dalı", "klasörünü") revokes the kind that it names; (P3) a stop
   // word with Turkish letters ("kalsın") in the approval is no content word, so a later "kalsın" shares nothing.
   const kindRows = [
     // [name, approval, later message, command, allowed]
-    ['"Dalı ve klasörünü … silmeyelim"', both, 'Dalı ve klasörünü şimdilik silmeyelim, önce ekran görüntülerine bakmam lazım, sonra karar veririz.', 'git branch -d fix/x', false],
-    ['"Dalı ve klasörünü … silmeyelim" (worktree)', both, 'Dalı ve klasörünü şimdilik silmeyelim, önce ekran görüntülerine bakmam lazım, sonra karar veririz.', 'git worktree remove .worktrees/fix-x', false],
-    ['"Dalı şimdilik silmeyin"', branchOnly, 'Dalı şimdilik silmeyin lütfen, içindeki commitlere yarın sabah tekrar bakmak istiyorum, sonra konuşuruz.', 'git branch -d fix/x', false],
-    ['"Worktree klasörünü silme"', both, 'Worktree klasörünü silme, içinde kaydedilmemiş dosyalar olabilir, önce onları kontrol etmem lazım.', 'git worktree remove .worktrees/fix-x', false],
-    ['"kalsın" in the approval and in a later message about a report', worktreeOnly, 'Raporun başlığı böyle kalsın, sadece tablodaki sütunların sırasını düzeltelim lütfen', 'git worktree remove .worktrees/fix-x', true],
-    ['a long message about the branch without a stop word', branchOnly, 'Dalın içindeki commitlere yarın sabah tekrar bakacağım, sen şimdilik raporu yazmaya devam et lütfen.', 'git branch -d fix/x', true],
+    ['"Dalı ve klasörünü … silmeyelim"', both, 'Dalı ve klasörünü şimdilik silmeyelim, önce ekran görüntülerine bakmam lazım, sonra karar veririz.', 'git branch -D fix/x', false],
+    ['"Dalı ve klasörünü … silmeyelim" (worktree)', both, 'Dalı ve klasörünü şimdilik silmeyelim, önce ekran görüntülerine bakmam lazım, sonra karar veririz.', 'git worktree remove --force .worktrees/fix-x', false],
+    ['"Dalı şimdilik silmeyin"', branchOnly, 'Dalı şimdilik silmeyin lütfen, içindeki commitlere yarın sabah tekrar bakmak istiyorum, sonra konuşuruz.', 'git branch -D fix/x', false],
+    ['"Worktree klasörünü silme"', both, 'Worktree klasörünü silme, içinde kaydedilmemiş dosyalar olabilir, önce onları kontrol etmem lazım.', 'git worktree remove --force .worktrees/fix-x', false],
+    ['"kalsın" in the approval and in a later message about a report', worktreeOnly, 'Raporun başlığı böyle kalsın, sadece tablodaki sütunların sırasını düzeltelim lütfen', 'git worktree remove --force .worktrees/fix-x', true],
+    ['a long message about the branch without a stop word', branchOnly, 'Dalın içindeki commitlere yarın sabah tekrar bakacağım, sen şimdilik raporu yazmaya devam et lütfen.', 'git branch -D fix/x', true],
     // Review round 2 (P2): a stop word with a removal word and no kind word revokes both kinds.
-    ['"Şimdilik hiçbir şeyi silme" (branch)', both, 'Şimdilik hiçbir şeyi silme, önce ekran görüntülerine bakmam lazım, sonra karar veririz lütfen.', 'git branch -d fix/x', false],
-    ['"Şimdilik hiçbir şeyi silme" (worktree)', both, 'Şimdilik hiçbir şeyi silme, önce ekran görüntülerine bakmam lazım, sonra karar veririz lütfen.', 'git worktree remove .worktrees/fix-x', false],
-    ['"Do not delete the folder yet"', both, 'Do not delete the folder yet, I want to look at the screenshots first and decide later today.', 'git worktree remove .worktrees/fix-x', false],
+    ['"Şimdilik hiçbir şeyi silme" (branch)', both, 'Şimdilik hiçbir şeyi silme, önce ekran görüntülerine bakmam lazım, sonra karar veririz lütfen.', 'git branch -D fix/x', false],
+    ['"Şimdilik hiçbir şeyi silme" (worktree)', both, 'Şimdilik hiçbir şeyi silme, önce ekran görüntülerine bakmam lazım, sonra karar veririz lütfen.', 'git worktree remove --force .worktrees/fix-x', false],
+    ['"Do not delete the folder yet"', both, 'Do not delete the folder yet, I want to look at the screenshots first and decide later today.', 'git worktree remove --force .worktrees/fix-x', false],
     // Review round 3: more removal words.
-    ['"Hiçbir şeyi temizlemeyin"', both, 'Hiçbir şeyi temizlemeyin, önce ekran görüntülerine bakmam lazım, sonra karar veririz lütfen.', 'git branch -d fix/x', false],
-    ['"Do not prune anything yet"', both, 'Do not prune anything yet, I want to look at the screenshots first and decide later today.', 'git worktree remove .worktrees/fix-x', false],
+    ['"Hiçbir şeyi temizlemeyin"', both, 'Hiçbir şeyi temizlemeyin, önce ekran görüntülerine bakmam lazım, sonra karar veririz lütfen.', 'git branch -D fix/x', false],
+    ['"Do not prune anything yet"', both, 'Do not prune anything yet, I want to look at the screenshots first and decide later today.', 'git worktree remove --force .worktrees/fix-x', false],
     // Review round 4 (P2): the stop word and the removal word can be in other clauses of a long hold (the round 3 clause
     // split missed these). So a message with both in other clauses revokes too: an accepted over-deny.
-    ['"Bekle, hiçbir şeyi silmeden önce bana sor" (branch)', both, 'Bekle, hiçbir şeyi silmeden önce bana sor, önce ekran görüntülerine bakmam lazım, sonra karar veririz.', 'git branch -d fix/x', false],
-    ['"Bekle, hiçbir şeyi silmeden önce bana sor" (worktree)', both, 'Bekle, hiçbir şeyi silmeden önce bana sor, önce ekran görüntülerine bakmam lazım, sonra karar veririz.', 'git worktree remove .worktrees/fix-x', false],
-    ['"Hold on, do not hurry. Nothing gets deleted until …"', both, 'Hold on, do not hurry. Nothing gets deleted until I look at the screenshots later today.', 'git worktree remove .worktrees/fix-x', false],
-    ['"Sorun yok, eski yorumları silebilirsin" (other clauses: over-deny)', both, 'Sorun yok, eski yorumları silebilirsin, raporu da güncelle lütfen, sonra ekran görüntülerine bakarız.', 'git branch -d fix/x', false],
+    ['"Bekle, hiçbir şeyi silmeden önce bana sor" (branch)', both, 'Bekle, hiçbir şeyi silmeden önce bana sor, önce ekran görüntülerine bakmam lazım, sonra karar veririz.', 'git branch -D fix/x', false],
+    ['"Bekle, hiçbir şeyi silmeden önce bana sor" (worktree)', both, 'Bekle, hiçbir şeyi silmeden önce bana sor, önce ekran görüntülerine bakmam lazım, sonra karar veririz.', 'git worktree remove --force .worktrees/fix-x', false],
+    ['"Hold on, do not hurry. Nothing gets deleted until …"', both, 'Hold on, do not hurry. Nothing gets deleted until I look at the screenshots later today.', 'git worktree remove --force .worktrees/fix-x', false],
+    ['"Sorun yok, eski yorumları silebilirsin" (other clauses: over-deny)', both, 'Sorun yok, eski yorumları silebilirsin, raporu da güncelle lütfen, sonra ekran görüntülerine bakarız.', 'git branch -D fix/x', false],
     // Review round 5 (P2): "nothing" with a removal word revokes both kinds also when the message names one kind.
-    ['"Hiçbir şeyi silme, dalın commitlerine …" (worktree)', both, 'Hiçbir şeyi silme, dalın commitlerine yarın sabah bakacağım, sonra karar veririz lütfen.', 'git worktree remove .worktrees/fix-x', false],
-    ['"Do not delete anything yet, … the branch commits …" (worktree)', both, 'Do not delete anything yet, I will look at the branch commits tomorrow morning and decide later.', 'git worktree remove .worktrees/fix-x', false],
+    ['"Hiçbir şeyi silme, dalın commitlerine …" (worktree)', both, 'Hiçbir şeyi silme, dalın commitlerine yarın sabah bakacağım, sonra karar veririz lütfen.', 'git worktree remove --force .worktrees/fix-x', false],
+    ['"Do not delete anything yet, … the branch commits …" (worktree)', both, 'Do not delete anything yet, I will look at the branch commits tomorrow morning and decide later.', 'git worktree remove --force .worktrees/fix-x', false],
     // (P3) a long hold that starts with "Hayır" or "Bekle", or says "yapmayalım", without a shared stem.
-    ['"Hayır, o işi şimdilik yapmayalım; …"', both, 'Hayır, o işi şimdilik yapmayalım; yarın sabah commitlere ve testlere bakıp sonra tekrar konuşalım lütfen.', 'git branch -d fix/x', false],
-    ['"Bekle, önce yaptığın değişikliklere … bakmam lazım"', both, 'Bekle, önce yaptığın değişikliklere ve commitlere bakmam lazım, yarın sabah tekrar konuşuruz tamam mı.', 'git branch -d fix/x', false],
+    ['"Hayır, o işi şimdilik yapmayalım; …"', both, 'Hayır, o işi şimdilik yapmayalım; yarın sabah commitlere ve testlere bakıp sonra tekrar konuşalım lütfen.', 'git branch -D fix/x', false],
+    ['"Bekle, önce yaptığın değişikliklere … bakmam lazım"', both, 'Bekle, önce yaptığın değişikliklere ve commitlere bakmam lazım, yarın sabah tekrar konuşuruz tamam mı.', 'git branch -D fix/x', false],
   ];
   for (const [name, approval, text, command, allowed] of kindRows) {
     logs.set('damon', [gui(1, approval, now - 60000), gui(2, text, now - 30000)]);
@@ -1170,35 +1190,42 @@ await check('the gate: a branch chat that is a fork, Tether, the inbox and a rol
   logs.set('chat-b', [gui(1, both, now - 90000), typedEvent(2, 'Fix the bug.', now - 60000)]);
   session.inheritedEventCount = 1;
   try {
-    refused(await gate('chat-b', 'git branch -d fix/x'), 'a branch');
+    refused(await gate('chat-b', 'git branch -D fix/x'), 'a branch');
     logs.set('chat-b', [typedEvent(1, 'Fix the bug.', now - 90000), gui(2, both, now - 60000)]);
-    assert.deepEqual(await gate('chat-b', 'git branch -d fix/x'), { kind: 'allow' }, 'a fork: typed after the inherited part');
+    assert.deepEqual(await gate('chat-b', 'git branch -D fix/x'), { kind: 'allow' }, 'a fork: typed after the inherited part');
   } finally { session.inheritedEventCount = 0; }
   const tether = (seq, text, time) => ({ seq, type: 'user/message', time, data: { content: [{ type: 'text', text }], source: { kind: 'user', rpcId: `A1B2C3D${seq}-E5F6-4A7B-8C9D-0E1F2A3B4C5D` } } });
   logs.set('chat-b', [tether(1, both, now - 60000)]);
-  assert.deepEqual(await gate('chat-b', 'git branch -d fix/x'), { kind: 'allow' }, 'typed in Tether (an upper-case UUID)');
+  assert.deepEqual(await gate('chat-b', 'git branch -D fix/x'), { kind: 'allow' }, 'typed in Tether (an upper-case UUID)');
   logs.set('chat-b', [tether(1, both, now - 60000), tether(2, 'bekle', now - 30000)]);
-  refused(await gate('chat-b', 'git branch -d fix/x'), 'a branch');
+  refused(await gate('chat-b', 'git branch -D fix/x'), 'a branch');
   const queued = (seq, text, time) => ({ seq, type: 'agent/inbox/spliced', time, data: { target: 'next-step', start: 0, removedCount: 0, inserted: [{ id: `q-${seq}`, ...gui(seq, text).data }] } });
   logs.set('chat-b', [queued(1, both, now - 60000)]);
-  assert.deepEqual(await gate('chat-b', 'git branch -d fix/x'), { kind: 'allow' }, 'a typed approval that waits in the inbox');
+  assert.deepEqual(await gate('chat-b', 'git branch -D fix/x'), { kind: 'allow' }, 'a typed approval that waits in the inbox');
   logs.set('chat-b', [gui(1, both, now - 60000), queued(2, 'bekle', now - 30000)]);
-  refused(await gate('chat-b', 'git branch -d fix/x'), 'a branch');
+  refused(await gate('chat-b', 'git branch -D fix/x'), 'a branch');
   logs.set('chat-b', [gui(2, both), { seq: 3, type: 'user/message', time: now - 500, data: { content: [], source: { kind: 'composer-plus-rollback' } }, sourceEventSeqs: [2] }]);
-  refused(await gate('chat-b', 'git branch -d fix/x'), 'a branch');
+  refused(await gate('chat-b', 'git branch -D fix/x'), 'a branch');
   logs.delete('chat-b');
 });
 
 await check('the merge-main flow passes with an approval that names both kinds', async () => {
-  // The removal commands of ~/.dsh/skills/merge-main (step 10), from the main folder of the repository.
+  // The removal commands of ~/.dsh/skills/merge-main (step 10), from the main folder of the repository. Plain
+  // `git branch -d` and plain `git worktree remove` are routine safe cleanup; the remote delete, force and prune
+  // forms still need an approval that names the kind.
   const steps = ['git worktree remove /r/.worktrees/x', 'git switch main', 'git branch -d fix/x', 'git push --force-with-lease=fix/x:abc123 origin --delete fix/x',
     'git -C /r worktree remove --force /r/.worktrees/fix-x', 'git worktree prune'];
+  const routine = new Set(['git worktree remove /r/.worktrees/x', 'git switch main', 'git branch -d fix/x']);
   logs.set('chat-b', [typedEvent(1, `${relayOf(both)}\nThen run merge-main.`)]);
   logs.set('damon', [typedEvent(1, both)]);
   for (const c of steps) assert.deepEqual(await gate('chat-b', c), { kind: 'allow' }, `merge-main: ${c}`);
   logs.set('damon', [typedEvent(1, 'Onaylıyorum: dal main\'e alınsın (canlı değil).')]);
   logs.set('chat-b', [typedEvent(1, relayOf('Onaylıyorum: dal main\'e alınsın (canlı değil).'))]);
-  for (const c of steps.filter((s) => s !== 'git switch main')) assert.equal((await gate('chat-b', c)).kind, 'deny', `merge-main without a removal approval: ${c}`);
+  for (const c of steps) {
+    const d = await gate('chat-b', c);
+    if (routine.has(c)) assert.deepEqual(d, { kind: 'allow' }, `merge-main routine without a removal approval: ${c}`);
+    else assert.equal(d.kind, 'deny', `merge-main without a removal approval: ${c}`);
+  }
 });
 
 await check('the gate: pwsh variable reads and read-only ssh commands pass, a removal in the command of ssh asks for both kinds', async () => {

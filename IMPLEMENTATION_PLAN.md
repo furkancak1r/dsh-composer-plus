@@ -15012,3 +15012,14 @@ Furkan's request: "sağ panelde hover gelince tüm projeler vs büyüyor ama sad
 - **Not done / limits**: no layout, click or keyboard focus regression found; no Slack/Telegram work; Tether parity row is `no` (animations are desktop/web only).
 
 Last checkpoint: release 1.51.0 commit; see chat for CI, GitHub release, npm verification and live-copy results.
+
+## U29 — Ultimate harness UX/autonomy wave (1.52.0, 2026-12-22)
+
+- **Request**: Furkan's 2026-12-22 list (auto queue auto-start, approval policy and single panel approval, critical-only Senden/Decisions/Notes, single decision center in Notes, suggestion consumption/cancel, compact canvas, project panel, memory suggestion button removal, quote parity, tab spacing, release).
+- **Host (index.js)**: auto queue refresh/auto-dispatch with exact args and own-ask bypass, live-deploy exclusion, no-tool completed backlog turn marks uncertain and clears pending; todo_list_add critical field and non-critical options refusal; prompt updates for "yap"/live deploy/critical decisions; routine removal guard for non-force merged branch/worktree commands; new test/assistant-queue-dispatch.test.mjs in test:all.
+- **Client (src/client/10-core.js, 60-apply.js)**: critical-only Senden/decisions/notes; one Kararlar + Get suggestions center in Notlar tab; project panel with project conversations/search; 8 px tab body top padding; compact canvas 280x180 islands/hub 64; suggestion optimistic hide and cancel while asking; native selection Quote pill not shadowed, harness tokens and native insertQuote chip; Tether manual memory suggestion UI removed and gaps updated.
+- **Docs**: docs/features.json (assistantTodos, assistantAutoQueue, quoteReply, memorySuggest in 13 languages + llms), build:readme outputs, docs/limits en/tr, TEST_MATRIX 220, PROGRESS, FINAL_REPORT, ROADMAP, KNOWN_LIMITATIONS, Tether FEATURES/gaps.
+- **Verification**: `NODE_OPTIONS="--require <os-shim>" npm test` → 220/220 (host Directory Services broken in authoring session: os.userInfo ENOENT; baseline main 216/219 without shim). Browser tests updated but BLOCKED locally (Chromium bootstrap_check_in; broken user session); real dsh 0.2.0-rc.2/0.2.1-rc.2 reruns BLOCKED for the same reason; CI smoke on 0.2.1-rc.2 pending.
+- **Status**: PARTIAL (unit/docs verified; browser/real-dsh pending).
+
+Last checkpoint: release 1.52.0 commit; see chat for CI, GitHub release, npm verification and live-copy results.

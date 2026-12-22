@@ -7,3 +7,7 @@
 5. **Profile schedule retry** — cleanup/removal retries only on the next profile change or Host start; a timer or explicit retry button would make recovery sooner. Failed rollback save can leave disk state ahead until the next successful save.
 6. **Optional browser-level performance run** — existing `PERFORMANCE.md` has the chat-switch baseline; new agent-layer microbenchmark covers tool-gate overhead only. A release-level browser benchmark would need a separate controlled run and is not claimed.
 7. **Release cadence** — 1.50.0 is the latest release; future changes follow the release checklist in `AGENTS.md`.
+
+## After 1.52.0 (U29)
+
+- U29 UI/autonomy changes shipped; see PROGRESS.md. Remaining from the previous roadmap: Slack/Telegram channels (8B.4, DEFERRED), Phase 1 modular split remainder (PARTIAL), PDOS stall/spend limits, profile schedule retry, optional browser benchmark, full seven-role review board. Local real-dsh/browser verification for U29 is pending on a healthy macOS user session (CI smoke covers 0.2.1-rc.2).

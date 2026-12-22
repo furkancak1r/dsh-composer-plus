@@ -54,10 +54,11 @@ assert.equal(todoList.handover, undefined, '→ only writes in the composer: the
   assert.match(TODO_SECTION, /When an item of owner "agent" needs the user[^\n]*todo_list_add with the same text and waiting/, 'the prompt line');
 }
 // Kararlar (2026-11-24): an item can carry 2 to 5 short options (the decision dialog shows them as buttons). The same text
-// again keeps them, new options replace them, [] removes them; bad options are refused and change nothing.
+// again keeps them, new options replace them, [] removes them; bad options are refused and change nothing. Options are
+// only for a critical decision item (critical: true or a "Kritik:" / "Critical:" prefix).
 {
-  const first = todoList.add([], { text: 'Karar ver: rapor şablonu', options: [' Kısa şablon (Önerilen) ', 'Uzun  şablon'] }, { id: 'adadadad', now: 1 });
-  assert.deepEqual(first.item, { id: 'adadadad', text: 'Karar ver: rapor şablonu', owner: 'user', created: 1, options: ['Kısa şablon (Önerilen)', 'Uzun şablon'] }, 'trimmed, one line each');
+  const first = todoList.add([], { text: 'Karar ver: rapor şablonu', critical: true, options: [' Kısa şablon (Önerilen) ', 'Uzun  şablon'] }, { id: 'adadadad', now: 1 });
+  assert.deepEqual(first.item, { id: 'adadadad', text: 'Karar ver: rapor şablonu', owner: 'user', created: 1, critical: true, options: ['Kısa şablon (Önerilen)', 'Uzun şablon'] }, 'trimmed, one line each');
   assert.deepEqual(todoList.add(first.list, { text: 'karar ver: RAPOR şablonu' }).item.options, ['Kısa şablon (Önerilen)', 'Uzun şablon'], 'left out: kept');
   assert.deepEqual(todoList.add(first.list, { text: 'Karar ver: rapor şablonu', owner: 'user' }).item.options, ['Kısa şablon (Önerilen)', 'Uzun şablon'], 'an owner change keeps them');
   const changed = todoList.add(first.list, { text: 'Karar ver: rapor şablonu', options: ['A', 'B', 'C'] });
@@ -68,11 +69,24 @@ assert.equal(todoList.handover, undefined, '→ only writes in the composer: the
     assert.throws(() => todoList.add(first.list, { text: 'Karar ver: rapor şablonu', options: bad }), (e) => e.status === 400 && /options/.test(e.message), JSON.stringify(bad).slice(0, 40));
   }
   assert.equal(first.list[0].options.length, 2, 'the given list does not change');
-  assert.match(todoContext(changed.list), /- adadadad \(owner user, options: \["A","B","C"\]\): "Karar ver: rapor şablonu"/, 'the context shows the options');
-  // The prompt: options for each decision, and what the two messages of the dialog mean (Damon removes the item).
+  assert.match(todoContext(changed.list), /- adadadad \(owner user, critical, options: \["A","B","C"\]\): "Karar ver: rapor şablonu"/, 'the context shows the critical mark and options');
+  // Noncritical options are refused: mark the item critical or apply the recommended option yourself.
+  assert.throws(() => todoList.add([], { text: 'Karar ver: renk', options: ['Mavi (Önerilen)', 'Yeşil'] }), (e) => e.status === 400 && /only for a critical decision item/.test(e.message) && /critical: true/.test(e.message) && /apply the recommended option/.test(e.message));
+  assert.equal(todoList.add([], { text: 'Kritik: Karar ver: renk', options: ['Mavi (Önerilen)', 'Yeşil'] }).item.critical, undefined, 'the prefix is the critical mark; no explicit field is invented');
+  assert.equal(todoList.add([], { text: 'Critical: Karar ver: renk', options: ['Mavi', 'Yeşil'] }).item.options.length, 2, 'the English prefix counts too');
+  const marked = todoList.add([], { text: 'Karar ver: renk', critical: true, options: ['Mavi', 'Yeşil'] }, { id: 'aeaeaeae', now: 2 });
+  assert.equal(marked.item.critical, true);
+  assert.equal('critical' in todoList.add(marked.list, { text: 'Karar ver: renk', critical: false }).item, false, 'critical false clears the field');
+  assert.throws(() => todoList.add([], { text: 'Karar ver: renk', critical: 'yes', options: ['A', 'B'] }), (e) => e.status === 400 && /critical is true or false/.test(e.message), 'a non-boolean critical is refused');
+  // The prompt: options for each critical decision, and what the two messages of the dialog mean (Damon removes the item).
   assert.match(TODO_SECTION, /asks for a decision[^\n]*"Karar ver"[^\n]*2 to 4 short answers, the recommended one first with "\(Önerilen\)"/);
   assert.match(TODO_SECTION, /"Karar: <item text> → <answer>"[^\n]*remove the item/);
   assert.match(TODO_SECTION, /"Not tamam: <item text>"[^\n]*remove it/);
+  assert.match(TODO_SECTION, /Only material or critical items, decisions and notes for the user are shown[^\n]*critical: true[^\n]*"Kritik:" \/ "Critical:"/);
+  assert.match(TODO_SECTION, /For a noncritical reversible decision, apply the recommended option yourself and briefly report it[^\n]*instead of adding a decision item or options/);
+  assert.match(TODO_SECTION, /todo_list_add refuses options on a non-critical item/);
+  assert.match(TODO_SECTION, /already tells you to do the task \("yap", "yapabilirsin", "tamam yap", "do it", "go ahead", "onaylıyorum"[^\n]*without writing a new `onay` block[^\n]*do not add an "Onay:" item or re-ask the same work in another prettier approval card/);
+  assert.match(TODO_SECTION, /Never infer a live deploy approval from "yap"[^\n]*every live deploy still needs its exact explicit confirmation/);
 }
 
 // The prompt context.
@@ -126,11 +140,11 @@ const waits = todoStore(join(brokenDir, 'd.json')); await waits.ready;
 assert.deepEqual(waits.of('s-a').map((i) => [i.id, i.waiting]), [['88888888', { reason: 'needs the path', since: 2 }], ['99999999', undefined], ['12121212', undefined], ['13131313', undefined]], 'only a valid waiting state of an agent item');
 assert.doesNotThrow(() => todoContext(waits.of('s-a')), 'a time past the last valid date does not break the context');
 // Options are read again; broken options are left out, the item stays.
-await writeFile(join(brokenDir, 'e.json'), JSON.stringify({ lists: { 's-a': [{ id: '14141414', text: 'Karar ver: a', owner: 'user', created: 1, options: ['Evet', 'Hayır'] },
+await writeFile(join(brokenDir, 'e.json'), JSON.stringify({ lists: { 's-a': [{ id: '14141414', text: 'Karar ver: a', owner: 'user', created: 1, critical: true, options: ['Evet', 'Hayır'] },
   { id: '15151515', text: 'Karar ver: b', owner: 'user', created: 1, options: ['tek'] }, { id: '16161616', text: 'Karar ver: c', owner: 'user', created: 1, options: 'Evet' },
-  { id: '17171717', text: 'Karar ver: d', owner: 'user', created: 1, options: ['a', 7] }] } }));
+  { id: '17171717', text: 'Karar ver: d', owner: 'user', created: 1, options: ['a', 7] }, { id: '18181818', text: 'Kritik: e', owner: 'user', created: 1, critical: 'yes' }] } }));
 const opts = todoStore(join(brokenDir, 'e.json')); await opts.ready;
-assert.deepEqual(opts.of('s-a').map((i) => [i.id, i.options]), [['14141414', ['Evet', 'Hayır']], ['15151515', undefined], ['16161616', undefined], ['17171717', undefined]], 'only valid options');
+assert.deepEqual(opts.of('s-a').map((i) => [i.id, i.options, i.critical]), [['14141414', ['Evet', 'Hayır'], true], ['15151515', undefined, undefined], ['16161616', undefined, undefined], ['17171717', undefined, undefined], ['18181818', undefined, undefined]], 'only valid options and a boolean critical mark are kept');
 const odd = todoStore(join(brokenDir, 'c.json')); await odd.ready;
 assert.deepEqual([odd.of('s-a').map((i) => i.id), odd.of('s-b').map((i) => i.id)], [['66666666'], ['77777777']], 'an object id is left out');
 assert.ok(!(await readdir(brokenDir)).some((n) => n.startsWith('c.json.broken-')), 'and the file is not kept aside');
@@ -307,17 +321,29 @@ await assert.rejects(tool('todo_list_add').execute({ text: 'Ece Hanım ile Excel
 assert.match(await tool('todo_list_add').execute({ text: 'ANR kur', waiting: '' }, { agent: assistantAgent }), /^Already on the list: [0-9a-f]{8} \(owner agent\)/, '"" clears it');
 assert.equal((await call('GET', undefined, '?sessionId=s-a')).body.items.find((i) => i.text === 'ANR kur').waiting, undefined);
 await tool('todo_list_remove').execute({ id: (await call('GET', undefined, '?sessionId=s-a')).body.items.find((i) => i.text === 'ANR kur').id, reason: 'test' }, { agent: assistantAgent });
-// Options: the tool takes them (a list of strings), the result counts them, the GET answer carries them.
+// Options: the tool takes them (a list of strings) only for a critical item, the result counts them, the GET answer
+// carries them; a noncritical decision with options is refused and a bad critical type is a 400.
 {
   const p = tool('todo_list_add').parameters.properties.options;
+  const c = tool('todo_list_add').parameters.properties.critical;
   assert.equal(p?.type, 'array'); assert.equal(p.items?.type, 'string');
+  assert.equal(c?.type, 'boolean', 'the tool has a critical boolean field');
   assert.match(tool('todo_list_add').description, /"Karar ver"[^.]*2 to 4 options, the recommended one first with "\(Önerilen\)"/, 'the tool says how to give options');
-  assert.match(await tool('todo_list_add').execute({ text: 'Karar ver: yedek saati', options: ['Gece 02:00 (Önerilen)', 'Öğlen', 'Hafta sonu'] }, { agent: assistantAgent }), /^Added [0-9a-f]{8} \(owner user, 3 options\): "Karar ver: yedek saati"$/);
+  assert.match(tool('todo_list_add').description, /critical: true/);
+  assert.match(tool('todo_list_add').description, /refuses options on a non-critical item/);
+  await assert.rejects(tool('todo_list_add').execute({ text: 'Karar ver: yedek saati', options: ['Gece 02:00 (Önerilen)', 'Öğlen'] }, { agent: assistantAgent }),
+    (e) => e.status === 400 && /only for a critical decision item/.test(e.message) && /critical: true/.test(e.message), 'noncritical options are refused');
+  await assert.rejects(tool('todo_list_add').execute({ text: 'Karar ver: yedek saati', critical: 'yes', options: ['A', 'B'] }, { agent: assistantAgent }), (e) => e.status === 400 && /critical is true or false/.test(e.message), 'invalid critical type is a 400');
+  assert.match(await tool('todo_list_add').execute({ text: 'Karar ver: yedek saati', critical: true, options: ['Gece 02:00 (Önerilen)', 'Öğlen', 'Hafta sonu'] }, { agent: assistantAgent }), /^Added [0-9a-f]{8} \(owner user, critical, 3 options\): "Karar ver: yedek saati"$/);
   assert.deepEqual((await call('GET', undefined, '?sessionId=s-a')).body.items.find((i) => i.text === 'Karar ver: yedek saati').options, ['Gece 02:00 (Önerilen)', 'Öğlen', 'Hafta sonu']);
-  assert.match(await tool('todo_list_add').execute({ text: 'karar ver: yedek saati', options: ['Gece', 'Sabah'] }, { agent: assistantAgent }), /^Already on the list: [0-9a-f]{8} \(owner user, 2 options\)/, 'the same text updates them');
+  assert.equal((await call('GET', undefined, '?sessionId=s-a')).body.items.find((i) => i.text === 'Karar ver: yedek saati').critical, true);
+  assert.match(ctxEntry.text({ agent: assistantAgent }), /- [0-9a-f]{8} \(owner user, critical, options: \["Gece 02:00 \(Önerilen\)","Öğlen","Hafta sonu"\]\): "Karar ver: yedek saati"/, 'the runtime context marks the critical item');
+  assert.match(await tool('todo_list_add').execute({ text: 'karar ver: yedek saati', options: ['Gece', 'Sabah'] }, { agent: assistantAgent }), /^Already on the list: [0-9a-f]{8} \(owner user, critical, 2 options\)/, 'the same text updates them and keeps the critical mark');
   await assert.rejects(tool('todo_list_add').execute({ text: 'Karar ver: yedek saati', options: ['tek'] }, { agent: assistantAgent }), (e) => e.status === 400);
-  assert.match(await tool('todo_list_add').execute({ text: 'Karar ver: yedek saati', options: [] }, { agent: assistantAgent }), /^Already on the list: [0-9a-f]{8} \(owner user\)/, '[] removes them');
-  await tool('todo_list_remove').execute({ id: todos.store.of('s-a').find((i) => i.text === 'Karar ver: yedek saati').id, reason: 'test' }, { agent: assistantAgent });
+  assert.match(await tool('todo_list_add').execute({ text: 'Karar ver: yedek saati', options: [] }, { agent: assistantAgent }), /^Already on the list: [0-9a-f]{8} \(owner user, critical\)/, '[] removes them');
+  assert.match(await tool('todo_list_add').execute({ text: 'Kritik: Karar ver: yedek saati', options: ['Gece', 'Sabah'] }, { agent: assistantAgent }), /^Added [0-9a-f]{8} \(owner user, critical, 2 options\): "Kritik: Karar ver: yedek saati"$/, 'the Kritik: prefix marks the item critical');
+  assert.match(await tool('todo_list_add').execute({ text: 'Critical: Karar ver: yedek saati', options: ['Gece', 'Sabah'] }, { agent: assistantAgent }), /^Added [0-9a-f]{8} \(owner user, critical, 2 options\): "Critical: Karar ver: yedek saati"$/, 'the Critical: prefix counts too');
+  for (const text of ['Karar ver: yedek saati', 'Kritik: Karar ver: yedek saati', 'Critical: Karar ver: yedek saati']) await tool('todo_list_remove').execute({ id: todos.store.of('s-a').find((i) => i.text === text).id, reason: 'test' }, { agent: assistantAgent });
 }
 let items = (await call('GET', undefined, '?sessionId=s-a')).body.items;
 assert.deepEqual(items.map((i) => [i.text, i.owner]), [['Prosolocal\'i internete açmak', 'user'], ['Ece Hanım ile Excel doldurmak', 'user'], ['Rapor yaz', 'user']]);

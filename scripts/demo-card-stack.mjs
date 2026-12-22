@@ -138,8 +138,8 @@ export async function fakeModel(calls = [], lang = 'tr', { onRequest } = {}) {
         state.background = bg.run_in_background === true;
         const plan = [
           [['todo_list_add', { text: a1, owner: 'user' }], ['todo_list_add', { text: a2, owner: 'user' }]],
-          [['todo_list_add', { text: p1, owner: 'agent' }], ['todo_list_add', { text: f1, owner: 'user' }]],
-          [['todo_list_add', { text: w1, owner: 'agent', waiting: why }], ['todo_list_add', { text: r1, owner: 'agent' }]],
+          [['todo_list_add', { text: p1, owner: 'agent' }], ['todo_list_add', { text: f1, owner: 'user', critical: true }]],
+          [['todo_list_add', { text: w1, owner: 'agent', waiting: why, critical: true }], ['todo_list_add', { text: r1, owner: 'agent' }]],
           [['todo_list_add', { text: n1, owner: 'user' }], ['todo_list_add', { text: n2, owner: 'user' }]],
           [['subagent', { description: d1, prompt: 'DEMO-DONE first: check the queries.', ...bg }], ['subagent', { description: d2, prompt: 'DEMO-DONE second: weekly stock report.', ...bg }]],
           [['subagent', { description: l1, prompt: 'DEMO-RUN assembly test branch.', ...bg }], ['subagent', { description: l2, prompt: 'DEMO-RUN weather cli update.', ...bg }]],
@@ -155,10 +155,13 @@ export async function fakeModel(calls = [], lang = 'tr', { onRequest } = {}) {
       if (damonStep && newest.trim() === 'DEMO-EXTRA') return step === 0 ? tools(S.extra.map((text, i) => ['todo_list_add', { text, owner: i === 0 ? 'agent' : 'user' }])) : say('[quiet]');
       // Kararlar (test/browser-card-stack.mjs step 10, the screenshots): "DEMO-DECISIONS" adds decision notes of the
       // user, three with options and one without. A message that starts with "Karar:" or "Not tamam:" is the dialog's.
-      if (damonStep && newest.trim() === 'DEMO-DECISIONS') return step === 0 ? tools(DECISIONS.map(([text, options]) => ['todo_list_add', { text, owner: 'user', ...(options ? { options } : {}) }])) : say('[quiet]');
+      if (damonStep && newest.trim() === 'DEMO-DECISIONS') return step === 0 ? tools([
+        ...S.items.slice(-2).map((text) => ['todo_list_add', { text, owner: 'user', critical: true }]),
+        ...DECISIONS.map(([text, options]) => ['todo_list_add', { text, owner: 'user', critical: true, ...(options ? { options } : {}) }]),
+      ]) : say('[quiet]');
       // "DEMO-DECISION-NEW <text>" adds one more decision (the dialog opens by itself for it: browser-card-stack step 11).
       const fresh = damonStep ? /^DEMO-DECISION-NEW (.+)$/.exec(newest.trim()) : null;
-      if (fresh !== null) return step === 0 ? tools([['todo_list_add', { text: fresh[1], owner: 'user', options: ['Evet (Önerilen)', 'Gelecek hafta'] }]]) : say('[quiet]');
+      if (fresh !== null) return step === 0 ? tools([['todo_list_add', { text: fresh[1], owner: 'user', critical: true, options: ['Evet (Önerilen)', 'Gelecek hafta'] }]]) : say('[quiet]');
       if (/^(Karar|Not tamam|Decision|Note done):/.test(newest.trim())) return say('[quiet]');
       // test/browser-panel-cap.mjs: "DEMO-MANY" starts 20 more tasks that end at once (dsh runs at most 8 at a time), two per
       // step: a long dsh Session panel. Then it answers with the `onay` block again (Onayla comes back).

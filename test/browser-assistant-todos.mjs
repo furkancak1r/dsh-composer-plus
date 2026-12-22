@@ -93,14 +93,14 @@ const fake = createServer((req, res) => {
     // Project memory's review is a background call after a turn, not a message of the user: "nothing was sent" does not
     // count it (it came at random times and made the check flaky, also on main cd1ff110).
     if (!/^You keep the long-term memory/.test(system)) calls.push({ at: performance.now(), newest, system, context, tools, after, result, retired });
-    if (/Remember: buy milk/.test(newest) && !after) return tool('todo_list_add', { text: 'Buy milk', owner: 'user' });
-    if (/Remember: call the bank/.test(newest) && !after) return tool('todo_list_add', { text: 'Call the bank', owner: 'user' });
+    if (/Remember: buy milk/.test(newest) && !after) return tool('todo_list_add', { text: 'Buy milk', owner: 'user', critical: true });
+    if (/Remember: call the bank/.test(newest) && !after) return tool('todo_list_add', { text: 'Call the bank', owner: 'user', critical: true });
     if (/^Do this for me: Call the bank$/.test(newest.trim()) && !after) return tool('todo_list_add', { text: 'Call the bank', owner: 'agent' });
     if (/Is the milk done\?/.test(newest) && !after) {
       const id = /- ([0-9a-f]{8}) \(owner \w+\): "Buy milk"/.exec(context)?.[1] ?? 'ffffffff';
       return tool('todo_list_remove', { id, reason: 'completed' });
     }
-    if (/Wait for the ANR path/.test(newest) && !after) return tool('todo_list_add', { text: 'Install ANR', owner: 'agent', waiting: 'Needs the game folder path' });
+    if (/Wait for the ANR path/.test(newest) && !after) return tool('todo_list_add', { text: 'Install ANR', owner: 'agent', waiting: 'Needs the game folder path', critical: true });
     if (/^Add a long one$/.test(newest.trim()) && !after) return tool('todo_list_add', { text: LONG, owner: 'agent' });
     if (/Morning summary please/.test(newest) && !after) return tool('status_summary_set', { projects: [{ project: 'acme-web', text: 'Login page is done; tests pass.' }] });
     if (/Research Rome/.test(newest) && !after) {
@@ -126,7 +126,7 @@ const fake = createServer((req, res) => {
       return tool('subagent', { description: review[1], prompt: 'Draft the report\n\n' + SUBAGENT_LINES.join('\n'), ...(bg ? { run_in_background: true } : {}) });
     }
     if (newest.includes('Draft the report\n\n' + SUBAGENT_LINES[0])) return say('Demo report complete');
-    const fill = [{ text: 'Pay rent', owner: 'user' }, { text: 'Book flights', owner: 'agent' }, { text: 'Call mom', owner: 'user' }, { text: 'Draft the report', owner: 'agent' }];
+    const fill = [{ text: 'Pay rent', owner: 'user', critical: true }, { text: 'Book flights', owner: 'agent' }, { text: 'Call mom', owner: 'user', critical: true }, { text: 'Draft the report', owner: 'agent' }];
     if (newest.trim() === fillRequest && toolMsgs.length < fill.length) return tool('todo_list_add', fill[toolMsgs.length]);
     if (after) return say(`Tool said: ${result.slice(0, 80)}`);
     return say('ok');
@@ -259,14 +259,14 @@ try {
       // The card stack: the user's own items without a mark are behind the Notes button (rows `[data-note]` of its
       // dialog); every other item and task is a card `li.cp-cs-card[data-card=sorun|senden|suruyor|bitti]` in its group (a
       // group folds by itself when it does not fit, so `open(group)` first where a check needs the card in view).
-      const notesBtn = panel.locator('[data-group="notes"] button[id$="-notes"]');
-      const notesLabel = (n) => `${n} note(s)`;
+      const notesBtn = panel.locator('button[data-composer-plus-decide]');
+      const notesLabel = (n) => `decide.title: ${n}`;
       const notesWait = async (n, what) => {
         await until(async () => {
           await open('notes');
           return notesBtn.evaluateAll((buttons, label) => buttons.length === 1 && buttons[0].getAttribute('aria-label') === label, notesLabel(n));
         }, what, 30000);
-        assert.equal((await tabCounts()).notes, '0', 'ordinary notes do not increment the critical badge');
+        assert.equal((await tabCounts()).notes, String(n), 'critical notes count in the Notes tab (one decision center)');
       };
       const dlg = page.locator('dialog[data-composer-plus-decide]');
       const noteRow = (text) => dlg.locator('[data-note]').filter({ hasText: text });
@@ -473,7 +473,7 @@ try {
       assert.match(add.system, /Assistant to-do list \(Composer Plus\)/, 'the section');
       assert.match(add.system, /todo_list_add, todo_list_remove/, 'Assistant always free names them');
       const addResult = await until(() => calls.find((c) => /Remember: buy milk/.test(c.newest) && c.after), 'the tool result reached the model');
-      assert.match(addResult.result, /^Added [0-9a-f]{8} \(owner user\)/, 'Assistant always free lets the tool run');
+      assert.match(addResult.result, /^Added [0-9a-f]{8} \(owner user(?:, critical)?\)/, 'Assistant always free lets the tool run');
       // The stack is in dsh's chat body, at the right of the chat by default (Furkan, 2026-11-20; the place button moves it
       // above the chat: test/browser-card-stack.mjs), and not in dsh's right sidebar.
       assert.equal(await panel.count(), 1);
@@ -681,13 +681,13 @@ try {
         'the to-do nudge after a turn that started a subagent without a to-do item');
       assert.ok(!calls.slice(0, calls.findIndex((c) => /Research Rome/.test(c.newest))).some((c) => /To-do list: in your last turn/.test(c.context)), 'no nudge before it');
       await notesWait(2, 'two notes');
-      assert.match(await notesBtn.innerText(), /notes[\s\S]*2 note\(s\)/, 'the Notes button: 2 notes');
+      assert.match(await notesBtn.innerText(), /decide\.title[\s\S]*2/, 'the Kararlar button: 2 critical notes');
       await openNotes();
       assert.deepEqual((await dlg.locator('[data-note] > span').allInnerTexts()).sort(), ['Call mom', 'Pay rent'].sort());
       assert.equal(await dlg.getByRole('button', { name: /^Give to the assistant/ }).count(), 0, 'no → in the dialog: Done covers it');
       await closeNotes();
       await open('suruyor'); await until(async () => (await cards('suruyor').count()) === 3, 'three Running cards');
-      assert.deepEqual(await tabInfo(), [['senden', 'For you', '0', 'false'], ['suruyor', 'Running', '3', 'true'], ['bitti', 'Done', '1', 'false'], ['notes', 'Notes', '0', 'false']],
+      assert.deepEqual(await tabInfo(), [['senden', 'For you', '0', 'false'], ['suruyor', 'Running', '3', 'true'], ['bitti', 'Done', '1', 'false'], ['notes', 'Notes', '2', 'false']],
         'the tabs with counts: no Problem tab; Running shows, Done not');
       assert.equal((await panel.locator('.cp-st-runline').innerText()).trim(), '0 running · 3 queued', 'the Running line: nothing runs, 3 in the assistant\'s queue');
       assert.deepEqual((await cards('suruyor').locator('.cp-cs-title').allInnerTexts()).sort(), ['Book flights', 'Call the bank', 'Draft the report'], 'the assistant\'s items are Running cards');

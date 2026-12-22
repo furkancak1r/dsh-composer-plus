@@ -40,3 +40,12 @@
 - Phase 19 full seven-role independent review board was not run; three read-only review passes (security, correctness, docs/tests) on the U22–U25 diff are recorded in `PROGRESS.md`/`FINAL_REPORT.md`.
 - PDOS stall/spend limits, cross-process locking, and model self-report verification limits remain as documented in `AGENT_RELIABILITY.md`.
 - No new browser-level release speed claim was measured; the new `scripts/bench-agent-layer.mjs` is an in-process microbenchmark of the profiles/audit tool gate only (see `PERFORMANCE.md`).
+
+## U29 (1.52.0)
+
+- Auto queue auto-dispatch skips items whose text looks like a live deploy (they stay queued and need explicit approval); a completed backlog turn that calls no tool marks its entries uncertain and does not retry them automatically. Exact queue-authorized chat_new bypasses only Composer Plus's own ask card; native permissions/sandbox and native asks/denies stay.
+- Noncritical decisions with options are refused by todo_list_add with guidance to mark critical or apply the recommended option; existing noncritical decisions/notes stay on the Host list but are hidden by the panel.
+- Routine removal allows only plain non-force git branch -d/--delete (not main/master/current) and git worktree remove (not force); all other branch/worktree removals still need a typed approval.
+- Native selection Quote pill and composer quote chip exist on dsh 0.2.2+; older dsh and file previews use the plugin's floating button and 2,000-character cap. Tether has no selection pill/native chip yet (gap in tether/FEATURES.md).
+- The phone has no manual Suggest for memory button and does not fetch pending automatic suggestions yet (gap).
+- Local U29 browser tests and real dsh 0.2.0-rc.2/0.2.1-rc.2 runs were blocked in the authoring session by a broken macOS Directory Services lookup (os.userInfo ENOENT, Chromium bootstrap_check_in); CI browser smoke covers 0.2.1-rc.2.
