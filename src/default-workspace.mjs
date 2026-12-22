@@ -13,7 +13,9 @@ export const NEW_SESSION_WORKSPACE_PATH = '/api/composer-plus.new-session-worksp
 function readPrivateJson(file) {
   const stat = lstatSync(file, { throwIfNoEntry: false });
   if (!stat) return undefined;
-  if (!stat.isFile() || stat.nlink !== 1 || (stat.mode & 0o077) !== 0) return undefined;
+  // Windows does not map its ACLs onto POSIX mode bits: lstat of a regular file there has 0o666 (0o444 read-only),
+  // so (mode & 0o077) is always set and the file would never be read (issue #14). POSIX keeps the owner-only check.
+  if (!stat.isFile() || stat.nlink !== 1 || (process.platform !== 'win32' && (stat.mode & 0o077) !== 0)) return undefined;
   const fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const s = fstatSync(fd);

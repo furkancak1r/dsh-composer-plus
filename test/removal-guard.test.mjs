@@ -720,6 +720,49 @@ await check('removalKinds: pwsh variable reads and the command of ssh (2026-12-1
   assert.equal(wrong.length, 0, `${wrong.length} wrong rows: ${wrong.join(' | ')}`);
 });
 
+// Issue #12: in pwsh, `$env:NAME='value'` (also `${env:NAME}=`, `+=`, blanks around =) is an assignment, not a program
+// word that cannot be read; a Windows path with `\U` or `\x` in a quoted string is no escape sequence hint. Genuine
+// removals and ambiguous removals keep their result.
+await check('removalKinds: issue 12 — pwsh $env: assignments and Windows paths', async () => {
+  const assignment = "$env:PYTHONIOENCODING='utf-8'; ";
+  const matrix = [];
+  for (const prefix of ['', assignment]) for (const value of ['hello', String.raw`C:\Users\Demo`]) matrix.push(`${prefix}Write-Output '${value}'`);
+  for (const c of matrix) {
+    const r = host.removalKinds(c, true, own);
+    assert.deepEqual([r.branch, r.worktree, r.odd], [false, false, false], c);
+    assert.deepEqual(r.reasons, [], c);
+  }
+  const rows = [
+    ["Write-Output C:\\Users\\Demo", own, 'none', true], ["Get-ChildItem C:\\xampp\\Demo", own, 'none', true],
+    ["${env:PYTHONIOENCODING}='utf-8'; Write-Output 'hello'", own, 'none', true],
+    ["$env:PYTHONIOENCODING = 'utf-8'; Write-Output 'hello'", own, 'none', true],
+    ["$env:PYTHONIOENCODING += 'x'; Write-Output 'hello'", own, 'none', true],
+    ["$env:X='y'; git branch -D y", own, 'branch', true], ["$env:X = git branch -D y", own, 'branch', true],
+    ["$env:X='y'; git worktree remove y", own, 'worktree', true], ["$env:X='git branch -D y'", own, 'none', true],
+    // Other variables at a statement start, other uses of $env:X and commands with a removal step stay fail closed.
+    ["$env:X='y'; $x = git branch -D y", own, 'odd', true], ["$env:X='y'; git $SUB -d y", own, 'odd', true],
+    ["$env:X='y'; Remove-Item -Recurse build", own, 'odd', true], ["$env:X; Remove-Item -Recurse build", own, 'odd', true],
+    ["$env:X # branch", own, 'odd', true], ["${env:X} # branch", own, 'odd', true], ["$PWD = '/x'; git branch -D y", own, 'odd', true],
+    ["$env:PYTHONIOENCODING=Write-Output 'hello'", own, 'odd', true],
+    ["$env:X='y'; Remove-Item -Recurse ../../.worktrees/fix-y", own, 'odd', true],
+    // In sh, `$env:X=…` is not an assignment: the program word still cannot be read.
+    ["$env:X='y'; git branch -D y", own, 'odd', false]];
+  const wrong = [];
+  for (const [c, cwd, want, pwsh] of rows) { const got = kindsOf(c, cwd, pwsh); if (got !== want) wrong.push(`${JSON.stringify(c)}${pwsh ? ' (pwsh)' : ''}: ${got}, want ${want}`); }
+  assert.equal(wrong.length, 0, `${wrong.length} wrong rows: ${wrong.join(' | ')}`);
+  // The reasons name the rule, not the variable or value.
+  for (const [c, want] of [["$env:X='y'; Remove-Item -Recurse \"$TOP_SECRET\"", /variable or substitution/],
+    ['git $TOP_SECRET_SUB -d x', /unreadable git subcommand/],
+    ["echo 'rm -rf x' | bash", /shell reads its standard input/],
+    ['pwsh -EncodedCommand ZgBvAHIAZgByAGEAagBl', /encoded command/],
+    ['ls | rm -rf build', /pipe in a command with a removal step/]]) {
+    const r = host.removalKinds(c, c.startsWith('$env:'), own);
+    assert.equal(r.odd, true, c);
+    assert.ok(r.reasons.some((s) => want.test(s)), `${c}: ${JSON.stringify(r.reasons)}`);
+    assert.equal(JSON.stringify(r.reasons).includes('TOP_SECRET') || JSON.stringify(r.reasons).includes('EncodedCommand ZgB'), false, `no value: ${c}`);
+  }
+});
+
 // A carriage return (2026-12-17): the text as the shell reads it. bash reads \r, \v, \f and NBSP as word characters (blank
 // = space or tab), so `ls\r#` is one word and its `#` starts no comment; pwsh reads \r as a newline (it ends a # comment)
 // and NBSP as white space; a backtick before \r\n goes on with the line. env -S splits its value on space, \t, \n, \v, \f
@@ -1239,6 +1282,28 @@ await check('the gate: pwsh variable reads and read-only ssh commands pass, a re
   for (const c of REMOTE_ODD) { const d = await gate('damon', c); assert.equal(d.kind, 'deny', `remote: ${c}`); assert.match(d.reason, /cannot read all of this command.*a branch and a worktree/, `remote reason: ${c}`); }
   logs.set('damon', [typedEvent(1, both)]);
   for (const c of REMOTE_ODD) assert.deepEqual(await gate('damon', c), { kind: 'allow' }, `approved: ${c}`);
+});
+
+await check('the gate: issue 12 — an ambiguous refusal names the rule or token, never the value', async () => {
+  logs.set('damon', [typedEvent(1, 'Merhaba, durum ne?')]);
+  const rows = [
+    ['rm -rf "$TOP_SECRET_DIR"', /variable or substitution in a removal path/, ['$TOP_SECRET_DIR', 'TOP_SECRET']],
+    ['git $TOP_SECRET_SUB -d x', /unreadable git subcommand/, ['$TOP_SECRET_SUB', 'TOP_SECRET']],
+    ["echo 'rm -rf x' | bash", /shell reads its standard input/, ['rm -rf x']],
+    ['pwsh -EncodedCommand ZgBvAHIAZgByAGEAagBl', /encoded command/, ['ZgBvAHIAZgByAGEAagBl']],
+    ['echo $SECRET_VALUE; rm -rf build', /variable or substitution/, ['$SECRET_VALUE', 'SECRET_VALUE']]];
+  for (const [c, label, secrets] of rows) {
+    const d = await gate('damon', c);
+    assert.equal(d.kind, 'deny', `deny: ${c}`);
+    assert.match(d.reason, /^Composer Plus → Branch and worktree removal: Composer Plus cannot read all of this command \(/, `labels: ${c}`);
+    assert.match(d.reason, label, `rule: ${c}`);
+    for (const secret of secrets) assert.equal(d.reason.includes(secret), false, `the refusal hides ${secret}: ${c}`);
+  }
+  // Without a rule label the generic message stays; a direct call accepts only the labels given.
+  const plain = host.removalRefusal('a branch', '', true);
+  assert.match(plain, /cannot read all of this command \(an open quote/);
+  const named = host.removalRefusal('a branch', '', true, ['a rule label']);
+  assert.match(named, /cannot read all of this command \(a rule label\), and it can remove a branch/);
 });
 
 for (const [name, state] of checks) console.log(`${name}: ${state}`);

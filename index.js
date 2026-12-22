@@ -5698,8 +5698,10 @@ export function shellCommands(text, pwsh = false, depth = 0, hereText = false, s
   if (typeof text !== 'string') return commands;
   // The sets of `seen` belong to this reader: a caller can give only the flags it reads (installNotifyGuard gives {}).
   if (seen !== undefined) { seen.ps ??= new Set(); seen.called ??= new Set(); seen.exp ??= new Set(); }
+  // Issue #12: each part that cannot be read names its rule in `seen.why` (labels only, never the command text).
+  const oddAt = (reason) => { seen.odd = true; (seen.why ??= new Set()).add(reason); };
   // A text that is not read; review 16: it can hold any removal (git clean -ffdx has no removal word), so `over` denies.
-  if (depth > BLOCK_DEPTH) { if (seen !== undefined) { seen.odd = true; seen.text = true; seen.over = true; } return commands; }
+  if (depth > BLOCK_DEPTH) { if (seen !== undefined) { oddAt('text nested too deeply'); seen.text = true; seen.over = true; } return commands; }
   const esc = pwsh ? '`' : '\\';
   const blank = (c) => c === ' ' || c === '\t' || (pwsh && (c === '\v' || c === '\f' || (c >= '\u0085' && PS_SPACE.test(c))));
   let words = []; let word = ''; let has = false; let lit = false; // lit: the word has a quote or an escape
@@ -5750,7 +5752,7 @@ export function shellCommands(text, pwsh = false, depth = 0, hereText = false, s
       for (const [script, ps, z, lo, hi] of rereads(again)) {
         let dirty = false;
         if (seen !== undefined) for (let j = lo; j < hi && !dirty; j++) dirty = seen.exp.has(words[j]) || words[j].includes(SUBST);
-        if (dirty) { seen.odd = true; seen.text = true; }
+        if (dirty) { oddAt('expanded text in a nested command'); seen.text = true; }
         for (const c of shellCommands(script, ps, depth + 1, false, seen, z ?? zsh)) { commands.push(c); if (dirty) seen.called.add(c); }
       }
     }
@@ -5818,7 +5820,7 @@ export function shellCommands(text, pwsh = false, depth = 0, hereText = false, s
     for (const { delim, dash, quoted } of pending.splice(0)) {
       const begin = pos;
       const end = endLine(delim, dash, pos);
-      if (end === -1) { if (seen !== undefined) seen.odd = true; break; }
+      if (end === -1) { if (seen !== undefined) oddAt('here-document without an end line'); break; }
       const nl = text.indexOf('\n', end);
       pos = nl === -1 ? text.length : nl + 1;
       if (lineShell || !quoted) for (const c of shellCommands(text.slice(begin, end), false, depth + 1, !lineShell, seen)) commands.push(c);
@@ -5911,7 +5913,7 @@ export function shellCommands(text, pwsh = false, depth = 0, hereText = false, s
     if (varAt(i)) xp = true;
     word += has && !zsh ? tilde(c) : c; has = true; // ""~ is no tilde-prefix (bash; zsh expands it)
   }
-  if (seen !== undefined && (stack.length > 0 || quote === "'" || quote === '"')) seen.odd = true;
+  if (seen !== undefined && (stack.length > 0 || quote === "'" || quote === '"')) oddAt('unclosed quote or substitution');
   for (;;) {
     endCommand();
     if (stack.length === 0) break;
@@ -6016,7 +6018,12 @@ export function installBlockedCommands(ctx, home, file = join(home, 'storages', 
  * pwsh; Invoke-Command -ComputerName, kubectl exec and docker exec are not), an obfuscated text without a removal word
  * or an MCP tool can still remove a branch; Auto review stays the other gate. Upgrade: compare the refs and the
  * worktrees before and after each call. */
-const REMOVAL_HINT = /branch|worktree|push|send-pack|update-ref|refs|merge|delete|rename|\\[xu0-7]|base64/i;
+// Issue #12: a backslash escape hint needs the full escape syntax; a literal Windows path (`C:\Users\Demo`) is no
+// `\U` escape. \x and \<octal> need their two or three digits (`C:\xampp` is a path, not \x6d), \u one to four hex
+// digits and \U eight.
+const ESCAPE_HINT = /\\x[0-9a-f]{2}|\\u[0-9a-f]{1,4}|\\U[0-9a-f]{8}|\\[0-7]{3}/i;
+const REMOVAL_HINT = /branch|worktree|push|send-pack|update-ref|refs|merge|delete|rename|base64/i;
+const removalHint = (text) => REMOVAL_HINT.test(text) || ESCAPE_HINT.test(text);
 const CD_NAMES = new Set(['cd', 'pushd', 'chdir', 'set-location', 'sl', 'push-location']);
 // Review 17 (Furkan's decision, 2026-12-07): a removal step is ambiguous (odd) in a text with a variable or a
 // substitution ($NAME, ${…}, $(…), $1, $@, `…`, %NAME%, pwsh $env:NAME), a pipe (seen.pipe) or a folder change (a
@@ -6117,6 +6124,11 @@ const GROUP_START = new Set([...SHELL_KEYWORDS, 'time', 'function', 'coproc', 'r
 // target. shellCommands ends a word before an unquoted > or < (rm>/dev/null).
 const REDIRECT = /^(?:\d*|&|\*|\{\w+\})[<>]+[|&]?(.*)$/s;
 const ASSIGN = /^[A-Za-z_]\w*(?:\[[^\]]*\])?\+?=/; // A=1, A+=1, a[0]=1
+// A pwsh environment variable assignment for issue #12: `$env:NAME=value`, `${env:NAME}=value`, `$env:NAME+=value`,
+// and with blanks the variable word and its assignment operator (PS_ASSIGN_OP). Names are not case-sensitive.
+const PS_ENV_VAR = /^\$(?:env:[A-Za-z_]\w*|\{env:[A-Za-z_]\w*\})$/i;
+const PS_ENV_ASSIGN = /^\$(?:env:[A-Za-z_]\w*|\{env:[A-Za-z_]\w*\})\+?=/i;
+const PS_ASSIGN_OP = /^(?:[-+*/%]|\?\?)?=(?!=)/;
 // Programs that take a removal program name only as data (grep -rn mv ., which rm, npm install -D rimraf, docker rm x):
 // after any other program a removal program word counts (fail closed: lockf f rm, taskpolicy -b rm, ssh-agent rm).
 // awk: its script is data (mv = $1). ponytail: awk system() and print | "sh" run a command; another interpreter is
@@ -6299,7 +6311,7 @@ const argTexts = (words) => {
   }
   // A one-word text is read as a word already, unless the shell that runs it splits it (git${IFS}branch${IFS}-D,
   // {git,branch,-D,x}): with a removal word outside $… names, its program cannot be read ($BRANCH_OWNER is a name).
-  const split = (t) => /\$\{?IFS|\{[^{},]*,/.test(t) && REMOVAL_HINT.test(t.replace(/\$\{?\w+\}?/g, ' '));
+  const split = (t) => /\$\{?IFS|\{[^{},]*,/.test(t) && removalHint(t.replace(/\$\{?\w+\}?/g, ' '));
   return out.map((t) => (Array.isArray(t) ? t : [t, false])).filter(([t]) => /\s/.test(t) || split(t));
 };
 /** The words with white space that a program can run as a command text and that name a removal program (watch 'rm -rf
@@ -6314,7 +6326,7 @@ const commandTexts = (words) => {
   // A sed or perl script with such a text edits a file (sed -i '' 's/git branch -D x/…/' notes.md): it counts only after
   // another program.
   const g = firstProgram(progs, names, GIT_TEXT_DATA);
-  return words.filter((w, i) => /\s/.test(w) && ((i > k && RM_TEXT.test(w)) || (i > g && GIT_TEXT.test(w) && REMOVAL_HINT.test(w)))).map((w) => [w, false]);
+  return words.filter((w, i) => /\s/.test(w) && ((i > k && RM_TEXT.test(w)) || (i > g && GIT_TEXT.test(w) && removalHint(w)))).map((w) => [w, false]);
 };
 const GIT_TEXT = /(?:^|[\s/;&|(])(?:git(?:-[a-z-]+)?|gh)(?=[\s;&|)]|$)/i;
 const GIT_TEXT_DATA = new Set([...TEXT_DATA, 'sed', 'gsed', 'perl']);
@@ -6446,7 +6458,7 @@ const braceWords = (words, seen, room) => {
   const out = [];
   for (const w of words) {
     const alts = brace(w) ? braceAlts(w, 64, true) : [w];
-    if (alts === undefined) seen.odd = true;
+    if (alts === undefined) { seen.odd = true; (seen.why ??= new Set()).add('too many brace forms'); }
     for (const a of alts ?? [w]) {
       if ((room.chars -= a.length + 1) < 0) return undefined;
       if (a !== '') out.push(a);
@@ -6764,11 +6776,15 @@ function routineRemoval(command, pwsh, base) {
   return false;
 }
 export function removalKinds(command, pwsh = false, cwd = undefined) {
-  const out = { branch: false, worktree: false, odd: false, command: '', routine: false };
+  const out = { branch: false, worktree: false, odd: false, command: '', routine: false, reasons: [] };
   if (typeof command !== 'string') return out;
   // 2026-12-17: shellCommands puts the commands read as pwsh in `ps`, the calls in `called` and the expanded words in
   // `exp`; the loop below puts the commands of ssh in `remote`.
-  const seen = { odd: false, ps: new Set(), called: new Set(), exp: new Set(), remote: new Set() };
+  // Issue #12: `why` collects the rules that made a command odd, as short labels (never the command text or a value).
+  const why = new Set();
+  const seen = { odd: false, ps: new Set(), called: new Set(), exp: new Set(), remote: new Set(), why };
+  const note = (reason) => { why.add(reason); };
+  const fail = (reason) => { sure = true; note(reason); };
   let paths = false; // a removal path that cannot be read
   let sure = false; // a part that cannot be read and can remove, with or without a REMOVAL_HINT
   let step = false; let dirs = false; // review 17: a removal step; a folder change (DIR_NAMES) where a program stands
@@ -6789,7 +6805,7 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
     // word, a git subcommand) still counts. pwsh has no brace expansion.
     if (!pwsh && !expanded.has(n)) {
       const b = braceWords(commands[n], seen, room);
-      if (room.chars < 0) { sure = true; break; }
+      if (room.chars < 0) { fail('brace expansion too large'); break; }
       if (b !== undefined) { expanded.add(commands.length); commands.push(b); at.push(at[n]); }
     }
     // The commands that find runs (-exec rm -rf ../x \;): find where a program stands, or after a program that is not a
@@ -6802,7 +6818,7 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
       const rest = []; for (let k = f + 1; k < fw.length; k++) { const m = seen.lit ? null : REDIRECT.exec(fw[k]); if (m === null) rest.push(fw[k]); else if (m[1] === '') k += 1; }
       const { starts, expr } = findParts(rest);
       const runs = findRuns(expr, starts, room);
-      if (runs === undefined) { sure = true; break; }
+      if (runs === undefined) { fail('find -exec expansion too large'); break; }
       for (const run of runs) { commands.push(run.words); at.push(at[n]); }
     }
     // 2026-12-17: an ssh tool where a program stands (sshAt). Its command runs on the other computer: it is read as sh and
@@ -6816,14 +6832,22 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
     const texts = [...argTexts(mine), ...commandTexts(mine)].map(([t, ps]) => [t, pwsh || ps, false]);
     if (s >= 0) {
       const p = sshParts(sw, s, seen.lit === true);
-      if (p.input || (p.remote.length === 0 && (seen.pipe === true || command.includes('<<') || sw.some((w) => /^\d*</.test(w))))
-        || mine.some((w) => gnuName(commandName(w)) === 'xargs') || p.far.some((w) => seen.exp.has(w) || w.includes(SUBST))) { seen.odd = true; seen.text = true; }
+      const sshInput = p.remote.length === 0 && (seen.pipe === true || command.includes('<<') || sw.some((w) => /^\d*</.test(w)));
+      const sshXargs = mine.some((w) => gnuName(commandName(w)) === 'xargs');
+      const sshExp = p.far.some((w) => seen.exp.has(w) || w.includes(SUBST));
+      if (p.input || sshInput || sshXargs || sshExp) {
+        seen.odd = true; seen.text = true;
+        if (p.input) note('sftp batch file');
+        if (sshInput) note('ssh reads its standard input');
+        if (sshXargs) note('xargs gives ssh its command');
+        if (sshExp) note('expanded text in the command of ssh');
+      }
       for (const t of p.local) texts.push([t, false, false], [t, true, false]);
       for (const t of p.remote) texts.push([t, false, true], [t, true, true]);
     }
     for (const [t, ps, far] of texts) {
       budget -= t.length;
-      if (++added > 16 || budget < 0) { sure = true; break; }
+      if (++added > 16 || budget < 0) { fail('too many nested command texts'); break; }
       const more = shellCommands(t, ps, 1, false, seen);
       if (far) for (const c of more) seen.remote.add(c);
       commands.push(...more); at.push(...more.map(() => at[n]));
@@ -6895,14 +6919,14 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
       }
     }
   }
-  const hint = REMOVAL_HINT.test(command) || REMOVAL_HINT.test(shellText);
+  const hint = removalHint(command) || removalHint(shellText);
   // Review 16: the text sets IFS, or assigns a value with a removal program name (X=rm, C="rm -rf y"): a variable as the
   // program can run it.
   const setsText = inText(/\bIFS\b/) || commands.some((ws) => ws.some((w) => ASSIGN.test(w) && RM_TEXT.test(w.slice(w.indexOf('=') + 1))));
   // An emptied file (a redirect or a writer) can remove only a ref file: its target that cannot be read counts only with
   // a ref word (not push or merge of another command: npm test > "$TMPDIR/x.log" && git push passes).
-  const fileHint = /refs|\.git|packed|\\[xu0-7]|base64/i.test(command) || /refs|\.git|packed/i.test(shellText);
-  const refHint = /refs|heads|\\[xu0-7]|base64/i.test(command) || /refs|heads/i.test(shellText);
+  const fileHint = /refs|\.git|packed|base64/i.test(command) || ESCAPE_HINT.test(command) || /refs|\.git|packed/i.test(shellText);
+  const refHint = /refs|heads|base64/i.test(command) || ESCAPE_HINT.test(command) || /refs|heads/i.test(shellText);
   // A glob matches dot names (.git, .worktrees) in pwsh and with bash dotglob (also GLOBIGNORE), zsh globdots or a glob
   // qualifier with D (*(D), case-sensitive).
   const dots = pwsh || inText(/dotglob|globignore|glob_?dots/i) || /[*?\]]\([^()\sD]*D[^()\s]*\)/.test(command);
@@ -6913,7 +6937,8 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
   const has = (dir, name) => {
     const p = `${dir === '/' ? '' : dir}/${name}`;
     if (!stats.has(p)) {
-      if (sure || --budget < 0) { sure = true; return undefined; } // the text denies already: no more stat calls
+      if (sure) return undefined; // the text denies already: no more stat calls
+      if (--budget < 0) { fail('too many paths or folder entries'); return undefined; }
       let s; try { s = statSync(p, { throwIfNoEntry: false }); } catch { s = undefined; } stats.set(p, s);
     }
     return stats.get(p);
@@ -6933,7 +6958,7 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
           try {
             for (let e = d.readSync(); e !== null; e = d.readSync()) {
               if (e.isDirectory()) names.push(e.name); else files += 1;
-              if (names.length + files > budget) { sure = true; break; }
+              if (names.length + files > budget) { fail('too many folder entries'); break; }
             }
           } finally { d.closeSync(); }
         } catch { /* a folder that cannot be read */ }
@@ -6974,7 +6999,7 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
     if (sure) return; // the text cannot be read already: no more work
     // An emptied file (a redirect or a writer) can remove only a ref file below .git: its target that cannot be read
     // counts only with a ref word (fileHint). A removal path (rm, unlink, …) that cannot be read is `sure` (below).
-    const unsure = () => { if (fileHint) paths = true; };
+    const unsure = () => { if (fileHint) { paths = true; note('unreadable path to a ref file'); } };
     // Review 12: the parts after part `u` that cannot be read ("$REPO"/.git; review 14: also ~-/.git, ~other/.git) are
     // a path below any folder.
     const after = (ps, u) => {
@@ -6986,41 +7011,41 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
     // Review 16: also sequences ({A..Z}{a..z}x); more than 64 forms, or a glob group or pwsh expression (GROUP_MARK), can
     // be any path.
     const alts = braceAlts(w, 64, true);
-    if (alts === undefined) { if (!emptied || fileHint) sure = true; return; }
+    if (alts === undefined) { if (!emptied || fileHint) fail('more than 64 brace forms in a removal path'); return; }
     for (const raw of alts) {
       const a = homeWord(raw);
-      if (a.includes(GROUP_MARK)) { if (!emptied || fileHint) sure = true; return; }
+      if (a.includes(GROUP_MARK)) { if (!emptied || fileHint) fail('glob group or pwsh expression in a removal path'); return; }
       // The simple rule (Furkan's decision, 2026-12-07): a removal path must be a definite path. One that cannot be read
       // (a variable, a substitution, "$OUT/build"), a relative one after a cd place that cannot be read, a ~- or ~user
       // path and a ~ path in a text that moves HOME make the step ambiguous (odd). An emptied file (a redirect or a
       // writer) can remove only a ref file: there these count only with a ref word, and a .git part in them still counts.
       if (unread(a)) {
-        if (!emptied) { sure = true; return; }
+        if (!emptied) { fail('variable or substitution in a removal path'); return; }
         unsure();
-        if ((chars -= a.length) < 0) { sure = true; return; }
+        if ((chars -= a.length) < 0) { fail('too many long paths'); return; }
         // Review 15: a ${…} expansion is one part that cannot be read ("${PWD%/*}" has a "/" inside it; linear).
         const ps = a.replace(/\$\{[^}]*\}/g, '$').split(/[/\\]/);
         after(ps, ps.findLastIndex((p) => p.includes('$') || p.includes(SUBST)));
         continue;
       }
       if (at[n] >= cdAt && relativeWord(a)) {
-        if (!emptied) { sure = true; return; }
+        if (!emptied) { fail('relative path after an unreadable folder change'); return; }
         unsure();
         if (a.split(/[/\\]/).some((p) => canBe(p, '.git', dots))) hit(words, 'branch');
         continue;
       }
       for (const b of new Set(bases)) {
-        if (--work < 0 || (chars -= a.length) < 0) { sure = true; return; }
+        if (--work < 0 || (chars -= a.length) < 0) { fail('too many paths'); return; }
         // rm and find never remove "." itself (rm refuses it), so "find . -name '*.tmp' -delete" in the chat's own
         // worktree keeps it; find's reach into ./.git is read apart (findSkipsGit).
         if (self && /^\.\/?$/.test(a) && b === own) continue;
         const place = (home && a.startsWith('~') && !HERE.test(a)) || (pwdMoved && HERE.test(a)) ? undefined : placeOf(a, b); // HOME=x; rm -rf ~/y
         if (place === undefined) { // ~-/.git, ~other/.git, HOME=x; rm -rf ~/y, PWD=x; rm -rf ~+/y
-          if (!emptied) { sure = true; return; }
-          paths = true; after(a.split(/[/\\]/), 0); break;
+          if (!emptied) { fail('HOME or PWD path cannot be read'); return; }
+          paths = true; note('unreadable path to a ref file'); after(a.split(/[/\\]/), 0); break;
         }
         const kinds = placeKinds(place, own, deep ? rootsOf() : [], dots, has, deep, kids);
-        if (kinds.any || sure) { sure = true; return; } // a glob before the last part; the budget ran out (review 15)
+        if (kinds.any || sure) { if (kinds.any) fail('glob before the last path part'); return; } // the budget ran out (review 15)
         if (kinds.branch) hit(words, 'branch');
         if (kinds.worktree) hit(words, 'worktree');
       }
@@ -7038,7 +7063,16 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
     }
     const words = lead > 0 ? raw.slice(lead) : raw;
     const names = words.map((w) => gnuName(commandName(w))); // grm is rm, gxargs is xargs (review 13)
-    const first = words.findIndex((w) => !ASSIGN.test(w));
+    // Issue #12: a pwsh `$env:NAME='value'` assignment (also `${env:NAME}=…`, `+=`, and `$env:NAME = value` with blanks)
+    // is an assignment, not a program word that cannot be read. Only `env:`: another variable at a statement start
+    // stays unread (fail closed; then $x = [IO.Directory]::Delete(…) is still odd). The right of a spaced assignment is
+    // still read as commands ($env:X = git branch -D y removes a branch).
+    let skip = 0;
+    if (pwsh) {
+      if (PS_ENV_ASSIGN.test(words[0] ?? '')) skip = 1;
+      else if (PS_ENV_VAR.test(words[0] ?? '') && PS_ASSIGN_OP.test(words[1] ?? '')) skip = 2;
+    }
+    const first = words.findIndex((w, k) => k >= skip && !ASSIGN.test(w));
     // 2026-12-17: `ps`, the command is read as pwsh (the pwsh tool, pwsh -c '…', the command of ssh); `remote`, the other
     // computer runs it (ssh). `item`: a pwsh statement that starts with the pipeline item (psItem: $_.Name -like 'x*',
     // $_.Trim()), is no assignment and no call (& $_; a text that this shell expanded, pwsh -c "$_"), and has only pwsh
@@ -7055,7 +7089,7 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
     const progs = new Set(programAt(words, names, 0, info));
     if ([...progs].some((p) => DIR_NAMES.has(names[p]))) dirs = true;
     // A program word that cannot be read: a variable, a substitution, or in sh a brace with a comma ({git,branch,-D,x}).
-    if ((first >= 0 && !item && (unread(words[first]) || (!pwsh && /\{[^{},]*,/.test(words[first])))) || (wrap >= 0 && words.slice(wrap + 1).some(unread))) seen.odd = true;
+    if ((first >= 0 && !item && (unread(words[first]) || (!pwsh && /\{[^{},]*,/.test(words[first])))) || (wrap >= 0 && words.slice(wrap + 1).some(unread))) { seen.odd = true; note('variable, substitution or glob where a program stands'); }
     // Review 15: `seen.text`, the part that cannot be read runs a text: a substitution where the program stands (also
     // after a wrapper, eval or bash -c), as the value of env -S, or as the file of source (also <(…)). A variable there
     // ("$NODE" build.mjs, sudo -u "$USER" npm ci) runs no text: a removal program name of the text does not count then.
@@ -7068,43 +7102,43 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
     // review 17 (F6), with an argument (also from xargs) always an ambiguous removal step (its text has a variable). Not
     // an assignment ($x = …) or a pwsh expression ($LASTEXITCODE -ne 0, $f in $files: PS_EXPR; review round 1, F3: not
     // after the call operator, & $RM -f x); alone (eval "$CMD") it counts with a removal word only (seen.text, below).
-    if (vp !== undefined && (vp + 1 < words.length || names.slice(0, vp).includes('xargs')) && !(ps && !seen.called.has(raw) ? PS_EXPR : /^[-+*/]?=$/).test(words[vp + 1] ?? '')) sure = true;
+    if (vp !== undefined && (vp + 1 < words.length || names.slice(0, vp).includes('xargs')) && !(ps && !seen.called.has(raw) ? PS_EXPR : /^[-+*/]?=$/).test(words[vp + 1] ?? '')) fail('variable or substitution where a program stands');
     const varText = !item && vp !== undefined && !/^[-+*/]?=$/.test(words[vp + 1] ?? '') && (vp + 1 >= words.length || setsText || words.slice(vp + 1).some((w) => unread(w) || /\s/.test(w) || /^-[A-Za-z]*c/.test(w)));
     if (varText || words.some((w, k) => w.includes(SUBST) && (progs.has(k) || /^(?:-[0iv]*S|--s[a-z-]*=)/.test(w) || /^(?:-[0iv]*S|--s[a-z-]*)$/.test(words[k - 1] ?? '')))
       || rereads(words).some(([t]) => unread(t))) seen.text = true;
     if (names[first] === 'source' || names[first] === '.') {
       const file = words[first + 1];
-      if (file === undefined || file === '<' || unread(file)) seen.odd = true;
+      if (file === undefined || file === '<' || unread(file)) { seen.odd = true; note('source file cannot be read'); }
       if (file === undefined || file === '<' || file.includes(SUBST)) seen.text = true;
     }
     // A glob program word that can be a removal program; review 16: in sh also a glob group or zsh =x (GROUP_MARK).
-    if ([...progs].some((p) => globProg(names[p]) || (!pwsh && words[p].includes(GROUP_MARK)))) sure = true;
+    if ([...progs].some((p) => globProg(names[p]) || (!pwsh && words[p].includes(GROUP_MARK)))) fail('glob where a program stands');
     // A shell alias that this text defines (alias g='git branch -D'; g x): its later use cannot be read.
-    if ([...progs].some((p) => ALIAS_NAMES.has(names[p]) && p + 1 < words.length)) sure = true;
+    if ([...progs].some((p) => ALIAS_NAMES.has(names[p]) && p + 1 < words.length)) fail('shell alias defined in the text');
     const sh = names.findIndex((n) => SHELL_NAMES.has(n));
     if (sh >= 0) { // a shell without a script reads its standard input (a pipe); pwsh -EncodedCommand is base64
       const rest = words.slice(sh + 1);
       // pwsh trims a switch word but not its value (psTrim): "-Command\r -" reads the standard input, "-Command -\r" does not.
       const psName = names[sh] === 'pwsh' || names[sh] === 'powershell'; const keys = psName ? rest.map(psTrim) : rest;
-      if (psName && keys.some((w) => /^[-/]{1,2}e(?:c|n\w*)?$/i.test(w))) sure = true; // its git subcommand cannot be read
+      if (psName && keys.some((w) => /^[-/]{1,2}e(?:c|n\w*)?$/i.test(w))) fail('encoded command (pwsh -EncodedCommand)'); // its git subcommand cannot be read
       // 2026-12-17 (review round 1, F9): pwsh -Command - and -File - (any prefix) read the script from the standard input.
       else if ((psName && keys.some((w, k) => rest[k + 1] === '-' && /^(?:--?|\/)[cf]/i.test(w) && ['command', 'file'].some((p) => p.startsWith(w.replace(/^(?:--?|\/)/, '').toLowerCase()))))
-        || (!rest.some((w) => /^[-+][A-Za-z]*c/.test(w) || /^-c/i.test(w)) && (rest.every((w) => w.startsWith('-')) || rest.includes('<') || rest.some((w) => /^-[A-Za-z]*s[A-Za-z]*$/.test(w))))) { seen.odd = true; seen.text = true; }
+        || (!rest.some((w) => /^[-+][A-Za-z]*c/.test(w) || /^-c/i.test(w)) && (rest.every((w) => w.startsWith('-')) || rest.includes('<') || rest.some((w) => /^-[A-Za-z]*s[A-Za-z]*$/.test(w))))) { seen.odd = true; seen.text = true; note('shell reads its standard input'); }
       // Review 16: xargs before the shell gives it its text or its arguments (xargs -I{} sh -c {}, xargs sh -c). The simple
       // rule: a -c text with white space and no removal program name is read as commands (xargs -I{} sh -c 'wc -l {}').
       const xa = names.indexOf('xargs');
       const c = rest.findIndex((w) => /^-[A-Za-z]*c[A-Za-z]*$/.test(w));
       const script = c < 0 ? undefined : rest[c + 1];
-      if (xa >= 0 && xa < sh && progs.has(sh) && (script === undefined || !/\s/.test(script) || RM_TEXT.test(script))) sure = true;
+      if (xa >= 0 && xa < sh && progs.has(sh) && (script === undefined || !/\s/.test(script) || RM_TEXT.test(script))) fail('xargs gives a shell its text');
     }
-    if (words.some(riskyEnv)) sure = true;
+    if (words.some(riskyEnv)) fail('git config environment variable that can remove');
     // 2026-12-17: cmd without /c or /k runs the commands of its standard input (echo 'rd /s /q x' | ssh h cmd; F9).
     const cm = names.findIndex((nm, k) => nm === 'cmd' && progs.has(k));
-    if (cm >= 0 && !words.slice(cm + 1).some((w) => /^\/[ck]/i.test(w))) { seen.odd = true; seen.text = true; }
+    if (cm >= 0 && !words.slice(cm + 1).some((w) => /^\/[ck]/i.test(w))) { seen.odd = true; seen.text = true; note('cmd reads its standard input'); }
     // 2026-12-17: iex or Invoke-Expression (also after "."; F8) without a text runs its pipeline input (gc cmds.txt | iex);
     // with another parameter first (-Verbose, -ErrorAction Stop; F8) its text is not known.
     const ev = names.findIndex((nm, k) => (nm === 'iex' || nm === 'invoke-expression') && (progs.has(k) || (k === first + 1 && names[first] === '.')));
-    if (ev >= 0 && (rereads(words.slice(ev)).length === 0 || (words[ev + 1].startsWith('-') && !iexCommand(words[ev + 1])))) { seen.odd = true; seen.text = true; }
+    if (ev >= 0 && (rereads(words.slice(ev)).length === 0 || (words[ev + 1].startsWith('-') && !iexCommand(words[ev + 1])))) { seen.odd = true; seen.text = true; note('Invoke-Expression text cannot be read'); }
     const xargs = names.indexOf('xargs');
     // A removal program counts only as the program: the command's program after the shell's keywords, redirects and the
     // wrappers with their options (then rm, 2>/dev/null rm, sudo -n rm, timeout 5 rm, nice -n 5 rm), the program after
@@ -7138,24 +7172,24 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
       if (m === null) continue;
       fdx = Math.min(fdx, k);
       const p = m[1] !== '' ? m[1] : words[k + 1] ?? ''; const nm = gnuName(commandName(p));
-      if (unread(p) || RM_NAMES.has(nm) || SHELL_NAMES.has(nm) || WRAP_NAMES.has(nm) || globProg(nm)) { sure = true; break; }
+      if (unread(p) || RM_NAMES.has(nm) || SHELL_NAMES.has(nm) || WRAP_NAMES.has(nm) || globProg(nm)) { fail('fd -x runs a removal program or a shell'); break; }
     }
     const gitAfter = firstProgram(progs, names, GIT_DATA);
     const gitSubs = new Set(); // the git subcommand words (git rm and git mv are no rm and mv)
     for (let i = 0, tools = 0; i < words.length; i++) {
       const dashed = GIT_DASHED.test(names[i]);
       if ((names[i] !== 'git' && names[i] !== 'gh' && !dashed) || !(progs.has(i) || i > gitAfter || runner(i))) continue;
-      if (++tools > 8) { sure = true; break; } // review 16: past the cap the git words are not read (git clean -ffdx has no removal word)
+      if (++tools > 8) { fail('more than 8 git or gh commands'); break; } // review 16: past the cap the git words are not read (git clean -ffdx has no removal word)
       if (names[i] === 'gh') {
         const rest = words.slice(i + 1);
         const plain = rest.filter((w, k) => !w.startsWith('-') && !/^(?:-R|--repo)$/.test(rest[k - 1] ?? ''));
         const p = plain.findIndex((w) => w.toLowerCase() === 'pr');
-        if ((plain.length > 0 && unreadName(plain[0])) || (p >= 0 && p + 1 < plain.length && unreadName(plain[p + 1]))) { sure = true; continue; }
+        if ((plain.length > 0 && unreadName(plain[0])) || (p >= 0 && p + 1 < plain.length && unreadName(plain[p + 1]))) { fail('unreadable GitHub CLI subcommand or argument'); continue; }
         // A gh alias that this text defines (gh alias set bd 'pr merge --delete-branch'): its later use cannot be read.
-        if (/^alias$/i.test(plain[0] ?? '') && /^(?:set|import)$/i.test(plain[1] ?? '')) { sure = true; continue; }
+        if (/^alias$/i.test(plain[0] ?? '') && /^(?:set|import)$/i.test(plain[1] ?? '')) { fail('GitHub CLI alias defined in the text'); continue; }
         if (p < 0 || !plain.slice(p + 1).some((w) => /^(?:merge|close)$/i.test(w))) continue;
         if (rest.some((w) => (FLAGS.test(w) && w.includes('d')) || /^--delete-branch(?!=(?:false|0|f)$)/i.test(w))) hit(words, 'branch');
-        else if (rest.some(unread)) seen.odd = true;
+        else if (rest.some(unread)) { seen.odd = true; note('unreadable GitHub CLI option or argument'); }
         continue;
       }
       let j = dashed ? i : i + 1;
@@ -7164,22 +7198,22 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
           // A config key in the same command that can remove (RISKY_KEY), or one that cannot be read.
           // --config-env takes its value from an environment variable that this text or an earlier one can set
           // (V="git branch -D x;:" git --config-env=core.editor=V commit): any key can run a command.
-          if (/^--config-env(?:=|$)/i.test(words[j])) sure = true;
+          if (/^--config-env(?:=|$)/i.test(words[j])) fail('git --config-env');
           if (!GIT_VALUE.has(words[j])) continue;
-          if (words[j] === '-c' && riskyKey(words[j + 1] ?? '')) sure = true;
+          if (words[j] === '-c' && riskyKey(words[j + 1] ?? '')) fail('git -c option that can remove');
           j += 1;
         }
         // Furkan's decision (2026-11-30): a subcommand that cannot be read can be branch, push, worktree, …
-        if (j >= words.length) { if (xargs >= 0 && xargs < i) sure = true; continue; }
-        if (unreadName(words[j])) { sure = true; continue; }
+        if (j >= words.length) { if (xargs >= 0 && xargs < i) fail('xargs gives git its subcommand'); continue; }
+        if (unreadName(words[j])) { fail('unreadable git subcommand'); continue; }
       }
       // The git option words without white space at the end too (fail closed: git branch -D\r x counts as -D).
       const sub = dashed ? names[i].slice(4) : nameOf(words[j]).toLowerCase(); const rest = words.slice(j + 1).map(nameOf);
       if (!dashed) gitSubs.add(j);
       // xargs adds its input to the end: options, a refspec or a worktree verb that the text does not show.
-      if (xargs >= 0 && xargs < i && /^(?:branch|push|send-pack|http-push|update-ref|worktree|clean)$/.test(sub)) { sure = true; continue; }
+      if (xargs >= 0 && xargs < i && /^(?:branch|push|send-pack|http-push|update-ref|worktree|clean)$/.test(sub)) { fail('xargs gives git its arguments'); continue; }
       // xargs gives git config its key, and fetch or pull a refspec into refs/heads (with a ref word in the text).
-      if (xargs >= 0 && xargs < i && (sub === 'config' || (/^(?:fetch|pull)$/.test(sub) && refHint))) { sure = true; continue; }
+      if (xargs >= 0 && xargs < i && (sub === 'config' || (/^(?:fetch|pull)$/.test(sub) && refHint))) { fail('xargs gives git its arguments'); continue; }
       if (sub === 'config') {
         // A key that this text sets and a later git command uses: one that can remove (RISKY_KEY), one that cannot be read,
         // or a section renamed to alias, include, help or remote. Reads (get, list, --get…, -l) and unsets pass.
@@ -7199,13 +7233,13 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
         const section = (w) => rename && /^(?:alias|include|includeif|help|remote)(?:\.|$)/i.test(w);
         const value = plain[plain.length - 1] ?? '';
         const fetchSet = plain.slice(0, -1).some((w) => FETCH_KEY.test(w)) && (unread(value) || headsDest(value));
-        if (plain.length > 1 && (plain.slice(0, -1).some((w) => RISKY_KEY.test(w) || unread(w) || section(w)) || section(value) || fetchSet)) sure = true;
+        if (plain.length > 1 && (plain.slice(0, -1).some((w) => RISKY_KEY.test(w) || unread(w) || section(w)) || section(value) || fetchSet)) fail('git config that can remove');
         continue;
       }
       // git remote add --mirror[=push|fetch] (also a prefix: --mi) sets remote.<name>.mirror or a fetch refspec of refs/*
       // (git remote add -h); a later push or fetch --prune of the text can remove branches.
       if (sub === 'remote') {
-        if (rest.some((w) => /^--mi/.test(w))) sure = true;
+        if (rest.some((w) => /^--mi/.test(w))) fail('git remote mirror or prune setting');
         continue;
       }
       let removes; let kind = 'branch';
@@ -7219,13 +7253,13 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
       else if (sub === 'worktree') {
         kind = 'worktree';
         const verb = nameOf(rest.find((w) => !w.startsWith('-')) ?? 'list');
-        if (unreadName(verb)) sure = true;
+        if (unreadName(verb)) fail('unreadable git worktree verb');
         removes = /^(?:remove|prune|move)$/i.test(verb);
       } else if (sub === 'clean') {
         // Two -f remove nested repositories (worktrees); with a path, -d is not needed (git help clean). Review 16: a word
         // that cannot be read can be -ffdx (F=-ffdx; git clean $F).
         kind = 'worktree';
-        if (rest.some(unread)) sure = true;
+        if (rest.some(unread)) fail('unreadable git clean option or argument');
         removes = rest.reduce((f, w) => f + (FLAGS.test(w) ? w.split('f').length - 1 : /^--f/.test(w) ? 1 : 0), 0) >= 2
           && rest.some((w) => (FLAGS.test(w) && w.includes('d')) || !w.startsWith('-'));
       } else if (sub === 'fetch' || sub === 'pull') {
@@ -7237,7 +7271,7 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
         removes = (pruneConfig || rest.some((w) => /^--pru(?!ne-t)/.test(w) || (FLAGS.test(w) && w.includes('p'))))
           && rest.some((w) => (!w.startsWith('-') && /^\+?(?:[^:]*:|refs\/)/i.test(w) && dest(w)) || (unread(w) && !w.startsWith('-')) || (sub === 'fetch' && /^--st/.test(w)));
       } else continue;
-      if (removes) hit(words, kind); else if (kind === 'branch' && rest.some(unread)) seen.odd = true;
+      if (removes) hit(words, kind); else if (kind === 'branch' && rest.some(unread)) { seen.odd = true; note('unreadable git branch argument'); }
     }
     const lower = words.map((w) => w.toLowerCase());
     const del = lower.some((w) => w === 'delete' || /^-[a-z]*x=?delete$/.test(w) || /^--(?:request|method)=delete$/.test(w));
@@ -7247,7 +7281,7 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
     // A rename path: /branches/<name with "/">/rename (the path part before ?, # or the end; linear: one search).
     const renames = (w) => { const at = w.indexOf('/branches/'); return at >= 0 && /^[^/]+(?:\/[^/]+)*\/rename$/.test(w.slice(at + 10).split(/[?#\s]/)[0]); };
     if (lower.some((w) => w.includes('deleteref') || w.includes('updaterefs') || renames(w)) || (del && lower.some((w) => w.includes('git/refs') || w.includes('/branches/')))) hit(words, 'branch');
-    else if ((del && words.some(unread)) || method) seen.odd = true;
+    else if ((del && words.some(unread)) || method) { seen.odd = true; note('unreadable HTTP method or branch name'); }
     // A shell redirect (> file, >> file, >| file; the word after it, or the rest of a word that starts with >) or a
     // program that writes a file can empty a ref file below .git (: > .git/packed-refs).
     for (let k = 0; k < raw.length; k++) { // all words: also a redirect before the program (> .git/packed-refs)
@@ -7266,7 +7300,7 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
     // A writer anywhere in the command (timeout 5 truncate …), but install only as the program (npm install is no install).
     const fw = names.findIndex((nm, k) => FILE_WRITERS.has(nm) && !gitSubs.has(k) && (nm !== 'install' || progs.has(k)));
     if (fw >= 0) {
-      if (words.length > fw + 201 && fileHint) sure = true; // review 16: its target can be past the 200 words that are read
+      if (words.length > fw + 201 && fileHint) fail('more than 200 words after a file writer'); // review 16: its target can be past the 200 words that are read
       let ws = words.slice(fw + 1, fw + 201);
       // sed and perl write only with -i (also -i.bak, -pi, --in-place); their script (the first plain word, or the value
       // of -e, -f, --expression) is no file.
@@ -7288,8 +7322,8 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
     // --remove-source-files (also a prefix: --rem; GNU rsync's --remote-option is no removal) removes the sources.
     const rs = names.indexOf('rsync');
     if (rs >= 0 && words.slice(rs + 1).some((w) => /^--(?:del|rem(?!ote))/.test(w))) {
-      if (remote) { sure = true; continue; } // 2026-12-17: on the other computer (ssh): its paths are not read
-      if (words.length > rs + 201) sure = true; // review 16: more than 200 words are not read (fail closed)
+      if (remote) { fail('rsync removes on the other computer (ssh)'); continue; } // 2026-12-17: on the other computer (ssh): its paths are not read
+      if (words.length > rs + 201) fail('more than 200 words after rsync'); // review 16: more than 200 words are not read (fail closed)
       for (const w of words.slice(rs + 1, rs + 201)) if (!w.startsWith('-')) pathHit(words, n, w, true, false);
     }
     const r = names.findIndex((nm, k) => !gitSubs.has(k) && (((RM_NAMES.has(nm) || MOVE_NAMES.has(nm)) && (progs.has(k) || k > after || runner(k)))
@@ -7297,13 +7331,13 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
     // An archiver that removes its sources (zip -m, tar --remove-files, gzip x): each plain word after it; with zip, tar,
     // 7z or a recursive option also a folder.
     // Review 16: an archiver with more than 200 words after it is not read (its option or a path can be past them).
-    if (names.some((nm, k) => SOURCE_REMOVERS.has(nm) && (progs.has(k) || k > after) && words.length > k + 201)) sure = true;
+    if (names.some((nm, k) => SOURCE_REMOVERS.has(nm) && (progs.has(k) || k > after) && words.length > k + 201)) fail('more than 200 words after an archiver');
     const ar = names.findIndex((nm, k) => SOURCE_REMOVERS.has(nm) && (progs.has(k) || k > after) && SOURCE_REMOVERS.get(nm)(words.slice(k + 1, k + 201)));
     if (ar >= 0) {
-      if (remote) { sure = true; continue; } // 2026-12-17: on the other computer (ssh): its paths are not read
+      if (remote) { fail('archiver removes on the other computer (ssh)'); continue; } // 2026-12-17: on the other computer (ssh): its paths are not read
       const opts = words.slice(ar + 1, ar + 201);
       const deep = /^(?:zip|tar|7z)/.test(names[ar]) || opts.some((w) => /^-[A-Za-z0-9]*r/.test(w) || /^--rec/.test(w));
-      if (xargs >= 0 && xargs < ar && (deep || hint)) { if (deep) sure = true; else paths = true; } // xargs gzip: the paths come from the input (review 16: a folder denies)
+      if (xargs >= 0 && xargs < ar && (deep || hint)) { if (deep) fail('xargs gives an archiver its paths'); else { paths = true; note('unreadable path to a ref file'); } } // xargs gzip: the paths come from the input (review 16: a folder denies)
       for (const w of opts) if (!w.startsWith('-')) pathHit(words, n, w, deep, false);
     }
     if (r >= 0) {
@@ -7338,10 +7372,10 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
           if (w === '-delete') return true;
           if (!/^-(?:exec|execdir|ok|okdir)$/.test(w)) return d;
           const fi = { dirs: [] }; const ps = programAt(rest, restNames, k + 1, fi, 64);
-          if (fi.over) sure = true;
+          if (fi.over) fail('find -exec has too many commands');
           const argsOf = (p) => { const a = rest.slice(p + 1, p + 65); const e = a.findIndex((x) => x === ';' || x === '+'); return e < 0 ? a : a.slice(0, e); };
           // Review 17 (F1): also a program word that cannot be read (-exec "$RM" -f {} \;).
-          if (ps.some((p) => (RM_NAMES.has(restNames[p]) && !MOVE_NAMES.has(restNames[p])) || globProg(restNames[p]) || unread(rest[p]) || (SHELL_NAMES.has(restNames[p]) && argsOf(p).some((x) => RM_TEXT.test(x))))) sure = true;
+          if (ps.some((p) => (RM_NAMES.has(restNames[p]) && !MOVE_NAMES.has(restNames[p])) || globProg(restNames[p]) || unread(rest[p]) || (SHELL_NAMES.has(restNames[p]) && argsOf(p).some((x) => RM_TEXT.test(x))))) fail('unreadable program or shell in find -exec');
           // A move (-exec mv {} {}.bak \;) reads find's start paths, as before.
           return d || ps.some((p) => MOVE_NAMES.has(restNames[p]) || SOURCE_REMOVERS.get(restNames[p])?.(argsOf(p)));
         }, false) : names[r] !== 'unlink';
@@ -7353,10 +7387,14 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
       // (sudo -R, chroot). A removal word as data of another program with no target passes (cp a trash).
       if (args.length > 0 || progs.has(r) || runner(r)) { // not a removal word as data (cp a trash)
         step = true;
-        if (remote) { sure = true; continue; } // 2026-12-17: a removal step on the other computer (ssh): its paths are not read
+        if (remote) { fail('removal on the other computer (ssh)'); continue; } // 2026-12-17: a removal step on the other computer (ssh): its paths are not read
       }
-      if ((xargs >= 0 && xargs < r) || fdx < r || (args.length === 0 && (progs.has(r) || runner(r))) || args.length > 200 || info.odd
-        || rest.some((w) => w.startsWith('-') && (unread(w) || braceAlts(w, 64, true) === undefined))) { sure = true; continue; }
+      if (xargs >= 0 && xargs < r) { fail('xargs gives a removal program its targets'); continue; }
+      if (fdx < r) { fail('fd -x gives a removal program its targets'); continue; }
+      if (args.length === 0 && (progs.has(r) || runner(r))) { fail('a pipe or input gives a removal program its targets'); continue; }
+      if (args.length > 200) { fail('more than 200 removal targets'); continue; }
+      if (info.odd) { fail('unreadable program after a wrapper'); continue; }
+      if (rest.some((w) => w.startsWith('-') && (unread(w) || braceAlts(w, 64, true) === undefined))) { fail('unreadable removal option'); continue; }
       // Review 13: find keeps "." itself but reaches its .git (the .git file of a worktree, as rm -f .git) with -delete or
       // an -exec that gets the found path as a word ({}; not {}/../x), unless a filter cannot match it (findSkipsGit).
       const reaches = isFind && fparts.expr.some((x) => x === '-delete' || x === '{}');
@@ -7374,13 +7412,20 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
   // (VAR_TEXT, in the text or in the commands as the shell reads them: eval 'echo $'X; also one in '…' or after an escape:
   // fail closed), a pipe or a folder change (DIR_NAMES) is ambiguous.
   // pwsh @name (splatting) is a variable too.
-  if (step && (seen.pipe === true || dirs || DIR_TEXT.test(command) || DIR_TEXT.test(shellText) || VAR_TEXT.test(command) || VAR_TEXT.test(shellText) || (pwsh && /(?:^|[\s,;(])@[A-Za-z_?]/.test(command)))) sure = true;
+  if (step) {
+    if (seen.pipe === true) fail('pipe in a command with a removal step');
+    if (dirs || DIR_TEXT.test(command) || DIR_TEXT.test(shellText)) fail('folder change in a command with a removal step');
+    if (VAR_TEXT.test(command) || VAR_TEXT.test(shellText)) fail('variable or substitution in a command with a removal step');
+    if (pwsh && /(?:^|[\s,;(])@[A-Za-z_?]/.test(command)) fail('splatting variable in a command with a removal step');
+  }
   // Furkan's decision (2026-12-11): a branch or worktree removal in a text that sets PWD (PWD=x git worktree remove y,
   // export PWD=x, env PWD=x; any PWD that is not a plain $PWD read: fail closed, also PWD as data or ${PWD%/*}) needs an
   // approval of both kinds. ponytail: a name built at run time (n=PW; export ${n}D=x) is not seen here, as for HOME
   // (a ~+ or $PWD path in a text with a variable cannot be read: pwdMoved, review round 5).
-  if (pwd && (out.branch || out.worktree)) sure = true;
+  if (pwd && (out.branch || out.worktree)) fail('PWD is set in a command that removes a branch or a worktree');
   out.odd = sure || seen.over === true || (seen.odd && (hint || (seen.text === true && (RM_TEXT.test(command) || RM_TEXT.test(shellText))))) || (paths && (own !== undefined || hint));
+  // Issue #12: only labels of the rules that triggered the warning (no command text, no value); empty when odd is false.
+  out.reasons = out.odd ? [...why].slice(0, 4) : [];
   out.routine = !out.odd && (out.branch || out.worktree) && routineRemoval(command, pwsh, base);
   return out;
 }
@@ -7453,7 +7498,11 @@ export function removalApprovals(assistant, chat, now = Date.now()) {
   for (const t of own) if (t.human) addKinds(named, kept(t, t.text, approvalKinds(t.text)));
   return named;
 }
-export const removalRefusal = (what, shown, odd) => `Composer Plus → Branch and worktree removal: ${odd ? `Composer Plus cannot read all of this command (an open quote, a variable, a substitution or a glob where a command, a git subcommand or a removal argument stands, a git alias, a pipe into a shell or an encoded command), and it can remove ${what}` : `"${shown}" removes ${what}`}, but no approval of the user names that removal. Do not run it in another way (a script, another shell, a variable, an API call). If the task needs it, ask the user for an approval that names the removal with a positive form ("dal ve geçici klasörü silinsin"): the user types it in the Assistant chat or in this chat (for a subagent: in its parent chat; a subagent's task does not count). In another chat, a message of the Assistant chat counts when the chat's task relays it as <Name>'s approval (exact text, typed by <Name> in the Assistant chat on YYYY-MM-DD): "<sentence>".`;
+const ODD_REASONS = 'an open quote, a variable, a substitution or a glob where a command, a git subcommand or a removal argument stands, a git alias, a pipe into a shell or an encoded command';
+export const removalRefusal = (what, shown, odd, reasons = []) => {
+  const labels = Array.isArray(reasons) ? reasons.filter((r) => typeof r === 'string' && r !== '') : [];
+  return `Composer Plus → Branch and worktree removal: ${odd ? `Composer Plus cannot read all of this command (${labels.length > 0 ? labels.join('; ') : ODD_REASONS}), and it can remove ${what}` : `"${shown}" removes ${what}`}, but no approval of the user names that removal. Do not run it in another way (a script, another shell, a variable, an API call). If the task needs it, ask the user for an approval that names the removal with a positive form ("dal ve geçici klasörü silinsin"): the user types it in the Assistant chat or in this chat (for a subagent: in its parent chat; a subagent's task does not count). In another chat, a message of the Assistant chat counts when the chat's task relays it as <Name>'s approval (exact text, typed by <Name> in the Assistant chat on YYYY-MM-DD): "<sentence>".`;
+};
 export function installRemovalGuard(ctx, assistant, now = Date.now, read = removalKinds) { // `read`: a test can give a reader that throws
   const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
   const logOf = async (id) => {
@@ -7489,7 +7538,7 @@ export function installRemovalGuard(ctx, assistant, now = Date.now, read = remov
     const want = found.odd ? { branch: true, worktree: true } : found;
     const what = [want.branch && !named.branch && 'a branch', want.worktree && !named.worktree && 'a worktree'].filter(Boolean).join(' and ');
     if (what === '') return next();
-    return { kind: 'deny', reason: removalRefusal(what, shownCommand(found.command || String(command)), found.odd) };
+    return { kind: 'deny', reason: removalRefusal(what, shownCommand(found.command || String(command)), found.odd, found.reasons) };
   });
 }
 

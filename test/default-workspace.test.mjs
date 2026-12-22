@@ -2,7 +2,7 @@
 // while dsh has it, else dsh's general folder, made and registered on first use; two calls at once register one
 // project), the body checks of both routes and 409 while the switch is off. Fake dsh registry, real files.
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { apply, DEFAULT_WORKSPACE_PATH, defaultWorkspaceTarget, ensureDefaultWorkspace, generalWorkspace, NEW_SESSION_WORKSPACE_PATH } from '../index.js';
@@ -113,6 +113,52 @@ function registry(rows = []) {
   writeFileSync(join(home, 'storages/dsh-composer-plus/default-workspace.json'), '{broken');
   assert.deepEqual((await call(settings, DEFAULT_WORKSPACE_PATH, 'GET')).data.on, true);
   assert.equal(statSync(join(home, 'storages/dsh-composer-plus')).isDirectory(), true);
+}
+// Issue #14: Windows lstat reports a regular file with 0o666, so the owner-only check must be POSIX-only; the switch
+// and the choice persist there, and a world-readable file on POSIX is still refused.
+{
+  const home = join(root, 'dsh-home-win');
+  const osHome = join(root, 'os-home-win');
+  const previousHome = process.env.DSH_HOME; const previousOsHome = process.env.HOME;
+  process.env.DSH_HOME = home; process.env.HOME = osHome;
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+  const asPlatform = (value) => Object.defineProperty(process, 'platform', { ...platform, value });
+  try {
+    const r = registry([{ id: 'casual', path: '/p/casual', title: 'casual' }, { id: 'acme', path: '/p/acme', title: 'acme' }]);
+    const routes = new Map();
+    apply({ on() {}, effect() {}, get: (name) => (name === 'workspaceRegistry' ? r : undefined), connection: { fetch: { register: (x) => routes.set(x.path, x) } },
+      subprocess: {}, sessionQuery: {}, sessionController: {} });
+    const settings = routes.get(DEFAULT_WORKSPACE_PATH); const target = routes.get(NEW_SESSION_WORKSPACE_PATH);
+    const call = async (route, path, method, body) => {
+      const response = await route.fetch(new Request(`http://h${path}`, method === 'GET' ? {} : { method, body: JSON.stringify(body) }));
+      return { status: response.status, data: await response.json() };
+    };
+    const file = join(home, 'storages/dsh-composer-plus/default-workspace.json');
+    assert.deepEqual((await call(settings, DEFAULT_WORKSPACE_PATH, 'POST', { workspaceId: 'casual' })).data.workspaceId, 'casual');
+    assert.deepEqual((await call(settings, DEFAULT_WORKSPACE_PATH, 'POST', { on: false })).data.on, false);
+    assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { on: false, workspaceId: 'casual' });
+    assert.equal((await call(target, NEW_SESSION_WORKSPACE_PATH, 'POST', {})).status, 409, 'off writes dsh its own choice');
+    // Windows: the saved choice and the switch are read back and can be changed.
+    asPlatform('win32');
+    assert.deepEqual(await call(settings, DEFAULT_WORKSPACE_PATH, 'GET'),
+      { status: 200, data: { on: false, workspaceId: 'casual', available: true, general: { path: join(osHome, 'Documents/deepseek-harness/default-workspace') } } });
+    const switched = await call(settings, DEFAULT_WORKSPACE_PATH, 'POST', { workspaceId: 'acme' });
+    assert.deepEqual([switched.status, switched.data.workspaceId, switched.data.on], [200, 'acme', false], 'the project changes on Windows');
+    const resumed = await call(settings, DEFAULT_WORKSPACE_PATH, 'POST', { on: true });
+    assert.deepEqual([resumed.status, resumed.data.on, resumed.data.workspaceId], [200, true, 'acme'], 'the switch turns on again on Windows');
+    assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { on: true, workspaceId: 'acme' });
+    if (platform.value !== 'win32') {
+      // POSIX keeps the private-file check: a file that others can read is no saved choice.
+      asPlatform(platform.value);
+      chmodSync(file, 0o644);
+      const insecure = await call(settings, DEFAULT_WORKSPACE_PATH, 'GET');
+      assert.deepEqual(insecure.data, { on: true, available: true, general: { path: join(osHome, 'Documents/deepseek-harness/default-workspace') } });
+    }
+  } finally {
+    Object.defineProperty(process, 'platform', platform);
+    if (previousHome === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = previousHome;
+    if (previousOsHome === undefined) delete process.env.HOME; else process.env.HOME = previousOsHome;
+  }
 }
 // A dsh without the registry: Settings hides the picker, New session leaves dsh's choice.
 {
