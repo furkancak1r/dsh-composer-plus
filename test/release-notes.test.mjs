@@ -80,17 +80,17 @@ assert.equal(shippedNotes(text({ version: '1.2.3', notes: { en: '  ', tr: 7 } })
 const odd = shippedNotes('{"version":"1.2.3","notes":{"__proto__":"P.","EN_us":"B.","x":"C.","pt-BR":"Ok."}}', '1.2.3');
 assert.deepEqual(Object.keys(odd), ['pt-BR'], 'only language ids'); assert.equal(Object.getPrototypeOf(odd), Object.prototype);
 assert.equal(shippedNotes(text({ version: '1.2.3', notes: { en: 'a'.repeat(NOTES_MAX + 9) } }), '1.2.3').en.length, NOTES_MAX);
-// The 1.52.0 release: the English notes name the auto queue, critical status panel, quote parity, compact canvas and
-// memory suggestions/routine work fixes, and every language has a translated copy of the bullets.
-// Behavior is tested elsewhere: test/assistant-queue-dispatch.test.mjs, test/assistant-todos-client.test.mjs,
-// test/status-canvas.test.mjs, test/quote-reply.test.mjs.
+// The 1.52.1 release: the English notes name the Damon workspace filter fix, suggestion cancel, critical options and
+// documentation/release order fixes, and every language has a translated copy of the bullets.
+// Behavior is tested elsewhere: test/assistant-project-scope.test.mjs, test/assistant-todos-client.test.mjs,
+// test/assistant-todos.test.mjs, test/assistant-queue-dispatch.test.mjs.
 const en = file.notes.en;
-assert.match(en, /\*\*Automatic queue review\*\*/, 'the English notes name Automatic queue review');
 assert.match(en, /\*\*Assistant status panel\*\*/, 'the English notes name Assistant status panel');
-assert.match(en, /\*\*Quote in reply\*\*/, 'the English notes name Quote in reply');
-assert.match(en, /\*\*Open the canvas\*\*/, 'the English notes name Open the canvas');
-assert.match(en, /\*\*Automatic memory suggestions\*\*/, 'the English notes name Automatic memory suggestions');
-assert.match(en, /live deploys still need explicit approval/, 'the English notes name the live deploy rule');
-assert.match(en, /only critical items/, 'the English notes name the critical-only panel');
+assert.match(en, /\*\*Get suggestions\*\*/, 'the English notes name Get suggestions');
+assert.match(en, /\*\*Decisions\*\*/, 'the English notes name Decisions');
+assert.match(en, /\*\*Documentation\*\*/, 'the English notes name Documentation');
+assert.match(en, /Damon workspace selected/, 'the English notes name the Damon workspace filter fix');
+assert.match(en, /running subagent tasks/, 'the English notes name the running subagent tasks');
+assert.match(en, /tests before it creates a GitHub release/, 'the English notes name the release order fix');
 for (const id of NOTES_LANGUAGES) assert.ok(file.notes[id].length > 80, `${id}: the release notes are translated`);
 console.log(`release notes checks passed (${NOTES_LANGUAGES.length} languages)`);
