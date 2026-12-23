@@ -15232,3 +15232,31 @@ Last checkpoint: 1.53.0 commit on main; see chat for the full `npm test` result,
 
 ### Last checkpoint
 - 2026-12-23: kod, testler ve belgeler bitti; iş main'e tek commit olarak girer. Sürüm hazırlığı, canlı kopya, GitHub release ve npm ayrı onay ister.
+
+## U38, İşlem akışında mesaj kutusu yerinde kalır (2026-12-23)
+
+### İstek ve kapsam
+- Furkan (2026-12-23, iki ekran görüntüsüyle): "işlem akışı diyince kayıyor ui düzelt". Bu mesaj işin yetkisidir. Sürüm hazırlığı, canlı kopya, GitHub release ve npm ayrı onay ister.
+- `src/client/10-core.js` (durum panelinin CSS'i ve `useDshPanelBox`), testler ve `docs/engineering/`.
+
+### Neden
+- Damon sohbetinde Composer Plus, durum paneline yer açmak için sohbetin sağına boşluk koyar. Sohbet'te mesaj kutusu bu boşlukla birlikte sola gelir.
+- İşlem akışında dsh, mesaj kutusunu akıştan çıkarır ve ekranın sağ kenarına göre yerleştirir. Boşluk orada kutuya etki etmez. Ölçüm (dsh 0.3.0-rc.2): kutu 1440 px'te 143 ya da 166 px sağa kayıyor ve durum panelinin altına giriyordu; 768 px'te 316 px genişleyip panelin arkasında kalıyordu.
+
+### Kararlar
+- İşlem akışında mesaj kutusu, Sohbet'teki boşluğun aynısını sağ kenardan alır. Tablo olduğu gibi kalır.
+- dsh'nin kendi Oturum paneli açıkken Sohbet'teki boşluğu dsh belirler. O değer saklanır ve İşlem akışında kullanılır. Sohbet'te panel kapalı görünürse ya da pencere başka genişliğe gelirse değer kullanılmaz. Özellik kapanınca sayfadan silinir.
+- Bilinen sınır: Oturum paneli açıkken sayfa İşlem akışında yenilenir ya da pencerenin genişliği orada değişirse, ilk Sohbet geçişinde kutu bir kez kayar (1440 px'te yaklaşık 23 px). Damon İşlem akışındayken panel başka bir sohbette açılır ya da kapanırsa da aynısı olur.
+- Durum paneli olmayan sohbetlerde kayma yok (ölçüldü); orada kutuyu yalnız dsh yerleştirir.
+- `browser-process-flow-tab.mjs`, 1.46.0'da kaldırılan bir düğmeyi beklediği için kırmızıydı. Adım bugünkü karar merkezine göre yazıldı.
+
+### Denetimler
+- `npm test`; `test/browser-process-flow-tab.mjs`, dsh 0.3.0-rc.2, 0.2.2-rc.5, 0.2.1-rc.2 ve 0.2.0-rc.2'de geçti. Aynı test düzeltmeden önceki kodda kırmızı.
+
+### Sonuç (tek review turu: P0, P1 ve P2 yok, 1 P3, 5 P4; hepsi düzeltildi)
+- P3: dsh'nin genişlik tutamacıyla sohbet daraltılınca saklanan boşluk eski kalıyordu. Artık yenilenir, denetimi var.
+- P4: Oturum paneli kapanırken geçen 160 ms içinde yanlış bir boşluk saklanabiliyordu. Düzeltildi, denetimi var.
+- P4: test, Oturum paneli bulunamazsa artık sessizce geçmez. Belgelerdeki sürüm bilgisi, bilinen sınır ve test tablosu satırı düzeltildi.
+
+### Last checkpoint
+- 2026-12-23: kod, testler ve belgeler bitti; iş main'e tek commit olarak girer. Sürüm hazırlığı, canlı kopya, GitHub release ve npm ayrı onay ister.

@@ -187,6 +187,13 @@ assert.doesNotMatch(style.c[0], /:has\(> \[data-composer-plus-todos\]\)/, 'no :h
 // Always right, including narrow windows and browsers with the old top preference.
 assert.match(style.c[0], /\[data-composer-plus-todos\]\[data-place="side"\]\{position:absolute;top:12px;right:20px;[^}]*width:300px[^}]*\}\[data-composer-plus-status-seat="open"\] \[data-conversation-scroll\]\{padding-right:max\(var\(--dsh-chat-end-inset,0px\),calc\(332px - var\(--dsh-chat-end-inset,0px\) \* 10000000\)\)\}/, 'side: at the right, the chat moves left (332px, or dsh\'s end inset so its Session panel can dock)');
 for (const cls of ['cp-cs-card', 'cp-st-summary']) assert.doesNotMatch(style.c[0], new RegExp(`\\.${cls}\\{[^}]*background:(?!none)`), `${cls}: no background (no box in a box)`);
+// İşlem akışı (Furkan, 2026-12-23: "kayıyor ui düzelt"): dsh takes the message box out of the flow there, so it gets the
+// room of the padding as `right`, also below 1000px. test/browser-process-flow-tab.mjs measures it.
+{
+  const flowSeat = (right) => `[data-composer-plus-status-seat] [data-conversation-scroll]:has([data-conversation-composer-overlay])>[data-composer-seat]{right:calc(${right} + var(--dsh-scrollbar-width,0px))}`;
+  assert.ok(style.c[0].includes(flowSeat('var(--cp-seat-end,332px)')), 'İşlem akışı: the message box keeps its place');
+  assert.ok(style.c[0].includes(`@media (width < 1000px){${flowSeat('min(316px,45% + 16px)')}}`), 'İşlem akışı below 1000px');
+}
 // One list (Furkan, 2026-11-23): the left line only on the active item; no rules of the old Kartlar/Kuyruk/Brifing views.
 assert.match(style.c[0], /\.cp-cs-card\{[^}]*border-left:2px solid transparent[^}]*\}[^{]*\.cp-cs-card\[data-active\]\{border-left-color:var\(--cp-co\)\}/, 'the left line only on the active item');
 assert.doesNotMatch(style.c[0], /cp-cs-views|cp-q-|cp-b-|data-view|\.cp-st-ask\{/, 'no old view rules, no pill button');
@@ -317,6 +324,33 @@ assert.doesNotMatch(style.c[0], /cp-cs-views|cp-q-|cp-b-|data-view|\.cp-st-ask\{
     dshPanel.dataset.sessionPanel = 'docked'; panel(); tr = panel();
     assert.equal(rootOf(tr).p['data-beside-dsh-panel'], '');
     assert.equal(placeBtn(tr), undefined);
+    // İşlem akışı has no docked panel: `--cp-seat-end` keeps dsh's end inset of Sohbet for the message box, also after another
+    // chat; not at another width of the chat body, and not after Sohbet shows without the docked panel.
+    {
+      const props = new Map(); let flow = true; let inset = ' 285.4px ';
+      Object.assign(body, { clientWidth: 1160, querySelector: (s) => (s === '[data-chat-flow]' && flow ? {} : null),
+        style: { getPropertyValue: (k) => props.get(k) ?? '', setProperty: (k, v) => { if (v === '') props.delete(k); else props.set(k, v); }, removeProperty: (k) => { props.delete(k); } } });
+      body.ownerDocument.defaultView = { getComputedStyle: (el) => ({ getPropertyValue: (k) => (el === body && k === '--dsh-chat-end-inset' ? inset : '') }) };
+      const draw = () => { panel(); tr = panel(); return props.get('--cp-seat-end'); };
+      const toFlow = () => { flow = false; dshPanel.dataset.sessionPanel = undefined; return draw(); };
+      const toChat = (mode) => { flow = true; dshPanel.dataset.sessionPanel = mode; return draw(); };
+      assert.equal(draw(), '285.4px', 'docked: dsh\'s end inset');
+      assert.equal(toFlow(), '285.4px', 'İşlem akışı: the inset of Sohbet stays'); assert.equal(attrs.get('data-composer-plus-status-seat'), 'open');
+      layoutCleanups.length = 0; tr = panel(); for (const off of layoutCleanups.splice(0)) off();
+      assert.equal(props.size, 0, 'unmounted: no variable on the chat body'); assert.equal(draw(), '285.4px', 'back from another chat, still İşlem akışı');
+      body.clientWidth = 900; assert.equal(draw(), undefined, 'another width: the inset is not the one of Sohbet'); body.clientWidth = 1160;
+      assert.equal(toChat('overlay'), undefined, 'Sohbet without a docked panel: 332px again'); assert.equal(toFlow(), undefined, 'and on İşlem akışı after it');
+      inset = ''; assert.equal(toChat('docked'), undefined, 'no inset: nothing to keep'); inset = '0px'; assert.equal(draw(), '0px', 'docked with room to spare: no inset');
+      // Review: dsh's width handle writes only the style of the chat body, and a panel that closes stays docked for 160 ms.
+      inset = '288px'; const seen = []; const Before = globalThis.MutationObserver;
+      globalThis.MutationObserver = class { constructor(fn) { this.fn = fn; } observe(target, options) { if (target === body) seen.push([this.fn, options]); } disconnect() {} };
+      assert.equal(draw(), '288px'); const [changed, options] = seen.at(-1);
+      assert.ok(options.attributes && options.attributeFilter.includes('style'), 'the style of the chat body is watched');
+      inset = '186px'; changed(); assert.equal(props.get('--cp-seat-end'), '186px', 'another chat width: the new inset');
+      if (Before === undefined) delete globalThis.MutationObserver; else globalThis.MutationObserver = Before;
+      inset = '0px'; dshPanel.dataset.sessionPanelMotion = 'exit'; assert.equal(draw(), undefined, 'the panel closes: 332px, not its lost inset'); delete dshPanel.dataset.sessionPanelMotion;
+      toChat('overlay'); toChat('docked'); inset = ''; draw(); for (const k of ['clientWidth', 'querySelector', 'style']) delete body[k];
+    }
     for (const k of ['ownerDocument', 'contains', 'getBoundingClientRect']) delete body[k]; panel(); tr = panel();
     panel(); tr = panel(); assert.equal(rootOf(tr).p['data-beside-dsh-panel'], undefined, 'older dsh (no panel): the old place'); assert.equal(attrs.get('data-composer-plus-status-seat'), 'open');
   }

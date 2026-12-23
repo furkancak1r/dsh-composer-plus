@@ -4518,6 +4518,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
     const STATUS_SUMMARY_WAIT_MS = 5 * 60000;
     const TODOS_ATTR = 'data-composer-plus-todos';
     const SEAT_ATTR = 'data-composer-plus-status-seat';
+    const SEAT_END = '--cp-seat-end'; // the room at the right of the message box on İşlem akışı (useDshPanelBox)
     // The Sürüyor filter (Furkan, 2026-11-24): `running` (the default) shows what runs now, `todo` Damon's open to-dos.
     const RUN_FILTER_KEY = 'dsh-composer-plus.status-running-filter';
     const readRunFilter = () => { try { return localStorage.getItem(RUN_FILTER_KEY) === 'todo' ? 'todo' : 'running'; } catch { return 'running'; } };
@@ -4572,6 +4573,12 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       + `[${TODOS_ATTR}][data-place="side"][data-beside-dsh-panel]{top:var(--cp-dsh-top);right:var(--cp-dsh-right);width:var(--cp-dsh-width);max-height:calc(100% - 168px - var(--cp-dsh-top))}`
       + `[${SEAT_ATTR}="dsh"] [data-session-panel="docked"]{max-height:min(calc(var(--dsh-conversation-viewport-height,100dvh) - var(--dsh-composer-height,152px) - 24px),calc(var(--dsh-conversation-viewport-height,100dvh) / 2 - 94px))}`
       + `@media (width < 1000px){[${TODOS_ATTR}][data-place="side"]:not([data-beside-dsh-panel],[data-canvas]){right:8px;width:min(300px,45%)}[${SEAT_ATTR}="open"] [data-conversation-scroll]{padding-right:max(var(--dsh-chat-end-inset,0px),min(316px,45% + 16px))}}`
+      // İşlem akışı (dsh's trajectory, a view with `data-conversation-composer-overlay`): dsh takes the message box out of the
+      // flow (absolute, left 0, right the scrollbar's width), so the padding above does not move it: it went half of that
+      // room to the right and under the stack (Furkan, 2026-12-23: "kayıyor ui düzelt"). It keeps its Sohbet place: the same
+      // room as `right`. For both marks: "dsh" stays until the next measure after the tab changes.
+      + `[${SEAT_ATTR}] [data-conversation-scroll]:has([data-conversation-composer-overlay])>[data-composer-seat]{right:calc(var(${SEAT_END},332px) + var(--dsh-scrollbar-width,0px))}`
+      + `@media (width < 1000px){[${SEAT_ATTR}] [data-conversation-scroll]:has([data-conversation-composer-overlay])>[data-composer-seat]{right:calc(min(316px,45% + 16px) + var(--dsh-scrollbar-width,0px))}}`
       // The fixed part (header, summary, Onay card, tabs) keeps its height and stays in place while the tab scrolls (review 2:
       // a shrinking fixed part hid the Onay card); the summary is one short row (its text is in the summary window), and the
       // fixed part scrolls only when it alone is higher than the stack, so Onayla is always in the stack (review 1).
@@ -5375,7 +5382,14 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
      * end reserve keeps that column free, and the padding would move dsh's panel. Before it docks, the SEAT_ATTR padding
      * is dsh's end inset (TODOS_CSS), so dsh still finds the room to dock. Returns `{ top, right, width }` in px
      * of the chat body, or null: no docked panel (older dsh, the panel hidden or over the chat), so the stack stays as
-     * before. Offsets leave out the panel's slide-in transform. */
+     * before. Offsets leave out the panel's slide-in transform.
+     * SEAT_END on the chat body is dsh's end inset from the last time its panel was docked. İşlem akışı has no such panel
+     * and no inset, so the message box reads it there and stays where Sohbet had it. `seatEnd` keeps it with the width of
+     * the chat body (the inset depends on it) until the chat shows without a docked panel; without it, TODOS_CSS uses 332px.
+     * ponytail: Sohbet's inset is not known on İşlem akışı after a reload or a resize there with a docked panel, or after
+     * dsh's panel opened or closed in another chat; the next switch to Sohbet then moves the box once. Upgrade when dsh keeps
+     * its reserve in this view. */
+    let seatEnd = null;
     function useDshPanelBox(host, sessionId) {
       const [box, setBox] = React.useState(null);
       React.useLayoutEffect(() => {
@@ -5393,7 +5407,12 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
           if (p !== null) {
             const h = host.getBoundingClientRect(); const a = p.offsetParent.getBoundingClientRect();
             next = { top: Math.round(a.top - h.top + p.offsetTop + p.offsetHeight + 8), right: Math.round(h.right - a.left - p.offsetLeft - p.offsetWidth), width: p.offsetWidth };
-          }
+            const inset = host.ownerDocument.defaultView?.getComputedStyle(host).getPropertyValue('--dsh-chat-end-inset').trim();
+            // A panel that closes stays docked for dsh's 160 ms exit, but its reserve is gone at once.
+            seatEnd = /^[\d.]+px$/.test(inset) && p.dataset.sessionPanelMotion !== 'exit' ? { width: host.clientWidth, inset } : null;
+          } else if (seatEnd !== null && host.querySelector('[data-chat-flow]') !== null) seatEnd = null;
+          const end = seatEnd !== null && seatEnd.width === host.clientWidth ? seatEnd.inset : '';
+          if ((host.style?.getPropertyValue(SEAT_END) ?? '') !== end) host.style.setProperty(SEAT_END, end); // '' removes it
           if (p !== watched && ro !== null) { if (watched !== null) ro.unobserve(watched); if (p !== null) ro.observe(p); watched = p; }
           setBox((old) => (JSON.stringify(old) === JSON.stringify(next) ? old : next));
         };
@@ -5401,9 +5420,10 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
         ro?.observe(host);
         const unwatch = watchBody(measure, host.ownerDocument); // the panel comes and goes in dsh's aside layer
         // The reply cards cover the chat or show it again (REPLIES_ATTR on this chat body): watchBody skips that attribute.
+        // `style`: dsh's width handle writes the chat width there, and the end inset depends on it.
         const mo = typeof MutationObserver === 'function' ? new MutationObserver(measure) : null;
-        mo?.observe(host, { attributes: true, attributeFilter: [REPLIES_ATTR] });
-        return () => { unwatch(); mo?.disconnect(); ro?.disconnect(); host.removeAttribute?.(SEAT_ATTR); };
+        mo?.observe(host, { attributes: true, attributeFilter: [REPLIES_ATTR, 'style'] });
+        return () => { unwatch(); mo?.disconnect(); ro?.disconnect(); host.removeAttribute?.(SEAT_ATTR); host.style?.removeProperty(SEAT_END); };
       }, [host, sessionId]);
       return box;
     }

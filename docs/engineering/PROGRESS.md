@@ -182,3 +182,13 @@ No P0 findings. Remaining limits documented in `KNOWN_LIMITATIONS.md`.
 - **Tests**: `test/quote-reply.test.mjs`, `test/reply-cards.test.mjs`; the new `test/browser-reply-quote.mjs` and `test/browser-quote-menu.mjs` passed on dsh 0.3.0-rc.2, 0.2.2-rc.5, 0.2.0-rc.2 and 0.2.1-rc.2. `browser-reply-quote.mjs` is red on the code before this change.
 - **Tether**: no code change. Touch and hold a Damon card → Quote already quotes the topic of that card (read in `ios/Sources/UI.swift`, not tested on a phone).
 - **Status**: COMPLETED. The release, the live copy and npm need a separate approval.
+
+## U38 — The message box stays in place on the Trajectory tab (2026-12-23)
+
+- **Request**: the owner reported that the message box moves when the Trajectory tab opens in the Damon chat.
+- **Cause**: Composer Plus pads the chat at the right to make room for the status panel. On Trajectory, dsh takes the message box out of the flow, so that padding has no effect on it. The box went 143 or 166 px to the right at 1440 px, under the status panel. At 768 px it became 316 px wider, behind the panel.
+- **Client**: on Trajectory the message box gets the same room as its right offset. While dsh's own Session panel is docked, dsh sets that room; the client keeps this value for Trajectory.
+- **Known limit**: with dsh's Session panel docked, a reload or a resize on Trajectory loses this value. The next change to Chat then moves the box once. The same occurs when that panel opens or closes in another chat while the Damon chat is on Trajectory.
+- **Tests**: `test/assistant-todos-client.test.mjs`; `test/browser-process-flow-tab.mjs` measures the box in both tabs and is red on the code before this change. Its step for a choice waited for a button that 1.46.0 removed; it now uses the decision center.
+- **Tether**: no change. The phone has no status panel beside the chat.
+- **Status**: COMPLETED. The release, the live copy and npm need a separate approval.
