@@ -19,6 +19,7 @@ import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { SUBAGENT_LINES } from '../index.js';
 const require = createRequire(import.meta.url);
 if (!process.env.PLAYWRIGHT || process.argv.length < 3) throw Error('Set PLAYWRIGHT and pass one or more dsh CLI entry paths');
 const { chromium } = require(process.env.PLAYWRIGHT);
@@ -43,7 +44,7 @@ const fake = createServer((req, res) => {
     const last = textOf(msgs.at(-1)?.content);
     if (/session title/i.test(last)) return say('Demo chat');
     if (/You predict the next message|You complete the message that the user is typing|label a coding task/.test(msgs.map((m) => textOf(m.content)).join('\n'))) return say('');
-    const own = msgs.filter((m) => m.role === 'user').map((m) => textOf(m.content)).filter((t) => !/^<|^Current runtime context|^Time sampled/.test(t.trim()));
+    const own = msgs.filter((m) => m.role === 'user').map((m) => textOf(m.content)).filter((t) => !/^<|^Current runtime context|^Time sampled|^Task discipline:|^Composer Plus: /.test(t.trim()));
     const newest = own.at(-1) ?? '';
     const lastUser = msgs.findLastIndex((m) => m.role === 'user' && textOf(m.content) === newest);
     const results = msgs.slice(lastUser + 1).filter((m) => m.role === 'tool').map((m) => textOf(m.content));
@@ -59,7 +60,7 @@ const fake = createServer((req, res) => {
     if (results.length === 0 && tools.includes('list_subagent_models')) return tool('list_subagent_models', { provider: 'demo' });
     if (step === 0) {
       const bg = (parsed.tools ?? []).find((t) => t.function?.name === 'subagent')?.function?.parameters?.properties?.run_in_background !== undefined;
-      return tool('subagent', { description: 'Small model check', prompt: `CHILD ${chat}: say hi`, provider: 'demo', model: 'demo-small', ...(bg ? { run_in_background: true } : {}) });
+      return tool('subagent', { description: 'Small model check', prompt: `CHILD ${chat}: say hi\n\n${SUBAGENT_LINES.join('\n')}`, provider: 'demo', model: 'demo-small', ...(bg ? { run_in_background: true } : {}) });
     }
     return say(`Models checked ${chat}.`);
   });
@@ -118,7 +119,7 @@ try {
       for (let i = 0; i < 200 && !log.match(/http:\/\/[^\s]*token=[^\s]*/); i++) { if (child.exitCode !== null) throw Error(`test dsh exited (${child.exitCode})`); await pause(250); }
       const url = log.match(/http:\/\/[^\s]*token=[^\s]*/)?.[0]; assert.ok(url, 'test server URL available');
       context = await browser.newContext({ locale: 'en-US', viewport: { width: 1280, height: 800 } });
-      await context.addInitScript(() => { if (localStorage.getItem('dsh-composer-plus.features') === null) localStorage.setItem('dsh-composer-plus.features', '{"autoUpdate":false,"worktreeChats":false}'); });
+      await context.addInitScript(() => { if (localStorage.getItem('dsh-composer-plus.features') === null) localStorage.setItem('dsh-composer-plus.features', '{"autoUpdate":false,"worktreeChats":false}'); if (localStorage.getItem('dsh-composer-plus.assistant-chat-shown') === null) localStorage.setItem('dsh-composer-plus.assistant-chat-shown', '1'); }); // the chat, not the reply cards
       const page = await context.newPage(); page.on('pageerror', (e) => errors.push(String(e)));
       await page.goto(url);
       for (const name of [/^Continue$/, /^Configure later$/]) {

@@ -42,6 +42,10 @@ export const RPC = new Set([
   'agentPresets/list', 'agentPresets/select', 'permissionPresets/catalog', 'fileUploads/upload',
   'commands/list', 'commands/execute',
 ])
+/** Methods with a new name in a later dsh. The phone and `RPC` keep the old name, the only one that older dsh has. The new
+ * one takes the same request and gives the same answer; the phone cannot call it by that name. `models/catalog`: dsh 0.3;
+ * `session/events`: dsh 0.4 has only this one. */
+const RENAMED = new Map([['session/modelCatalog', 'models/catalog'], ['session/page', 'session/events']])
 export const STREAMS = new Set(['session/follow', 'session/control', 'workspace/follow', 'userQuestions/attachWait'])
 /** dsh-composer-plus routes the phone may call, with their methods: `/plus/<name>` → dsh `/api/composer-plus.<name>`.
  * Only the chat-level features; never the switches (`{on}`), the updater, the screenshots or the Mobile connect route,
@@ -950,7 +954,9 @@ export function createGateway(opts = {}) {
     if (method === '$events/result') return eventResult(body, res)
     if (!RPC.has(method)) return reply(res, 403, { error: 'endpoint not allowed' })
     try {
-      const up = await upstream.rpc('/api/' + method, JSON.stringify(body))
+      let up = await upstream.rpc('/api/' + method, JSON.stringify(body))
+      const renamed = up.status === 404 ? RENAMED.get(method) : undefined // a dsh without the old name
+      if (renamed !== undefined) up = await upstream.rpc('/api/' + renamed, JSON.stringify({ ...body, method: renamed }))
       res.writeHead(up.status, { 'content-type': up.headers['content-type'] ?? 'application/json' }); res.end(up.body)
     } catch { reply(res, 502, { error: 'DSH host unavailable' }) }
   }

@@ -5,6 +5,7 @@
 import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { dirname, join } from 'node:path';
+import { serviceGetter } from './host/services.mjs';
 
 const FILE = 'profile-schedules.json';
 const MAX_STATE = 256 * 1024;
@@ -48,7 +49,7 @@ export function profileScheduleApi(service, zone) {
 
 export function installProfileSchedules(ctx, home, profiles, { zone, dir = join(home, 'storages', 'dsh-composer-plus'), applyModel } = {}) {
   const file = join(dir, FILE);
-  const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
+  const get = serviceGetter(ctx);
   const log = (message) => ctx.logger?.warn?.(`dsh-composer-plus: profile schedules: ${message}`);
   let state = { tasks: {}, errors: {} };
   let closed = false;

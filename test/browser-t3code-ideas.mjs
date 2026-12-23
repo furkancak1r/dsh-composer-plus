@@ -427,7 +427,8 @@ try {
       await input.click(); await page.keyboard.type('About step two:', { delay: 5 });
       assert.equal(await select(ANSWER, 'tag the release and push the tag'), true, 'the answer text is selectable');
       await pause(500);
-      await page.locator('[data-composer-plus-quote]').waitFor({ timeout: 3000 });
+      // dsh 0.2.2+ shows its own quote control over the selection, and ours hides then (test/browser-quote-menu.mjs).
+      await page.locator('[data-composer-plus-quote]:visible, [data-text-interaction-surface] button:visible').first().waitFor({ timeout: 3000 });
       let at = await middle();
       await page.mouse.click(at.x, at.y, { button: 'right' });
       await ourMenu.waitFor({ timeout: 5000 });

@@ -109,7 +109,8 @@ try {
           await row(name).hover();
           await row(name).getByRole('button', { name: /^Workspace actions for / }).click();
         } else await openMenu(name);
-        const item = page.getByRole('menuitem', { name: label, exact: true });
+        // dsh 0.4: "Rename" is "Edit workspace…" (its dialog has the folders too).
+        const item = page.getByRole('menuitem', { name: label === 'Rename' ? /^(Rename|Edit workspace…)$/ : label, exact: true });
         await item.click(); await item.waitFor({ state: 'detached' }); await pause(300);
       };
       const top = ['acme-web', 'weather-cli', 'docs-site', 'mono-repo', 'mono-repo/api', 'mono-repo/web', 'mono-repo/docs'];
@@ -252,14 +253,14 @@ try {
       // 7. Rename keeps the pin (the id stays).
       await choose('docs-site', 'Rename');
       const dialog = page.getByRole('dialog'); await dialog.getByRole('textbox').fill('docs-portal');
-      await dialog.getByRole('button', { name: 'Rename', exact: true }).click(); await dialog.waitFor({ state: 'detached' });
+      await dialog.getByRole('button', { name: /^(Rename|Save)$/ }).click(); await dialog.waitFor({ state: 'detached' });
       await row('docs-site').getByText('docs-portal', { exact: true }).waitFor(); await pause(300);
       assert.deepEqual((await shown(null)).names, ['mono-repo/docs', 'mono-repo/web', 'docs-site', 'acme-web', 'weather-cli', 'mono-repo'], 'renamed: still pinned at the top');
       assert.ok(await marked('docs-site'), 'renamed: still marked');
 
       // 8. Delete a pinned project: no error; the others keep their place; its id goes at the next change.
       await choose('mono-repo/docs', 'Delete workspace');
-      await page.getByRole('dialog').getByRole('button', { name: 'Delete workspace', exact: true }).click();
+      await page.getByRole('dialog').getByRole('button', { name: /^Delete( workspace)?$/ }).click();
       await row('mono-repo/docs').waitFor({ state: 'detached' }); await pause(500);
       assert.deepEqual((await shown('mono-repo')).names, ['mono-repo/web', 'mono-repo/api']);
       assert.equal(await copyOfName('mono-repo/docs'), undefined, 'the deleted project\'s top copy goes');

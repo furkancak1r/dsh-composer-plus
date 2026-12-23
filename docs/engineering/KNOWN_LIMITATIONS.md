@@ -53,3 +53,12 @@
 - Automatic memory notes (1.53.0) are saved without a check by the user, so a note can be wrong. The first message of a chat that Composer Plus itself starts (for example New worktree) is not read. A call that fails, or that dsh's quit cuts, is not repeated.
 - Damon virtual memory compares a rolled-back message with the archive by its text. After the first check of a chat, it does not read the older Damon chats again: when an older Damon chat has a message with exactly the same text, that page is deleted too.
 - Local U29 browser tests and real dsh 0.2.0-rc.2/0.2.1-rc.2 runs were blocked in the authoring session by a broken macOS Directory Services lookup (os.userInfo ENOENT, Chromium bootstrap_check_in); CI browser smoke covers 0.2.1-rc.2.
+
+## U41 (dsh 0.3.0-rc.5 and 0.4.0-alpha.1)
+
+- A compaction takes the messages before it out of the model context. Composer Plus refuses a Turn rollback on such a message ("this message is no longer in the model context"). This is not new in dsh 0.4: 0.2.2-rc.5 and 0.3.0-rc.4 do the same.
+- dsh 0.3.0-rc.4 and later reject a Computer use question by themselves after some seconds. The Mac shows the time that is left, and the task board stops it while the user is in its panel. The phone shows no time (gap in `tether/FEATURES.md`).
+- dsh 0.4 names no line in the page for its code preview. Quote reads the lines from CodeMirror's own `cmTile` view. Without that field, the quote has only the lines that are drawn on the screen and the file name, with no line number.
+- Projects that share one folder (dsh 0.4 permits it) share one Damon marker, because Composer Plus stores the marker for the folder.
+- Some dsh texts have no Turkish, Brazilian Portuguese, Korean, Indonesian, Vietnamese or Hindi translation, so they show in English. A rough count gave about 450 texts in 0.3.0-rc.5 and about 670 in 0.4.0-alpha.1.
+- Not verified on 0.4.0-alpha.1: a backup of 0.4 that an older dsh opens, the token count of `goalUsage`, the new helper model calls of dsh in Watchers, and Protected files in the additional folders of an environment.

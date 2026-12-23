@@ -421,6 +421,14 @@ const tree2 = page[1]({ ...injected, openSession: () => {}, useSessions: (f) => 
 const panelEl = find(tree2, (n) => typeof n.t === 'function' && n.t.name === 'BoardAnswer')[0];
 const allow = find(panelEl.t(panelEl.p), (n) => n.p?.['data-cpb-allow'] !== undefined)[0];
 assert.equal(allow.c[0], 'approval:allowOnce', 'dsh\'s own button label');
+// A Computer use question rejects itself after some seconds: a mouse move, focus or key in the panel holds it, as in dsh's card.
+{
+  let held = 0; const waiting = ask('question', { snapshot: () => ({ autoReject: { hold: () => { held += 1; } } }) });
+  const panelOf = (request) => panelEl.t({ ...panelEl.p, statuses: new Map([['s1', { pendingInteraction: request }]]) }).p;
+  for (const [i, on] of ['onMouseMove', 'onFocusCapture', 'onKeyDownCapture'].entries()) { panelOf(waiting)[on]({}); assert.equal(held, i + 1, on); }
+  for (const request of [ask('question'), ask('question', { snapshot: () => ({ channel: 'rpc' }) }), undefined]) panelOf(request).onMouseMove({});
+  assert.equal(held, 3, 'a request with no such timer (or no request) is fine');
+}
 answers = [];
 await allow.p.onClick(); await tick(); assert.deepEqual(answers, [['approval', 'allowed-once']]);
 const titles = find(tree, (n) => n.p?.['data-cpb-title'] !== undefined).map((n) => n.c[0]);

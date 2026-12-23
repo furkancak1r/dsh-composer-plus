@@ -217,7 +217,7 @@ Khi menu `/` hoặc `@` đang mở, menu đó giữ các phím này cho riêng n
 
 ## Khả năng tương thích
 
-Đã kiểm thử trên dsh `0.2.2-rc.5`, `0.2.3-alpha.2`, `0.2.3-alpha.3` và `0.3.0-rc.2` (web). Ứng dụng desktop chưa được kiểm thử trên phiên bản này. CI chạy kiểm thử ở mỗi lần push. Hai kiểm thử trình duyệt đạt trên `0.2.2-rc.5` và lỗi trên ba phiên bản mới hơn: nhảy tới liên kết tin nhắn trong cuộc trò chuyện tạo bằng Làm lại, và kiểm thử sao chép trên trang máy tính từ xa (dsh 0.2.3 đã đổi mã sao chép, nên kiểm thử không tìm thấy). Trong lần chạy đầy đủ trên `0.2.3-alpha.3` (2026-12-01, trước khi hợp nhất phiên bản 1.36.0), 70 trên 87 kiểm thử trình duyệt đạt; 13 trong số các kiểm thử lỗi cũng lỗi trên `0.2.2-rc.5` (2026-11-30). Trong lần chạy đầy đủ trên `0.3.0-rc.2` (2026-12-14), 60 trên 91 kiểm thử trình duyệt đạt; 27 trong số các kiểm thử lỗi cũng lỗi trên `0.2.3-alpha.4`.
+Đã kiểm thử trên dsh `0.2.2-rc.5`, `0.2.3-alpha.2`, `0.2.3-alpha.3`, `0.3.0-rc.2`, `0.3.0-rc.5` và `0.4.0-alpha.1` (web). Ứng dụng desktop chưa được kiểm thử trên phiên bản này. CI chạy kiểm thử ở mỗi lần push. Trên `0.3.0-rc.5` và `0.4.0-alpha.1` (2026-12-24), 103 trên 107 kiểm thử trình duyệt đạt. 4 kiểm thử còn lại cũng lỗi trên `0.3.0-rc.4`.
 
 ## Quyền riêng tư và bảo mật
 
@@ -446,7 +446,7 @@ Khi bật, các mục mới đủ điều kiện của Damon tự vào hàng đ�
 
 **Làm sao để tác tử dọn dẹp một codebase lộn xộn?** Nhập `/untangle-codebase` trong một cuộc trò chuyện (**Gỡ rối codebase**, mặc định bật), có thể kèm một phần, ví dụ `/untangle-codebase src/api`. Trước tiên tác tử liệt kê mã sao chép, liên kết ẩn, lớp bọc thừa, mã chết và các trường hợp đặc biệt, rồi sửa chúng như một mục tiêu và kiểm tra lại bằng các tác tử con. Hãy khởi động nó trong một cuộc trò chuyện của **Branch riêng cho từng cuộc trò chuyện** để công việc nằm trên branch riêng.
 
-**Plugin có hoạt động với ứng dụng desktop không?** Có: Cài đặt → Plugin → **Thêm plugin** → `dsh-composer-plus`. Đã kiểm thử trên dsh 0.2.2-rc.5, 0.2.3-alpha.2, 0.2.3-alpha.3 và 0.3.0-rc.2 (web). Ứng dụng desktop chưa được kiểm thử trên phiên bản này.
+**Plugin có hoạt động với ứng dụng desktop không?** Có: Cài đặt → Plugin → **Thêm plugin** → `dsh-composer-plus`. Đã kiểm thử trên dsh 0.2.2-rc.5, 0.2.3-alpha.2, 0.2.3-alpha.3, 0.3.0-rc.2, 0.3.0-rc.5 và 0.4.0-alpha.1 (web). Ứng dụng desktop chưa được kiểm thử trên phiên bản này.
 
 ## Phát triển
 

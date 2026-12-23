@@ -180,7 +180,14 @@ try {
       // the header: the header keeps the panel's toggle.
       await page.getByRole('button', { name: jobsLabel }).or(page.locator('[data-session-panel-section="background-jobs"]')).first().waitFor({ timeout: 20000 });
       await pause(1000);
-      const fitOn = (on) => page.evaluate((v) => { for (const st of document.querySelectorAll('style[data-composer-plus-header-fit]')) st.disabled = !v; }, on);
+      // The switches menu's style also holds the look of its button: only its fit rules (they start at `_titleRow`) go off.
+      const fitOn = (on) => page.evaluate((v) => {
+        for (const st of document.querySelectorAll('style[data-composer-plus-header-fit]')) {
+          if (st.getAttribute('data-composer-plus-header-fit') !== 'switches') { st.disabled = !v; continue; }
+          st.fullCss ??= st.textContent;
+          st.textContent = v ? st.fullCss : st.fullCss.slice(0, st.fullCss.indexOf('[class*="_titleRow"]'));
+        }
+      }, on);
       const at = async (width, name = `w${width}`) => {
         await page.setViewportSize({ width, height: 900 }); await pause(600);
         const m = await page.evaluate(measure);
@@ -201,7 +208,7 @@ try {
       // 1. Wide: the same header with and without the fit style.
       for (const width of WIDE) {
         const fit = await at(width); await fitOn(false); const plain = await at(width, `w${width}-nofit`); await fitOn(true);
-        assert.equal(fit.styles, 3, 'one fit style per feature (Fit chat header, Branch per chat, Allow for this chat)');
+        assert.equal(fit.styles, 4, 'one fit style per part (Fit chat header, Branch per chat, Allow for this chat, the switches menu)');
         assert.ok(plain.titleWidth >= 120 && new Set(plain.items.map((i) => i.split('/').at(-1))).size <= 3, `${width} px is wide: dsh's header fits on one line (${plain.titleWidth} px title)`);
         assert.deepEqual(fit.items, plain.items, `${width} px: the wide header is not changed`);
         assert.deepEqual(fit.row, plain.row, `${width} px: the wide header row keeps its size`);
@@ -250,9 +257,10 @@ try {
         if (await close.count()) await close.first().click(); else await page.keyboard.press('Escape');
         await overlay.waitFor({ state: 'detached' }); await pause(800);
       };
-      const FIT = 'Fit chat header to window', BRANCH = 'Branch per chat', GRANTS = 'Allow for this chat';
+      // Assistant news from chats is on for a new user since 1.53.0 and draws the switches menu in the header.
+      const FIT = 'Fit chat header to window', BRANCH = 'Branch per chat', GRANTS = 'Allow for this chat', NEWS = 'Assistant news from chats';
       // 3a. Only dsh's own header items: Fit chat header to window alone keeps them apart.
-      await setSwitches({ [BRANCH]: false, [GRANTS]: false });
+      await setSwitches({ [BRANCH]: false, [GRANTS]: false, [NEWS]: false });
       cpItems = false;
       const DSH_NARROW = [760, 600, 520, 480, 440, 400, 360, 320];
       const dshBefore = [];
@@ -288,19 +296,20 @@ try {
         execFileSync(process.env.PYTHON ?? 'python3', ['-c', 'import sys;from PIL import Image;a,b=[Image.open(p).convert("RGB") for p in sys.argv[1:3]];o=Image.new("RGB",(max(a.width,b.width),a.height+b.height+12),(90,90,96));o.paste(a,(0,0));o.paste(b,(0,a.height+12));o.save(sys.argv[3])', shots[0], shots[1], both]);
         execFileSync('cwebp', ['-quiet', '-q', '70', '-resize', '600', '0', both, '-o', join(repo, 'assets/features/headerFit.webp')]);
       }
-      // 3b. All three off: no fit style, dsh's own header as dsh draws it.
+      // 3b. All four off: no fit style, dsh's own header as dsh draws it.
       await setSwitches({ [FIT]: false });
       const off = await at(400, 'd400-off');
       assert.equal(off.styles, 0, 'switches off: no fit style');
       if (dshOverlaps) assert.ok(off.overlaps.length > 0, `switches off: dsh's own header overlaps at 400 px again (${off.items.join(' | ')})`);
-      console.log(`  all three off: no fit style, dsh's own header (${off.items.length} items${dshOverlaps ? ', overlaps again' : ''})`);
-      // 3c. All three on again.
-      await setSwitches({ [FIT]: true, [BRANCH]: true, [GRANTS]: true });
+      console.log(`  all four off: no fit style, dsh's own header (${off.items.length} items${dshOverlaps ? ', overlaps again' : ''})`);
+      // 3c. All four on again.
+      await setSwitches({ [FIT]: true, [BRANCH]: true, [GRANTS]: true, [NEWS]: true });
       cpItems = true;
       await page.locator('[data-composer-plus-branch-status]').waitFor({ timeout: 20000 });
       await page.locator('[data-composer-plus-grants]').waitFor({ timeout: 20000 });
+      await page.locator('[data-composer-plus-header-switches]').waitFor({ timeout: 20000 });
       const again = await at(760, 'w760-again');
-      assert.equal(again.styles, 3, 'switches on again: the three styles are back');
+      assert.equal(again.styles, 4, 'switches on again: the four styles are back');
       ok(again, '760 px after on again');
       assert.deepEqual(errors, [], 'no browser exceptions');
       passed = true;

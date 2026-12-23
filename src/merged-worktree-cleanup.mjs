@@ -7,6 +7,7 @@ import { open, realpath, readdir, lstat } from 'node:fs/promises';
 import { promisify } from 'node:util';
 import { EventLog } from './pdos/store/event-log.mjs';
 import { desktopRequest } from './desktop-request.mjs';
+import { foldersOf, soleFolder, workspacesWithPath } from './host/services.mjs';
 
 const exec = promisify(execFile);
 const sha = /^[a-f0-9]{40}$/;
@@ -253,7 +254,7 @@ function quietAgent(a) {
 async function inactive(ctx, r, signal, checkExtra, scheduleFence) {
   const get = name => ctx.get(name);
   const { tree } = paths(r);
-  const agents = get('agents'), sessions = get('sessions'), registry = get('workspaceRegistry');
+  const agents = get('agents'), sessions = get('sessions'), registry = workspacesWithPath(get('workspaceRegistry'));
   const jobs = get('jobs'), browser = get('terminalController'), pty = get('terminals');
   const children = get('subagents');
   const schedule = get('schedule');
@@ -276,8 +277,8 @@ async function inactive(ctx, r, signal, checkExtra, scheduleFence) {
   };
   const ids = new Set([r.sessionId]);
   for (const w of registry.list()) {
-    if (w.id === r.workspaceId || relevant(w.path, true)) {
-      requireSafe(w.id === r.workspaceId && w.path === tree && w.sessionIds.includes(r.sessionId));
+    if (w.id === r.workspaceId || foldersOf(w).some(path => relevant(path, true))) {
+      requireSafe(w.id === r.workspaceId && w.path === tree && soleFolder(w) && w.sessionIds.includes(r.sessionId));
       for (const id of w.sessionIds) ids.add(id);
     }
   }
@@ -296,15 +297,21 @@ async function inactive(ctx, r, signal, checkExtra, scheduleFence) {
       ids.add(child.id);
     }
   }
+  // dsh 0.2.2 and later: list() gives one page of all tasks and does not take a chat. catalog() gives every task in each
+  // dsh; before 0.2.2 a task has only its chat, without a target. An ended task does not run again; a status that this
+  // module does not know counts as planned.
+  const tasks = schedule ? await schedule.catalog() : [];
+  requireSafe(Array.isArray(tasks));
+  const planned = tasks.filter(task => task.status !== 'ended' && task.status !== 'inactive');
+  for (const { create } of planned.map(task => task.target ?? {})) {
+    requireSafe(create?.workspaceId !== r.workspaceId && !(create?.cwd && relevant(create.cwd, true)));
+  }
   for (const id of ids) {
     const a = agents.get(id);
     requireSafe(records.has(id) && a && (id !== r.sessionId || a.session.header.cwd === tree));
     quietAgent(a);
     if (!schedule) requireSafe(!a.session.snapshotEvents().some(e => e.type === 'schedule/change'));
-    else {
-      const tasks = await schedule.list({ sessionId: id });
-      requireSafe(Array.isArray(tasks) && tasks.length === 0);
-    }
+    else requireSafe(!planned.some(task => (task.target?.sessionId ?? task.sessionId) === id));
     await bounded(AbortSignal.any([signal, AbortSignal.timeout(1500)]), a.whenIdle());
     signal.throwIfAborted();
     const activity = await ctx.waterfall('workspace/session-activity', { sessionId: id }, () => Promise.resolve([]));

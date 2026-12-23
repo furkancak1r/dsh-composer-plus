@@ -7,6 +7,8 @@ import { existsSync, readFileSync, realpathSync, symlinkSync, mkdtempSync, rmSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { installPdos, PDOS_PATH, PDOS_TASKS_PATH, PDOS_TASK_PATH, PDOS_ENGINE_PATH } from '../src/pdos/routes/host-routes.mjs';
+import { workspacesWithPath } from '../src/host/services.mjs';
+import { Registry04 } from './fixtures/registry-04.mjs';
 
 delete process.env.DSH_PDOS_DIR; // an inherited override must not point the store at a real home
 
@@ -434,6 +436,26 @@ try {
     assert.equal((await call(execRoutes, PDOS_PATH)).body.on, false);
     assert.equal(prompts.length, beforeDisable);
     execCtx.effects.forEach((off) => off?.());
+  }
+
+  // dsh 0.4: a workspace has no `path`. index.js gives PDOS a registry that has it (`workspaces`), so a started task
+  // opens its chat in the project of its folder. Without that option, the chat would open outside of the project.
+  {
+    const home04 = join(root, 'home-04'); const folder = join(home04, 'work'); mkdirSync(folder, { recursive: true });
+    const registry = new Registry04(); const project = registry.add(folder);
+    assert.equal(project.path, undefined, 'the fixture is a 0.4 workspace');
+    const host = fakeCtx(); const opened = [];
+    host.ctx.sessionController = { create: async (opts) => { opened.push(opts); return { sessionId: 'ses_04' }; }, prompt: async () => {} };
+    host.ctx.get = (name) => (name === 'workspaceRegistry' ? registry : undefined);
+    installPdos(host.ctx, home04, undefined, { workspaces: () => workspacesWithPath(registry) });
+    await call(host.routes, PDOS_PATH, { body: { on: true } });
+    const run = async (operationId, type, payload) => (await call(host.routes, PDOS_TASKS_PATH, { body: { operationId, type, payload } })).body.result;
+    const { projectId } = await run('p04', 'project.upsert', { project: { name: 'Work', roots: [folder], autonomy: 3 } });
+    const { taskId } = await run('t04', 'task.create', { title: 'Start in the project', projectId });
+    await run('r04', 'task.transition', { taskId, to: 'READY' }); // PDOS starts a ready task by itself
+    await flush();
+    assert.deepEqual(opened, [{ workspaceId: project.id }], 'dsh 0.4: the chat starts in the project workspace');
+    host.effects.forEach((off) => off?.());
   }
 
   // An isolated host reopens the same ledger after the previous process lost its response.

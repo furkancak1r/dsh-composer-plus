@@ -149,7 +149,7 @@ try {
         apiKeyEnv: DEMO_KEY
         retryPolicy: { mode: normal, maxRetries: 0 }
         models:
-          - { id: demo, name: Demo model, contextWindow: 100000, maxTokens: 1000, input: [ text ], reasoningEfforts: false }
+          - { id: demo, name: Demo model, contextWindow: 1000000, maxTokens: 1000, input: [ text ], reasoningEfforts: false }
 - id: agent-default-model
   name: "@deepseek-ai/dsh-agent-default-model"
   config: { provider: demo, model: demo }

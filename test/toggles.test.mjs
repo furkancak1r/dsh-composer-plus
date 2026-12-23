@@ -289,7 +289,14 @@ plan.p.onChange(true);assert.deepEqual(calls,[['planToggle',true]]);
   assert.equal(runs(b[0],throwing),0,'(c) the getter throws: no setup');
   assert.equal(runs(a[0],{sessionStatus:field}),1,'a later status service without mark(): the scope with the name still runs');
   settings.inject().setFeature('activeProjectsFirst',false);
-  assert.deepEqual(disposed.filter((id)=>id===A||id===B).sort(),[A,B].sort(),'switched off: both scopes are disposed'); }
+  assert.deepEqual(disposed.filter((id)=>id===A||id===B).sort(),[A,B].sort(),'switched off: both scopes are disposed');
+  // dsh 0.4 renamed the status service. The scope waits for one name only, so setup cannot run twice.
+  const named=(version)=>{calls.length=0;mem.delete('dsh-composer-plus.features');globalThis.__DSH_BOOT__={release:{version}};
+    plugin.apply({slots:{inject:(name,f)=>{const off=f();return()=>off();},entries:()=>[],register:()=>()=>{}},configForms:{get:()=>({})},effect:()=>{},locale:{register:()=>()=>{},bind:()=>(k)=>k},
+      inject:(deps,cb)=>{calls.push({id:deps.join(),cb});return{dispose(){}};}});
+    delete globalThis.__DSH_BOOT__;return calls.map((c)=>c.id).filter((id)=>id.startsWith(`${B},`));};
+  assert.deepEqual(named('0.4.0-alpha.1'),[`${B},uiSession:sessionStatus`],'dsh 0.4: the new name');
+  assert.deepEqual(named('0.3.0-rc.5'),[A],'dsh 0.3: the old name'); }
 // dsh 0.2.3+ loads the plugin after the status service's package (upgrade guide v0.2.2-rc.2/session-status-package): its
 // name is in package.json dsh.client.inject. An older dsh skips a name that it does not have.
 assert.ok(JSON.parse(readFileSync(new URL('../package.json',import.meta.url),'utf8')).dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-session-status'),'package.json: the session status package is in dsh.client.inject');

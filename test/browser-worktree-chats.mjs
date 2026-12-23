@@ -237,7 +237,8 @@ try {
         await chip.waitFor({ state: 'detached', timeout: 5000 });
         const off = await heroLayout(page);
         assert.equal(off.chip, null); assert.equal(off.styles, 0, 'no chip style');
-        assert.equal(await page.evaluate(() => [...document.querySelectorAll('style')].some((s) => s.textContent.includes('cp-branch-menu'))), false, 'no menu style');
+        // The chip's own rule. The motion feature's list also names the class, and it stays.
+        assert.equal(await page.evaluate(() => [...document.querySelectorAll('style')].some((s) => s.textContent.includes('.cp-branch-menu{max-height'))), false, 'no menu style');
         assert.equal(off.project.order, '0', 'dsh row order back'); assert.ok(off.options === null || off.options === '0', `options box order back: ${off.options}`);
         assert.ok(off.project.box.right <= off.mode.box.left + 1, 'project → mode as dsh draws them');
         await setSwitch(page, true);

@@ -127,7 +127,7 @@ try {
       await page.keyboard.press('Enter');
       await page.waitForFunction(() => document.querySelector('[data-composer-plus-category]')?.dataset.composerPlusCategory === 'composer');
       const names = await settings.evaluate((root) => [...root.querySelectorAll(':scope > * > [role="switch"]')].map((s) => s.getAttribute('aria-label')));
-      assert.deepEqual(names, ['Project name in the composer', 'One-click Continue', 'Resume after restart', 'Resume after an AIProxy outage', 'Input history', 'Shift+Tab plan mode', 'Keep composer focus', 'Long paste as file', 'Queue drag-and-drop', 'Edit queued message in place', 'Send after Stop goes first', 'Project search in a new chat', 'Default workspace for New session', 'Next message prediction', 'Complete while typing', 'Improve prompt', 'Branch per chat'], 'Composer and queue: only its rows');
+      assert.deepEqual(names, ['Project name in the composer', 'One-click Continue', 'Resume after restart', 'Resume after an AIProxy outage', 'Input history', 'Shift+Tab plan mode', 'Keep composer focus', 'Long paste as file', 'Queue drag-and-drop', 'Edit queued message in place', 'Send after Stop goes first', 'Project search in a new chat', 'Default workspace for New session', 'Next message prediction', 'Complete while typing', 'Improve prompt', 'Branch per chat', 'Clean up merged worktrees'], 'Composer and queue: only its rows');
       assert.equal(await settings.locator('[data-composer-plus-language]').count(), 0, 'the language row is in App, devices and backup');
       assert.equal(await settings.getByRole('button', { name: 'Category Composer and queue', exact: true }).count(), 1, 'the name follows the pick');
       if (process.env.SHOT && bin === process.argv[2]) {

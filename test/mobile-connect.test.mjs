@@ -96,7 +96,7 @@ async function host({ withWeb = true } = {}) {
     connection: { fetch: { register: (r) => routes.set(r.path, r) }, authenticatedUrl: (base) => `${base}/?token=t` },
     // Task board, Untangle codebase and Assistant (on by default) inject their tools, skills and prompt section at start, and
     // the desktop check waits for dsh's sign-in service; only the web server matters here.
-    inject: (deps, setup) => { if (['tools', 'skills', 'systemPrompt', 'connection.authentication'].some((d) => deps.includes(d))) return { dispose() {} }; assert.deepEqual(deps, ['webServer']); webSetup = setup; } });
+    inject: (deps, setup) => { if (['tools', 'skills', 'systemPrompt', 'connection.authentication', 'connection:authentication'].some((d) => deps.includes(d))) return { dispose() {} }; assert.deepEqual(deps, ['webServer']); webSetup = setup; } });
   if (withWeb) webSetup({ webServer: { port: 1 }, effect: (f) => { disposers.push(f()); } });
   const call = async (body) => {
     const response = await routes.get(MOBILE_PATH).fetch(new Request(`http://h${MOBILE_PATH}`, body === undefined ? {} : { method: 'POST', body: typeof body === 'string' ? body : JSON.stringify(body) }));

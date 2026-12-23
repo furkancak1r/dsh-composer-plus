@@ -8,6 +8,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmdirSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { desktopRequest } from './desktop-request.mjs';
+import { serviceGetter } from './host/services.mjs';
 
 export const AUDIT_PATH = '/api/composer-plus.audit-log';
 export const AUDIT_MAX_ACTIVE = 256 * 1024;
@@ -190,7 +191,7 @@ export function installAuditPolicy(ctx, home, { profileOf = () => undefined, sou
   let lastHash = '0'.repeat(64);
   let nextSeq = 1;
   const listeners = new Set();
-  const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
+  const get = serviceGetter(ctx);
   const log = (message) => ctx.logger?.warn?.(`dsh-composer-plus: audit: ${message}`);
   const archiveOf = (name) => /^events\.(\d+)\.jsonl$/.exec(name);
 

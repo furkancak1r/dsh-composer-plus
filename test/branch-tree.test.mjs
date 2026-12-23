@@ -12,6 +12,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { BRANCH_TREE_PATH, BRANCH_TREE_SYNC_MS, branchToWorktree, copyChatTo, installBranchTree, repoOf, syncBranchTree } from '../index.js';
+import { workspacesWithPath } from '../src/host/services.mjs';
+import { Registry04 } from './fixtures/registry-04.mjs';
 
 const subprocess = {
   resolveExecutable: async () => execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim(),
@@ -88,6 +90,24 @@ try {
   assert.deepEqual(await syncBranchTree({ subprocess, registry: reg2 }), { added: [], removed: [] }, 'a branch project alone stays while its folder exists');
   rmSync(join(B, '.worktrees', 'x'), { recursive: true, force: true });
   assert.deepEqual((await syncBranchTree({ subprocess, registry: reg2 })).removed, [join(B, '.worktrees', 'x')]);
+  // dsh 0.4 (a workspace has no path, its environment has the folders): the same sync; a branch project to which the user
+  // added another folder stays, because its removal would take that folder out of dsh too.
+  {
+    const E = repo(join(base, 'E'));
+    for (const b of ['solo', 'shared']) git(E, 'worktree', 'add', '-q', join(E, '.worktrees', b), '-b', b);
+    const raw = new Registry04(); raw.add(E); raw.add(join(E, '.worktrees', 'shared'), 'shared', plain);
+    const registry = workspacesWithPath(raw);
+    assert.deepEqual(await syncBranchTree({ subprocess, registry }), { added: [join(E, '.worktrees', 'solo')], removed: [] });
+    assert.equal(titles(registry)[join(E, '.worktrees', 'solo')], 'solo');
+    for (const b of ['solo', 'shared']) git(E, 'worktree', 'remove', join(E, '.worktrees', b));
+    assert.deepEqual((await syncBranchTree({ subprocess, registry })).removed, [join(E, '.worktrees', 'solo')]);
+    assert.ok(raw.list().some((w) => w.title === 'shared'), 'the project with a second folder stays');
+    // The user adds the folder while the sync waits for git, after it has listed the projects: the project stays too.
+    const late = raw.add(join(E, '.worktrees', 'late'), 'late'); let asked = 0;
+    const slow = { ...subprocess, spawn: (options) => { if (asked++ === 0) raw.addFolder(late.id, plain); return subprocess.spawn(options); } };
+    assert.deepEqual((await syncBranchTree({ subprocess: slow, registry })).removed, []);
+    assert.ok(asked > 0 && raw.get(late.id) !== undefined, 'a folder that came during the sync keeps the project');
+  }
 
   // --- branchToWorktree ---
   const C = repo(join(base, 'C'));
@@ -236,5 +256,32 @@ try {
   globalThis.setInterval = realSetInterval; globalThis.clearInterval = realClearInterval;
   // copyChatTo refuses on a dsh without the internal pieces.
   await assert.rejects(copyChatTo({ sessionController: {}, agents }, chat, D, project), (e) => e.status === 409);
+  // dsh 0.3 and later fork the chat's data (`agents.create` of dsh 0.4 refuses a seed). In dsh 0.4 the copied log names
+  // the environment of the old project: the copy gets the environment of its new project.
+  for (const [dsh, target, log, changes] of [
+    ['0.4', { defaultEnvironmentId: 'env-new' }, [{ type: 'environment/change', data: { id: 'env-old' } }, { type: 'user/message' }], [['environment/change', { id: 'env-new' }]]],
+    ['0.4, a chat with no environment', { defaultEnvironmentId: 'env-new' }, [{ type: 'user/message' }], []],
+    ['0.3', {}, [{ type: 'user/message' }], []],
+  ]) {
+    const calls = []; const appended = []; const attached = []; const opened = new Map();
+    const old = fakeAgent('chat-old', D, log);
+    old.session.readonlyView = () => ({ fork: async (id, options) => { calls.push(['fork', id, options]); return { forked: id }; } });
+    const made = await copyChatTo({
+      agents: { create: () => assert.fail(`${dsh}: no seed`),
+        createFromData: async (data, options) => {
+          calls.push(['createFromData', data, options]);
+          const a = fakeAgent(data.forked, D, log); a.session.append = (...event) => { appended.push(event); };
+          opened.set(a.id, a); return { agent: a, dispose: async () => { calls.push(['dispose']); } };
+        } },
+      sessionController: { ...sessionController, resolveAgent: async (id) => ({ agent: opened.get(id) }) },
+    }, old, '/p/branch', { ...target, attachSession: async (id) => { attached.push(id); } });
+    const [[, id, fork], [, data, options]] = calls;
+    assert.deepEqual(calls.map((c) => c[0]), ['fork', 'createFromData', 'dispose'], dsh);
+    assert.deepEqual(fork, { at: log.length - 1, meta: { cwd: '/p/branch', parentSession: 'chat-old', agentPreset: 'ptc' } }, `${dsh}: the whole log, with the new folder`);
+    assert.deepEqual([data, options.mode, options.agentOptions], [{ forked: id }, 'create', { provider: 'demo', model: 'demo' }]);
+    assert.equal(typeof options.setup, 'function');
+    assert.deepEqual([made.id, attached], [id, [id]]);
+    assert.deepEqual(appended, changes, dsh);
+  }
   console.log('branch tree checks passed');
 } finally { rmSync(base, { recursive: true, force: true }); }

@@ -72,9 +72,10 @@ chip.p.onClick({ detail: 1, stopPropagation() {} }); chip.p.onClick({ detail: 2,
 assert.deepEqual(opened, [{ sessionId: 'abc', seq: 7 }]);
 
 // 3. The opener, on a fake chat view: rows with node keys; the chat snapshot maps keys to nodes (seq / anchorSeq).
-const makeRow = (key) => {
+const makeRow = (key, chat = 'chat-a') => {
   const attrs = new Map();
   return { dataset: { chatAnchorKey: key }, offsetParent: {}, getClientRects: () => [1], scrolled: 0,
+    closest: () => ({ getAttribute: () => chat }),
     scrollIntoView() { this.scrolled += 1; }, setAttribute: (k, v) => attrs.set(k, v), removeAttribute: (k) => attrs.delete(k), hasAttribute: (k) => attrs.has(k) };
 };
 let rows = []; let nodes = new Map();
@@ -112,6 +113,14 @@ const r5 = rows.find((r) => r.dataset.chatAnchorKey === 'u1');
 const stop = jumpToMessage({ sessionId: 'chat-a', seq: 5 }, { ...env, chatOf: () => undefined });
 jumpToMessage({ sessionId: 'chat-a', seq: 40 }, env); await drain();
 assert.equal(r5.scrolled, 0, 'the first jump was stopped'); assert.equal(typeof stop, 'function');
+// The rows of the chat before stay for a moment after the open, and both chats have a row with the key `t2`: the jump
+// waits for the rows of the target chat.
+setChat(older); queue.length = 0;
+const stale = makeRow('t2', 'chat-b'); const own = rows; rows = [stale];
+jumpToMessage({ sessionId: 'chat-a', seq: 20 }, env);
+assert.equal(stale.scrolled, 0, 'not a row of the chat before'); assert.equal(stale.hasAttribute('data-composer-plus-jump'), false);
+rows = own; await drain();
+assert.equal(own.find((r) => r.dataset.chatAnchorKey === 't2').scrolled, 1, 'the row of the target chat');
 
 // 4. The feature: its own switch and screenshot; a header-slot component; the chip only where dsh has user-text rules.
 assert.match(src, /'copyDeeplink', 'copyMessageLink',/);

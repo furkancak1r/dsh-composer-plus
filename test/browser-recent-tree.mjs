@@ -202,7 +202,8 @@ try {
       await row('weather-cli').hover();
       await page.getByRole('button', { name: 'Workspace actions for weather-cli', exact: true }).click();
       await page.getByRole('menuitem', { name: 'Delete workspace', exact: true }).click();
-      await page.getByRole('dialog').getByRole('button', { name: 'Delete workspace', exact: true }).click();
+      // dsh 0.4: the button of the dialog is Delete.
+      await page.getByRole('dialog').getByRole('button', { name: /^Delete( workspace)?$/ }).click();
       await until(async () => (await ungrouped.count()) > 0 && (await row('weather-cli').count()) === 0, 'the chat of the deleted project shows under Ungrouped');
       assert.equal(await ungroupedStatus(), null, 'Ungrouped: nothing runs yet');
       await expand('mono'); // collapsed above; mono-app sits inside it in the tree

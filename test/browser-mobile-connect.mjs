@@ -1,6 +1,7 @@
 // Real-app check of Mobile connect (Tether) on each dsh given. Isolated: own DSH_HOME, no model, never the normal profile.
 // Default off (no button, no listener) → switch on in Settings → the sidebar-foot button opens the pairing popover →
-// a fake phone pairs with the gateway (pinned TLS, approve on the Mac) and calls session/list through it into this dsh →
+// a fake phone pairs with the gateway (pinned TLS, approve on the Mac) and calls session/list and the model list through it
+// into this dsh, and this dsh knows every method that the phone may call (a later dsh can give one a new name) →
 // switch off → button and ports are gone.
 // The phone side needs this Mac's Wi-Fi address (en0). The ports (MOBILE_PORT, MOBILE_ADMIN_PORT; default 19390/19391) must be
 // free: pick other ports while the live dsh has Mobile connect on.
@@ -16,7 +17,7 @@ import { mkdtemp, mkdir, writeFile, symlink, rm, realpath } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { normFp } from '../tether/gateway/server.mjs';
+import { RPC, normFp } from '../tether/gateway/server.mjs';
 const require = createRequire(import.meta.url);
 if (!process.env.PLAYWRIGHT || process.argv.length < 3) throw Error('Set PLAYWRIGHT and pass one or more dsh CLI entry paths');
 const { chromium } = require(process.env.PLAYWRIGHT);
@@ -43,7 +44,7 @@ const until = async (fn, ms = 15000, what = 'condition') => {
 const phone = (pairing, method, path, body, token) => new Promise((ok, bad) => {
   const req = request({ host: pairing.host, port: pairing.port, method, path, rejectUnauthorized: false, agent: false,
     headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) } }, (res) => {
-    let b = ''; res.on('data', (d) => { b += d; }).on('end', () => ok({ status: res.statusCode, json: b ? JSON.parse(b) : null }));
+    let b = ''; res.on('data', (d) => { b += d; }).on('end', () => { let json = null; try { json = b ? JSON.parse(b) : null; } catch { /* dsh's 404 is plain text */ } ok({ status: res.statusCode, json }); });
   });
   req.on('socket', (s) => s.on('secureConnect', () => {
     if (normFp(s.getPeerCertificate().fingerprint256) !== normFp(pairing.fp)) req.destroy(Error('certificate pin mismatch'));
@@ -150,6 +151,13 @@ try {
       const list = await phone(pairing, 'POST', '/api/session/list', { type: 'client-request', rpcId: 'e2e-1', method: 'session/list', payload: { args: { _request: {} } } }, device.token);
       assert.equal(list.status, 200, JSON.stringify(list.json)); assert.equal(list.json.result?.ok, true, JSON.stringify(list.json.result?.error));
       assert.equal((await phone(pairing, 'POST', '/api/host/shutdown', { type: 'client-request', rpcId: 'x', method: 'host/shutdown', payload: { args: {} } }, device.token)).status, 403, 'allowlist');
+      const ask = (method) => phone(pairing, 'POST', `/api/${method}`, { type: 'client-request', rpcId: `e2e-${method}`, method, payload: { args: {} } }, device.token);
+      const models = await ask('session/modelCatalog');
+      assert.ok(models.status === 200 && models.json.result?.ok === true && Array.isArray(models.json.result.value?.groups), `the model list: ${JSON.stringify(models).slice(0, 300)}`);
+      // Without its arguments a method does nothing or refuses; dsh answers 404 only to a name that it does not have.
+      const unknown = [];
+      for (const method of RPC) if ((await ask(method)).status === 404) unknown.push(method);
+      assert.deepEqual(unknown, [], 'this dsh has every method that the phone may call');
       await frame.locator('#devices').getByText('Test iPhone').waitFor({ timeout: 10000 }); // the page polls every second
       await frame.locator('#devices').getByText(/Paired /).waitFor();
 
@@ -193,7 +201,7 @@ try {
       await assert.rejects(phone(pairing, 'GET', '/me', undefined, undefined), 'the phone port is closed');
       assert.deepEqual(errors, [], 'no browser exceptions');
       passed = true;
-      console.log(`PASS ${bin}: off by default, switch on, popover with QR + "Ready", fake iPhone paired and called session/list through the gateway, allowlist 403, access log, Tailscale only refuses and lets in again, one-click Remove → 401, switch off closes everything`);
+      console.log(`PASS ${bin}: off by default, switch on, popover with QR + "Ready", fake iPhone paired and called session/list and the model list through the gateway, dsh knows every method of the phone, allowlist 403, access log, Tailscale only refuses and lets in again, one-click Remove → 401, switch off closes everything`);
     } catch (error) {
       const page = context?.pages().at(-1);
       if (page) await page.screenshot({ path: join(home, 'failed.png') }).catch(() => {});

@@ -6,6 +6,8 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSy
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { apply, DEFAULT_WORKSPACE_PATH, defaultWorkspaceTarget, ensureDefaultWorkspace, generalWorkspace, NEW_SESSION_WORKSPACE_PATH } from '../index.js';
+import { workspacesWithPath } from '../src/host/services.mjs';
+import { Registry04 } from './fixtures/registry-04.mjs';
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'cp-default-ws-')));
 /** Like dsh's WorkspaceRegistry: `get`, `list` (registry order), `create(path)` idempotent per real path, one at a time. */
@@ -61,6 +63,17 @@ function registry(rows = []) {
   assert.equal(r.created(), 1, 'one project');
   assert.deepEqual(await ensureDefaultWorkspace(r, { on: true }, osHome), one, 'found by its path the next time');
   assert.deepEqual(await ensureDefaultWorkspace(r, { on: true, workspaceId: 'a' }, osHome), { workspaceId: 'a', path: '/p/acme', title: 'acme', general: false });
+}
+// dsh 0.4: a workspace has no path, its environment has the folder. The same targets, and one general project.
+{
+  const osHome = join(root, 'home4');
+  const raw = new Registry04(); raw.add('/p/acme', 'acme'); const r = workspacesWithPath(raw);
+  const path = join(osHome, 'Documents/deepseek-harness/default-workspace');
+  assert.deepEqual(defaultWorkspaceTarget(r, { on: true, workspaceId: 'w1' }, osHome), { workspaceId: 'w1', path: '/p/acme', title: 'acme', general: false });
+  const first = await ensureDefaultWorkspace(r, { on: true }, osHome);
+  assert.deepEqual(first, { workspaceId: 'w2', path, title: 'default-workspace', general: true });
+  assert.deepEqual(await ensureDefaultWorkspace(r, { on: true }, osHome), first);
+  assert.equal(raw.created, 2);
 }
 // The routes, with a real settings file under a temporary DSH_HOME.
 {

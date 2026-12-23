@@ -107,7 +107,7 @@ const fake = createServer((req, res) => {
     const all = msgs.map((m) => textOf(m.content)).join('\n');
     if (/session title/i.test(textOf(msgs.at(-1)?.content))) return say('Login fix');
     if (/You predict the next message|You complete the message that the user is typing|label a coding task/.test(all)) return say('');
-    const own = msgs.filter((m) => m.role === 'user').map((m) => textOf(m.content)).filter((t) => !/^<|^Current runtime context|^Time sampled/.test(t.trim()));
+    const own = msgs.filter((m) => m.role === 'user').map((m) => textOf(m.content)).filter((t) => !/^<|^Current runtime context|^Time sampled|^Task discipline:|^Composer Plus: /.test(t.trim()));
     const last = own.at(-1) ?? '';
     const system = msgs.filter((m) => m.role === 'system').map((m) => textOf(m.content)).join('\n');
     calls.push({ last, rule: system.includes(RULE) || all.includes(RULE), retired: all.includes(RETIRED) });
@@ -171,7 +171,7 @@ try {
       for (let i = 0; i < 200 && !log.match(/http:\/\/[^\s]*token=[^\s]*/); i++) { if (child.exitCode !== null) throw Error(`test dsh exited (${child.exitCode})`); await pause(250); }
       const url = log.match(/http:\/\/[^\s]*token=[^\s]*/)?.[0]; assert.ok(url, 'test server URL available');
       context = await browser.newContext({ locale: 'en-US', viewport: { width: 1280, height: 900 }, deviceScaleFactor: 2, colorScheme: 'light' });
-      await context.addInitScript(() => { if (localStorage.getItem('dsh-composer-plus.features') === null) localStorage.setItem('dsh-composer-plus.features', '{"autoUpdate":false,"worktreeChats":false,"idleSwitch":false}'); });
+      await context.addInitScript(() => { localStorage.setItem('dsh-composer-plus.assistant-chat-shown', '1'); if (localStorage.getItem('dsh-composer-plus.features') === null) localStorage.setItem('dsh-composer-plus.features', '{"autoUpdate":false,"worktreeChats":false,"idleSwitch":false}'); });
       page = await context.newPage(); page.on('pageerror', (e) => errors.push(String(e)));
       await page.goto(url);
       for (const name of [/^Continue$/, /^Configure later$/]) {
@@ -317,7 +317,7 @@ try {
 
       // 6. Turkish UI: a window with the Turkish system language shows Turkish labels.
       const trContext = await browser.newContext({ locale: 'tr-TR', viewport: { width: 1280, height: 900 }, colorScheme: 'light' });
-      await trContext.addInitScript(() => { if (localStorage.getItem('dsh-composer-plus.features') === null) localStorage.setItem('dsh-composer-plus.features', '{"autoUpdate":false,"worktreeChats":false,"idleSwitch":false}'); });
+      await trContext.addInitScript(() => { localStorage.setItem('dsh-composer-plus.assistant-chat-shown', '1'); if (localStorage.getItem('dsh-composer-plus.features') === null) localStorage.setItem('dsh-composer-plus.features', '{"autoUpdate":false,"worktreeChats":false,"idleSwitch":false}'); });
       const tr = await trContext.newPage(); tr.on('pageerror', (e) => errors.push(String(e)));
       await tr.goto(url); await tr.waitForFunction(() => document.documentElement.lang === 'tr');
       for (const name of [/^(Continue|Devam et)$/, /^(Configure later|Daha sonra yapılandır)$/]) {

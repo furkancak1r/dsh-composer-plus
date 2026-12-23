@@ -40,8 +40,10 @@ async function mockDsh() {
       }
       const body = JSON.parse(b)
       if (body.method === '$events/result') m.results.push(body.payload.args); else m.rpcs.push(body.method)
+      // `m.unknown` (a set): endpoints that this dsh does not have. dsh answers 404 with plain text.
+      if (m.unknown?.has(req.url.slice(5))) { res.writeHead(404, { 'content-type': 'text/plain' }); return res.end('not found') }
       res.writeHead(200, { 'content-type': 'application/json' })
-      res.end(JSON.stringify({ type: 'server-response', rpcId: body.rpcId, result: { ok: true, value: { echo: body.method } } }))
+      res.end(JSON.stringify({ type: 'server-response', rpcId: body.rpcId, result: { ok: true, value: { echo: body.method, ...(body.payload.args?.limit === undefined ? {} : { args: body.payload.args, url: req.url }) } } }))
     })
   })
   http.on('upgrade', (req, sock, head) => {
@@ -196,6 +198,34 @@ test('pairing gives a token; only its hash is stored; auth works', async () => {
     await waitFor(() => t.gw.state().upstream === 'connected')
     const r = await rpc(t.gw, d.token, 'session/list')
     assert.equal(r.status, 200); assert.deepEqual(r.json.result, { ok: true, value: { echo: 'session/list' } })
+  } finally { await t.done() }
+})
+
+test('a method with a new name in a later dsh: older messages (0.4) and the model list (0.3)', async () => {
+  const t = await setup()
+  try {
+    const { token } = await pairDevice(t.gw)
+    await waitFor(() => t.gw.state().upstream === 'connected')
+    const args = { sessionId: 's1', beforeSeq: 40, limit: 20 }
+    t.dsh.rpcs.length = 0
+    let r = await rpc(t.gw, token, 'session/page', args)
+    assert.deepEqual(r.json.result.value, { echo: 'session/page', args, url: '/api/session/page' }); assert.deepEqual(t.dsh.rpcs, ['session/page'], 'a dsh that has it gets one call')
+    t.dsh.unknown = new Set(['session/page', 'session/list']); t.dsh.rpcs.length = 0
+    r = await rpc(t.gw, token, 'session/page', args)
+    assert.equal(r.status, 200); assert.deepEqual(r.json.result.value, { echo: 'session/events', args, url: '/api/session/events' }, 'the same request, and its page reaches the phone')
+    assert.deepEqual(t.dsh.rpcs, ['session/page', 'session/events'])
+    t.dsh.rpcs.length = 0
+    assert.equal((await rpc(t.gw, token, 'session/list')).status, 404); assert.deepEqual(t.dsh.rpcs, ['session/list'], 'another endpoint is not tried again')
+    assert.equal((await rpc(t.gw, token, 'session/events', args)).status, 403, 'the phone cannot call it by that name')
+    // The model list: `session/modelCatalog` before dsh 0.3, then `models/catalog` with the same answer.
+    t.dsh.rpcs.length = 0
+    assert.deepEqual((await rpc(t.gw, token, 'session/modelCatalog')).json.result.value, { echo: 'session/modelCatalog' }); assert.deepEqual(t.dsh.rpcs, ['session/modelCatalog'])
+    t.dsh.unknown.add('session/modelCatalog'); t.dsh.rpcs.length = 0
+    r = await rpc(t.gw, token, 'session/modelCatalog')
+    assert.equal(r.status, 200); assert.deepEqual(r.json.result.value, { echo: 'models/catalog' }); assert.deepEqual(t.dsh.rpcs, ['session/modelCatalog', 'models/catalog'])
+    assert.equal((await rpc(t.gw, token, 'models/catalog')).status, 403)
+    t.dsh.unknown.add('models/catalog')
+    assert.equal((await rpc(t.gw, token, 'session/modelCatalog')).status, 404, 'a dsh that has neither')
   } finally { await t.done() }
 })
 

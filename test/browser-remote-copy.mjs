@@ -12,12 +12,14 @@
 // 3. The permission allowed (dsh's own window): the real call copies, and the copy command does not run.
 // Steps 1 and 2 also click a Copy Session as Markdown button: dsh 0.2.2's `navigator.clipboard.write` with one deferred
 // `text/plain` item (the shape of dsh-session-log-export `writeDeferred`, its text ready 300 ms after the click).
+// dsh 0.2.3+ falls back to the copy command itself in `writeClipboard`: there, step 1 expects that Copy works and that only
+// Copy Session as Markdown fails. Its helper is in the primitives package, not in the web bundle.
 // PLAYWRIGHT=/path/to/playwright node test/browser-remote-copy.mjs /path/to/dsh/lib/bin.js [...]
 // An argument that ends with `.js` and is not `bin.js` is read as dsh's web bundle itself (for an unpacked desktop app).
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:http';
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 const require = createRequire(import.meta.url);
 if (!process.env.PLAYWRIGHT || process.argv.length < 3) throw Error('Set PLAYWRIGHT and pass one or more dsh CLI entry paths');
@@ -26,11 +28,15 @@ const { chromium } = require(process.env.PLAYWRIGHT);
 const client = readFileSync(new URL('../client.js', import.meta.url), 'utf8');
 const fallback = JSON.parse(client.match(/const COMPUTER_PAGE_COPY = ("(?:[^"\\]|\\.)*");/)[1]);
 const HELPER = /async function ([\w$]+)\(([\w$]+)\)\{if\(navigator\.clipboard\?\.writeText\)try\{[\s\S]*?finally\{[\w$]+\.remove\(\)\}\}/;
+const OWN_FALLBACK = /async function writeWithClipboardApi\(text\)\{[\s\S]*?async function writeClipboard\(text\)\{[\s\S]*?finally\{el\.remove\(\);[\s\S]*?\}\}/;
 /** dsh's `writeClipboard` (primitives), as its web bundle has it, renamed to `writeClipboard`. */
 function dshHelper(arg) {
   const files = arg.endsWith('.js') && !arg.endsWith('bin.js') ? [arg]
     : (() => { const dir = join(dirname(arg), '../../dsh-web-frontend/dist/assets'); return readdirSync(dir).filter((f) => /^index-.*\.js$/.test(f)).map((f) => join(dir, f)); })();
-  for (const f of files) { const m = readFileSync(f, 'utf8').match(HELPER); if (m) return { file: f, code: m[0].replace(`async function ${m[1]}(`, 'async function writeClipboard(') }; }
+  for (const f of files) { const m = readFileSync(f, 'utf8').match(HELPER); if (m) return { file: f, own: false, code: m[0].replace(`async function ${m[1]}(`, 'async function writeClipboard(') }; }
+  const file = join(dirname(arg), '../../dsh-client-ui-primitives/lib/client.js');
+  const m = existsSync(file) ? readFileSync(file, 'utf8').match(OWN_FALLBACK) : null;
+  if (m) return { file, own: true, code: m[0] };
   throw Error(`no writeClipboard in ${arg}`);
 }
 
@@ -85,15 +91,17 @@ try {
       const refused = await tab.evaluate(() => navigator.clipboard.writeText('x').then(() => 'ok', (e) => `${e.name}: ${e.message}`));
       assert.match(refused, /NotAllowedError/, `the clipboard API is refused: ${refused}`);
       await tab.click('#copy'); await tab.waitForFunction(() => window.result !== undefined);
-      assert.equal((await tab.evaluate(() => window.result)).ok, false, 'without the fallback: dsh reports a failure');
-      assert.equal(await clip(), 'old text', 'without the fallback: nothing copied');
+      const kept = helper.own ? TEXT : 'old text';
+      assert.equal((await tab.evaluate(() => window.result)).ok, helper.own, `without the fallback: dsh ${helper.own ? 'copies with its own copy command' : 'reports a failure'}`);
+      assert.equal(await clip(), kept, `without the fallback: ${helper.own ? 'dsh copied the text' : 'nothing copied'}`);
       await tab.click('#md'); await tab.waitForFunction(() => window.mdResult !== undefined);
       assert.equal(await tab.evaluate(() => window.mdResult), 'clipboardFailed', 'without the fallback: Copy Session as Markdown fails');
-      assert.equal(await clip(), 'old text');
-      console.log(`  1: ${origin}, permission refused → ${refused}; dsh's Copy and Copy Session as Markdown fail, the clipboard keeps its old text`);
+      assert.equal(await clip(), kept);
+      console.log(`  1: ${origin}, permission refused → ${refused}; ${helper.own ? 'dsh\'s Copy works by itself, Copy Session as Markdown fails' : 'dsh\'s Copy and Copy Session as Markdown fail, the clipboard keeps its old text'}`);
 
       // 2. The fallback in the page (the webview's dom-ready): the same click copies.
-      await tab.evaluate(fallback); await tab.evaluate(() => { window.result = undefined; });
+      await permission('clipboard-write', 'granted'); await tab.evaluate(() => navigator.clipboard.writeText('old text')); await permission('clipboard-write', 'denied');
+      await tab.evaluate(fallback); await tab.evaluate(() => { window.result = undefined; window.pageCopyEvents = 0; });
       await tab.click('#copy'); await tab.waitForFunction(() => window.result !== undefined);
       assert.deepEqual(await tab.evaluate(() => window.result), { ok: true, focus: true, selection: true }, 'Copy works; the focus and the selection stay');
       assert.equal(await clip(), TEXT, 'the clipboard holds the text');
@@ -110,7 +118,8 @@ try {
       await permission('clipboard-read', 'denied');
       await tab.reload(); const page2 = await context.newCDPSession(tab);
       const silent = await page2.send('Runtime.evaluate', { expression: `(async () => { const active = navigator.userActivation.hasBeenActive; ${fallback}; return [await writeClipboard('no click'), active, window.commands]; })()`, awaitPromise: true, userGesture: false, returnByValue: true });
-      assert.deepEqual(silent.result.value, [false, false, 1], `no click: the copy command ran and the fallback reports a failure (${JSON.stringify(silent)})`);
+      // dsh 0.2.3+ tries its own copy command after ours.
+      assert.deepEqual(silent.result.value, [false, false, helper.own ? 2 : 1], `no click: the copy command ran and the fallback reports a failure (${JSON.stringify(silent)})`);
       await permission('clipboard-read', 'granted');
       assert.equal(await clip(), 'old text', 'no click: nothing copied');
       console.log('  2b: no click → the fallback copies nothing');

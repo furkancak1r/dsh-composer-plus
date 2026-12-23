@@ -10,6 +10,8 @@
 // - previewTarget: only a selection inside one text, code, Markdown or PDF body of one preview of this chat's right sidebar
 //   (not the header, another viewer, two previews, another chat, a full-screen panel, a blank selection).
 // - previewSpan: the start line from the page's first line and the line breaks before the range; code from line 1; PDF pages.
+// - dsh 0.4's previews: code in CodeMirror (the line and the whole text from its document, also the lines that it did not
+//   draw; without its view: the drawn text and no line), code as text pages, PDF.js pages (`data-page-number`).
 // - The feature through plugin.apply: on by default, its own `conversation.input.right` row (QuoteReply with the preview's
 //   pick, text and mark) that uses the chat's folder; switched off, the row goes and Quote in reply stays.
 import assert from 'node:assert/strict'; import { readFileSync } from 'node:fs';
@@ -88,7 +90,7 @@ const node = (attrs, parent = null) => {
   return n;
 };
 const has = (x, k, v) => (v === undefined ? x.attrs[k] !== undefined : x.attrs[k] === v);
-const matches = (x, sel) => {
+const matches = (x, list) => list.split(', ').some((sel) => {
   if (sel === '[data-textpreview-state="text"][data-document-preview]') return has(x, 'data-textpreview-state', 'text') && has(x, 'data-document-preview');
   if (sel === '[data-sidebar-right-session]') return has(x, 'data-sidebar-right-session');
   if (sel === '[data-sidebar-right-panel="fullscreen"]') return has(x, 'data-sidebar-right-panel', 'fullscreen');
@@ -96,8 +98,15 @@ const matches = (x, sel) => {
   if (sel === '[data-code-preview] pre') return x.attrs.tag === 'pre' && x.parentElement !== null && has(x.parentElement, 'data-code-preview');
   if (sel === '[data-document-markdown]') return has(x, 'data-document-markdown');
   if (sel === '[data-pdf-page]') return has(x, 'data-pdf-page');
+  if (sel === '[data-code-viewer] .cm-content') return x.attrs.class === 'cm-content' && x.closest('[data-code-viewer]') !== null;
+  if (sel === '[data-code-preview] .cm-content') return x.attrs.class === 'cm-content' && x.closest('[data-code-preview]') !== null;
+  if (sel === '[data-code-preview]') return has(x, 'data-code-preview');
+  if (sel === '[data-code-viewer]') return has(x, 'data-code-viewer');
+  if (sel === '.cm-content') return x.attrs.class === 'cm-content';
+  if (sel === '[data-pdf-preview] .page') return x.attrs.class === 'page' && x.closest('[data-pdf-preview]') !== null;
+  if (sel === '[data-pdf-preview]') return has(x, 'data-pdf-preview');
   return false;
-};
+});
 const text = (parent) => ({ nodeType: 3, parentElement: parent });
 const NS = '@deepseek-ai/dsh-client-ui-sidebar-documentpreview';
 const panel = (sessionId, mode = 'push') => node({ 'data-sidebar-right-session': sessionId, 'data-sidebar-right-panel': mode });
@@ -145,6 +154,37 @@ assert.deepEqual(previewSpan('markdown', { startContainer: text(mdBody) }), {}, 
 before = 'one\n';
 assert.equal(previewFormat({ text: 'two\nthree', target: { kind: 'code', path: '/w/acme/src/login.js' }, range: { startContainer: text(pre), startOffset: 0 } }, '', '', '/w/acme'),
   '`src/login.js:2-3`\n```\ntwo\nthree\n```\n\n\n', 'relative to the folder, the line from the range');
+
+// --- dsh 0.4: CodeMirror code, code as text pages, PDF.js pages ---
+{
+  const code4 = preview(S, 'code', 'dsh-resource://file/session/S/src/long.js'); const content = node({ class: 'cm-content' }, node({ 'data-code-viewer': true }, code4));
+  const lineA = text(node({}, content)); const lineB = text(node({}, content));
+  assert.deepEqual(previewTarget(sel(lineA, lineB), 'S'), { kind: 'code', path: 'src/long.js' }, 'a selection in CodeMirror');
+  // The document has lines that the page does not draw: the quote has all of them, and the line number is the document's.
+  const doc = Array.from({ length: 400 }, (_, i) => `r${i + 1}`).join('\n'); const from = doc.indexOf('r20\n'); const to = doc.indexOf('r320\n') + 'r320'.length;
+  const view = { posAtDOM: (n, o) => (n === lineA ? from : to) + o, state: { doc: { lineAt: (p) => ({ number: doc.slice(0, p).split('\n').length }) }, sliceDoc: (a, b) => doc.slice(a, b) } };
+  const at = { text: 'r20\nr320', target: { kind: 'code', path: 'src/long.js' }, range: { startContainer: lineA, startOffset: 0, endContainer: lineB, endOffset: 0 } };
+  content.cmTile = { view };
+  assert.equal(previewFormat(at, '', '', '/w/acme'), `\`src/long.js:20-320\`\n\`\`\`\n${doc.slice(from, to)}\n\`\`\`\n\n\n`, 'every line, also the ones that are not drawn');
+  // CodeMirror without that mark, or a range that it does not know: the drawn text and no wrong line number.
+  before = 'x\ny\n';
+  content.cmTile = undefined; assert.equal(previewFormat(at, '', '', '/w/acme'), '`src/long.js`\n```\nr20\nr320\n```\n\n\n');
+  content.cmTile = { view: { ...view, posAtDOM: () => { throw new RangeError('not in the editor'); } } };
+  assert.equal(previewFormat(at, '', '', '/w/acme'), '`src/long.js`\n```\nr20\nr320\n```\n\n\n');
+  // The new file preview of dsh 0.3 (a setting): CodeMirror in the older `[data-code-preview]`.
+  const code3 = node({ class: 'cm-content' }, node({ 'data-code-preview': true }, preview(S, 'code', 'dsh-resource://file/session/S/src/long.js'))); const lineC = text(node({}, code3));
+  code3.cmTile = { view: { ...view, posAtDOM: (n, o) => from + o } };
+  assert.deepEqual(previewTarget(sel(lineC, lineC), 'S'), { kind: 'code', path: 'src/long.js' });
+  assert.equal(previewFormat({ ...at, range: { startContainer: lineC, startOffset: 0, endContainer: lineC, endOffset: 3 } }, '', '', '/w/acme'), '`src/long.js:20`\n```\nr20\n```\n\n\n');
+  // Code while the editor loads (or cannot load): dsh shows it as text pages.
+  const plain = text(node({ 'data-textpreview-page': '101' }, code4));
+  assert.deepEqual(previewTarget(sel(plain, plain), 'S'), { kind: 'code', path: 'src/long.js' });
+  assert.deepEqual(previewSpan('code', { startContainer: plain, startOffset: 0 }), { line: 103 }, 'the page starts at line 101');
+  const pdfRoot = node({ 'data-pdf-preview': true }, preview(S, 'pdf', 'dsh-resource://file/session/S/docs/spec.pdf'));
+  const p2 = text(node({ class: 'page', 'data-page-number': '2' }, pdfRoot)); const p3 = text(node({ class: 'page', 'data-page-number': '3' }, pdfRoot));
+  assert.deepEqual(previewTarget(sel(p2, p3), 'S'), { kind: 'pdf', path: 'docs/spec.pdf' });
+  assert.deepEqual(previewSpan('pdf', { startContainer: p2, endContainer: p3 }), { pages: [2, 3] });
+}
 
 // --- The row: QuoteReply with the preview's pick, text and mark ---
 const mount = (C, props) => {

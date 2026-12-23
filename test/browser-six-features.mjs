@@ -271,23 +271,24 @@ try {
       await projectRow.hover();
       await projectRow.getByRole('button', { name: /Workspace actions|actions/i }).first().click();
       // Only the item of an open menu: a closing menu loses role="menu" but keeps its old item for a moment (dsh 0.2.2-rc.3).
-      const item = page.locator('[role="menu"] [data-composer-plus-mark-read-item]'); await item.waitFor({ timeout: 5000 });
-      const unreadCount = Number(await item.getAttribute('data-composer-plus-mark-read-item'));
-      assert.ok(unreadCount >= 1, `weather-cli has ${unreadCount} unread chat(s)`);
+      const item = page.locator('[role="menu"]').getByRole('menuitem', { name: /^(Mark all as read|No unread chats)$/ }); await item.waitFor({ timeout: 5000 });
+      const unreadHere = async () => (await item.innerText()).trim() === 'Mark all as read';
+      assert.equal(await item.count(), 1, 'one item, in dsh\'s menu or in the page');
+      assert.ok(await unreadHere(), 'weather-cli has an unread chat');
       if (process.env.SHOT) {
         await pause(300); const menu = await page.locator('[role="menu"]').last().boundingBox(); const r = await projectRow.boundingBox(); const shot = join(home, 'mark.png');
         const top = Math.max(0, r.y - 12); await page.screenshot({ path: shot, clip: { x: 0, y: top, width: Math.max(menu.x + menu.width, r.x + r.width) + 12, height: Math.max(menu.y + menu.height, r.y + r.height) - top + 12 } }); webp(shot, 'markProjectRead');
       }
-      await item.getByRole('menuitem', { name: 'Mark all as read' }).click();
+      await item.click();
       await page.locator('[role="menu"]').last().waitFor({ state: 'detached', timeout: 5000 }).catch(() => {});
       await projectRow.hover(); await projectRow.getByRole('button', { name: /Workspace actions|actions/i }).first().click();
       await item.waitFor({ timeout: 5000 });
-      assert.equal(await item.getAttribute('data-composer-plus-mark-read-item'), '0', 'weather-cli has no unread chat now');
-      assert.ok(await item.getByRole('menuitem', { name: 'No unread chats' }).isDisabled());
+      assert.ok(!(await unreadHere()), 'weather-cli has no unread chat now');
+      assert.ok(await item.isDisabled());
       await page.keyboard.press('Escape');
       const web = page.locator(`[data-row-key="workspace:${ids.web}"]`);
       await web.hover(); await web.getByRole('button', { name: /Workspace actions|actions/i }).first().click(); await item.waitFor({ timeout: 5000 });
-      assert.equal(await item.getAttribute('data-composer-plus-mark-read-item'), '1', 'acme-web keeps its own unread chat');
+      assert.ok(await unreadHere(), 'acme-web keeps its own unread chat');
       await page.keyboard.press('Escape');
       step('Mark all as read');
 
@@ -295,7 +296,7 @@ try {
       // a chat that dsh shows as read is not in the Host's list. The phone is the Host route itself (what the gateway
       // forwards); the gateway does not start (DSH_MOBILE_IFACE names no interface), the list does.
       const unreadRoute = (init) => page.evaluate(async (init) => (await fetch('/api/composer-plus.unread', init ?? undefined)).json(), init);
-      const dotsIn = async (row) => { await row.hover(); await row.getByRole('button', { name: /Workspace actions|actions/i }).first().click(); await item.waitFor({ timeout: 5000 }); const n = Number(await item.getAttribute('data-composer-plus-mark-read-item')); await page.keyboard.press('Escape'); return n; };
+      const dotsIn = async (row) => { await row.hover(); await row.getByRole('button', { name: /Workspace actions|actions/i }).first().click(); await item.waitFor({ timeout: 5000 }); const n = (await unreadHere()) ? 1 : 0; await page.keyboard.press('Escape'); return n; };
       // The Host's list becomes dsh's dots: the chats read here (opened, Mark all as read) leave it within two checks.
       let host;
       for (let i = 0; i < 60 && (host = await unreadRoute())?.unread?.length !== 1; i++) await pause(250);

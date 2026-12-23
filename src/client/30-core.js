@@ -245,11 +245,11 @@
      * history, Send turns into a play button that resumes without a chat message. A normally completed turn keeps dsh's
      * own Send. Send is not a slot, so the play button is portaled into Send's row with Send's own class and
      * Send is hidden meanwhile. Hidden on a blank chat, while running, in subagent views, or as soon as the
-     * user types or attaches. */
-    function ContinueButton({ useSession, useInput, useTurnEnd, resume, notify, t }) {
+     * user types or attaches. With queued messages, dsh 0.4's Send is its own Resume queue button (`resumesQueue`): it stays. */
+    function ContinueButton({ useSession, useInput, useTurnEnd, resume, resumesQueue, notify, t }) {
       const afterSeq = typeof useTurnEnd === 'function' ? useTurnEnd((window) => window === undefined ? null : resumeAfter(window.entries)) : null;
       const show = useSession((s) => s !== undefined && !s.blank && !s.running && s.subagent === null && !s.removed) && afterSeq !== null;
-      const idle = useInput((s) => s !== undefined && s.phase === 'plain' && s.draft.trim() === '' && s.attachmentIds.length === 0);
+      const idle = useInput((s) => s !== undefined && s.phase === 'plain' && s.draft.trim() === '' && s.attachmentIds.length === 0 && !(resumesQueue && s.queue?.length > 0));
       const visible = show && idle && resume !== undefined;
       const anchorRef = React.useRef(null);
       const inFlight = React.useRef(false);
@@ -2987,14 +2987,15 @@
         },
       };
     }
-    /** "Mark all as read" in a project row's "…" menu. dsh's project menu has no slot (fixed Rename / Delete project), so
-     * the row is remembered when its "…" button is pressed, and the item goes into the menu that dsh opens in <body> right
-     * after. A click (or Enter) clears the dots and closes the menu with Esc, like dsh's own items.
+    /** "Mark all as read" in a project row's "…" menu of dsh 0.2.0/0.2.1 (`native()` false). Later dsh has a project menu
+     * that takes items: `composer-plus.mark-read` in 60-apply.js. The older menu has no slot (fixed Rename / Delete
+     * project), so the row is remembered when its "…" button is pressed, and the item goes into the menu that dsh opens in
+     * <body> right after. A click (or Enter) clears the dots and closes the menu with Esc, like dsh's own items.
      * ponytail: the "…" button is the button with dsh's `iconButton` class inside the project row
      * (`data-row-key="workspace:<id>"`); the menu is the `role="menu"` portal that appears within a second. If dsh changes
      * either, the item does not show. Upgrade when dsh adds a project-menu slot. */
     const MARK_READ_HOST = 'data-composer-plus-mark-read';
-    function MarkProjectRead({ useWorkspaces, useSessionStatus, api, t }) {
+    function MarkProjectRead({ useWorkspaces, useSessionStatus, api, native, t }) {
       const items = useWorkspaces((state) => state?.items);
       useSessionStatus(unreadIdsKey); // a dot that comes or goes changes the item's state; other status changes do not
       const [target, setTarget] = React.useState(null); // { workspaceId, host }
@@ -3002,6 +3003,7 @@
         let pending = null; // { workspaceId, until }
         const onPress = (event) => {
           pending = null; // any other press ends a wait for the project menu
+          if (native?.() === true) return; // dsh's own menu has the item
           const button = event.target instanceof Element ? event.target.closest('button') : null;
           const row = button?.closest('[data-row-key^="workspace:"]');
           if (row == null || !String(button.className).includes('iconButton') || button.getAttribute('aria-label') === null) return;
@@ -4168,6 +4170,8 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
       React.useEffect(() => {
         const onKey = (event) => {
           if (event.isComposing || event.keyCode === 229 || !isFindKey(event, mac)) return;
+          // dsh 0.4's code preview has its own search box on this key.
+          if (event.target?.closest?.('.cm-editor') != null) return;
           if (document.querySelector('[data-chat-flow]') === null || document.querySelector('[aria-modal="true"], dialog[open]:not([data-peek])') !== null) return;
           event.preventDefault(); event.stopPropagation();
           if (!open) back.current = document.activeElement;

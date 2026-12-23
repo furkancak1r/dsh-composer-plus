@@ -217,7 +217,7 @@ Menu `/` atau `@` yang terbuka memakai tombol-tombol ini untuk dirinya sendiri.
 
 ## Kompatibilitas
 
-Diuji pada dsh `0.2.2-rc.5`, `0.2.3-alpha.2`, `0.2.3-alpha.3`, dan `0.3.0-rc.2` (web). Aplikasi desktop tidak diuji pada versi ini. CI menjalankan pengujian pada setiap push. Dua pengujian browser lulus di `0.2.2-rc.5` dan gagal di tiga versi yang lebih baru: lompatan ke tautan pesan di chat yang dibuat dengan Ulangi, dan pengujian salin di halaman komputer jarak jauh (dsh 0.2.3 mengubah kode salinnya, dan pengujian tidak menemukannya). Pada eksekusi lengkap di `0.2.3-alpha.3` (2026-12-01, sebelum penggabungan versi 1.36.0), 70 dari 87 pengujian browser lulus; 13 dari pengujian yang gagal juga gagal di `0.2.2-rc.5` (2026-11-30). Pada eksekusi lengkap di `0.3.0-rc.2` (2026-12-14), 60 dari 91 pengujian browser lulus; 27 dari pengujian yang gagal juga gagal di `0.2.3-alpha.4`.
+Diuji pada dsh `0.2.2-rc.5`, `0.2.3-alpha.2`, `0.2.3-alpha.3`, `0.3.0-rc.2`, `0.3.0-rc.5`, dan `0.4.0-alpha.1` (web). Aplikasi desktop tidak diuji pada versi ini. CI menjalankan pengujian pada setiap push. Di `0.3.0-rc.5` dan `0.4.0-alpha.1` (2026-12-24), 103 dari 107 pengujian browser lulus. 4 lainnya juga gagal di `0.3.0-rc.4`.
 
 ## Privasi dan keamanan
 
@@ -446,7 +446,7 @@ Saat aktif, item Damon yang memenuhi syarat masuk antrean otomatis tanpa penging
 
 **Bagaimana agen merapikan basis kode yang berantakan?** Ketik `/untangle-codebase` di obrolan (**Rapikan basis kode**, aktif secara default), bila perlu dengan suatu bagian, misalnya `/untangle-codebase src/api`. Agen pertama-tama mendaftar salinan, keterkaitan tersembunyi, pembungkus yang tidak perlu, kode mati, dan kasus khusus, lalu memperbaikinya sebagai tujuan dan memeriksa lagi dengan subagen. Mulai skill ini di obrolan **Branch per obrolan** agar pekerjaannya tetap di branch sendiri.
 
-**Apakah plugin ini berfungsi di aplikasi desktop?** Ya: Pengaturan → Plugin → **Tambahkan plugin** → `dsh-composer-plus`. Diuji pada dsh 0.2.2-rc.5, 0.2.3-alpha.2, 0.2.3-alpha.3, dan 0.3.0-rc.2 (web). Aplikasi desktop tidak diuji pada versi ini.
+**Apakah plugin ini berfungsi di aplikasi desktop?** Ya: Pengaturan → Plugin → **Tambahkan plugin** → `dsh-composer-plus`. Diuji pada dsh 0.2.2-rc.5, 0.2.3-alpha.2, 0.2.3-alpha.3, 0.3.0-rc.2, 0.3.0-rc.5, dan 0.4.0-alpha.1 (web). Aplikasi desktop tidak diuji pada versi ini.
 
 ## Pengembangan
 

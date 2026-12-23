@@ -112,6 +112,8 @@ modal = true; assert.equal(press({ metaKey: true }), 0, 'not over a dialog'); mo
 const keepFlow = flow; flow = null; assert.equal(press({ metaKey: true }), 0, 'not without a chat'); flow = keepFlow;
 assert.equal(press({ ctrlKey: true, altKey: true }), 0, 'Ctrl+Alt+F stays dsh\'s');
 assert.equal(press({ ctrlKey: true }), 0, 'this runtime is a Mac: Ctrl+F is not taken');
+assert.equal(press({ metaKey: true, target: { closest: (s) => (s === '.cm-editor' ? {} : null) } }), 0, 'in dsh\'s code preview (0.4) the key opens its own search box');
+assert.equal(render(), null, 'and ours stays closed');
 assert.equal(press({ metaKey: true }), 1); out = render();
 assert.ok(out !== null && out.p['data-composer-plus-find'] === '', 'the box opens');
 const input = () => out.c.find((x) => x.t === 'input');

@@ -2,12 +2,15 @@
 // (acme-web). Never the normal DSH_HOME, no real model. Headless.
 // 1. Right sidebar → Files → src/login.js (code): select lines 2–3 → Quote → the model gets your text, `src/login.js:2-3`
 //    and the two lines in a code block (no line numbers of the viewer in it).
+//    Then src/long.js (400 lines): line 5 to line 300, a selection that is longer than the screen (dsh 0.4 draws only a part
+//    of it) → the right numbers and every line.
 // 2. notes.txt (plain text): a triple-click-like selection of line 2 → `notes.txt:2`.
 // 3. docs/guide.md (Markdown): a part → the path and a `> ` quote.
 // 4. docs/spec.pdf (PDF): the text of page 1 → `docs/spec.pdf#page=1` and a `> ` quote.
 // 5. A selection in the preview's header (the path) shows no button; a selection in an answer shows no button either (Quote in
 //    reply is in the right-click menu there).
 // 6. Settings → Quote from file preview is on by default; switched off → no button; no page errors.
+// NEW_PREVIEW=1 (dsh 0.3.0-rc.2 to 0.3.0-rc.5): the same code checks with dsh's own setting for the new file preview on; then it ends.
 // PLAYWRIGHT=/path/to/playwright node test/browser-preview-quote.mjs /path/to/dsh/lib/bin.js [...]
 // SHOT=1 also writes assets/features/previewQuote.webp (English UI, made-up project).
 import assert from 'node:assert/strict';
@@ -42,6 +45,7 @@ const PDF = (() => {
   return `${out}xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${offs.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${x}\n%%EOF\n`;
 })();
 const LOGIN = 'export function login(user) {\n  if (!user) throw Error("no user");\n  return token(user);\n}\n';
+const LONG = Array.from({ length: 400 }, (_, i) => `v${i + 1};`); // 296 of these lines stay below the quote's 2000 characters
 const TASK = 'Review the login code';
 const sent = []; // the last user message of each chat request
 const fake = createServer((req, res) => {
@@ -53,6 +57,8 @@ const fake = createServer((req, res) => {
     const say = (t) => { send({ role: 'assistant', content: t }); send({}, 'stop'); res.end('data: [DONE]\n\n'); };
     const last = textOf(msgs.at(-1)?.content);
     if (/session title/i.test(last)) return say('Login review');
+    // Composer Plus' own requests (Suggestions, Predict next message) are not messages of the chat.
+    if (/Suggest the notes worth keeping\.$/.test(last)) return say('');
     if (/You predict the next message|You complete the message that the user is typing/.test(JSON.stringify(msgs))) return say('');
     // dsh adds runtime notes after the prompt: the user's own message is the newest one that is not such a note.
     const own = msgs.filter((m) => m.role === 'user').map((m) => textOf(m.content)).filter((t) => !/^(Current runtime context|Time sampled|<system-reminder>)/.test(t)).at(-1) ?? '';
@@ -95,11 +101,12 @@ try {
 - id: agent-default-model
   name: "@deepseek-ai/dsh-agent-default-model"
   config: { provider: demo, model: demo }
-`);
+${process.env.NEW_PREVIEW ? '- id: ui-sidebar-documentpreview\n  config: { newFilePreview: true }\n' : ''}`);
     const project = join(home, 'projects', 'acme-web');
     await mkdir(join(project, 'src'), { recursive: true }); await mkdir(join(project, 'docs'), { recursive: true });
     await writeFile(join(project, 'notes.txt'), 'first line\nsecond line\nthird line\n');
     await writeFile(join(project, 'src', 'login.js'), LOGIN);
+    await writeFile(join(project, 'src', 'long.js'), `${LONG.join('\n')}\n`);
     await writeFile(join(project, 'docs', 'guide.md'), '# Guide\n\nRun `npm test` before you push.\n');
     await writeFile(join(project, 'docs', 'spec.pdf'), PDF);
     const workspaceId = randomUUID(); const now = new Date().toISOString();
@@ -156,10 +163,11 @@ try {
       // 1. Code: lines 2–3 of src/login.js.
       await open('src', 'login.js');
       await input.click(); await page.keyboard.type('Why this guard?', { delay: 5 });
-      const picked = await selectRows('pre .line', 1, 2);
+      // dsh draws the rows again when it colors the code, and a selection made before that is lost: select again then.
+      let picked;
+      await until(async () => { picked = await selectRows('pre .line, .cm-line', 1, 2); return button.waitFor({ timeout: 2000 }).then(() => true, () => false); }, 'the Quote button');
       assert.equal(picked, '  if (!user) throw Error("no user");\n  return token(user);', `the selection holds no line numbers: ${JSON.stringify(picked)}`);
-      await button.waitFor({ timeout: 5000 });
-      assert.equal(await button.innerText(), '❝ Quote');
+      assert.equal(await button.innerText(), 'Quote');
       if (index === 0 && process.env.SHOT) {
         await page.mouse.move(640, 790); await pause(300);
         // Only the picture: the path label shows a made-up folder, not this computer's temp folder.
@@ -182,6 +190,30 @@ try {
       const m1 = await sendNow();
       assert.equal(m1, 'Why this guard?\n\n`src/login.js:2-3`\n```\n  if (!user) throw Error("no user");\n  return token(user);\n```', `code: ${JSON.stringify(m1)}`);
       note('1: src/login.js lines 2–3 → Quote → "Why this guard?" + `src/login.js:2-3` + the code block reaches the model');
+
+      await open('src', 'long.js');
+      // A drag from line 5 to line 300: click in line 5, scroll, Shift+click in line 300.
+      const line = (n) => side.locator('pre .line, .cm-line').filter({ hasText: new RegExp(`^v${n};`) }).first();
+      await line(5).waitFor({ timeout: 10000 });
+      await line(5).click({ position: { x: 1, y: 5 } });
+      await until(async () => {
+        if (await line(300).isVisible().catch(() => false)) return true;
+        await side.locator('pre .line, .cm-line').last().scrollIntoViewIfNeeded().catch(() => {});
+        await pause(150); return false;
+      }, 'line 300 is drawn');
+      await line(300).scrollIntoViewIfNeeded();
+      const l300 = await line(300).boundingBox();
+      await line(300).click({ modifiers: ['Shift'], position: { x: l300.width - 1, y: 5 } });
+      await quote();
+      const long = await sendNow();
+      assert.equal(long, `\`src/long.js:5-300\`\n\`\`\`\n${LONG.slice(4, 300).join('\n')}\n\`\`\``, `a long selection: ${JSON.stringify(long.slice(0, 200))} … ${JSON.stringify(long.slice(-120))}`);
+      note('1b: src/long.js lines 5–300 → `src/long.js:5-300` + all 296 lines');
+
+      if (process.env.NEW_PREVIEW) {
+        assert.ok(await side.locator('[data-code-preview] .cm-content').count() > 0, 'the new file preview is on');
+        assert.deepEqual(errors, [], 'no browser exceptions');
+        passed = true; console.log(`PASS ${bin} (new file preview)`); continue;
+      }
 
       // 2. Plain text: line 2 of notes.txt, selected up to the start of line 3 (as a triple-click does).
       await open(null, 'notes.txt');
@@ -206,9 +238,9 @@ try {
 
       // 4. PDF: the text of page 1.
       await open('docs', 'spec.pdf');
-      await until(() => page.evaluate(() => [...document.querySelectorAll('[data-pdf-text] span')].some((s) => s.textContent.includes('Hello PDF line'))), 'the PDF text layer', 20000);
+      await until(() => page.evaluate(() => [...document.querySelectorAll('[data-pdf-text] span, .textLayer span')].some((s) => s.textContent.includes('Hello PDF line'))), 'the PDF text layer', 20000);
       await page.evaluate(() => {
-        const span = [...document.querySelectorAll('[data-pdf-text] span')].find((s) => s.textContent.includes('Hello PDF line'));
+        const span = [...document.querySelectorAll('[data-pdf-text] span, .textLayer span')].find((s) => s.textContent.includes('Hello PDF line'));
         const range = document.createRange(); range.selectNodeContents(span); const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(range);
       });
       await quote();
@@ -245,7 +277,7 @@ try {
       await sw.click();
       await until(async () => (await sw.getAttribute('aria-checked')) === 'false', 'switched off');
       await page.keyboard.press('Escape'); await pause(600);
-      await selectRows('pre .line', 0, 1);
+      await selectRows('pre .line, .cm-line', 0, 1);
       await pause(800);
       assert.equal(await button.count(), 0, 'off: no button');
       note('6: on by default; switched off → no button');

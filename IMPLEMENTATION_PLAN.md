@@ -15335,3 +15335,51 @@ Last checkpoint: 1.53.0 commit on main; see chat for the full `npm test` result,
 
 ### Last checkpoint
 - 2026-12-23: kod, testler ve belgeler bitti; iş main'e tek commit olarak girer. Sürüm hazırlığı, canlı kopya, GitHub release ve npm ayrı onay ister.
+
+## U41, dsh 0.3.0-rc.5 ve 0.4.0-alpha.1 uyumu (2026-12-23)
+
+### İstek ve kapsam
+- Furkan (2026-12-23): "en son dsh güncellemesine bak composer plusın etkilendiği yerler varsa eklentiyi güncelle". Bu mesaj işin yetkisidir. Sürüm hazırlığı, canlı kopya, GitHub release ve npm ayrı onay ister. Kurulu dsh (masaüstü 0.3.0-rc.4) değiştirilmez.
+- npm'deki yeni sürümler: `next` 0.3.0-rc.5, `alpha` 0.4.0-alpha.1. Karşılaştırma kurulu 0.3.0-rc.4 ile yapıldı.
+- Kapsam: `index.js`, `src/`, `tether/gateway/server.mjs`, `opencode/src/pdos` (aynı kopya), testler ve belgeler. Yeni özellik, yeni metin ve yeni rota yok.
+
+### Neden
+- 0.3.0-rc.5, Composer Plus'ın kullandığı hiçbir şeyi değiştirmiyor.
+- 0.4.0-alpha.1'de proje ile klasör ayrıldı: `Workspace.path` kalktı, klasör projenin ortamında duruyor ve bir projenin birden çok klasörü olabiliyor. Klasör adıyla çalışan her özellik (dal ağacı, varsayılan proje, Damon, sırlar, profiller) bu yüzden bozuluyordu.
+- Ayrıca `agents.create` seed'i reddediyor, iki servisin adı değişti, `session/page` 404 veriyor, dosya önizlemesi CodeMirror'a geçti. Tablo: `docs/engineering/COMPATIBILITY.md`.
+- Denetim ve review sırasında dsh güncellemesinden eski dört ürün hatası bulundu. Dördü de kurulu 0.3.0-rc.4'te vardı:
+  - **Copy message link** ile başka bir sohbetteki mesaj açılınca önceki sohbetin satırı seçiliyordu.
+  - **Mark all as read** projenin "…" menüsünde görünmüyordu.
+  - **Clean up merged worktrees** hiç temizlik yapmıyordu, çünkü `schedule.list()` artık liste yerine sayfa nesnesi veriyor.
+  - Telefonda (Tether) model listesi "Loading models…" yazısında kalıyordu, çünkü dsh 0.3'te `session/modelCatalog` yok, yerinde `models/catalog` var.
+
+### Kararlar
+- Fark tek yerde çözülür: `src/host/services.mjs` 0.4'ün proje kaydına `path` ekler, eski dsh'nin kaydını olduğu gibi verir. Modüller dsh sürümünü bilmez.
+- Başka klasörü de olan proje Composer Plus tarafından silinmez. Silinirse kullanıcının eklediği klasör de dsh'den çıkardı.
+- Sürüm numarasına değil, dsh'nin verdiği işleve bakılır. İstisna: istemcide iki servisten hangisinin bekleneceği (`injectScope`) sürümden okunur, çünkü olmayan servis hiç gelmez.
+- `src/pdos` kendi klasörü dışından içe aktarmaz, çünkü `opencode/src/pdos` onun kopyasıdır (tek farkı hedef ve spec kayıtları; `test/opencode-pdos.test.mjs` denetler). Proje kaydını `installPdos`'a seçenek olarak `index.js` verir.
+- Kuyrukta mesaj varken 0.4'ün kendi **Resume queue** düğmesi kalır; Continue onun yerine geçmez.
+- Yapılmayan: dsh'nin eksik çevirileri. Bu güncellemeden gelmiyorlar, `KNOWN_LIMITATIONS.md` sayıyı veriyor.
+
+### Kabul ölçütleri
+- `npm test` geçer.
+- Tarayıcı testleri iki yeni sürümde geçer. Geçmeyen test yalnız önceki dsh sürümünde de aynı yerde düşüyorsa kabul edilir.
+- Değişen özellikler eski sürümlerde de çalışır (0.2.0-rc.2, 0.2.1-rc.2, 0.2.2-rc.5).
+
+### Denetimler
+- `npm test`: 222/222.
+- Tarayıcı testleri web dsh'sinde, macOS'ta, Node 26.15.1 ile koşuldu. 115 `test/browser-*.mjs` dosyasının 103'ü iki yeni sürümde de geçti. Kalan 12:
+  - Düşen 4: `assistant-todos`, `card-stack`, `panel-narrow`, `project-memory`. Dördü de 0.3.0-rc.4'te aynı yerde düşüyor, yani bu güncellemeden gelmiyor.
+  - Koşulmayan 8: `intent-engine` (özel motor ister), `idle-cpu`, `perf`, `quote-menu-speed`, `panel-shots`, `canvas-mockup`, `readme-anchors` (ölçüm ve görüntü betikleri), `inventory.test` (`npm test` içinde koşuyor).
+- Eski sürümler: `task-board`, `branch-tree`, `project-pin`, `preview-quote`, `continue-queue` ve `mobile-connect` 0.2.2-rc.5, 0.2.1-rc.2 ve 0.2.0-rc.2'de; `merged-worktree-cleanup` 0.3.0-rc.4 ve 0.2.2-rc.5'te geçti.
+- `quote-menu` 0.4.0-alpha.1'de, `project-pin` 0.2.2-rc.5'te birer kez düştü, sonraki koşular geçti. Nedeni doğrulanmadı.
+- `branch-tree` bazı koşularda işi bitince yaklaşık 5 dakika açık kalıyor. Uyum işinden önceki kodda da oluyor: testin açtığı Chrome'un yardımcı süreci (crashpad) testin bağlantısını kapatmıyor. Sonucu değiştirmiyor.
+- Denenmeyen: masaüstü uygulaması (testler web dsh'sinde koşuyor), gerçek iPhone ve `KNOWN_LIMITATIONS.md` U41'in son maddesi.
+
+### Sonuç (tek review turu: P0 ve P1 yok, 1 P2, 3 P3, 4 P4)
+- P2: telefonun model listesi dsh 0.3 ve sonrasında gelmiyordu. Gateway artık eski adı bilmeyen dsh'ye yeni adı soruyor.
+- P3: proje silinirken araya giren bir klasör eklemesi görülmüyordu; kayıt artık silmeden hemen önce yeniden okunuyor. dsh 0.3'ün isteğe bağlı yeni önizlemesinde alıntı satırı bulamıyordu. Worktree sohbeti kendi projesine taşınırken ikinci klasörü olan projenin kalması test edilmiyordu.
+- P4: planlı işlerde bilinmeyen durum "bitti" sayılıyordu; iki belge cümlesi yanlış ya da eksikti. **Mark all as read** simgesinin 0.2.2-rc.5'te boş olması kabul edildi, çünkü düğme çalışıyor.
+
+### Last checkpoint
+- 2026-12-24: kod, testler ve belgeler bitti; iş main'e tek commit olarak girer. Sürüm hazırlığı, canlı kopya, GitHub release ve npm ayrı onay ister.

@@ -6,6 +6,7 @@ import { mkdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { json, isText } from './host/tools.mjs';
+import { serviceGetter } from './host/services.mjs';
 
 export const DEFAULT_WORKSPACE_PATH = '/api/composer-plus.default-workspace';
 export const NEW_SESSION_WORKSPACE_PATH = '/api/composer-plus.new-session-workspace';
@@ -78,7 +79,7 @@ export async function ensureDefaultWorkspace(registry, saved, osHome) {
  * browser; Settings only. `POST /api/composer-plus.new-session-workspace {}`: the workspace that the global New session
  * opens (made on first use); 409 while the switch is off. The browser never sends a path. */
 export function installDefaultWorkspace(ctx, home) {
-  const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
+  const get = serviceGetter(ctx);
   const store = settingsStore(join(home, 'storages', 'dsh-composer-plus', 'default-workspace.json'), parseDefaultWorkspace);
   const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
   ctx.connection.fetch.register({
@@ -120,5 +121,4 @@ export function installDefaultWorkspace(ctx, home) {
     },
   });
 }
-
 

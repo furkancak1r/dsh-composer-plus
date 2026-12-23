@@ -42,6 +42,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { SUBAGENT_LINES } from '../index.js';
 const require = createRequire(import.meta.url);
 if (!process.env.PLAYWRIGHT || process.argv.length < 3) throw Error('Set PLAYWRIGHT and pass one or more dsh CLI entry paths');
 const { chromium } = require(process.env.PLAYWRIGHT);
@@ -139,7 +140,7 @@ const fake = createServer((req, res) => {
     if (!after && msgs.slice(msgs.findLastIndex((m) => m.role === 'assistant') + 1).some((m) => textOf(m.content).includes('RESULT LOOP:'))) return say('Loop stopped safely.');
     if (task === 'P3' && !after) {
       const bg = (parsed.tools ?? []).find((t) => t.function?.name === 'subagent')?.function?.parameters?.properties?.run_in_background !== undefined;
-      return toolCall(res, parsed.model, 'subagent', { description: 'Repeated-result check', prompt: 'CHILD LOOP: read README.md and report only verified evidence.', ...(bg ? { run_in_background: true } : {}) });
+      return toolCall(res, parsed.model, 'subagent', { description: 'Repeated-result check', prompt: `CHILD LOOP: read README.md and report only verified evidence.\n\n${SUBAGENT_LINES.join('\n')}`, ...(bg ? { run_in_background: true } : {}) });
     }
     if (task === 'P3' && after) return say('Started repeated-result check.');
     // 8. The child of a topic: it answers only when the test opens its gate (stands in for long work).
@@ -157,7 +158,7 @@ const fake = createServer((req, res) => {
       calls.at(-1).delegated = true;
       // 0.2.0's tool waits unless run_in_background is true; 0.2.1+ always returns at once (no such parameter).
       const bg = (parsed.tools ?? []).find((t) => t.function?.name === 'subagent')?.function?.parameters?.properties?.run_in_background !== undefined;
-      return toolCall(res, parsed.model, 'subagent', { description: task === 'P1' ? 'Rome flights' : 'Pasta recipe', prompt: `CHILD ${task}: ${TASK[task]}`, ...(bg ? { run_in_background: true } : {}) });
+      return toolCall(res, parsed.model, 'subagent', { description: task === 'P1' ? 'Rome flights' : 'Pasta recipe', prompt: `CHILD ${task}: ${TASK[task]}\n\n${SUBAGENT_LINES.join('\n')}`, ...(bg ? { run_in_background: true } : {}) });
     }
     if ((task === 'P1' || task === 'P2') && after) return say(`Started ${task} in the background.`);
     return say(task === 'due' ? 'Time to drink water.' : task === 'R' ? 'I will remind you.' : `ok ${task}`);
@@ -229,7 +230,7 @@ try {
       for (let i = 0; i < 200 && !log.match(/http:\/\/[^\s]*token=[^\s]*/); i++) { if (child.exitCode !== null) throw Error(`test dsh exited (${child.exitCode})`); await pause(250); }
       const url = log.match(/http:\/\/[^\s]*token=[^\s]*/)?.[0]; assert.ok(url, 'test server URL available');
       context = await browser.newContext({ locale: 'en-US', timezoneId: 'Europe/Istanbul', viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2, colorScheme: 'light' });
-      await context.addInitScript(() => { if (localStorage.getItem('dsh-composer-plus.features') === null) localStorage.setItem('dsh-composer-plus.features', '{"autoUpdate":false,"worktreeChats":false}'); });
+      await context.addInitScript(() => { if (localStorage.getItem('dsh-composer-plus.features') === null) localStorage.setItem('dsh-composer-plus.features', '{"autoUpdate":false,"worktreeChats":false}'); if (localStorage.getItem('dsh-composer-plus.assistant-chat-shown') === null) localStorage.setItem('dsh-composer-plus.assistant-chat-shown', '1'); }); // the chat, not the reply cards
       page = await context.newPage(); page.on('pageerror', (e) => errors.push(String(e)));
       await page.goto(url);
       for (const name of [/^Continue$/, /^Configure later$/]) {
@@ -500,12 +501,14 @@ try {
       await page.getByText(/Composer Plus → Assistant wants to send a message to/).first().waitFor({ timeout: 20000 });
       await until(async () => (await page.locator('[data-composer-plus-assistant-state="warning"]').count()) > 0, 'the waiting dot on the Assistant row');
       assert.equal(await assistantRow().getAttribute('aria-description'), 'Waiting for you');
-      // The dot is at the row's right end, where a project row shows its status (its status seat), not over the icon.
+      // The dot is at the row's right end, where a project row shows its last marker (its status, or the Damon marker
+      // after it), not over the icon.
       const place = await page.evaluate(() => {
         const box = (el) => el?.getBoundingClientRect();
         const row = document.querySelector('button[aria-label="Damon"]');
         const dot = row?.querySelector('[data-composer-plus-assistant-dot] > *');
-        const project = [...document.querySelectorAll('[data-composer-plus-project-status]')].find((el) => el.getClientRects().length > 0);
+        const project = [...document.querySelectorAll('[data-composer-plus-project-status], [data-composer-plus-damon-project]')].filter((el) => el.getClientRects().length > 0)
+          .sort((a, b) => b.getBoundingClientRect().right - a.getBoundingClientRect().right)[0];
         const [r, d, p] = [box(row), box(dot), box(project)];
         return { row: r && { right: r.right, top: r.top, bottom: r.bottom }, dot: d && { left: d.left, right: d.right, top: d.top, bottom: d.bottom }, project: p && { right: p.right },
           onIcon: row?.querySelector('[data-composer-plus-assistant-state] [style*="absolute"]') != null };
@@ -514,7 +517,7 @@ try {
       assert.equal(place.onIcon, false, 'no dot over the icon');
       assert.ok(place.row.right - place.dot.right <= 16, `at the right end of the row: ${JSON.stringify(place)}`);
       assert.ok(Math.abs((place.dot.top + place.dot.bottom) / 2 - (place.row.top + place.row.bottom) / 2) <= 1.5, `centered on the row: ${JSON.stringify(place)}`);
-      if (place.project) assert.ok(Math.abs(place.dot.right - place.project.right) <= 2, `lined up with the project rows' status: ${JSON.stringify(place)}`);
+      if (place.project) assert.ok(Math.abs(place.dot.right - place.project.right) <= 2, `lined up with the project rows' last marker: ${JSON.stringify(place)}`);
       note(`9: Assistant dot right edge ${place.dot.right.toFixed(1)}px, project status seat ${place.project?.right.toFixed(1) ?? '(none)'}px, row right ${place.row.right.toFixed(1)}px`);
       if (process.env.SHOT) {
         const png = join(home, 'assistantApart.png');

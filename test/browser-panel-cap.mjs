@@ -120,7 +120,8 @@ try {
       // 2. The long panel: 20 more subagents that end at once (24 rows), dsh's fold open; the newest answer brings Onayla again.
       await rpc('session/prompt', { request: { requestId: `many-${Date.now()}`, sessionId, mode: 'queue', content: [{ type: 'text', text: 'DEMO-MANY' }] } });
       // The model got the step after the 20 subagent calls (it answers with the `onay` block there).
-      await until(() => calls.some((c) => c.newest === 'DEMO-MANY' && c.step >= 20), 'the 20 subagent calls', 90000);
+      await until(() => calls.some((c) => c.newest === 'DEMO-MANY' && c.step >= 20), 'the 20 subagent calls', 90000)
+        .catch((error) => { throw Error(`${error.message}; the last model calls:\n${calls.slice(-40).map((c) => `${c.step} ${JSON.stringify(c.newest.slice(0, 120))}`).join('\n')}`); });
       // dsh 0.2.3: "24 tamamlandı" (SubagentCatalog progress.completed); dsh 0.3: the total badge of its Alt ajanlar section
       // (all 24 rows, running and finished: on 0.3 this waits only for the row count).
       const panelSel = `#dsh-session-panel-${sessionId}`;

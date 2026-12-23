@@ -105,10 +105,45 @@ host.isConnected = false; assert.equal(render(), null);
   listeners.pointerdown({ target: dots }); menu = openMenu();
   assert.notEqual(menu.querySelector('[data-composer-plus-mark-read]'), null, 'the "…" button: the item goes into its menu');
   assert.equal(state[0].workspaceId, 'w1');
+  // dsh 0.2.2 and later: its own project menu has the item (3 below), so no second one goes into the page.
+  effects.length = 0; React.useEffect = (f) => { effects.push(f); };
+  state = []; at = 0; MarkProjectRead({ useWorkspaces: (f) => f({ items }), useSessionStatus: (f) => f(new Map()), api, native: () => true, t: (k) => k }); React.useEffect = saved;
+  effects[0]();
+  listeners.pointerdown({ target: dots }); menu = openMenu();
+  assert.equal(menu.querySelector('[data-composer-plus-mark-read]'), null, 'native menu: no item is put into the page');
 }
 
-// 3. The feature: on by default, its own switch, an overlay only when dsh has the unread set.
+// 3. The item of dsh's own project menu (dsh 0.2.2 and later). dsh 0.2.3-alpha.4 took the `iconButton` class from the "…"
+// button, so the item that goes into the page did not show there.
+{
+  const added = []; const calls = []; const overlays = [];
+  const sessionStatus = { getSnapshot: () => snap, subscribe: () => () => {}, mark: async (id, unread) => { calls.push([id, unread]); } };
+  const scope = { uiSession: { sessionStatus }, workspaces: { list: { getSnapshot: () => ({ items: [{ workspaceId: 'w1', sessionIds: ['a1', 'a2'] }, { workspaceId: 'w2', sessionIds: ['a2'] }] }) } },
+    contextMenus: { register: (c) => { added.push(c); return () => { added.splice(added.indexOf(c), 1); }; } } };
+  const offs = [];
+  globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
+  plugin.apply({ effect: (f) => { const off = f(); if (typeof off === 'function') offs.push(off); }, configForms: { get: () => ({}) },
+    slots: { inject: (n, f) => f(), register: (o) => { overlays.push(o); return () => {}; } },
+    locale: { register: () => () => {}, bind: () => (k) => k },
+    inject: (deps, setup) => {
+      if (!['uiSession,contextMenus,workspaces,uiSession.sessionStatus', 'uiSession,uiSession.sessionStatus'].includes(deps.join())) return { dispose() {} };
+      const inner = []; setup({ ...scope, effect: (f) => { inner.push(f()); } });
+      return { dispose: () => { for (const off of inner.splice(0)) off?.(); } };
+    } });
+  const mine = added.find((c) => c.id === 'composer-plus.mark-read');
+  assert.ok(mine, 'the item joins dsh\'s project menu'); assert.equal(mine.target, 'workspace');
+  assert.equal(overlays.find((o) => o.id === 'mark-project-read').inject().native(), true, 'and the page gets no second one');
+  assert.deepEqual(mine.observe({ workspaceId: 'w1' }), [sessionStatus], 'a dot that comes or goes updates the open menu');
+  const [action] = mine.resolve({ workspaceId: 'w1' });
+  assert.deepEqual([action.label, action.disabled], ['markRead.menu', false]);
+  action.run(); assert.deepEqual(calls, [['a1', false]], 'only the unread chat of this project is marked read');
+  for (const workspaceId of ['w2', 'gone']) assert.deepEqual(mine.resolve({ workspaceId }).map((a) => [a.label, a.disabled]), [['markRead.none', true]], workspaceId);
+  for (const off of offs.reverse()) off();
+  assert.ok(!added.includes(mine), 'the item goes with the plugin');
+}
+
+// 4. The feature: on by default, its own switch, an overlay only when dsh has the unread set.
 assert.match(src, /'projectStatus', 'sessionBranch', 'markProjectRead', 'activeProjectsFirst'/);
-assert.match(src, /feature\('markProjectRead', \(\) => injectScope\(\['uiSession'\]/);
+assert.match(src, /feature\('markProjectRead', \(\) => \[\.\.\.injectScope\(\['uiSession'\]/);
 assert.ok(!/OFF_BY_DEFAULT = \[[^\]]*markProjectRead/.test(src), 'on by default');
 console.log('mark read checks passed');

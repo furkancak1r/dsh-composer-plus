@@ -337,19 +337,19 @@ try {
       await back();
       note(`6: switch off → chat C complete passed at once (phase complete, verifier calls ${vBefore} → ${verifiers().length}, test runs ${runsBefore} → ${await runs()}); switch on again (route on: true)`);
 
-      // Check the independent Host switch after the scripted Goal check rounds.
+      // Check the independent Host switch after the scripted Goal check rounds (on by default since 1.53.0).
       await settings();
       const continuation = page.getByRole('switch', { name: 'Goal continue', exact: true });
       const continueOn = () => page.evaluate(async () => (await (await fetch('/api/composer-plus.goal-continue')).json()).on);
-      assert.equal(await continueOn(), false);
-      for (const on of [true, false]) {
+      assert.equal(await continueOn(), true);
+      for (const on of [false, true]) {
         await until(async () => await continuation.getAttribute('aria-checked') === String(!on), 'Goal continue ready');
         await continuation.click();
         await until(async () => await continuation.getAttribute('aria-checked') === String(on) && await continueOn() === on, `Goal continue ${on}`);
         assert.equal((await route()).on, true, 'Goal check remains enabled');
       }
       await back();
-      note('Goal continue default off → on → off in Settings and Host');
+      note('Goal continue default on → off → on in Settings and Host');
       assert.deepEqual(errors, [], 'no browser exceptions');
       note('7: no page errors');
       passed = true;

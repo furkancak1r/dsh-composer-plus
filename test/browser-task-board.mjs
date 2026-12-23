@@ -387,14 +387,14 @@ try {
       const search = boardPage.locator('[data-cpb-search]');
       assert.equal(await search.evaluate((el) => el === document.activeElement), true, 'the focus is in Search projects');
       assert.equal(await search.getAttribute('placeholder'), 'Search projects', 'the label of Project search in a new chat');
-      // The list opens over the columns, in the window; a short window: the search box keeps the height of a project row
-      // and only the project list scrolls (the search box stays).
+      // The list opens over the board's content (the columns, or the Today strip above them), in the window; a short window:
+      // the search box keeps the height of a project row and only the project list scrolls (the search box stays).
       const over = await boardPage.evaluate((el) => {
-        const m = el.querySelector('[data-cpb-projects-menu]').getBoundingClientRect(); const col = el.querySelector('[data-cpb-column="doing"]').getBoundingClientRect();
-        const top = document.elementFromPoint(m.left + 20, Math.min(m.bottom, col.top + 30) - 4);
-        return { inWindow: m.left >= 0 && m.right <= innerWidth && m.bottom <= innerHeight, overCols: m.bottom > col.top && el.querySelector('[data-cpb-projects-menu]').contains(top) };
+        const m = el.querySelector('[data-cpb-projects-menu]').getBoundingClientRect(); const head = el.querySelector('[data-cpb-project-button]').closest('header').getBoundingClientRect();
+        const top = document.elementFromPoint(m.left + 20, m.bottom - 4);
+        return { inWindow: m.left >= 0 && m.right <= innerWidth && m.bottom <= innerHeight, overContent: m.bottom > head.bottom && el.querySelector('[data-cpb-projects-menu]').contains(top) };
       });
-      assert.ok(over.inWindow && over.overCols, `the list opens over the columns, in the window (${JSON.stringify(over)})`);
+      assert.ok(over.inWindow && over.overContent, `the list opens over the board's content, in the window (${JSON.stringify(over)})`);
       const scroll = await boardPage.evaluate((el) => {
         const menu = el.querySelector('[data-cpb-projects-menu]'); const box = el.querySelector('[data-cpb-projects]'); const input = el.querySelector('[data-cpb-search]');
         menu.style.maxHeight = '260px';
@@ -442,7 +442,8 @@ try {
       assert.equal(await projectsMenu.count(), 0, 'after a reload the list is closed');
       await boardPage.locator('h1', { hasText: 'acme-web' }).waitFor({ timeout: 5000 }); await openProjects();
       assert.equal(await boardPage.locator('[data-cpb-recent]').getAttribute('aria-pressed'), 'true', 'the filter stays after a reload');
-      assert.deepEqual(await navs(), ['All projects', 'acme-web']);
+      // The chats come after the page: a project joins the filtered list when its chats are read.
+      await until(async () => (await navs()).join() === 'All projects,acme-web', async () => `the filter after a reload: ${await navs()}`, 10000);
       await boardPage.locator('[data-cpb-recent]').click(); await until(async () => (await navs()).length === 3, 'filter off', 5000);
       await page.keyboard.press('Escape'); await projectsMenu.waitFor({ state: 'detached', timeout: 3000 });
       console.log('  6: projects dropdown at the top (board full width; opens over the columns; only the list scrolls): search (DOCS, Esc empties, Enter picks docs-site), Esc and a press outside close it, Active in the last 2 hours (docs-site hides, kept after a reload)');

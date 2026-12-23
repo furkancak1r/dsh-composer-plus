@@ -58,6 +58,12 @@ for (const overrides of [
   reset(overrides); render(); layout[0](); assert.notEqual(render().t, 'F', 'stale errors must not reopen completed turns');
 }
 reset({ useInput: inp({ draft: '  ' }) }); render(); layout[0](); assert.equal(render().t, 'F');
+// dsh 0.4: with queued messages, dsh's Send is Resume queue, and it stays. An older dsh and an empty queue keep Continue.
+for (const [resumesQueue, queue, want] of [[true, [{}], false], [true, [], true], [true, undefined, true], [false, [{}], true], [undefined, [{}], true]]) {
+  reset({ resumesQueue, useInput: inp({ queue }) }); render(); layout[0]();
+  assert.equal(render().t === 'F', want, `resumesQueue ${resumesQueue}, queue ${JSON.stringify(queue)}`);
+  if (!want) assert.equal(send.style.display, '', 'Send stays');
+}
 let release;
 reset({ resume: seq => { calls.push(seq); return new Promise(resolve => { release = resolve; }); } });
 render(); layout[0](); b = button(); const pending = b.p.onClick();
@@ -82,4 +88,10 @@ plugin.apply({ sessions: { binding: () => ({ eventSource: source }) }, slots: {
   inject: (_, f) => f(), register: (o, C) => { wired.push([o, C]); return () => {}; },
 } });
 assert.equal(wired.find(([o]) => o.id === 'composer-continue')[0].inject('chat-a').hooks.turnEnd, source);
+for (const [session, want] of [[{ resumeQueue() {} }, true], [{}, false], [undefined, false]]) {
+  const seen = [];
+  plugin.apply({ sessions: { binding: () => ({ eventSource: source, session }) }, slots: { inject: (_, f) => f(), register: (o) => { seen.push(o); return () => {}; } } });
+  assert.equal(seen.find((o) => o.id === 'composer-continue').inject('chat-a').resumesQueue, want);
+}
+assert.equal(opt.inject('chat-a').resumesQueue, false, 'no session binding');
 console.log('message-free continue client checks passed');

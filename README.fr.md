@@ -217,7 +217,7 @@ Quand un menu `/` ou `@` est ouvert, il garde ces touches pour lui.
 
 ## Compatibilité
 
-Testé sur dsh `0.2.2-rc.5`, `0.2.3-alpha.2`, `0.2.3-alpha.3` et `0.3.0-rc.2` (web). L’app de bureau n’a pas été testée sur cette version. La CI exécute les tests à chaque push. Deux tests de navigateur passent sur `0.2.2-rc.5` et échouent sur les trois versions plus récentes : le saut vers un lien de message dans une conversation créée par Refaire et le test de copie de la page des ordinateurs distants (dsh 0.2.3 a changé son code de copie et le test ne le trouve pas). Lors de l’exécution complète sur `0.2.3-alpha.3` (2026-12-01, avant la fusion de la version 1.36.0), 70 tests de navigateur sur 87 ont réussi ; 13 des tests en échec échouaient aussi sur `0.2.2-rc.5` (2026-11-30). Lors de l’exécution complète sur `0.3.0-rc.2` (2026-12-14), 60 tests de navigateur sur 91 ont réussi ; 27 des tests en échec échouaient aussi sur `0.2.3-alpha.4`.
+Testé sur dsh `0.2.2-rc.5`, `0.2.3-alpha.2`, `0.2.3-alpha.3`, `0.3.0-rc.2`, `0.3.0-rc.5` et `0.4.0-alpha.1` (web). L’app de bureau n’a pas été testée sur cette version. La CI exécute les tests à chaque push. Sur `0.3.0-rc.5` et `0.4.0-alpha.1` (2026-12-24), 103 tests de navigateur sur 107 ont réussi. Les 4 autres échouent aussi sur `0.3.0-rc.4`.
 
 ## Confidentialité et sécurité
 
@@ -446,7 +446,7 @@ Lorsque c’est activé, les nouveaux éléments éligibles de Damon entrent seu
 
 **Comment l’agent peut-il remettre de l’ordre dans un code désordonné ?** Tapez `/untangle-codebase` dans une discussion (**Démêler le code**, activée par défaut), si vous voulez avec une partie, par exemple `/untangle-codebase src/api`. L’agent liste d’abord les copies, les liens cachés, les enveloppes inutiles, le code mort et les cas particuliers, puis les corrige sous forme d’objectif et vérifie de nouveau avec des sous-agents. Lancez-la dans une discussion de **Une branche par discussion** pour que le travail reste sur sa propre branche.
 
-**Est-ce que cela fonctionne avec l’app de bureau ?** Oui : Réglages → Plugins → **Ajouter un plugin** → `dsh-composer-plus`. Testé sur dsh 0.2.2-rc.5, 0.2.3-alpha.2, 0.2.3-alpha.3 et 0.3.0-rc.2 (web). L’app de bureau n’a pas été testée sur cette version.
+**Est-ce que cela fonctionne avec l’app de bureau ?** Oui : Réglages → Plugins → **Ajouter un plugin** → `dsh-composer-plus`. Testé sur dsh 0.2.2-rc.5, 0.2.3-alpha.2, 0.2.3-alpha.3, 0.3.0-rc.2, 0.3.0-rc.5 et 0.4.0-alpha.1 (web). L’app de bureau n’a pas été testée sur cette version.
 
 ## Développement
 

@@ -171,9 +171,11 @@
           locale: LOCALE_NS,
           inject: (sessionId) => {
             // The session's loaded event window; its newest turn/end says how the last turn finished.
-            const source = ctx.sessions?.binding?.(sessionId)?.eventSource;
+            const binding = ctx.sessions?.binding?.(sessionId);
+            const source = binding?.eventSource;
             return {
               ...(source === undefined ? {} : { hooks: { turnEnd: source } }),
+              resumesQueue: typeof binding?.session?.resumeQueue === 'function',
               resume: async (afterSeq) => {
                 const response = await fetch('/api/composer-plus.continue', {
                   method: 'POST', headers: { 'content-type': 'application/json' },
@@ -3372,17 +3374,33 @@
             },
           }), 'dsh-composer-plus: pin project in the project menu');
         })]);
-        // Mark all as read: the project "…" menu item, on dsh's own unread set (see markReadApi).
-        feature('markProjectRead', () => injectScope(['uiSession'], (scope) => {
+        // Mark all as read: the project "…" menu item, on dsh's own unread set (see markReadApi). dsh 0.2.2 and later: an
+        // item of dsh's own project menu. Older dsh has no such menu: MarkProjectRead puts the item into the open menu.
+        let markReadNative = false;
+        feature('markProjectRead', () => [...injectScope(['uiSession'], (scope) => {
           const api = markReadApi(scope.uiSession);
           if (api === undefined) { console.warn('dsh-composer-plus: Mark all as read is not available in this dsh version'); return; }
           scope.effect(() => ctx.slots.inject('shell.overlay', () => ctx.slots.register({
             name: 'shell.overlay',
             id: 'mark-project-read',
             locale: LOCALE_NS,
-            inject: () => ({ api }),
+            inject: () => ({ api, native: () => markReadNative }),
           }, MarkProjectRead)), 'dsh-composer-plus: mark all as read');
-        }));
+        }), ...injectScope(['uiSession', 'contextMenus', 'workspaces'], (scope) => {
+          const api = markReadApi(scope.uiSession);
+          if (api === undefined || typeof scope.contextMenus?.register !== 'function') return;
+          scope.effect(() => { markReadNative = true; return () => { markReadNative = false; }; }, 'dsh-composer-plus: mark all as read native menu');
+          scope.effect(() => scope.contextMenus.register({
+            id: 'composer-plus.mark-read', target: 'workspace', order: 245,
+            observe: () => [scope.uiSession.sessionStatus],
+            resolve: ({ workspaceId }) => {
+              if (ctx.locale === undefined) return [];
+              const ids = scope.workspaces?.list?.getSnapshot?.()?.items?.find?.((item) => item.workspaceId === workspaceId)?.sessionIds ?? [];
+              const none = api.unreadOf(ids).length === 0;
+              return [{ id: 'mark-read', label: ctx.locale.bind(LOCALE_NS)(none ? 'markRead.none' : 'markRead.menu'), icon: { key: 'workspace.markRead' }, disabled: none, run: () => { api.markRead(ids); } }];
+            },
+          }), 'dsh-composer-plus: mark all as read in the project menu');
+        })]);
         feature('projectPicker', () => [ctx.slots.inject('shell.overlay', () => ctx.slots.register({
           name: 'shell.overlay',
           id: 'project-picker-search',
@@ -3407,7 +3425,9 @@
             let status; try { status = scope.uiSession.sessionStatus; } catch { return; } // 0.2.3+ without the name: throws
             if (typeof status?.subscribe === 'function' && typeof status.mark !== 'function') setup(scope);
           };
-          const sets = deps.includes('uiSession') ? [[[...deps, 'uiSession.sessionStatus'], setup], [deps, old]] : [[deps, setup]];
+          // dsh 0.4 renamed it to `uiSession:sessionStatus` (it takes the old name too, for now).
+          const status = dshAtLeast(globalThis.__DSH_BOOT__?.release?.version, [0, 4, 0]) ? 'uiSession:sessionStatus' : 'uiSession.sessionStatus';
+          const sets = deps.includes('uiSession') ? [[[...deps, status], setup], [deps, old]] : [[deps, setup]];
           return sets.map(([names, run]) => { const fiber = ctx.inject(names, run); return () => fiber.dispose(); });
         };
         // dsh's Schedule service is optional (an experimental bundle) and can load later: hold it while it is there.

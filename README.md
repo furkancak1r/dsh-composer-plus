@@ -215,7 +215,7 @@ An open `/` or `@` menu keeps these keys for itself.
 
 ## Compatibility
 
-Tested on dsh `0.2.2-rc.5`, `0.2.3-alpha.2`, `0.2.3-alpha.3` and `0.3.0-rc.2` (web). The desktop app was not tested on this version. CI runs the tests on every push. Two browser checks pass on `0.2.2-rc.5` and fail on the three newer versions: the jump to a message link in a chat made by Redo, and the copy check of the Remote computers page (dsh 0.2.3 changed its copy code, and the check does not find it). In the full run on `0.2.3-alpha.3` (2026-12-01, before the merge of version 1.36.0), 70 of 87 browser checks passed; 13 of the failed checks also failed on `0.2.2-rc.5` (2026-11-30). In the full run on `0.3.0-rc.2` (2026-12-14), 60 of 91 browser checks passed; 27 of the failed checks also failed on `0.2.3-alpha.4`.
+Tested on dsh `0.2.2-rc.5`, `0.2.3-alpha.2`, `0.2.3-alpha.3`, `0.3.0-rc.2`, `0.3.0-rc.5` and `0.4.0-alpha.1` (web). The desktop app was not tested on this version. CI runs the tests on every push. On `0.3.0-rc.5` and `0.4.0-alpha.1` (2026-12-24), 103 of 107 browser checks passed. The other 4 also fail on `0.3.0-rc.4`.
 
 ## Privacy and security
 
@@ -444,7 +444,7 @@ While on, new eligible items of Damon join the queue automatically without a rem
 
 **How can the agent clean up a messy codebase?** Type `/untangle-codebase` in a chat (**Untangle codebase**, on by default), optionally with an area, for example `/untangle-codebase src/api`. The agent first lists the copies, hidden links, needless wrappers, dead code and special cases, then fixes them as a goal and checks again with subagents. Start it in a chat of **Branch per chat**, so the work stays on its own branch.
 
-**Does it work with the desktop app?** Yes: Settings → Plugins → **Add plugin** → `dsh-composer-plus`. Tested on dsh 0.2.2-rc.5, 0.2.3-alpha.2, 0.2.3-alpha.3 and 0.3.0-rc.2 (web). The desktop app was not tested on this version.
+**Does it work with the desktop app?** Yes: Settings → Plugins → **Add plugin** → `dsh-composer-plus`. Tested on dsh 0.2.2-rc.5, 0.2.3-alpha.2, 0.2.3-alpha.3, 0.3.0-rc.2, 0.3.0-rc.5 and 0.4.0-alpha.1 (web). The desktop app was not tested on this version.
 
 ## Development
 

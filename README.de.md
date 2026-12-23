@@ -217,7 +217,7 @@ Ein geöffnetes `/`- oder `@`-Menü behält diese Tasten für sich.
 
 ## Kompatibilität
 
-Getestet mit dsh `0.2.2-rc.5`, `0.2.3-alpha.2`, `0.2.3-alpha.3` und `0.3.0-rc.2` (Web). Die Desktop-App wurde mit dieser Version nicht getestet. Die CI führt die Tests bei jedem Push aus. Zwei Browsertests bestehen mit `0.2.2-rc.5` und schlagen mit den drei neueren Versionen fehl: der Sprung zu einem Nachrichtenlink in einem Chat aus Wiederholen und der Kopiertest der Seite der entfernten Computer (dsh 0.2.3 hat seinen Kopiercode geändert, und der Test findet ihn nicht). Im vollständigen Lauf mit `0.2.3-alpha.3` (2026-12-01, vor dem Merge von Version 1.36.0) bestanden 70 von 87 Browsertests; 13 der fehlgeschlagenen Tests schlugen auch mit `0.2.2-rc.5` fehl (2026-11-30). Im vollständigen Lauf mit `0.3.0-rc.2` (2026-12-14) bestanden 60 von 91 Browsertests; 27 der fehlgeschlagenen Tests schlugen auch mit `0.2.3-alpha.4` fehl.
+Getestet mit dsh `0.2.2-rc.5`, `0.2.3-alpha.2`, `0.2.3-alpha.3`, `0.3.0-rc.2`, `0.3.0-rc.5` und `0.4.0-alpha.1` (Web). Die Desktop-App wurde mit dieser Version nicht getestet. Die CI führt die Tests bei jedem Push aus. Mit `0.3.0-rc.5` und `0.4.0-alpha.1` (2026-12-24) bestanden 103 von 107 Browsertests. Die übrigen 4 schlagen auch mit `0.3.0-rc.4` fehl.
 
 ## Datenschutz und Sicherheit
 
@@ -446,7 +446,7 @@ Solange aktiv, treten neue geeignete Einträge von Damon ohne Erinnerung von sel
 
 **Wie kann der Agent eine unordentliche Codebasis aufräumen?** Tippe `/untangle-codebase` in einen Chat (**Codebasis entwirren**, standardmäßig an), auf Wunsch mit einem Bereich, zum Beispiel `/untangle-codebase src/api`. Der Agent listet zuerst Kopien, versteckte Kopplungen, unnötige Wrapper, toten Code und Sonderfälle auf, behebt sie dann als Ziel und prüft mit Subagenten erneut. Starte ihn in einem Chat von **Ein Branch pro Chat**, damit die Arbeit in einem eigenen Branch bleibt.
 
-**Funktioniert es mit der Desktop-App?** Ja: Einstellungen → Plugins → **Plugin hinzufügen** → `dsh-composer-plus`. Getestet mit dsh 0.2.2-rc.5, 0.2.3-alpha.2, 0.2.3-alpha.3 und 0.3.0-rc.2 (Web). Die Desktop-App wurde mit dieser Version nicht getestet.
+**Funktioniert es mit der Desktop-App?** Ja: Einstellungen → Plugins → **Plugin hinzufügen** → `dsh-composer-plus`. Getestet mit dsh 0.2.2-rc.5, 0.2.3-alpha.2, 0.2.3-alpha.3, 0.3.0-rc.2, 0.3.0-rc.5 und 0.4.0-alpha.1 (Web). Die Desktop-App wurde mit dieser Version nicht getestet.
 
 ## Entwicklung
 

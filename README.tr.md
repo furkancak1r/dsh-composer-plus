@@ -217,7 +217,7 @@ Açık bir `/` veya `@` menüsü bu tuşları kendisi kullanır.
 
 ## Uyumluluk
 
-dsh `0.2.2-rc.5`, `0.2.3-alpha.2`, `0.2.3-alpha.3` ve `0.3.0-rc.2` (web) üzerinde test edildi. Masaüstü uygulaması bu sürümde test edilmedi. CI, testleri her push’ta çalıştırır. İki tarayıcı testi `0.2.2-rc.5`’te geçiyor, daha yeni üç sürümde başarısız oluyor: Yeniden yap ile açılan sohbette mesaj bağlantısına atlama ve Uzak bilgisayarlar sayfasının kopyalama testi (dsh 0.2.3 kendi kopyalama kodunu değiştirdi, test onu bulamıyor). `0.2.3-alpha.3` üzerindeki tam koşuda (2026-12-01, 1.36.0 sürümünün birleştirilmesinden önce) 87 tarayıcı testinden 70’i geçti; başarısız olan testlerin 13’ü `0.2.2-rc.5`’te de başarısız oldu (2026-11-30). `0.3.0-rc.2` üzerindeki tam koşuda (2026-12-14) 91 tarayıcı testinden 60’ı geçti; başarısız olan testlerin 27’si `0.2.3-alpha.4`’te de başarısız oldu.
+dsh `0.2.2-rc.5`, `0.2.3-alpha.2`, `0.2.3-alpha.3`, `0.3.0-rc.2`, `0.3.0-rc.5` ve `0.4.0-alpha.1` (web) üzerinde test edildi. Masaüstü uygulaması bu sürümde test edilmedi. CI, testleri her push’ta çalıştırır. `0.3.0-rc.5` ve `0.4.0-alpha.1` üzerinde (2026-12-24) 107 tarayıcı testinden 103’ü geçti. Kalan 4 test `0.3.0-rc.4`’te de başarısız oluyor.
 
 ## Gizlilik ve güvenlik
 
@@ -446,7 +446,7 @@ Açıkken Damon’ın yeni uygun öğeleri hatırlatma olmadan kuyruğa kendili�
 
 **Ajan dağınık bir kod tabanını nasıl toparlar?** Bir sohbete `/untangle-codebase` yazın (**Kod tabanını toparla**, varsayılan olarak açık); isterseniz bir alan ekleyin, örneğin `/untangle-codebase src/api`. Ajan önce kopyaları, gizli bağları, gereksiz sarmalayıcıları, ölü kodu ve özel durumları listeler, sonra bunları bir hedef olarak düzeltir ve alt ajanlarla yeniden kontrol eder. İşin kendi dalında kalması için beceriyi bir **Sohbet başına dal** sohbetinde başlatın.
 
-**Masaüstü uygulamasıyla çalışır mı?** Evet: Ayarlar → Eklentiler → **Eklenti ekle** → `dsh-composer-plus`. dsh 0.2.2-rc.5, 0.2.3-alpha.2, 0.2.3-alpha.3 ve 0.3.0-rc.2 (web) üzerinde test edildi. Masaüstü uygulaması bu sürümde test edilmedi.
+**Masaüstü uygulamasıyla çalışır mı?** Evet: Ayarlar → Eklentiler → **Eklenti ekle** → `dsh-composer-plus`. dsh 0.2.2-rc.5, 0.2.3-alpha.2, 0.2.3-alpha.3, 0.3.0-rc.2, 0.3.0-rc.5 ve 0.4.0-alpha.1 (web) üzerinde test edildi. Masaüstü uygulaması bu sürümde test edilmedi.
 
 ## Geliştirme
 

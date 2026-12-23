@@ -124,7 +124,7 @@ try {
       for (let i = 0; i < 400 && !log.match(/http:\/\/[^\s]*token=[^\s]*/); i++) { if (child.exitCode !== null) throw Error(`test dsh exited (${child.exitCode})`); await pause(100); }
       const url = log.match(/http:\/\/[^\s]*token=[^\s]*/)?.[0]; assert.ok(url, 'test server URL available');
       context = await browser.newContext({ locale: 'en-US', viewport: { width: 1280, height: 800 } });
-      await context.addInitScript(() => { if (localStorage.getItem('dsh-composer-plus.features') === null) localStorage.setItem('dsh-composer-plus.features', '{"autoUpdate":false}'); });
+      await context.addInitScript(() => { localStorage.setItem('dsh-composer-plus.assistant-chat-shown', '1'); if (localStorage.getItem('dsh-composer-plus.features') === null) localStorage.setItem('dsh-composer-plus.features', '{"autoUpdate":false}'); });
       const page = await context.newPage(); page.on('pageerror', (e) => errors.push(String(e)));
       await page.goto(url);
       for (const name of [/^Continue$/, /^Configure later$/]) { const b = page.getByRole('button', { name }); if (await b.waitFor({ timeout: 1500 }).then(() => true, () => false)) { await b.click(); await b.waitFor({ state: 'hidden' }); } }
@@ -214,8 +214,11 @@ try {
       assert.ok((await place(bot)).scrollTop > 4, 'a little below the top');
       await clickKeeps(bot, earlier, 'Show earlier messages, below the top (Composer Plus)');
       // A new message at the end is still followed: go to the end, send, the reply is on screen at the end.
-      await page.locator(`[data-conversation-session="${bot}"] [data-chat-flow]`).first().evaluate((flow) => { const s = flow.closest('[data-conversation-scroll]') ?? flow.parentElement; s.scrollTop = s.scrollHeight; });
-      await pause(1000);
+      // With the wheel, as a reader does: dsh follows the end again only after a reader's scroll, not after a script's.
+      const chatBox = await page.locator(`[data-conversation-session="${bot}"] [data-chat-flow]`).first().boundingBox();
+      await page.mouse.move(chatBox.x + chatBox.width / 2, 400);
+      await until(async () => { const p = await place(bot); if (Math.abs(p.floor - p.scrollTop) <= SLACK) return true; await page.mouse.wheel(0, 1200); await pause(120); return false; }, 'the end of the chat', 30000);
+      await pause(1500);
       assert.ok(await following(bot), 'at the end the chat follows its end again');
       const n = replies;
       await page.locator('[data-composer-input]').click();

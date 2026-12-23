@@ -8,13 +8,16 @@ const BROWSER_COOKIE = /^dsh-auth-[A-Za-z0-9_-]{43}=v1\./;
 
 // dsh 0.2.3 and later: `connection.admit` reads the service `connection.authentication` for its
 // caller, and Cordis throws when the caller did not inject it. dsh 0.2.2 does not have the service,
-// so a scope of its own waits for it and the plugin still starts there.
+// so a scope of its own waits for it and the plugin still starts there. dsh 0.4 renamed the service
+// to `connection:authentication` and still takes the old name for now: one scope waits for each name.
 const scopes = new WeakMap();
 export function installDesktopRequest(ctx) {
-  ctx.inject?.(['connection', 'connection.authentication'], (scope) => {
-    scopes.set(ctx, scope);
-    scope.effect(() => () => { scopes.delete(ctx); });
-  });
+  for (const name of ['connection.authentication', 'connection:authentication']) {
+    ctx.inject?.(['connection', name], (scope) => {
+      scopes.set(ctx, scope);
+      scope.effect(() => () => { if (scopes.get(ctx) === scope) scopes.delete(ctx); });
+    });
+  }
 }
 
 export function desktopRequest(ctx, request) {

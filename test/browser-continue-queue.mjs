@@ -2,6 +2,8 @@
 // A turn runs; one message waits in the queue; dsh's Stop; then Composer Plus ▶ (One-click Continue). Expected: the
 // continued request has the continue note and not the queued text; the queue row stays and no empty row shows; when the
 // continued turn ends, the queued message runs in its own request.
+// dsh 0.4 has its own button for this case: with a waiting queue, its Send is Resume queue. ▶ does not take its place, and a
+// click on it runs the queued message.
 // PLAYWRIGHT=/path/to/playwright node test/browser-continue-queue.mjs /path/to/dsh/lib/bin.js [...]
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -104,8 +106,18 @@ try {
       // dsh's own Stop: the turn ends as aborted and the queue waits (keepInbox).
       await page.getByRole('button', { name: /^Stop/ }).first().click();
       const play = page.getByRole('button', { name: 'Continue', exact: true });
-      await play.waitFor({ timeout: 15000 });
+      const resume = page.getByRole('button', { name: 'Resume queue', exact: true });
+      await play.or(resume).first().waitFor({ timeout: 15000 });
       await pause(800);
+      if (await resume.count() > 0) {
+        assert.equal(await play.count(), 0, 'dsh has its own Resume queue: no ▶'); assert.ok(await resume.isVisible(), 'dsh\'s button is not hidden');
+        assert.equal(requests.length, 1); assert.ok((await rows())[0].includes(QUEUED), 'the queue waits');
+        await resume.click();
+        await page.getByText('Footer fixed.').first().waitFor({ timeout: 20000 });
+        assert.deepEqual(requests.map((r) => [r.note, r.queued]), [[false, false], [false, true]], 'the queued message runs, without the continue note');
+        assert.deepEqual(errors, []); console.log('PASS', bin, '(dsh\'s own Resume queue)');
+        continue;
+      }
       report.afterStop = { requests: requests.length, rows: await rows() };
       await play.click();
       // Right after the click: the queued row is still there, and no empty row joined it.

@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash, createHmac } from 'node:crypto';
 import { installMergedWorktreeCleanup } from '../src/merged-worktree-cleanup.mjs';
+import { Registry04 } from './fixtures/registry-04.mjs';
 
 async function fixture(t, version) {
   const base = realpathSync(mkdtempSync(join(tmpdir(), 'cleanup-')));
@@ -23,7 +24,7 @@ async function fixture(t, version) {
     agents: { list: () => [...agents.values()], get: id => agents.get(id) },
     sessions: { list: () => [] }, workspaceRegistry: { list: () => workspaces },
     terminalController: { owners, list: () => [] }, subagents: { listDescendants: async () => [] },
-    approval: {}, schedule: {list:async()=>[]}, jobs: { list: () => jobs, events: { subscribe(_, fn) { invalidate = fn; return () => { invalidate = null; }; } } },
+    approval: {}, schedule: {catalog:async()=>[]}, jobs: { list: () => jobs, events: { subscribe(_, fn) { invalidate = fn; return () => { invalidate = null; }; } } },
   };
   const ctx = {
     get: key => services[key], on: () => () => {}, effect(fn) { dispose = fn(); },
@@ -136,6 +137,24 @@ function hide(f, flag) {
   writeFileSync(join(f.tree,'a'),'private');
   assert.equal(f.git('-C',f.tree,'status','--porcelain','--ignored'),'');
 }
+
+// dsh 0.4: a workspace has no path, its environment has the folders.
+for (const [name, retired, own, other] of [
+  ['retires the worktree', true, [], []],
+  ['defers: the project has another folder', false, ['/p/shared'], []],
+  ['defers: another project has a folder in the worktree', false, [], ['sub']],
+]) test('dsh 0.4 registry '+name, async t => {
+  const f = await fixture(t);
+  const registry = new Registry04();
+  const w = registry.add(f.tree,'topic',...own);
+  await w.attachSession('topic');
+  w.id = 'topic'; // the id that the receipt has
+  registry.add('/p/acme','acme',...other.map(name => join(f.tree,name)));
+  f.services.workspaceRegistry = registry;
+  await f.tick();
+  assert.equal(existsSync(f.tree),!retired);
+  assert.equal(f.events().at(-1).receipt.state === 'retired',retired);
+});
 
 test('tracked FIFO cannot hang the host', async t => {
   const f = await fixture(t);
@@ -256,7 +275,7 @@ for (const cut of ['before','after']) test('SIGKILL '+cut+' Git commit, pack ref
     const a = { id:'topic', session:{header,snapshotEvents:()=>[{type:'turn/end',data:{reason:{kind:'completed'}}}]},
       status:'idle',phase:{kind:'idle'},inbox:{nextStep:[],nextTurn:[]},whenIdle:async()=>{} };
     const services = {
-      agents:{list:()=>[a],get:()=>a},sessions:{list:()=>[]},approval:{},schedule:{list:async()=>[]},
+      agents:{list:()=>[a],get:()=>a},sessions:{list:()=>[]},approval:{},schedule:{catalog:async()=>[]},
       workspaceRegistry:{list:()=>[{id:'topic',path:tree,sessionIds:['topic']}]},
       jobs:{list:()=>[],events:{subscribe:()=>()=>{}}},terminalController:{owners:new Map(),list:()=>[]},
       subagents:{listDescendants:async()=>[]},
@@ -292,7 +311,7 @@ for (const mode of ['stock','file','directory','redirect','opening','late servic
     if (mode==='redirect') backend.root = f.dir;
     if (mode==='opening') backend.opening.set('schedule',{});
     if (mode==='late service') f.ctx.waterfall = async () => {
-      f.services.schedule = {list:async()=>[]};
+      f.services.schedule = {catalog:async()=>[]};
       return [];
     };
     await f.tick();
@@ -303,16 +322,37 @@ for (const mode of ['stock','file','directory','redirect','opening','late servic
 
 for (const mode of ['traced','active','replaced']) test('native schedule '+mode, async t => {
   const f = await fixture(t);
-  const service = {ready:Promise.resolve(),list:async()=>mode==='active'?[{}]:[]};
+  const service = {ready:Promise.resolve(),catalog:async()=>mode==='active'?[{status:'active',sessionId:'topic'}]:[]};
   const get = f.ctx.get;
   f.ctx.get = key => key==='schedule' ? new Proxy(service,{}) : get(key);
   if (mode==='replaced') f.ctx.waterfall = async () => {
-    f.services.schedule = {ready:Promise.resolve(),list:async()=>[]};
+    f.services.schedule = {ready:Promise.resolve(),catalog:async()=>[]};
     f.ctx.get = get;
     return [];
   };
   await f.tick();
   assert.equal(existsSync(f.tree),mode!=='traced');
+});
+
+// dsh 0.2.2 and later: list() answers one page object, and a task names its target.
+for (const [name, retired, task] of [
+  ['another chat', true, f => ({status:'active',target:{kind:'session',sessionId:'other'}})],
+  ['another folder', true, f => ({status:'active',target:{kind:'new',create:{cwd:f.root}}})],
+  ['an ended task of the chat', true, f => ({status:'ended',target:{kind:'session',sessionId:'topic'}})],
+  ['a new chat in the Host folder', true, f => ({status:'active',target:{kind:'new',create:{}}})],
+  ['the chat', false, f => ({status:'active',target:{kind:'session',sessionId:'topic'}})],
+  ['an ended task of the chat, as dsh stores it', true, f => ({status:'inactive',target:{kind:'session',sessionId:'topic'}})],
+  ['the chat, a status of a later dsh', false, f => ({status:'waiting',target:{kind:'session',sessionId:'topic'}})],
+  ['the chat, paused', false, f => ({status:'paused',target:{kind:'session',sessionId:'topic'}})],
+  ['a new chat in the worktree', false, f => ({status:'active',target:{kind:'new',create:{cwd:join(f.tree,'sub')}}})],
+  ['a new chat in the project', false, f => ({status:'active',target:{kind:'new_once',sessionId:'later',create:{workspaceId:'topic'}}})],
+]) test((retired?'retires':'defers')+' with a scheduled task for '+name, async t => {
+  const f = await fixture(t);
+  const items = [task(f)];
+  f.services.schedule = {list:async()=>({items,shown:1,total:1,limit:100,offset:0}),catalog:async()=>items};
+  await f.tick();
+  assert.equal(existsSync(f.tree),!retired);
+  assert.equal(f.events().at(-1).receipt.state,retired?'retired':'managed');
 });
 
 for (const mode of ['storage rollback','cache purge','cache symlink','head symlink']) {

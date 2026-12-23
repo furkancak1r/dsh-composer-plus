@@ -63,12 +63,13 @@ try {
   await writeFile(join(dir, 'assistant.json'), JSON.stringify({ sessionId: 's-a' }));
   const agent = (id, header) => ({ id, session: session(id, header, [{ seq: 0, type: 'user/message', data: {} }]) });
   const agents = new Map([['s-a', agent('s-a')]]);
-  // Cordis order: a listener with `prepend` (true) goes first; dsh 0.2.0 and 0.2.1 read the policy in their own listener.
+  // Cordis order: a listener with `{ prepend: true }` goes first (dsh 0.4 does not take a plain `true` any more); dsh 0.2.0
+  // and 0.2.1 read the policy in their own listener.
   const listeners = new Map(); const warns = []; let service = on(); let switchRoute;
   const ctx = {
     logger: { warn: (text) => warns.push(text) }, effect: () => {}, inject: () => ({ dispose: () => {} }),
     get: (name) => ({ agents: { get: (id) => agents.get(id), list: () => [...agents.values()] }, settings: service })[name],
-    on: (name, fn, prepend) => { const list = listeners.get(name) ?? []; listeners.set(name, prepend === true ? [fn, ...list] : [...list, fn]); },
+    on: (name, fn, options) => { const list = listeners.get(name) ?? []; listeners.set(name, options?.prepend === true ? [fn, ...list] : [...list, fn]); },
     connection: { fetch: { register: (route) => { if (route.path.endsWith('assistant-switch')) switchRoute = route; return () => {}; } } },
   };
   // dsh-tool-subagent of dsh 0.2.0/0.2.1: registered before Composer Plus, reads the policy when its listener runs.

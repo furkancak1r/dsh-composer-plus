@@ -217,7 +217,7 @@ Un menú `/` o `@` abierto se queda con estas teclas.
 
 ## Compatibilidad
 
-Probado en dsh `0.2.2-rc.5`, `0.2.3-alpha.2`, `0.2.3-alpha.3` y `0.3.0-rc.2` (web). La app de escritorio no se probó en esta versión. La CI ejecuta las pruebas en cada push. Dos pruebas de navegador pasan en `0.2.2-rc.5` y fallan en las tres versiones más nuevas: el salto a un enlace de mensaje en un chat creado con Rehacer y la prueba de copia de la página de equipos remotos (dsh 0.2.3 cambió su código de copia y la prueba no lo encuentra). En la ejecución completa en `0.2.3-alpha.3` (2026-12-01, antes de la fusión de la versión 1.36.0) pasaron 70 de 87 pruebas de navegador; 13 de las pruebas que fallaron también fallaron en `0.2.2-rc.5` (2026-11-30). En la ejecución completa en `0.3.0-rc.2` (2026-12-14) pasaron 60 de 91 pruebas de navegador; 27 de las pruebas que fallaron también fallaron en `0.2.3-alpha.4`.
+Probado en dsh `0.2.2-rc.5`, `0.2.3-alpha.2`, `0.2.3-alpha.3`, `0.3.0-rc.2`, `0.3.0-rc.5` y `0.4.0-alpha.1` (web). La app de escritorio no se probó en esta versión. La CI ejecuta las pruebas en cada push. En `0.3.0-rc.5` y `0.4.0-alpha.1` (2026-12-24) pasaron 103 de 107 pruebas de navegador. Las otras 4 también fallan en `0.3.0-rc.4`.
 
 ## Privacidad y seguridad
 
@@ -446,7 +446,7 @@ Mientras está activado, los nuevos elementos elegibles de Damon entran solos en
 
 **¿Cómo puede el agente ordenar un código desordenado?** Escribe `/untangle-codebase` en un chat (**Desenredar el código**, activada de forma predeterminada), si quieres con un área, por ejemplo `/untangle-codebase src/api`. Primero el agente enumera las copias, los vínculos ocultos, los envoltorios innecesarios, el código muerto y los casos especiales; luego los corrige como un objetivo y vuelve a comprobar con subagentes. Iníciala en un chat de **Una rama por chat** para que el trabajo quede en su propia rama.
 
-**¿Funciona con la app de escritorio?** Sí: Configuración → Plugins → **Añadir plugin** → `dsh-composer-plus`. Probado en dsh 0.2.2-rc.5, 0.2.3-alpha.2, 0.2.3-alpha.3 y 0.3.0-rc.2 (web). La app de escritorio no se probó en esta versión.
+**¿Funciona con la app de escritorio?** Sí: Configuración → Plugins → **Añadir plugin** → `dsh-composer-plus`. Probado en dsh 0.2.2-rc.5, 0.2.3-alpha.2, 0.2.3-alpha.3, 0.3.0-rc.2, 0.3.0-rc.5 y 0.4.0-alpha.1 (web). La app de escritorio no se probó en esta versión.
 
 ## Desarrollo
 

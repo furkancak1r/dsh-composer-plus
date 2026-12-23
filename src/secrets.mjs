@@ -6,6 +6,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { chmod, constants, lstat, mkdir, open, readdir, realpath, unlink } from 'node:fs/promises';
 import { isAbsolute, join, resolve } from 'node:path';
 import { switchStore } from './pdos/store/switch-store.mjs';
+import { serviceGetter } from './host/services.mjs';
 import { ASSISTANT_NAME, PROTECT_READS, PROTECT_WRITES, argsOf, isRootChat, isText, json, plainObject, relativeInside, textOutput, toolFiles, toolTarget } from './host/tools.mjs';
 
 /* Secret input (after t3code's `request_secret`): the agent asks for a secret with the tool `request_secret`; you type it in a
@@ -48,7 +49,7 @@ export function maskSecrets(blocks, values) {
 }
 /** `delegated(session)`: true while the chat's turn runs a task that the assistant gave it (chat_new, chat_send). */
 export function installSecrets(ctx, home, dir = join(home, 'storages', 'dsh-composer-plus'), delegated = () => false, profileOf = () => undefined) {
-  const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
+  const get = serviceGetter(ctx);
   const sw = switchStore(join(dir, 'secrets.json'), true);
   const folder = join(dir, 'secrets');
   let on = false;
@@ -199,5 +200,4 @@ export function installSecrets(ctx, home, dir = join(home, 'storages', 'dsh-comp
   });
   return { asks, values, folder, ready };
 }
-
 

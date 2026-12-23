@@ -40,9 +40,10 @@ const plainObject = (value) => Boolean(value) && typeof value === 'object' && !A
 /**
  * Register the PDOS routes. On by default: while the switch is off the data routes answer 409
  * and nothing is written. A store that another process locked (or a corrupt one) leaves the
- * routes answering 503 with the reason instead of crashing the Host.
+ * routes answering 503 with the reason instead of crashing the Host. `workspaces()`: the workspace
+ * registry, whose workspaces have a `path`.
  */
-export function installPdos(ctx, home, dir = join(home, 'storages', 'dsh-composer-plus'), { onTaskCreated, onTaskCompleted, onTaskUpdated } = {}) {
+export function installPdos(ctx, home, dir = join(home, 'storages', 'dsh-composer-plus'), { onTaskCreated, onTaskCompleted, onTaskUpdated, workspaces = () => ctx.get?.('workspaceRegistry') } = {}) {
   let store = null;
   let storeProblem = null;
   // Lazy: the store (its directory and writer lock) is only opened once the switch is on,
@@ -283,11 +284,11 @@ export function installPdos(ctx, home, dir = join(home, 'storages', 'dsh-compose
       return actual?.root === root && actual.identity === target.identity &&
         (store.state.projects[current.projectId]?.autonomy ?? 2) >= 3 &&
         current.dependsOn.every(id => store.state.tasks[id]?.status === 'COMPLETED') &&
-        (!workspaceId || ctx.get?.('workspaceRegistry')?.list?.().some(w => w.id === workspaceId && directory(w.path)?.root === root));
+        (!workspaceId || workspaces()?.list?.().some(w => w.id === workspaceId && directory(w.path)?.root === root));
     };
     let created;
     try {
-      const registry = ctx.get?.('workspaceRegistry');
+      const registry = workspaces();
       workspaceId = registry?.list?.().find(entry => entry.path === root)?.id;
       created = workspaceId ? await ctx.sessionController.create({ workspaceId }) : await ctx.sessionController.create({ cwd: root });
     } catch (error) {

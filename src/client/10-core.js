@@ -462,9 +462,11 @@
      * by dsh's markup (the same in 0.2.0-rc.2 and 0.2.1-rc.2): the root `[data-textpreview-state="text"][data-document-preview=
      * …/text|code|markdown|pdf]` with its `data-textpreview-url` (a `dsh-resource://file/…` address), text pages
      * `[data-textpreview-page]` (the first line's number) with one line per row, code in one `pre`, PDF pages `[data-pdf-page]`,
-     * the panel's `data-sidebar-right-session`. If dsh changes it, the button does not show. Upgrade when dsh gives a slot. */
+     * the panel's `data-sidebar-right-session`. dsh 0.4 shows code in CodeMirror (`[data-code-viewer]`, or text pages when that
+     * cannot load) and a PDF in PDF.js (`.page[data-page-number]`). The new file preview of dsh 0.3 (a setting, off by default)
+     * has CodeMirror in `[data-code-preview]`. If dsh changes it, the button does not show. Upgrade when dsh gives a slot. */
     const PREVIEW_ROOT = '[data-textpreview-state="text"][data-document-preview]';
-    const PREVIEW_BLOCK = { text: '[data-textpreview-page]', code: '[data-code-preview] pre', markdown: '[data-document-markdown]', pdf: '[data-pdf-page]' };
+    const PREVIEW_BLOCK = { text: '[data-textpreview-page]', code: '[data-code-preview] pre, [data-code-preview] .cm-content, [data-code-viewer] .cm-content, [data-textpreview-page]', markdown: '[data-document-markdown]', pdf: '[data-pdf-page], [data-pdf-preview] .page' };
     /** The file path of dsh's `dsh-resource://file/session/<id>/<path>` (only for this chat) or `…/absolute/<path>` address
      * (dsh-api-workspace-files `parseFileAddress`), else null. A session path is relative to the chat's folder. */
     function filePathOf(address, sessionId) {
@@ -507,17 +509,30 @@
       const el = (node) => (node?.nodeType === 1 ? node : node?.parentElement ?? null);
       const start = el(range?.startContainer);
       if (kind === 'pdf') {
-        const page = (node) => Number(el(node)?.closest('[data-pdf-page]')?.getAttribute('data-pdf-page'));
+        const page = (node) => { const p = el(node)?.closest(PREVIEW_BLOCK.pdf); return Number(p?.getAttribute('data-pdf-page') ?? p?.getAttribute('data-page-number')); };
         const p = [page(range?.startContainer), page(range?.endContainer)];
         return p.every((n) => Number.isSafeInteger(n) && n > 0) ? { pages: p } : {};
       }
       if (kind !== 'text' && kind !== 'code') return {};
       const block = start?.closest(PREVIEW_BLOCK[kind]);
-      const base = kind === 'text' ? Number(block?.getAttribute('data-textpreview-page')) : 1;
-      if (!block || !Number.isSafeInteger(base)) return {};
+      const base = Number(block?.getAttribute('data-textpreview-page') ?? (kind === 'code' ? 1 : NaN));
+      // CodeMirror's rows hold no line breaks to count: see codeMirrorPick.
+      if (!block || !Number.isSafeInteger(base) || start.closest('.cm-content') !== null) return {};
       // The line breaks between the block's start and the range's start (each row of text and code ends with one).
       const r = document.createRange(); r.setStart(block, 0); r.setEnd(range.startContainer, range.startOffset);
       return { line: base + (r.toString().match(/\n/g)?.length ?? 0) };
+    }
+    /** `{ line, text }` of a range in a CodeMirror preview (see PREVIEW_ROOT), else null. CodeMirror draws only
+     * the lines on screen and the two ends of the selection, so the lines between come from its document, not from the page. ponytail: `cmTile` is CodeMirror's
+     * own mark on its content element; without it, the quote has the drawn lines and the path with no line number. */
+    function codeMirrorPick(range) {
+      const at = range?.startContainer;
+      const view = (at?.nodeType === 1 ? at : at?.parentElement)?.closest('.cm-content')?.cmTile?.view;
+      if (view === undefined) return null;
+      try {
+        const from = view.posAtDOM(range.startContainer, range.startOffset); const to = view.posAtDOM(range.endContainer, range.endOffset);
+        return { line: view.state.doc.lineAt(from).number, text: view.state.sliceDoc(from, to) };
+      } catch { return null; }
     }
     /** The text that Quote from file preview inserts: `path:from-to` and the lines as a code block (text, code), else the path
      * (`#page=N` for a PDF) and `> ` lines; with the empty lines that the caret needs. '' for a blank selection. */
@@ -540,7 +555,10 @@
       const ref = kind === 'pdf' && pages !== undefined ? `${path}#page=${pages[0]}${pages[1] > pages[0] ? `-${pages[1]}` : ''}` : path;
       return quoteSpaced(`${codeSpan(ref)}\n${quoteLines(t)}`, before, after);
     }
-    const previewFormat = (at, before, after, cwd) => previewText({ kind: at.target.kind, path: relativePath(at.target.path, cwd), ...previewSpan(at.target.kind, at.range) }, at.text, before, after);
+    const previewFormat = (at, before, after, cwd) => {
+      const { text = at.text, ...span } = codeMirrorPick(at.range) ?? previewSpan(at.target.kind, at.range);
+      return previewText({ kind: at.target.kind, path: relativePath(at.target.path, cwd), ...span }, text, before, after);
+    };
     const QUOTE_CSS = '.cp-quote{padding:5px 10px;border:0;border-radius:999px;corner-shape:round;background:var(--dsw-alias-button-floating-fill,var(--dsw-alias-bg-l1,#fff));color:var(--dsw-alias-label-primary,#111);font:var(--dsw-font-xs-13,13px);box-shadow:var(--dsw-elevation-panel,0 2px 8px rgba(0,0,0,.12));--dsw-elevation-stroke-color:var(--dsw-alias-border-l3);cursor:pointer}'
       + '.cp-quote:hover,.cp-quote:focus-visible{background:var(--dsw-alias-button-floating-hover,var(--dsw-alias-bg-l2,#f4f4f5))}'
       // The harness's own selection pill (dsh 0.2.2+): one Quote control on screen, with the harness look.
@@ -918,6 +936,8 @@ ${row} [data-composer-plus-grants] { flex: none; white-space: nowrap; }`;
         let best = null; let bestSeq = -1;
         if (chat !== undefined) {
           for (const el of doc.querySelectorAll('[data-chat-anchor-key]')) {
+            // The rows of the chat before can stay for a moment, and two chats can have the same keys (`9:turn-tail1`).
+            if (!inConversation(el, sessionId)) continue;
             if (el.offsetParent === null && el.getClientRects?.().length === 0) continue; // hidden (a closed group, a withdrawn row)
             const node = chat.nodes.get(el.dataset.chatAnchorKey) ?? chat.nodes.get(el.dataset.chatNodeKey);
             const at = node?.data?.seq ?? node?.anchorSeq;
@@ -2580,7 +2600,11 @@ ${row} [data-composer-plus-grants] { flex: none; white-space: nowrap; }`;
       const top = h('div', { className: 'cpb-ptop' }, h('b', null, title),
         openSession ? h('button', { type: 'button', className: 'cpb-ghost', style: { height: 30 }, onClick: () => { board.close(); openSession(id); } }, t('board.openChat')) : null,
         h('button', { type: 'button', className: 'cpb-icon', 'aria-label': t('board.close'), title: t('board.close'), onClick: () => board.close() }, '✕'));
-      const panel = (...body) => h('aside', { className: 'cpb-panel', 'data-cpb-panel': 'answer', 'data-cpb-ask': ask?.kind ?? 'none', 'aria-label': title, 'aria-busy': busy }, top, h('div', { className: 'cpb-pbody' }, ...body));
+      // A Computer use question (dsh 0.3.0-rc.4 and later) rejects itself after some seconds. dsh's own card stops that when you
+      // move the mouse, focus or type in it; this panel does the same.
+      const hold = () => ask?.snapshot?.()?.autoReject?.hold?.();
+      const panel = (...body) => h('aside', { className: 'cpb-panel', 'data-cpb-panel': 'answer', 'data-cpb-ask': ask?.kind ?? 'none', 'aria-label': title, 'aria-busy': busy,
+        onMouseMove: hold, onFocusCapture: hold, onKeyDownCapture: hold }, top, h('div', { className: 'cpb-pbody' }, ...body));
       if (ask === undefined) return panel(h('div', { className: 'cpb-note', role: 'status' }, t('board.answered')));
       const md = (value) => (primitives.MarkdownText === undefined ? h('div', { style: { whiteSpace: 'pre-wrap' } }, value)
         : h(primitives.MarkdownText, { text: value, labels: { code: { copyLabel: t('board.copy'), copiedLabel: t('board.copied') }, footnotes: t('board.footnotes') } }));

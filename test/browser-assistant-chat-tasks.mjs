@@ -4,7 +4,8 @@
 // 1. "Start the deploy task" → chat_new (Allow once). The task chat starts a background bash job (sleep) and ends its turn.
 //    A Running card "Deploy acme" (Working; a click opens it) shows while the job runs (old code: done at once).
 // 2. The job ends: the card goes to "Bugün bitti"/"Done today" (done), without Refresh.
-// 3. "Start the approval task" → chat_new; the task chat ends its turn with an onay block: a "For you" card waits for the user.
+// 3. "Start the approval task" → chat_new; the task chat ends its turn with an onay block: its Running card says "Waiting for
+//    you" (Furkan, 2026-12-15: a task that waits is a Running card, because Damon relays its question in the chat).
 // PLAYWRIGHT=/path/to/playwright node test/browser-assistant-chat-tasks.mjs /path/to/dsh/lib/bin.js [...]
 // PORT=<port> uses another port than 3243.
 import assert from 'node:assert/strict';
@@ -38,7 +39,7 @@ const fake = createServer((req, res) => {
     const call = (name, args) => { chunk({ role: 'assistant', tool_calls: [{ index: 0, id: `call_${randomUUID().slice(0, 8)}`, type: 'function', function: { name, arguments: JSON.stringify(args) } }] }); chunk({}, 'tool_calls'); res.end('data: [DONE]\n\n'); };
     const all = msgs.map((m) => textOf(m.content)).join('\n');
     if (/session title/i.test(textOf(msgs.at(-1)?.content)) || /You predict the next message|You complete the message that the user is typing|label a coding task/.test(all)) return say('Demo chat');
-    const own = msgs.filter((m) => m.role === 'user').map((m) => textOf(m.content)).filter((t) => !/^<|^Current runtime context|^Time sampled/.test(t.trim()));
+    const own = msgs.filter((m) => m.role === 'user').map((m) => textOf(m.content)).filter((t) => !/^<|^Current runtime context|^Time sampled|^Task discipline:|^Composer Plus: /.test(t.trim()));
     const newest = own.at(-1) ?? '';
     const after = msgs.at(-1)?.role === 'tool';
     if (/\[Composer Plus → Assistant news\]/.test(newest)) return say('[quiet]');
@@ -76,7 +77,7 @@ try {
         apiKeyEnv: DEMO_KEY
         retryPolicy: { mode: normal, maxRetries: 0 }
         models:
-          - { id: demo, name: Demo model, contextWindow: 100000, maxTokens: 1000, input: [ text ], reasoningEfforts: false }
+          - { id: demo, name: Demo model, contextWindow: 1000000, maxTokens: 1000, input: [ text ], reasoningEfforts: false }
 - id: agent-default-model
   name: "@deepseek-ai/dsh-agent-default-model"
   config: { provider: demo, model: demo }
@@ -95,7 +96,7 @@ try {
       for (let i = 0; i < 200 && !log.match(/http:\/\/[^\s]*token=[^\s]*/); i++) { if (child.exitCode !== null) throw Error(`test dsh exited (${child.exitCode})`); await pause(250); }
       const url = log.match(/http:\/\/[^\s]*token=[^\s]*/)?.[0]; assert.ok(url, 'test server URL available');
       context = await browser.newContext({ locale: 'en-US', viewport: { width: 1280, height: 900 } });
-      await context.addInitScript(() => { localStorage.setItem('dsh-composer-plus.features', '{"autoUpdate":false,"worktreeChats":false,"predict":false}'); });
+      await context.addInitScript(() => { localStorage.setItem('dsh-composer-plus.assistant-chat-shown', '1'); localStorage.setItem('dsh-composer-plus.features', '{"autoUpdate":false,"worktreeChats":false,"predict":false}'); });
       const page = await context.newPage(); page.on('pageerror', (e) => errors.push(String(e)));
       await page.goto(url);
       for (const name of [/^Continue$/, /^Configure later$/]) { const b = page.getByRole('button', { name }); if (await b.waitFor({ timeout: 2000 }).then(() => true, () => false)) { await b.click(); await b.waitFor({ state: 'hidden' }); } }
@@ -107,7 +108,7 @@ try {
       const send = async (text) => { await input.click(); await page.keyboard.type(text, { delay: 5 }); await page.keyboard.press('Escape'); await page.keyboard.press('Enter'); };
       const allow = async () => { const b = page.getByRole('button', { name: 'Allow once', exact: true }).first(); await b.waitFor({ timeout: 30000 }); await b.click(); };
       const panel = page.locator('[data-composer-plus-todos]');
-      // A task is a card in its group: running → Sürüyor ("Running"), waiting → Senden ("For you"), done → Bugün bitti
+      // A task is a card in its group: running or waiting → Sürüyor ("Running"), done → Bugün bitti
       // ("Done today", a group that starts folded: the text is read from the DOM, not from what shows).
       const card = (kind, title) => panel.locator(`li.cp-cs-card[data-card="${kind}"]`).filter({ hasText: title });
       const text = (loc) => loc.evaluate((el) => el.textContent);
@@ -131,11 +132,11 @@ try {
       assert.match(await text(historyRow('Deploy acme')), /Done/, 'the Done today card says Done');
       assert.equal(await historyRow('Deploy acme').locator('button[aria-label="Seen: Deploy acme"]').count(), 1, 'the Done today card has Seen (its group is folded: found in the DOM)');
       assert.equal(await liveRow('Deploy acme').count(), 0, 'no Running card after the job');
-      // 3. A delegated chat that ends its turn with an onay block waits for the user.
+      // 3. A delegated chat that ends its turn with an onay block waits for the user, on its Running card.
       await send('Start the approval task'); await allow();
       await page.getByText('Started the second task.').first().waitFor({ timeout: 30000 });
-      await until(async () => (await waitRow('Approve acme').count()) > 0 && /Waiting/i.test(await text(waitRow('Approve acme'))), 'the onay chat is a For you card, waiting for the user', 30000);
-      assert.equal(await liveRow('Approve acme').count(), 0, 'not a Running card');
+      await until(async () => (await liveRow('Approve acme').count()) > 0 && /Waiting for you/.test(await text(liveRow('Approve acme'))), 'the Running card of the onay chat waits for the user', 30000);
+      assert.equal(await waitRow('Approve acme').count(), 0, 'not a For you card');
       assert.deepEqual(errors, [], 'no page errors');
       passed = true; console.log(`PASS dsh ${version}`);
     } finally {

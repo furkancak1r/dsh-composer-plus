@@ -214,3 +214,15 @@ No P0 findings. Remaining limits documented in `KNOWN_LIMITATIONS.md`.
 - **Tests**: `test/memory-suggest.test.mjs` (the life of a note on trial), `test/project-memory.test.mjs`, `test/memory-export.test.mjs`, `test/memory-copy.test.mjs`, `test/memory-editor.test.mjs`, `test/memory-migrate.test.mjs`, `test/prompt-improve.test.mjs`, `test/browser-memory-features.mjs` `ONLY=suggest`, `MemoryEditorTests` in Tether.
 - **Not measured**: how well a real model sees a repeat or a contradiction. The tests use a fake model.
 - **Status**: COMPLETED. The release, the live copy and npm need a separate approval.
+
+## U41 — Composer Plus works with dsh 0.3.0-rc.5 and 0.4.0-alpha.1 (2026-12-23)
+
+- **Request**: the owner asked for a check of the newest dsh versions and for a fix of each part of Composer Plus that they change.
+- **Cause**: 0.3.0-rc.5 changes nothing that Composer Plus uses. 0.4.0-alpha.1 separates a project from its folder (`Workspace.path` is gone), refuses the seed of `agents.create`, renames two services, answers 404 to `session/page` and shows files with CodeMirror. The table is in `COMPATIBILITY.md`.
+- **Host**: the new `src/host/services.mjs` gives each project record its main folder again, so the other modules do not know the dsh version. A project with a second folder is not removed: `removeSole` reads the record again immediately before the removal. `copyChatTo` forks the chat's data and keeps the seed for older dsh. `src/desktop-request.mjs` waits for both service names. The listeners use `{ prepend: true }`.
+- **Client**: Quote in the file preview reads CodeMirror (also the optional new preview of dsh 0.3), plain text and PDF pages. Continue leaves dsh's **Resume queue** button in its place. **Find in chat** leaves Cmd+F to dsh in the code preview. The task board stops the clock of a timed Computer use question while the user is in its panel.
+- **Older product bugs** (all four were in 0.3.0-rc.4 too): **Copy message link** selected a row of the previous chat when the message was in another chat. **Mark all as read** did not show in the project menu since dsh 0.2.3-alpha.4. **Clean up merged worktrees** (off by default) did no work since dsh 0.2.2, because `schedule.list()` gives a page object. The model list on the phone stayed at "Loading models…", because dsh 0.3 has no `session/modelCatalog`.
+- **Tether**: when dsh answers 404 to an old method name, the gateway sends the same request with the new name (`session/page` to `session/events`, `session/modelCatalog` to `models/catalog`). The list of permitted routes did not change. The iPhone app did not change.
+- **Known limits**: U41 in `KNOWN_LIMITATIONS.md`.
+- **Tests**: the new `test/services.test.mjs` with `test/fixtures/registry-04.mjs`; the changed unit tests are in `TEST_MATRIX.md`. The browser tests ran on both versions; U41 of `IMPLEMENTATION_PLAN.md` has the list.
+- **Status**: COMPLETED. The release, the live copy and npm need a separate approval.

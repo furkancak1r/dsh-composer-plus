@@ -27,6 +27,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { SUBAGENT_LINES } from '../index.js';
 const require = createRequire(import.meta.url);
 if (!process.env.PLAYWRIGHT || process.argv.length < 3) throw Error('Set PLAYWRIGHT and pass one or more dsh CLI entry paths');
 const { chromium } = require(process.env.PLAYWRIGHT);
@@ -60,8 +61,8 @@ const fake = createServer((req, res) => {
       res.end('data: [DONE]\n\n'); return;
     }
     const names = (parsed.tools ?? []).map((t) => t.function?.name);
-    const firstUser = textOf(msgs.find((m) => m.role === 'user' && !/^<|^Current runtime context|^Time sampled/.test(textOf(m.content).trim()))?.content);
-    const lastUser = textOf(msgs.findLast((m) => m.role === 'user' && !/^<|^Current runtime context|^Time sampled/.test(textOf(m.content).trim()))?.content);
+    const firstUser = textOf(msgs.find((m) => m.role === 'user' && !/^<|^Current runtime context|^Time sampled|^Task discipline:|^Composer Plus: /.test(textOf(m.content).trim()))?.content);
+    const lastUser = textOf(msgs.findLast((m) => m.role === 'user' && !/^<|^Current runtime context|^Time sampled|^Task discipline:|^Composer Plus: /.test(textOf(m.content).trim()))?.content);
     const toolsDone = msgs.slice(msgs.findLastIndex((m) => m.role === 'user' && textOf(m.content) === lastUser) + 1).filter((m) => m.role === 'tool');
     // The subagent: its task is the import prompt; it has the two import tools.
     if (names.includes('memory_import_sources') && /memory_import_sources/.test(firstUser)) {
@@ -88,7 +89,7 @@ const fake = createServer((req, res) => {
     // The assistant: the import prompt starts one background subagent with the prompt as its task.
     if (names.includes('subagent') && /memory_import_sources/.test(lastUser) && toolsDone.length === 0) {
       const bg = (parsed.tools ?? []).find((t) => t.function?.name === 'subagent')?.function?.parameters?.properties?.run_in_background !== undefined;
-      return call(res, parsed.model, 'subagent', { description: 'Memory import', prompt: lastUser, ...(bg ? { run_in_background: true } : {}) });
+      return call(res, parsed.model, 'subagent', { description: 'Memory import', prompt: `${lastUser}\n\n${SUBAGENT_LINES.join('\n')}`, ...(bg ? { run_in_background: true } : {}) });
     }
     if (tool !== undefined) toolResults.push(String(typeof tool.content === 'string' ? tool.content : (tool.content ?? []).map((c) => c.text ?? '').join('')));
     res.write(`data: ${JSON.stringify({ id: 'x', object: 'chat.completion.chunk', created: 1, model: parsed.model, choices: [{ index: 0, delta: { role: 'assistant', content: 'ok' }, finish_reason: null }] })}\n\n`);
@@ -156,7 +157,7 @@ try {
     try {
       let url = await start(); assert.ok(url, 'test server URL available');
       context = await browser.newContext({ locale: 'en-US', viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2, colorScheme: 'light' });
-      await context.addInitScript(() => { if (localStorage.getItem('dsh-composer-plus.features') === null) localStorage.setItem('dsh-composer-plus.features', '{"autoUpdate":false,"worktreeChats":false,"nextPrediction":false}'); });
+      await context.addInitScript(() => { if (localStorage.getItem('dsh-composer-plus.features') === null) localStorage.setItem('dsh-composer-plus.features', '{"autoUpdate":false,"worktreeChats":false,"nextPrediction":false}'); localStorage.setItem('dsh-composer-plus.assistant-chat-shown', '1'); }); // the chat, not the reply cards
       page = await context.newPage(); page.on('pageerror', (e) => errors.push(String(e)));
       await page.goto(url);
       for (const name of [/^Continue$/, /^Configure later$/]) {
@@ -222,7 +223,7 @@ try {
       await context.close(); await stop();
       url = await start(); assert.ok(url, 'test server URL after the restart');
       context = await browser.newContext({ locale: 'en-US', viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2, colorScheme: 'light' });
-      await context.addInitScript(() => { if (localStorage.getItem('dsh-composer-plus.features') === null) localStorage.setItem('dsh-composer-plus.features', '{"autoUpdate":false,"worktreeChats":false,"nextPrediction":false}'); });
+      await context.addInitScript(() => { if (localStorage.getItem('dsh-composer-plus.features') === null) localStorage.setItem('dsh-composer-plus.features', '{"autoUpdate":false,"worktreeChats":false,"nextPrediction":false}'); localStorage.setItem('dsh-composer-plus.assistant-chat-shown', '1'); }); // the chat, not the reply cards
       page = await context.newPage(); page.on('pageerror', (e) => errors.push(String(e)));
       await page.goto(url);
       await page.locator('[data-composer-input]').first().waitFor({ timeout: 20000 }); bind();
@@ -236,7 +237,7 @@ try {
       await writeFile(join(dshHome, 'storages/dsh-composer-plus/assistant.json'), '{}');
       url = await start(); assert.ok(url);
       context = await browser.newContext({ locale: 'en-US', viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2, colorScheme: 'light' });
-      await context.addInitScript(() => { if (localStorage.getItem('dsh-composer-plus.features') === null) localStorage.setItem('dsh-composer-plus.features', '{"autoUpdate":false,"worktreeChats":false,"nextPrediction":false}'); });
+      await context.addInitScript(() => { if (localStorage.getItem('dsh-composer-plus.features') === null) localStorage.setItem('dsh-composer-plus.features', '{"autoUpdate":false,"worktreeChats":false,"nextPrediction":false}'); localStorage.setItem('dsh-composer-plus.assistant-chat-shown', '1'); }); // the chat, not the reply cards
       page = await context.newPage(); page.on('pageerror', (e) => errors.push(String(e)));
       await page.goto(url); await page.locator('[data-composer-input]').first().waitFor({ timeout: 20000 }); bind();
       await assistantRow().click();
@@ -279,7 +280,7 @@ try {
       for (const f of ['memory-import.json', 'memory-import-card.json']) await rm(join(dshHome, 'storages/dsh-composer-plus', f), { force: true });
       url = await start(); assert.ok(url);
       context = await browser.newContext({ locale: 'en-US', viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2, colorScheme: 'light' });
-      await context.addInitScript(() => { if (localStorage.getItem('dsh-composer-plus.features') === null) localStorage.setItem('dsh-composer-plus.features', '{"autoUpdate":false,"worktreeChats":false,"nextPrediction":false}'); });
+      await context.addInitScript(() => { if (localStorage.getItem('dsh-composer-plus.features') === null) localStorage.setItem('dsh-composer-plus.features', '{"autoUpdate":false,"worktreeChats":false,"nextPrediction":false}'); localStorage.setItem('dsh-composer-plus.assistant-chat-shown', '1'); }); // the chat, not the reply cards
       page = await context.newPage(); page.on('pageerror', (e) => errors.push(String(e)));
       await page.goto(url);
       await page.locator('[data-composer-input]').first().waitFor({ timeout: 20000 }); bind();
@@ -339,7 +340,7 @@ try {
       // opens the same assistant chat: Hide stays, because the Host keeps it.
       await context.close();
       context = await browser.newContext({ locale: 'en-US', viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2, colorScheme: 'light' });
-      await context.addInitScript(() => { if (localStorage.getItem('dsh-composer-plus.features') === null) localStorage.setItem('dsh-composer-plus.features', '{"autoUpdate":false,"worktreeChats":false,"nextPrediction":false}'); });
+      await context.addInitScript(() => { if (localStorage.getItem('dsh-composer-plus.features') === null) localStorage.setItem('dsh-composer-plus.features', '{"autoUpdate":false,"worktreeChats":false,"nextPrediction":false}'); localStorage.setItem('dsh-composer-plus.assistant-chat-shown', '1'); }); // the chat, not the reply cards
       page = await context.newPage(); page.on('pageerror', (e) => errors.push(String(e)));
       await page.goto(url); await page.locator('[data-composer-input]').first().waitFor({ timeout: 20000 }); bind();
       await assistantRow().click();
@@ -349,7 +350,9 @@ try {
       assert.equal((await api('/api/composer-plus.assistant-setup')).body.importEnded, true, 'the Host keeps Hide');
       note('3b: a page with new browser storage opens the assistant chat without the import card');
       // 4. The fixed name: the project of ~/Assistant and the chat header are Damon (the folder keeps its name).
-      const project = Object.values(JSON.parse(readFileSync(join(dshHome, 'storages/workspace.json'), 'utf8')).tables?.workspaces ?? {}).find((w) => w.path === join(home, 'Assistant'));
+      // dsh 0.4 keeps the folder of a project in its environment, not in the project.
+      const { workspaces = {}, environments = {} } = JSON.parse(readFileSync(join(dshHome, 'storages/workspace.json'), 'utf8')).tables ?? {};
+      const project = Object.values(workspaces).find((w) => (w.path ?? environments[w.defaultEnvironmentId]?.resources[0].path) === join(home, 'Assistant'));
       assert.equal(project?.title, 'Damon', `the project title: ${JSON.stringify(project)}`);
       await until(async () => (await page.locator('[class*="_crumbCurrent"]').filter({ hasText: /^Damon$/ }).count()) > 0, 'the chat header says Damon');
       note('4: the project and the chat header are Damon');

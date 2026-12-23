@@ -526,8 +526,13 @@ try {
     const loose = join(base, 'loose-sweep', '.worktrees', 'x');
     const spaces = [{ id: 'n-main', path: N }, { id: 'n-old-1', path: old1 }, { id: 'n-old-2', path: old2 }, { id: 'n-kept', path: kept },
       { id: 'n-link', path: viaLink }, { id: 'n-dangling', path: viaDangling }, { id: 'n-loose', path: loose }];
+    // dsh 0.4: a project with a second folder stays, also when the user adds that folder while the cleanup looks for the gone
+    // one: `n-late` is first, so the first list after a git call is the cleanup's own, directly before that look.
+    const shared = join(N, '.worktrees', 'shared'); const late = join(N, '.worktrees', 'late'); const lateFolders = [late]; let gitAsked = false;
+    spaces.unshift({ id: 'n-late', path: late, folders: lateFolders }, { id: 'n-shared', path: shared, folders: [shared, kept] });
+    const watched = { ...subprocess, spawn: (options) => { if (ready && options.cwd === N) gitAsked = true; return subprocess.spawn(options); } };
     const deleted = []; let ready = true;
-    const registry3 = { list: () => { if (!ready) throw new Error('not ready'); return spaces.filter((w) => !deleted.includes(w.id)); }, delete: async (id) => { deleted.push(id); return true; } };
+    const registry3 = { list: () => { if (!ready) throw new Error('not ready'); if (gitAsked && lateFolders.length === 1) queueMicrotask(() => { lateFolders.push(kept); }); return spaces.filter((w) => !deleted.includes(w.id)); }, delete: async (id) => { deleted.push(id); return true; } };
     const readyFns = new Set(); const onReady = () => { for (const fn of readyFns) fn(); }; const effects = []; const timers = [];
     const realSetInterval = globalThis.setInterval; const realClearInterval = globalThis.clearInterval;
     globalThis.setInterval = (fn, ms) => { const t = { fn, ms }; timers.push(t); return t; };
@@ -535,7 +540,7 @@ try {
     try {
       const services3 = { workspaceRegistry: registry3, appReady: { onReady: (fn) => { readyFns.add(fn); return () => { readyFns.delete(fn); }; } } };
       const routes4 = new Map();
-      apply({ on: () => () => {}, effect: (fn) => effects.push(fn()), get: (name) => services3[name], connection: { fetch: { register: (x) => routes4.set(x.path, x) } }, sessionQuery, sessionController, subprocess });
+      apply({ on: () => () => {}, effect: (fn) => effects.push(fn()), get: (name) => services3[name], connection: { fetch: { register: (x) => routes4.set(x.path, x) } }, sessionQuery, sessionController, subprocess: watched });
       const sweep = timers.find((t) => t.ms === WORKTREES_SWEEP_MS);
       assert.ok(sweep && readyFns.size > 0, 'a sweep at start and every 30 seconds');
       const settle = () => new Promise((r) => setTimeout(r, 400));
@@ -548,6 +553,7 @@ try {
       sweep.fn(); await settle();
       assert.deepEqual(deleted, ['n-old-1', 'n-link', 'n-old-2'], 'a branch deleted later goes at the next sweep');
       assert.ok(['n-main', 'n-kept', 'n-dangling', 'n-loose'].every((id) => !deleted.includes(id)), `only gone branch folders of a repository: ${deleted}`);
+      assert.ok(lateFolders.length > 1 && ['n-shared', 'n-late'].every((id) => !deleted.includes(id)), `a project with a second folder stays: ${deleted}`);
       // Off: no sweep removes anything; on again sweeps at once.
       const wt4 = routes4.get(WORKTREES_PATH);
       const post = (body) => wt4.fetch(new Request(`http://h${WORKTREES_PATH}`, { method: 'POST', body: JSON.stringify(body) }));

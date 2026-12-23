@@ -46,6 +46,7 @@ import { switchStore } from './src/pdos/store/switch-store.mjs';
 import { installIntentEngine } from './src/intent-engine.mjs';
 import { patchPaths, relativeInside, isRootChat, argsOf, PROTECT_READS, PROTECT_WRITES, toolTarget, toolFiles, textOutput, ASSISTANT_NAME, json, isText, plainObject, refused } from './src/host/tools.mjs';
 export { patchPaths, toolFiles, ASSISTANT_NAME };
+import { removeSole, serviceGetter, soleFolder } from './src/host/services.mjs';
 import { installSendFirst, SEND_FIRST_PATH } from './src/send-first.mjs';
 import { installDefaultWorkspace, generalWorkspace, defaultWorkspaceTarget, ensureDefaultWorkspace, DEFAULT_WORKSPACE_PATH, NEW_SESSION_WORKSPACE_PATH } from './src/default-workspace.mjs';
 export { installSendFirst, SEND_FIRST_PATH, installDefaultWorkspace, generalWorkspace, defaultWorkspaceTarget, ensureDefaultWorkspace, DEFAULT_WORKSPACE_PATH, NEW_SESSION_WORKSPACE_PATH };
@@ -861,7 +862,7 @@ function installActiveCount(ctx, home) {
   const dir = join(home, 'storages', 'dsh-composer-plus');
   const dev = existsSync(new URL('./.git', import.meta.url));
   const counts = [activeCounter({ file: join(dir, 'active.json'), dev }), activeCounter({ file: join(dir, 'installed.json'), dev, asset: INSTALLED_ASSET, once: true })];
-  const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
+  const get = serviceGetter(ctx);
   ctx.effect?.(() => {
     const abort = new AbortController();
     const run = () => { for (const count of counts) count(abort.signal).catch(() => {}); };
@@ -2169,7 +2170,7 @@ export async function startupCleanup({ home, store, open, log = () => {} }) {
 /** Runs startupCleanup once, in the background, after dsh's ready signal (a profile without it: 3 s after the load). Open
  * chats, the chats that Resume after restart continues and the assistant chat keep their stores. */
 function installStartupCleanup(ctx, home, store, assistant) {
-  const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
+  const get = serviceGetter(ctx);
   // Read at the load: Resume after restart's wake() empties the file at dsh's ready signal, before its chats are live.
   const resumed = resumeStore(join(home, 'storages', 'dsh-composer-plus', 'resume.json')).read();
   const open = async () => {
@@ -2297,7 +2298,7 @@ export function apply(ctx, config) {
     if (decision.kind !== 'enter' || !decision.messages.some((m) => m.source?.kind === CONTINUE_SOURCE)) return decision;
     const first = decision.messages.findIndex((m) => m.source?.kind === CONTINUE_SOURCE);
     return { ...decision, messages: decision.messages.flatMap((m, i) => (m.source?.kind !== CONTINUE_SOURCE ? [m] : i === first ? [continueMessage()] : [])) };
-  }, true);
+  }, { prepend: true });
   ctx.connection.fetch.register({
     path: CONTINUE_PATH, methods: ['POST'], requestBody: 'buffered',
     fetch: async (request) => {
@@ -2481,7 +2482,7 @@ export function apply(ctx, config) {
   let mobileOn; // the user's choice; the saved value applies only until the user changes it
   const mobileRead = mobileSaved.read().then((on) => { mobileOn ??= on; });
   let mobileQueue = Promise.resolve(); // one switch change at a time: save, then start or stop
-  const serviceOf = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
+  const serviceOf = serviceGetter(ctx);
   /** The words of a Tether push about a chat: its title and its project (dsh's project title, else the folder name; a
    * branch folder `<repo>/.worktrees/<name>` gives its repository's name). Empty for a chat that is not loaded. `damon`:
    * the chat is Damon's or one of its subagents (false for another chat), for Tether's Notifications only from Damon;
@@ -2699,6 +2700,7 @@ export function apply(ctx, config) {
   installContext(ctx);
   installBoard(ctx, home, undefined, { profiles });
   const pdosHandle = installPdos(ctx, home, undefined, {
+    workspaces: () => serviceOf('workspaceRegistry'), // `path` in every dsh
     onTaskCreated: (task) => syncPdosTaskToDamon(todos, assistant.id(), task, pdosHandle, ctx.logger),
     onTaskCompleted: (task) => syncPdosCompletedToDamon(todos, assistant.id(), task, ctx.logger),
     onTaskUpdated: (task) => syncPdosTaskUpdatedToDamon(todos, assistant.id(), task, pdosHandle, ctx.logger),
@@ -2889,7 +2891,7 @@ export const seenOf = (content) => content.map((b) => (b?.type === 'text' ? ['te
 const stagedFile = (found) => (found?.type === undefined ? found : found.type === 'file' ? found.attachment : undefined);
 const deepFreeze = (v) => { if (v !== null && typeof v === 'object' && !Object.isFrozen(v)) { for (const x of Object.values(v)) deepFreeze(x); Object.freeze(v); } return v; };
 function installQueueEdit(ctx, busy) {
-  const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
+  const get = serviceGetter(ctx);
   ctx.connection.fetch.register({
     path: QUEUE_EDIT_PATH, methods: ['POST'], requestBody: 'buffered',
     fetch: async (request) => {
@@ -3015,7 +3017,7 @@ export function redoneStore(file) {
  * after it (one marker), and with `files` puts the project files back. When dsh-rewind-plugin is loaded it owns rollback:
  * no snapshots, and the route answers `rewind: true`. */
 function installRollback(ctx, home, store) {
-  const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
+  const get = serviceGetter(ctx);
   const saved = mobileSwitch(join(home, 'storages', 'dsh-composer-plus', 'rollback.json'), true);
   let on = true;
   const read = saved.read().then((value) => { on = value; });
@@ -3131,7 +3133,7 @@ function installRollback(ctx, home, store) {
  * dsh holds it, and moves its folder and its subagents' folders to the Trash. The id stays archived, so a folder that is
  * put back comes back as an archived chat at the next start. */
 function installDeleteChat(ctx, home, snapshots) {
-  const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
+  const get = serviceGetter(ctx);
   const busy = new Set();
   ctx.connection.fetch.register({
     path: DELETE_CHAT_PATH, methods: ['POST'], requestBody: 'buffered',
@@ -3212,7 +3214,7 @@ function installContentSearch(ctx, home) {
  * Idea history: `GET ?sessionId` lists the project's earlier ideas; `POST {sessionId, remove | clear}` forgets one or all.
  * All act only on the chat's own project folder; the browser never sends a path. */
 function installIdeas(ctx, home) {
-  const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
+  const get = serviceGetter(ctx);
   const status = (error) => (Number.isInteger(error?.status) ? error.status : 502);
   const services = () => ({ sessionController: ctx.sessionController, sessionQuery: ctx.sessionQuery, commands: get('commands'), workspaces: get('workspaceRegistry') });
   const later = laterStore(join(home, 'storages', 'dsh-composer-plus', 'later.json'));
@@ -3321,7 +3323,7 @@ function installIdeas(ctx, home) {
 /** Resume after restart: follow the top-level chats, and once dsh is ready, continue the ones its last shutdown stopped.
  * Services that a profile may not have (`agents`, `goals`, `workspaceRegistry`, `appReady`) are read with `ctx.get`. */
 function installResume(ctx, home, watcherChat) {
-  const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
+  const get = serviceGetter(ctx);
   // dsh 0.2.2-rc.2 removed `agents.roots()`: a live agent that is not a subagent's session counts as top-level (dsh's own
   // plugin-recommendations rule). Older dsh: `roots()` (no runtime owner) as before.
   const live = () => { const agents = get('agents'); return (typeof agents?.roots === 'function' ? agents.roots() : agents?.list?.()) ?? []; };
@@ -3529,7 +3531,7 @@ export function installOutageResume(ctx, home, { watcherChat = () => false, file
       return r.ok;
     } catch { return false; }
   }, sleep, now = Date.now } = {}) {
-  const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
+  const get = serviceGetter(ctx);
   const log = (text) => ctx.logger?.warn?.(`dsh-composer-plus: ${text}`);
   const store = settingsStore(file, (v) => ({ on: v?.on !== false, ...(isText(v?.lang, 35) && LOCALE_ID.test(v.lang) ? { lang: v.lang } : {}) }));
   let on = false; let lang;
@@ -3773,7 +3775,7 @@ export async function predictNext({ llm, sessionQuery, route }, sessionId, after
 }
 
 function installPredict(ctx, home) {
-  const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
+  const get = serviceGetter(ctx);
   const store = predictStore(join(home, 'storages', 'dsh-composer-plus', 'predict.json'));
   const running = new Map(); // sessionId → { afterSeq, promise }: one call per chat; the same turn shares it
   // sessionId → { key, result }: the last answer per chat, so a reopened chat, a second tab or the phone costs no new call.
@@ -3975,7 +3977,7 @@ export async function completeTyping({ llm, sessionQuery, route }, sessionId, ty
 }
 
 function installComplete(ctx, home) {
-  const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
+  const get = serviceGetter(ctx);
   const store = completeStore(join(home, 'storages', 'dsh-composer-plus', 'complete.json'));
   // Without its own model, the prediction's (Settings → Next message prediction → Model).
   const predict = predictStore(join(home, 'storages', 'dsh-composer-plus', 'predict.json'));
@@ -4214,7 +4216,7 @@ export async function improvePrompt({ llm, sessionQuery, subprocess, pickRoute, 
   return { text, improved: `${goal.prefix}${objective}`, model: route.model };
 }
 function installImprove(ctx, home, memory) {
-  const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
+  const get = serviceGetter(ctx);
   const store = settingsStore(join(home, 'storages', 'dsh-composer-plus', 'improve.json'), savedModel);
   // sessionId → AbortController: one improvement per chat. A newer ask stops the older call: the desktop app does not pass
   // the page's cancel on to the Host, so a cancelled call must not lock the chat until the model ends.
@@ -4620,7 +4622,7 @@ export function parseGoalCheck(c) {
 }
 
 export function installGoalCheck(ctx, home, file = join(home, 'storages', 'dsh-composer-plus', 'goal-check.json')) {
-  const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
+  const get = serviceGetter(ctx);
   const store = goalCheckStore(file);
   const running = new Map(); // sessionId → the running check (the gate and Run now share it)
   const stops = new Set(); // Run now's controllers: a plugin unload stops them
@@ -4869,7 +4871,7 @@ const trimGoalContinueEntries = (sessions) => {
  * events after a resume) stop after GOAL_CONTINUE_STUCK_MAX tries; a loaded machine delays one retry by 30 s.
  * A paused/cleared/completed goal is left alone (the user's /goal commands decide). */
 export function installGoalContinue(ctx, home, file = join(home, 'storages', 'dsh-composer-plus', 'goal-continue.json')) {
-  const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
+  const get = serviceGetter(ctx);
   const store = goalContinueStore(file);
   const inFlight = new Map();
   const timers = new Map();
@@ -5069,7 +5071,7 @@ export async function startHandoff({ sessionController, sessionQuery, workspaces
   return { sessionId: created };
 }
 export function installHandoff(ctx, home) {
-  const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
+  const get = serviceGetter(ctx);
   // A note changes nothing: a newer one stops the older call (the desktop app does not pass a closed dialog's cancel on to
   // the Host, and Tether's gateway runs it to its end), so a closed dialog never locks the chat. A start makes a chat: one
   // at a time, never while a note runs, and it runs to its end.
@@ -5155,7 +5157,7 @@ export function issueDraft(type, answer, { home = homedir(), version = PACKAGE.v
  * Composer Plus repository (`{issue}`). One open at a time; the same text again within an hour answers the earlier issue
  * (a second window, or a phone that sends again), so a retry never opens a copy. */
 export function installIssueReport(ctx, { home = homedir(), env = process.env } = {}) {
-  const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
+  const get = serviceGetter(ctx);
   let opening = false;
   const opened = new Map(); // sha256 of the title and the body → { issue, at }
   ctx.connection.fetch.register({
@@ -5298,7 +5300,7 @@ export async function startSideChat({ sessionController, sessionQuery, presets, 
   return { sessionId: created };
 }
 export function installSideChat(ctx, home) {
-  const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
+  const get = serviceGetter(ctx);
   const parents = sideParentsStore(join(home, 'storages', 'dsh-composer-plus', 'side-chats.json'));
   const starting = new Set(); // one start per chat at a time
   ctx.connection.fetch.register({
@@ -5527,7 +5529,7 @@ export async function protectedHit(patterns, name, args, cwd) {
   return undefined;
 }
 export function installProtectedFiles(ctx, home, file = join(home, 'storages', 'dsh-composer-plus', 'protected-files.json')) {
-  const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
+  const get = serviceGetter(ctx);
   const store = protectedStore(file);
   let settings;
   const read = store.read().then((s) => { settings = s; });
@@ -5975,7 +5977,7 @@ const shownCommand = (text) => {
   return s.length > 160 ? `${s.slice(0, 159)}…` : s;
 };
 export function installBlockedCommands(ctx, home, file = join(home, 'storages', 'dsh-composer-plus', 'blocked-commands.json')) {
-  const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
+  const get = serviceGetter(ctx);
   const store = blockedStore(file);
   let settings;
   const read = store.read().then((s) => { settings = s; });
@@ -7523,7 +7525,7 @@ export const removalRefusal = (what, shown, odd, reasons = []) => {
   return `Composer Plus → Branch and worktree removal: ${odd ? `Composer Plus cannot read all of this command (${labels.length > 0 ? labels.join('; ') : ODD_REASONS}), and it can remove ${what}` : `"${shown}" removes ${what}`}, but no approval of the user names that removal. Do not run it in another way (a script, another shell, a variable, an API call). If the task needs it, ask the user for an approval that names the removal with a positive form ("dal ve geçici klasörü silinsin"): the user types it in the Assistant chat or in this chat (for a subagent: in its parent chat; a subagent's task does not count). In another chat, a message of the Assistant chat counts when the chat's task relays it as <Name>'s approval (exact text, typed by <Name> in the Assistant chat on YYYY-MM-DD): "<sentence>".`;
 };
 export function installRemovalGuard(ctx, assistant, now = Date.now, read = removalKinds) { // `read`: a test can give a reader that throws
-  const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
+  const get = serviceGetter(ctx);
   const logOf = async (id) => {
     try { const session = get('agents')?.get?.(id)?.session; if (typeof session?.snapshotEvents === 'function') return { events: session.snapshotEvents(), inherited: session.inheritedEventCount }; } catch { /* read the stored log */ }
     try {
@@ -7628,7 +7630,7 @@ const notifyForms = (text) => {
 const notifySays = (text) => notifyForms(text).some((s) => NOTIFY_NAME.test(s));
 export const notifyRefusal = (what) => `Composer Plus → Assistant news: ${what}. Only the user changes which chats and projects send news to Damon, in dsh (the chat header chip, the Damon marker on a project row, or Settings). Do not do it in another way (a script, another shell, a variable, a request to the Host). Ask the user. To read the file, use the read tool or a read-only command (cat, grep, git log).`;
 export function installNotifyGuard(ctx) {
-  const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
+  const get = serviceGetter(ctx);
   const fold = (s) => s.normalize('NFKC').replace(/[ßẞ]/gu, 'ss').toLowerCase();
   // A file name in the form that the other checks read (review round 5, P3): NFKC, ß and ẞ as "ss", any case, so also
   // a new path that realpath cannot resolve yet (the first write of "aßistant-notify-chats.json" or "assiﬆant-…").
@@ -8185,7 +8187,7 @@ export async function openWorktree({ subprocess, sessionQuery, registry }, sessi
  * is removed and the route starts and opens nothing. The read-only `GET` still answers: the browser hides its chip and pill
  * itself, and a read sent together with a switch-on must not get the old state. */
 function installWorktrees(ctx, home, cleanup) {
-  const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
+  const get = serviceGetter(ctx);
   const log = (text) => ctx.logger?.warn?.(`dsh-composer-plus: ${text}`);
   const saved = mobileSwitch(join(home, 'storages', 'dsh-composer-plus', 'worktrees.json'), true);
   let on = true;
@@ -8204,7 +8206,7 @@ function installWorktrees(ctx, home, cleanup) {
     worktreeMoves.add(cwd);
     try {
       const registry = get('workspaceRegistry');
-      for (const w of registry?.list?.() ?? []) if (w.path === cwd && !(await exists(cwd)) && !cleanup?.moving(cwd)) await registry.delete(w.id);
+      for (const w of registry?.list?.() ?? []) if (w.path === cwd && !(await exists(cwd)) && !cleanup?.moving(cwd)) await removeSole(registry, w);
     } finally { worktreeMoves.delete(cwd); }
     return root;
   };
@@ -8231,7 +8233,7 @@ function installWorktrees(ctx, home, cleanup) {
     let projects;
     try { projects = get('workspaceRegistry')?.list?.() ?? []; } catch { return; } // the registry is not ready yet
     for (const w of projects) {
-      if (isBranchFolder(w.path) && (await gone(w.path))) await leave(w.path).catch((error) => log(`branch folder cleanup: ${error?.message ?? error}`));
+      if (isBranchFolder(w.path) && soleFolder(w) && (await gone(w.path))) await leave(w.path).catch((error) => log(`branch folder cleanup: ${error?.message ?? error}`));
     }
   };
   // Before dsh's working-directory listener (also `prepend`, added earlier), which ends the turn on a gone folder.
@@ -8329,7 +8331,8 @@ const inWorktrees = (path) => basename(dirname(path)) === '.worktrees';
  * project under Ungrouped and keeps their logs. Read-only git. Answers `{added, removed}` (paths). */
 export async function syncBranchTree({ subprocess, registry }) {
   const result = { added: [], removed: [] };
-  const drop = async (w) => { if (await registry.delete(w.id)) result.removed.push(w.path); };
+  // A project to which the user added another folder (dsh 0.4) stays: its removal would take that folder out of dsh too.
+  const drop = async (w) => { if (await removeSole(registry, w)) result.removed.push(w.path); };
   for (const w of registry.list()) {
     try {
       if (inWorktrees(w.path)) { if (!(await exists(w.path))) await drop(w); continue; }
@@ -8381,37 +8384,43 @@ export async function branchToWorktree(subprocess, repo, from, branch) {
   return { path };
 }
 
-/** A copy of an idle chat with `cwd` as its folder, in `workspace`: dsh's own `session.fork` steps (the whole log as the
- * seed, its own `session/end-seed` cut, the chat's preset; dsh-api-session-controller `fork`, 0.2.0-rc.2 and 0.2.1-rc.2),
- * only with the new folder in the header: dsh cannot change a chat's folder or project. Its queue comes along in the log.
+/** A copy of an idle chat with `cwd` as its folder, in `workspace`: dsh's own `session.fork` steps (the whole log, its own
+ * `session/end-seed` cut, the chat's preset; dsh-api-session-controller `fork`), only with the new folder in the header:
+ * dsh cannot change a chat's folder or project. Its queue comes along in the log. dsh 0.3 and later fork the chat's data
+ * (`create` of dsh 0.4 refuses a seed); an older dsh takes the log as the seed of a new chat.
  * The copy is then handed to dsh (closed here, opened again by `resolveAgent`), so dsh, not this plugin, owns it.
  * ponytail: `sessionController.agents.composeAgent` is dsh-internal; without it nothing is copied (the chat stays). */
 export async function copyChatTo({ sessionController, agents, workingDirectory }, old, cwd, workspace) {
   const commands = sessionController?.agents;
   if (agents?.create === undefined || commands?.composeAgent === undefined || sessionController.resolveAgent === undefined) throw refused('this dsh cannot copy a chat');
   const events = old.session.snapshotEvents();
-  const last = events.at(-1);
-  const seed = [...events, { type: 'session/end-seed', seq: events.length, time: last?.time ?? Date.now(), data: { inherited: true } }];
   const composition = await commands.composeAgent(commands.presetForSession?.(old.session));
   const sessionId = `session-${randomUUID()}`;
-  const made = await agents.create({
-    sessionId, seed, inheritedEventCount: events.length,
-    meta: { cwd, parentSession: old.session.header.id, isSeeded: true, ...(composition.agentPreset === undefined ? {} : { agentPreset: composition.agentPreset }) },
-    agentOptions: commands.agentOptions?.() ?? {}, setup: composition.setup,
-  });
+  const meta = { cwd, parentSession: old.session.header.id, ...(composition.agentPreset === undefined ? {} : { agentPreset: composition.agentPreset }) };
+  const start = { agentOptions: commands.agentOptions?.() ?? {}, setup: composition.setup };
+  let made;
+  if (agents.createFromData !== undefined && old.session.readonlyView !== undefined) {
+    const data = await old.session.readonlyView().fork(sessionId, { at: events.length - 1, meta });
+    made = await agents.createFromData(data, { mode: 'create', ...start }); // 0.3 needs the mode
+  } else {
+    const seed = [...events, { type: 'session/end-seed', seq: events.length, time: events.at(-1)?.time ?? Date.now(), data: { inherited: true } }];
+    made = await agents.create({ sessionId, seed, inheritedEventCount: events.length, meta: { ...meta, isSeeded: true }, ...start });
+  }
   await workspace.attachSession(sessionId);
   await made.dispose?.();
   const found = await sessionController.resolveAgent(sessionId);
   if ('error' in found) throw new Error(`the copy ${sessionId} does not open: ${found.error?.message ?? found.error}`);
   // dsh 0.2.1 replays the copied `working-directory/change` events, so its tools would still run in the main folder.
   if (workingDirectory?.set !== undefined) await workingDirectory.set(found.agent, cwd);
+  // dsh 0.4: the copied log names the environment of the old project, whose folder the copy could then still write to.
+  if (workspace.defaultEnvironmentId !== undefined && events.some((e) => e.type === 'environment/change')) found.agent.session.append('environment/change', { id: workspace.defaultEnvironmentId });
   return found.agent;
 }
 
 /** Branches in the workspace tree (Host half): the switch (`branch-tree.json`, off by default), the sync, the branch
  * watch of chats in a main folder, and the move. */
 export function installBranchTree(ctx, home, cleanup) {
-  const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
+  const get = serviceGetter(ctx);
   const log = (text) => ctx.logger?.warn?.(`dsh-composer-plus: ${text}`);
   const saved = mobileSwitch(join(home, 'storages', 'dsh-composer-plus', 'branch-tree.json'));
   let on = false;
@@ -9982,7 +9991,7 @@ export function memoryHistory(dir, { keepCount = MEMORY_HISTORY_KEEP, now = () =
 
 /** Project memory (Host half): the switch route, and while it is on: the three tools, the prompt section and the review. */
 export function installMemory(ctx, home, dir = join(home, 'storages', 'dsh-composer-plus', 'memory'), { delegated = () => false, isAssistant = () => false, profileOf = () => undefined } = {}) {
-  const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
+  const get = serviceGetter(ctx);
   const log = (text) => ctx.logger?.warn?.(`dsh-composer-plus: memory: ${text}`);
   const history = memoryHistory(dir);
   // Memory history (its own Host switch, on by default): a copy before each save while it is on.
@@ -11052,7 +11061,7 @@ const archiveView = (a) => ({ name: a.name, kind: a.kind, at: a.at, size: a.size
  * `GET/POST /api/composer-plus.rescue-console {on}`: the rescue console files in the backup folder (on by default).
  * Restore is not here: it replaces the dsh home, so it runs only in the rescue console while dsh is closed. */
 export function installBackup(ctx, home, { graceMs = AUTO_BACKUP_GRACE_MS, retryMs = AUTO_BACKUP_RETRY_MS, folder = backupFolder(home), oldFolder = resolve(home) === join(homedir(), '.dsh') ? oldBackupFolder() : undefined, version = `${dshVersion() ?? 'dsh'} / Composer Plus ${PACKAGE.version}` } = {}) {
-  const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
+  const get = serviceGetter(ctx);
   const log = (text) => ctx.logger?.warn?.(`dsh-composer-plus: ${text}`);
   const auto = settingsStore(join(home, 'storages', 'dsh-composer-plus', 'auto-backup.json'), parseAutoBackup);
   const rescue = mobileSwitch(join(home, 'storages', 'dsh-composer-plus', 'rescue-console.json'), true);
@@ -11487,7 +11496,7 @@ export async function boardSummaryFor({ llm, route }, transcript, signal) {
 
 /** Task board (Host half): the switch route and, while it is on, the board's chat route. */
 export function installBoard(ctx, home, dir = join(home, 'storages', 'dsh-composer-plus'), { profiles } = {}) {
-  const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
+  const get = serviceGetter(ctx);
   const store = boardChatsStore(join(dir, 'board-chats.json'));
   const sw = mobileSwitch(join(dir, 'board-switch.json'), true);
   let on = true;
@@ -11823,7 +11832,7 @@ export function plannedStream(options, next, llm) {
 /** Planned steps (Host half): the switch route (on by default), and while it is on: the tool, the prompt section and the
  * `llm/stream` listener, all in one fiber that switching off disposes. */
 export function installPlannedSteps(ctx, home, file = join(home, 'storages', 'dsh-composer-plus', 'planned-steps.json')) {
-  const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
+  const get = serviceGetter(ctx);
   const sw = mobileSwitch(file, true, false);
   let on = false;
   let fiber;
@@ -11972,7 +11981,7 @@ export const adviceText = (v) => `Advice from ${v.model} (${v.inputTokens} input
 const ADVISOR_DESCRIPTION = 'Ask a stronger model for advice at a hard decision point: before you choose an approach, after repeated errors, or before you say that a large task is done. It reads this chat so far and answers in this turn. It cannot use tools. Each chat has a small number of uses, so do not call it for simple steps.';
 
 export function installAdvisor(ctx, home, file = join(home, 'storages', 'dsh-composer-plus', 'advisor.json')) {
-  const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
+  const get = serviceGetter(ctx);
   const log = (text) => ctx.logger?.warn?.(`dsh-composer-plus: advisor: ${text}`);
   const store = advisorStore(file);
   let settings = { on: false, off: {} }; // the saved state replaces it before the tool or the route is used
@@ -13255,7 +13264,7 @@ function answerableCards(ctx, takes, by) {
       const left = (cards.get(agent) ?? []).filter((c) => c !== card);
       if (left.length > 0) cards.set(agent, left); else cards.delete(agent);
     }
-  }, true);
+  }, { prepend: true });
   return { open: (agent) => cards.has(agent), answer: (agent, text) => cards.get(agent)?.[0]?.answer(text) === true };
 }
 
@@ -13304,7 +13313,7 @@ const queueAuthorized = new WeakSet();
 
 /** Assistant (Host half): the switch route; while on, the `assistant` route, the tools, the approval and the section. */
 export function installAssistant(ctx, home, { cleanup, dir = join(home, 'storages', 'dsh-composer-plus'), folder = join(homedir(), 'Assistant'), zone, installed = installedUpdate, changed = codeChanged } = {}) {
-  const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
+  const get = serviceGetter(ctx);
   const log = (text) => ctx.logger?.warn?.(`dsh-composer-plus: assistant: ${text}`);
   const sw = mobileSwitch(join(dir, 'assistant-switch.json'), true);
   // Fixed for the dsh run, so the prompt stays the same and the provider's cache holds.
@@ -13735,7 +13744,7 @@ export function installAssistant(ctx, home, { cleanup, dir = join(home, 'storage
   // A chat that a scheduled task opens gets its first prompt in its queue before its first turn (dsh logs it there first).
   ctx.on('agent/inbox/inserted', ({ agent, message } = {}) => { if (message?.source?.kind === 'schedule') mount(agent); });
   // First in the list: dsh 0.2.0 and 0.2.1 read the policy once, in dsh-tool-subagent's own agent/created listener.
-  ctx.on('agent/created', ({ agent } = {}) => { policy(agent); }, true);
+  ctx.on('agent/created', ({ agent } = {}) => { policy(agent); }, { prepend: true });
   ctx.on('agent/disposed', ({ agent } = {}) => { if (isText(agent?.id)) mounted.delete(agent.id); });
   // Each changing tool asks the user first (dsh's approval card, also on Tether). A denied call stays denied.
   // In dsh's Auto permission mode, Auto review decides instead (user request 2026-11-10: no cards): its gate runs around
@@ -14075,7 +14084,7 @@ const MEMORY_IMPORT_FILE = 'memory-import.json';
 /** Memory import (Host half): the two tools for the assistant's subagents. `assistant`: installAssistant's handle;
  * `memory`: installMemory's handle. Obsidian is not needed: the facts go to the memory folder in use. */
 export function installMemoryImport(ctx, home, assistant, memory, { userHome = homedir(), limits = IMPORT_LIMITS } = {}) {
-  const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
+  const get = serviceGetter(ctx);
   /** The caller is a subagent of the assistant chat (a nested one too). */
   const mine = (exec) => exec?.agent?.session?.header?.origin === 'subagent' && assistant.isOn() && assistant.rootOf(exec.agent.id) === assistant.id();
   // A branch worktree (<repo>/.worktrees/<name>) has the files of its repository: only the repository counts.
@@ -14797,7 +14806,7 @@ export const reminderRun = (events, from = 0) => events.slice(from).some((e) => 
 /** Host half of Assistant apart from chats, Assistant always free and Assistant news from chats. `assistant` is the handle of
  * installAssistant (ready, isOn, id, isAssistant). */
 export function installAssistantBot(ctx, home, assistant, { dir = join(home, 'storages', 'dsh-composer-plus'), timing = ASSISTANT_NEWS, now = Date.now, outage, run, panel = () => true, zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' } = {}) {
-  const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
+  const get = serviceGetter(ctx);
   const log = (text) => ctx.logger?.warn?.(`dsh-composer-plus: assistant: ${text}`);
   const live = (id) => get('agents')?.get?.(id);
   const archived = (id) => { try { return get('workspaceRegistry')?.archivedSessionIds?.includes(id) === true; } catch { return false; } };
@@ -15079,7 +15088,7 @@ export function installAssistantBot(ctx, home, assistant, { dir = join(home, 'st
     const first = decision.messages.findIndex((m) => m.source?.kind === NEWS_SOURCE);
     const text = notes.get(payload.agent?.id); notes.delete(payload.agent?.id);
     return { ...decision, messages: decision.messages.flatMap((m, i) => (m.source?.kind !== NEWS_SOURCE ? [m] : i === first && text !== undefined ? [newsMessage(text)] : [])) };
-  }, true);
+  }, { prepend: true });
   ctx.on('agent/status', ({ agent, status } = {}) => {
     if (afterIdle && agent?.id === assistant.id() && status !== 'running') { afterIdle = false; scheduleBatch(); }
   });
@@ -15739,7 +15748,7 @@ export const unknownBranchNote = (names) => `Composer Plus → Assistant: your o
  * dsh project has as a local or remote branch (`git for-each-ref`, read-only). [] when no repository could be read: no
  * proof, no note. */
 async function unknownBranches(ctx, names) {
-  let list = []; try { list = ctx.get?.('workspaceRegistry')?.list?.() ?? []; } catch { list = []; }
+  let list = []; try { list = serviceGetter(ctx)('workspaceRegistry')?.list?.() ?? []; } catch { list = []; }
   let left = names.filter((n) => !list.some((w) => w?.title === n));
   if (left.length === 0 || ctx.subprocess === undefined) return [];
   const signal = AbortSignal.timeout(5000); let read = false;
@@ -16165,7 +16174,7 @@ export function scratchScript(command, base, folder, pwsh = false) {
 /** `delegated(session)`: true while the chat's newest turn runs the assistant's task. `taskPrompt(session, rpcId)`: true
  * for a prompt of the assistant's chat_send (its request id). `assistantId()`: the assistant chat's id while it is on. */
 export function installDelegatedGuards(ctx, delegated, taskPrompt = () => false, assistantId = () => undefined) {
-  const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
+  const get = serviceGetter(ctx);
   /** `{kind, root}`. kind 'task': a delegated turn, or a subagent below one (every guard); 'assistant': a subagent below
    * the assistant chat (only the file lock). root: the id of that delegated chat or of the assistant chat; it keeps the
    * file lock of its whole tree (separate review P3-4). undefined: not guarded. The parent chain stops at a loop or at a
@@ -16829,7 +16838,7 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
     await dismissed.add(id, endKey(t), midnight());
     return `Dismissed the card of the task ${JSON.stringify(t.title)} (${t.state}, ${reason}). A newer end of this task shows its card again.`;
   };
-  const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
+  const get = serviceGetter(ctx);
   let on = false; let fiber;
   const mine = (exec) => (assistant.isAssistant(exec?.agent) ? exec.agent.id : undefined);
   // chat id → the open summary request of Get summary: { at, taken (a turn took the note), missed (that turn ended without
@@ -17062,7 +17071,7 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
     if (on) decision.messages.forEach((m, i) => { const k = noteKind(m); if (k !== undefined && !first.has(k)) first.set(k, i); });
     for (const k of first.keys()) { const ask = NOTES[k].asks.get(payload?.agent?.id); if (ask !== undefined) ask.taken = true; }
     return { ...decision, messages: decision.messages.flatMap((m, i) => { const k = noteKind(m); return k === undefined ? [m] : first.get(k) === i ? [NOTES[k].note(payload?.agent?.id)] : []; }) };
-  }, true);
+  }, { prepend: true });
   // The notes subagent's result (dsh's `subagent-settled` notice from that child): the turn that takes it sets the cards,
   // or it missed the request (see turn/end). After the user's stop, one hidden note tells the assistant not to start it
   // again.
@@ -17080,7 +17089,7 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
     const note = Object.freeze({ id: randomUUID(), role: 'user', source: Object.freeze({ kind: 'composer-plus-status-suggest-stop', form: 'snapshot' }),
       content: Object.freeze([Object.freeze({ type: 'text', text: '[Composer Plus → Status panel] The user stopped "Get suggestions" in the status panel. Do not start its subagent again and do not call status_suggestions_set for it. Write nothing in the chat about it: when this turn has no other reply, reply with only `[quiet]`.' })]) });
     return { ...decision, messages: [...decision.messages.slice(0, at + 1), note, ...decision.messages.slice(at + 1)] };
-  }, true);
+  }, { prepend: true });
   // Panel-first asks: when the user writes in this chat while items wait for them (owner "user", or an agent item
   // marked waiting), one hidden note names the open ones, so an answer typed in the chat closes its item in the
   // same turn instead of the item staying in the panel after it was answered there. Once per open-list signature.
@@ -17104,7 +17113,7 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
     });
     const at = decision.messages.indexOf(mine);
     return { ...decision, messages: [...decision.messages.slice(0, at + 1), note, ...decision.messages.slice(at + 1)] };
-  }, true);
+  }, { prepend: true });
   // A steer that came after the running turn's last inbox check waits with no turn: wake the chat for it when the turn
   // completed (one turn takes every waiting marker). After your Stop or an error, the note goes and the request is missed
   // (no new turn that you did not ask for).
@@ -17806,7 +17815,7 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
       // followup wakes the driver even after synchronous removal. Keep the
       // marker until pre-step so an empty driver cannot run a model request.
       if (target === agent && matches(message) && !valid()) blocked = true;
-    }, true);
+    }, { prepend: true });
     const discard = () => {
       admissions.get(requestId)?.resolve(false);
       release();
@@ -17825,7 +17834,7 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
         admissions.get(requestId)?.resolve(false);
         return withoutRequests(decision, matches);
       } finally { release(); }
-    }, true);
+    }, { prepend: true });
     return release;
   }
   function withoutRequests(decision, matches) {
@@ -17883,7 +17892,7 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
       },
     });
     return next();
-  }, true);
+  }, { prepend: true });
   ctx.on('tools/result', (exec, result) => {
     const attempt = attempts.get(exec);
     if (!attempt || result?.isError !== false || closed) return;
@@ -18051,7 +18060,7 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
       return agent.inbox?.nextStep?.length || agent.inbox?.nextTurn?.length ? { ...decision, messages: [] } : { kind: 'reject' };
     }
     return { ...decision, messages };
-  }, true);
+  }, { prepend: true });
   ctx.connection.fetch.register({
     path: ASSISTANT_AUTO_QUEUE_PATH, methods: ['GET', 'POST'], requestBody: 'buffered',
     fetch: async (request) => {
@@ -18616,7 +18625,7 @@ export function installCorvidMemory(ctx, home, assistant, { dir = join(home, 'st
     } catch {
       return decision;
     }
-  }, true);
+  }, { prepend: true });
   ctx.effect?.(() => {
     const timer = setInterval(() => { if (!missing) void ingestNow(); }, CORVID_TICK_MS);
     timer.unref?.();
@@ -18659,7 +18668,7 @@ export function installCorvidMemory(ctx, home, assistant, { dir = join(home, 'st
 
 /** Morning summary (Host half). `assistant` is the handle of installAssistant. */
 export function installAssistantMorning(ctx, home, assistant, { dir = join(home, 'storages', 'dsh-composer-plus'), zone, todos } = {}) {
-  const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
+  const get = serviceGetter(ctx);
   const store = settingsStore(join(dir, 'assistant-morning.json'), (v) => ({ on: v?.on === true, time: typeof v?.time === 'string' && MORNING_TIME.test(v.time) ? v.time : '07:50',
     ...(v?.on === true && isText(v?.taskId, 200) && isText(v?.sessionId, 128) ? { taskId: v.taskId, sessionId: v.sessionId } : {}) }));
   let queue = Promise.resolve();
@@ -18732,7 +18741,7 @@ export function installAssistantMorning(ctx, home, assistant, { dir = join(home,
 export const ASSISTANT_RENEW_PATH = '/api/composer-plus.assistant-renew';
 const RENEW_BUSY = 'Damon is working. Try again when its turn and its subagents end.';
 export function installAssistantRenew(ctx, assistant, { todos, memory } = {}) {
-  const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
+  const get = serviceGetter(ctx);
   /** The Damon chat or one of its subagents runs a turn. */
   const busy = (id) => (get('agents')?.list?.() ?? []).some((a) => a?.status === 'running' && isText(a.id) && assistant.rootOf(a.id) === id);
   let running = false;

@@ -17,15 +17,17 @@ const providers = [
   (r) => pairs(r).includes(REMOTE) && owner('phone'),
 ];
 const effects = [];
+// dsh 0.2.3 to 0.3 name the service with a dot. dsh 0.4 names it with a colon and takes the old name too, for now.
+let names = ['connection.authentication'];
 const modern = (list = providers) => {
   const connection = { browserPeer: owner('in-process'),
     admit(r) { for (const p of list) { const peer = p(r); if (peer) return { peer }; } return { rejection: 401 }; } };
   const ctx = { get: () => undefined,
     // Cordis checks the caller's inject list, also inside `admit`.
     connection: { ...connection, admit() { throw new Error('cannot get property "connection.authentication" without inject'); } },
-    inject(names, fn) {
-      assert.deepEqual(names, ['connection', 'connection.authentication']);
-      fn({ connection, effect: (start) => effects.push(start()) });
+    inject([first, authentication, ...rest], fn) {
+      assert.deepEqual([first, rest], ['connection', []]);
+      if (names.includes(authentication)) fn({ connection, effect: (start) => effects.push(start()) }); // else Cordis waits
     } };
   installDesktopRequest(ctx);
   return ctx;
@@ -97,4 +99,11 @@ const stopped = modern();
 both(stopped, { host, cookie: DESKTOP }, true, 'before the stop');
 effects.at(-1)();
 both(stopped, { host, cookie: DESKTOP }, false, 'after the stop');
+for (names of [['connection.authentication', 'connection:authentication'], ['connection:authentication']]) {
+  const from = effects.length; const ctx = modern();
+  assert.equal(effects.length - from, names.length, 'one scope for each name that this dsh has');
+  both(ctx, { host, cookie: DESKTOP }, true, 'dsh 0.4: ' + names.join());
+  for (const stop of effects.slice(from)) stop();
+  both(ctx, { host, cookie: DESKTOP }, false, 'dsh 0.4 after the stop: ' + names.join());
+}
 console.log('desktop-request checks passed');

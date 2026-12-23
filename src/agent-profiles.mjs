@@ -6,6 +6,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { desktopRequest } from './desktop-request.mjs';
+import { serviceGetter } from './host/services.mjs';
 
 export const AGENT_PROFILES_PATH = '/api/composer-plus.agent-profiles';
 export const AGENT_PROFILE_SOURCE = 'composer-plus-agent-profile';
@@ -176,7 +177,7 @@ export function installAgentProfiles(ctx, home, { applyModel, audit: emit } = {}
     bindings = Object.fromEntries(entries);
     writePrivate(bindingsFile, { bindings, checksum: hash(bindings) });
   };
-  const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
+  const get = serviceGetter(ctx);
   const profileById = (id) => state.profiles.find((p) => p.id === id);
   // Subagent id → root chat id, kept while the process runs so a nested subagent whose
   // parent was unloaded still resolves its root binding (or fails closed as unresolved).
