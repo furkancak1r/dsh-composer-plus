@@ -23,11 +23,15 @@ store = req["store"]
 os.makedirs(store, exist_ok=True)
 pages_file = os.path.join(store, "fake-pages.json")
 pages = json.load(open(pages_file)) if os.path.exists(pages_file) else []
+def save(rows):  # in one step: the test reads this file while the bridge runs, and open(..., "w") empties it first
+    with open(pages_file + ".tmp", "w") as f:
+        json.dump(rows, f)
+    os.replace(pages_file + ".tmp", pages_file)
 op = req.get("op")
 if op == "ingest":
     lo = len(pages)
     pages += req.get("texts") or []
-    json.dump(pages, open(pages_file, "w"))
+    save(pages)
     print(json.dumps({"ok": True, "from": lo, "to": len(pages)}))
 elif op == "route":
     q = set((req.get("query") or "").lower().split())
@@ -44,7 +48,7 @@ elif op == "forget":
     else:
         gone = set(req.get("texts") or [])
         kept = [t for t in pages if t not in gone]
-        json.dump(kept, open(pages_file, "w"))
+        save(kept)
         print(json.dumps({"ok": True, "removed": len(pages) - len(kept)}))
 elif op == "stats":
     print(json.dumps({"ok": True, "stats": {"l2_pages": len(pages)}}))
