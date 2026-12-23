@@ -1340,7 +1340,7 @@
 </td>
 <td valign="top">
 
-<a id="feature-diagnostics"></a>默认关闭。在设置 → Composer Plus → 诊断中开启后，可查看仅含元数据的存储健康、Host 开关状态、审计完整性和观察器/任务计数，并导出去敏 JSON 报告。不包含文件内容、对话文本、密钥或绝对路径。仅限桌面；默认关闭。
+<a id="feature-diagnostics"></a>默认开启。设置 → Composer Plus → 诊断显示仅含元数据的存储健康、Host 开关状态、审计完整性和观察器/任务计数，并可导出去敏 JSON 报告。不包含文件内容、对话文本、密钥或绝对路径。仅限桌面。
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/diagnostics.webp"><img src="../../assets/features/diagnostics.webp" width="160" alt="截图：诊断"></a></td>

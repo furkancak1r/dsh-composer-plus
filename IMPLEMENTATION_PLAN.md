@@ -15106,3 +15106,25 @@ Last checkpoint: 1.53.0 commit on main; see chat for the full `npm test` result,
 
 ### Last checkpoint
 - 2026-12-23: kod, belge ve testler bitti; iş main'e tek commit olarak girer. Canlı kopya `3345d83c` (1.53.0). Canlı kopya güncellemesi, GitHub release v1.53.0 ve npm yayını ayrı onay ister.
+
+## U33, Tanılama varsayılan açık (1.53.0, 2026-12-23)
+
+### İstek ve onay
+- Furkan (2026-12-23), Tanılama satırı için: "varsayılan olarak açık olsun". Aynı mesajda `Desktop authentication required` hatasını bildirdi. Bu mesaj işin yetkisidir. Canlı kopya, GitHub release ve npm ayrı onay ister.
+
+### Kapsam
+- `src/diagnostics.mjs`: ayar dosyası yoksa açık. Kayıtlı kapalı kapalı kalır, bozuk dosya bugünkü gibi 503 verir. Varsayılan değer dosya yazmaz.
+- `OFF_BY_DEFAULT` listesinden `diagnostics` çıktı (13 yerine 12 özellik). Anahtarı yine Host tutar.
+- Metinler (13 dil), `docs/features.json`, Sınırlar sayfaları, README listeleri, sürüm notları, `AGENTS.md` 1. madde ve `docs/engineering/`.
+- Değişmeyenler: Ajan profilleri ve İşlem denetim günlüğü kapalı kalır. Rota yalnız masaüstü penceresine ve giriş yapmış tarayıcıya yanıt verir.
+
+### Hatanın nedeni
+- Çalışan dsh 08:58'de açıldı, düzeltme canlı kopyaya 12:38'de yazıldı. dsh yeniden açılana kadar eski Host kodunu çalıştırır. Bu iş için kod değişikliği gerekmedi.
+
+### Sonuç
+- Tek review turu: P0, P1 ve P2 yok; 1 P3, 5 P4. Hepsi düzeltildi. P3: ayar dosyası bozukken satır açık görünüyordu, artık kapalı görünür (`test/toggles.test.mjs`).
+- Testin bulduğu ikinci hata (1.52.2'de de var): Ajan profilleri, İşlem denetim günlüğü ve Tanılama anahtarı bir tıklamadan sonra kilitli kalıyordu. Neden: kayıt kilidi, son ekran bildiriminden sonra kalkıyordu. Kilit artık durumun parçasıdır (`busy`) ve yanıtla aynı bildirimde kalkar.
+- `browser-diagnostics`, dsh 0.3.0-rc.2 ve 0.2.2-rc.5'te geçti. Kapatma, yeniden açma ve sayfa yenileme denetlenir.
+
+### Last checkpoint
+- 2026-12-23: kod, belge ve testler bitti; iş main'e tek commit olarak girer. Canlı kopya güncellemesi, GitHub release v1.53.0 ve npm yayını ayrı onay ister.

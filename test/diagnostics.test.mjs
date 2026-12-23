@@ -1,4 +1,4 @@
-// Unified diagnostics (Phase 11): off by default, desktop-only, metadata-only storage health,
+// Unified diagnostics (Phase 11): on by default, desktop-only, metadata-only storage health,
 // Host switch states, audit integrity and watcher/job status, redacted JSON export.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -38,13 +38,28 @@ try {
   const start = async () => { for (const off of effects.splice(0)) off(); routes.clear(); return installDiagnostics(ctx, home, { version: '1.2.3', handles, dir }); };
   let diag = await start();
   await diag.ready;
-  // Off by default; desktop-only; strict body.
-  assert.deepEqual((await call()).body, { on: false });
+  // On by default without a write; desktop-only; strict body.
+  const stateFile = join(dir, 'diagnostics.json');
+  assert.equal((await call()).body.on, true, 'no settings file means on');
+  assert.equal(diag.isOn(), true);
+  await assert.rejects(readFile(stateFile), { code: 'ENOENT' }, 'the default writes no file');
   assert.equal((await call({ on: true }, { 'sec-fetch-site': 'cross-site' })).status, 403);
   assert.equal((await call({ on: true }, { 'x-composer-plus-via': 'computer' })).status, 403);
   assert.equal((await call({ on: 'yes' })).status, 400);
   assert.equal((await call({ on: true, extra: 1 })).status, 400);
+  // A saved off stays off after a restart, and nothing is exported then.
+  assert.deepEqual((await call({ on: false })).body, { on: false });
+  diag = await start(); await diag.ready;
+  assert.deepEqual((await call()).body, { on: false }, 'a saved off stays off');
+  assert.equal(diag.isOn(), false);
   assert.equal((await request('GET', undefined, {}, '?action=export')).status, 409, 'export while off');
+  // A settings file that others can read fails closed: its off must not turn into the default on.
+  await chmod(stateFile, 0o644);
+  diag = await start(); await diag.ready;
+  assert.equal((await call()).status, 503, 'a non-private settings file');
+  assert.equal(diag.isOn(), false);
+  await chmod(stateFile, 0o600);
+  diag = await start(); await diag.ready;
   assert.equal((await call({ on: true })).body.on, true);
   assert.equal(diag.isOn(), true);
 
@@ -89,12 +104,12 @@ try {
   assert.equal(exported.redacted, true); assert.equal(JSON.stringify(exported).includes('TOP-SECRET-VALUE-123'), false);
   assert.equal(exported.switches.auditLog, true);
 
-  // A tampered diagnostics state fails closed (503) and does not write.
-  const stateFile = join(dir, 'diagnostics.json');
+  // A tampered diagnostics state fails closed (503) and does not write: the lost choice can be an off.
   const goodState = await readFile(stateFile, 'utf8');
   await writeFile(stateFile, goodState.replace('"on":true', '"on":false'));
   diag = await start(); await diag.ready;
   assert.equal((await call()).status, 503);
+  assert.equal(diag.isOn(), false);
   await writeFile(stateFile, goodState);
   diag = await start(); await diag.ready;
   assert.equal((await call()).body.on, true);

@@ -1,4 +1,4 @@
-// Unified diagnostics (Phase 11): one desktop-only, off-by-default view and JSON export of
+// Unified diagnostics (Phase 11): one desktop-only, on-by-default view and JSON export of
 // storage health (metadata only), Host switch states, audit integrity and watcher/job status.
 // It never returns file contents, chat/project/profile ids, message text, secrets or paths.
 import { createHash, randomUUID } from 'node:crypto';
@@ -87,7 +87,7 @@ function storageHealth(dir) {
 
 export function installDiagnostics(ctx, home, { version = '', handles = {}, dir = join(home, 'storages', 'dsh-composer-plus') } = {}) {
   const file = join(dir, 'diagnostics.json');
-  let state = { on: false };
+  let state = { on: true }; // No settings file means on (Furkan, 2026-12-23). A saved off stays off.
   let closed = false;
   try {
     const raw = readPrivateJson(file);

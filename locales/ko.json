@@ -3294,7 +3294,7 @@
     "turnDuration.minutes": "분",
     "turnDuration.seconds": "초",
     "feature.diagnostics": "진단",
-    "feature.diagnostics.description": "기본적으로 꺼짐. 데스크톱 전용 Host 스위치. 저장소 상태 메타데이터, Host 스위치 상태, 감사 무결성, 감시자/작업 수를 보여 주고 가린 JSON 보고서를 내보냅니다. 파일 내용, 채팅 본문, 비밀은 포함하지 않습니다.",
+    "feature.diagnostics.description": "기본적으로 켜짐. 데스크톱 전용 Host 스위치. 저장소 상태 메타데이터, Host 스위치 상태, 감사 무결성, 감시자/작업 수를 보여 주고 가린 JSON 보고서를 내보냅니다. 파일 내용, 채팅 본문, 비밀은 포함하지 않습니다.",
     "diagnostics.hint": "이 Mac의 Host 저장소와 스위치 메타데이터만 보여 줍니다. 내보내기에는 브라우저 기능 스위치가 추가되며 파일 내용, 채팅 본문, 비밀, 절대 경로는 포함하지 않습니다.",
     "diagnostics.restart": "진단을 사용하려면 dsh를 다시 시작하세요.",
     "diagnostics.down": "진단을 불러오지 못했습니다: {error}",

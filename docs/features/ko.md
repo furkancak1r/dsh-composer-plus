@@ -1340,7 +1340,7 @@
 </td>
 <td valign="top">
 
-<a id="feature-diagnostics"></a>기본적으로 꺼져 있습니다. 설정 → Composer Plus → 진단에서 켜면 메타데이터만 담긴 저장소 상태, Host 스위치 상태, 감사 무결성, 감시자/작업 수를 보고 가린 JSON 보고서를 내보낼 수 있습니다. 파일 내용, 채팅 본문, 비밀, 절대 경로는 포함되지 않습니다. 데스크톱 전용, 기본적으로 꺼짐.
+<a id="feature-diagnostics"></a>기본적으로 켜져 있습니다. 설정 → Composer Plus → 진단에서 메타데이터만 담긴 저장소 상태, Host 스위치 상태, 감사 무결성, 감시자/작업 수를 보고 가린 JSON 보고서를 내보낼 수 있습니다. 파일 내용, 채팅 본문, 비밀, 절대 경로는 포함되지 않습니다. 데스크톱 전용입니다.
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/diagnostics.webp"><img src="../../assets/features/diagnostics.webp" width="160" alt="스크린샷: 진단"></a></td>

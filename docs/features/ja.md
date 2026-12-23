@@ -1340,7 +1340,7 @@
 </td>
 <td valign="top">
 
-<a id="feature-diagnostics"></a>デフォルトでオフです。設定 → Composer Plus → 診断でオンにすると、メタデータのみのストレージ状態、Host スイッチの状態、監査の整合性、ウォッチャー/ジョブの件数を確認し、秘匿処理済みの JSON レポートを書き出せます。ファイル内容、チャット本文、シークレット、絶対パスは含みません。デスクトップ専用、デフォルトでオフです。
+<a id="feature-diagnostics"></a>デフォルトでオンです。設定 → Composer Plus → 診断に、メタデータのみのストレージ状態、Host スイッチの状態、監査の整合性、ウォッチャー/ジョブの件数が表示され、秘匿処理済みの JSON レポートを書き出せます。ファイル内容、チャット本文、シークレット、絶対パスは含みません。デスクトップ専用です。
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/diagnostics.webp"><img src="../../assets/features/diagnostics.webp" width="160" alt="スクリーンショット: 診断"></a></td>

@@ -25,7 +25,7 @@
 
 ## Diagnostics (U24)
 
-- Off by default and desktop-only (route not in Tether `PLUS`). Shows only metadata for a fixed allowlist of `storages/dsh-composer-plus/` files/dirs (kind, size, private flag, checksumOk for profiles/bindings/audit state), Host switch states, audit status and watcher/job counts. It never shows file contents, secrets, chat text, project/chat/profile ids or absolute paths; fixed relative storage names are shown.
+- On by default since 1.53.0 and desktop-only (route not in Tether `PLUS`). Shows only metadata for a fixed allowlist of `storages/dsh-composer-plus/` files/dirs (kind, size, private flag, checksumOk for profiles/bindings/audit state), Host switch states, audit status and watcher/job counts. It never shows file contents, secrets, chat text, project/chat/profile ids or absolute paths; fixed relative storage names are shown.
 - Error text is generic/redacted; job `lastError` keys are limited to short fixed code characters and 32 distinct keys. Watcher storage internals, PDOS task details and logs are not collected.
 - The route's `?action=export` returns the Host view only; the Settings panel's downloaded JSON additionally merges the browser feature switch snapshot. Storage health checks checksums only for profile/bindings/audit state; other files report metadata only.
 

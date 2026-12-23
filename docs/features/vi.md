@@ -1340,7 +1340,7 @@
 </td>
 <td valign="top">
 
-<a id="feature-diagnostics"></a>Mặc định tắt. Trong Cài đặt → Composer Plus → Chẩn đoán, bật để xem sức khỏe lưu trữ chỉ bằng siêu dữ liệu, trạng thái công tắc Host, toàn vẹn kiểm toán và số lượng trình quan sát/tác vụ, và xuất báo cáo JSON đã che thông tin. Không chứa nội dung tệp, văn bản trò chuyện, bí mật hay đường dẫn tuyệt đối. Chỉ máy tính; mặc định tắt.
+<a id="feature-diagnostics"></a>Mặc định bật. Cài đặt → Composer Plus → Chẩn đoán hiển thị sức khỏe lưu trữ chỉ bằng siêu dữ liệu, trạng thái công tắc Host, toàn vẹn kiểm toán và số lượng trình quan sát/tác vụ, và xuất báo cáo JSON đã che thông tin. Không chứa nội dung tệp, văn bản trò chuyện, bí mật hay đường dẫn tuyệt đối. Chỉ máy tính.
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/diagnostics.webp"><img src="../../assets/features/diagnostics.webp" width="160" alt="Ảnh chụp màn hình: Chẩn đoán"></a></td>

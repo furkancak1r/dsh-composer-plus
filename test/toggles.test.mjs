@@ -90,11 +90,53 @@ let renders=[];const row=app.settings;const C=(() => { let comp; const slots={in
 const calls=[];const tree=C({useComposerPlusToggles:f=>f({planToggle:false}),setFeature:(id,on)=>calls.push([id,on]),t:k=>k});
 assert.equal(tree.c[1].p['data-composer-plus-search'],'');assert.equal(tree.c[3],null,'no update row without an updater');assert.equal(tree.c[4],null,'no empty notice');const switches=tree.c.slice(5).map(r=>r.c[2]);assert.equal(tree.c.slice(5).filter(r=>r.c[0].p.id!==undefined).length,103,'every feature row has a screenshot (the auto-update switch shows the update row\'s)');assert.equal(switches.length,103);
 assert.equal(switches.find(s=>s.p.label==='feature.watchers').p.checked,true,'Watchers is on by default');
-for (const id of ['durableJobs', 'watchers']) {
+for (const id of ['durableJobs', 'watchers', 'diagnostics']) {
   assert.equal(switches.find(s => s.p.label === 'feature.' + id).p.checked, true, id + ' is on by default');
 }
-for (const id of ['loginRunner', 'mergedWorktreeCleanup', 'diagnostics']) {
+for (const id of ['loginRunner', 'mergedWorktreeCleanup', 'agentProfiles', 'auditLog']) {
   assert.equal(switches.find(s => s.p.label === 'feature.' + id).p.checked, false, id + ' requires separate Host opt-in');
+}
+{
+  // Diagnostics: the Host keeps the switch. An old browser value does not count, and a Host error is not shown as On.
+  const id = 'diagnostics', key = 'dsh-composer-plus.features';
+  const saved = mem.get(key), original = globalThis.fetch;
+  mem.set(key, JSON.stringify({ [id]: false }));
+  let answer = new Promise(() => {});
+  globalThis.fetch = async (url) => (url === '/api/composer-plus.diagnostics' ? answer : { status: 404 });
+  const demo = boot();
+  try {
+    const props = demo.settings.inject();
+    const snapshot = () => props.hooks.composerPlusToggles.getSnapshot();
+    const toggle = () => demo.Settings({ ...props, t: k => k, useComposerPlusToggles: f => f(snapshot()) }).c.slice(5).find(row => row.p.key === id).c[2].p;
+    assert.equal(Object.hasOwn(snapshot(), id), false, 'an old browser off is ignored before the Host answers');
+    assert.equal(toggle().checked, true);
+    assert.equal(toggle().disabled, true, 'the switch waits for the Host');
+    const reply = (status, body) => { answer = Promise.resolve({ status, ok: status === 200, json: async () => body }); };
+    for (const [status, body] of [[503, { error: 'Diagnostics storage unavailable' }], [403, { error: 'Desktop authentication required' }], [404, {}]]) {
+      reply(status, body); await props.diagnostics.refresh();
+      assert.equal(toggle().checked, false, `HTTP ${status} does not show On`);
+      assert.equal(toggle().disabled, true, `HTTP ${status} disables the switch`);
+    }
+    for (const on of [true, false]) {
+      reply(200, { on }); await props.diagnostics.refresh();
+      assert.equal(toggle().checked, on); assert.equal(toggle().disabled, false);
+    }
+    // The last notification of a change already shows an enabled switch: React does not draw the row again after it.
+    globalThis.fetch = async (url, init) => ({ status: 200, ok: true, json: async () => ({ on: init?.body ? JSON.parse(init.body).on === true : false }) });
+    for (const [store, action] of [['diagnostics'], ['auditLog'], ['agentProfiles'],
+      ['auditLog', (s) => s.saveRule({ pattern: 'x', action: 'ask' })], ['agentProfiles', (s) => s.save({ name: 'x' })]]) {
+      const target = props[store];
+      await target.refresh();
+      const seen = [], off = target.subscribe(() => seen.push(target.available()));
+      await (action ?? ((s) => s.setOn(true)))(target);
+      off();
+      assert.deepEqual(seen, [false, true], `${store}: disabled while it saves, enabled with the answer`);
+    }
+  } finally {
+    demo.unload();
+    globalThis.fetch = original;
+    if (saved === undefined) mem.delete(key); else mem.set(key, saved);
+  }
 }
 {
   const id = 'mergedWorktreeCleanup', key = 'dsh-composer-plus.features';
@@ -135,7 +177,7 @@ for (const id of ['loginRunner', 'mergedWorktreeCleanup', 'diagnostics']) {
     if (saved === undefined) mem.delete(key); else mem.set(key, saved);
   }
 }
-const plan=switches.find(s=>s.p.label==='feature.planToggle');assert.equal(plan.p.checked,false);assert.equal(switches.filter(s=>s.p.checked).length,89,'plan mode is off here; Light running spinners is on; Assistant callouts is on; Assistant reply cards is on; Resume after an AIProxy outage is on; Running subagents in the chat header is on; Approve button is on; Assistant apart from chats, Assistant messages only, Assistant always free and Assistant to-do list are on, Assistant news from chats and Automatic queue review are on; Report an issue is on (a model call and gh only on a click); On/off filter and Category filter are on; Reject with note, Secret input, Quote in reply, Quote from file preview, Side chat, Diff notes, Memory version history, Export memory to AGENTS.md, Memory note source link, Copy memory to another project, Find stale memory notes, Do not use memory in this chat and Suggest memory notes from a chat are on; Task board, Assistant, Continue in a new chat, Next waiting chat, Option buttons, Context breakdown, Protected files and Blocked commands are on; Mobile connect, Complete while typing, Branches in the workspace tree, Automatic backup, Advisor model and Codex dark theme are off by default; Resume after restart, Goal continue, Watchers, Durable jobs, Project memory, Damon virtual memory, Today and tasks, Automatic memory suggestions and Planned steps are on by default; Next message prediction, Improve prompt, Goal check and Open waiting chat when idle are on; Content search, Turn rollback, Delete chat, Project name, Mark all as read, Edit queued message in place, Remember window size, Send after Stop goes first, Copy message link, Branch per chat, Default workspace, Backup, Session log check, Rescue console and Pin projects are on');
+const plan=switches.find(s=>s.p.label==='feature.planToggle');assert.equal(plan.p.checked,false);assert.equal(switches.filter(s=>s.p.checked).length,90,'plan mode is off here; Light running spinners is on; Assistant callouts is on; Assistant reply cards is on; Resume after an AIProxy outage is on; Running subagents in the chat header is on; Approve button is on; Assistant apart from chats, Assistant messages only, Assistant always free and Assistant to-do list are on, Assistant news from chats and Automatic queue review are on; Report an issue is on (a model call and gh only on a click); On/off filter and Category filter are on; Reject with note, Secret input, Quote in reply, Quote from file preview, Side chat, Diff notes, Memory version history, Export memory to AGENTS.md, Memory note source link, Copy memory to another project, Find stale memory notes, Do not use memory in this chat and Suggest memory notes from a chat are on; Task board, Assistant, Continue in a new chat, Next waiting chat, Option buttons, Context breakdown, Protected files and Blocked commands are on; Mobile connect, Complete while typing, Branches in the workspace tree, Automatic backup, Advisor model and Codex dark theme are off by default; Resume after restart, Goal continue, Watchers, Durable jobs, Project memory, Damon virtual memory, Today and tasks, Automatic memory suggestions, Planned steps and Diagnostics are on by default; Next message prediction, Improve prompt, Goal check and Open waiting chat when idle are on; Content search, Turn rollback, Delete chat, Project name, Mark all as read, Edit queued message in place, Remember window size, Send after Stop goes first, Copy message link, Branch per chat, Default workspace, Backup, Session log check, Rescue console and Pin projects are on');
 for (const id of ['issueReport','handoffChat','contextBreakdown','protectedFiles','blockedCommands','taskBoard','nextWaiting','optionPicks','approveButton','untangleCodebase']) assert.equal(switches.find(s=>s.p.label===`feature.${id}`).p.checked,true,`${id}: on by default (no port, no model call without a click)`);
 assert.equal(switches.find(s=>s.p.label==='feature.goalCheck').p.checked,true,'Goal check: on by default (the owner\'s choice)');
 assert.equal(switches.find(s=>s.p.label==='feature.contentSearch').p.checked,true);

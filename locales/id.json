@@ -3294,7 +3294,7 @@
     "turnDuration.minutes": "mnt",
     "turnDuration.seconds": "dtk",
     "feature.diagnostics": "Diagnostik",
-    "feature.diagnostics.description": "Nonaktif secara default. Sakelar Host khusus desktop. Menampilkan metadata kesehatan penyimpanan, status sakelar Host, integritas audit, dan jumlah pengamat/tugas, serta mengekspor laporan JSON yang disensor; tanpa isi file, teks obrolan, atau rahasia.",
+    "feature.diagnostics.description": "Aktif secara default. Sakelar Host khusus desktop. Menampilkan metadata kesehatan penyimpanan, status sakelar Host, integritas audit, dan jumlah pengamat/tugas, serta mengekspor laporan JSON yang disensor; tanpa isi file, teks obrolan, atau rahasia.",
     "diagnostics.hint": "Tampilan metadata saja untuk penyimpanan dan sakelar Host Mac ini. Ekspor menambahkan sakelar fitur browser; tidak pernah memuat isi file, teks obrolan, rahasia, atau jalur absolut.",
     "diagnostics.restart": "Mulai ulang dsh untuk memakai Diagnostik.",
     "diagnostics.down": "Tidak dapat memuat diagnostik: {error}",

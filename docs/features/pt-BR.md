@@ -1340,7 +1340,7 @@
 </td>
 <td valign="top">
 
-<a id="feature-diagnostics"></a>Desativado por padrão. Em Configurações → Composer Plus → Diagnóstico, ative para ver saúde do armazenamento apenas com metadados, estados das chaves do Host, integridade da auditoria e contagens de observadores/tarefas, e exportar um relatório JSON redigido. Não inclui conteúdo de arquivos, texto de conversas, segredos ou caminhos absolutos. Apenas desktop; desativado por padrão.
+<a id="feature-diagnostics"></a>Ativado por padrão. Configurações → Composer Plus → Diagnóstico mostra a saúde do armazenamento apenas com metadados, os estados das chaves do Host, a integridade da auditoria e as contagens de observadores/tarefas, e exporta um relatório JSON redigido. Não inclui conteúdo de arquivos, texto de conversas, segredos ou caminhos absolutos. Apenas desktop.
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/diagnostics.webp"><img src="../../assets/features/diagnostics.webp" width="160" alt="Captura de tela: Diagnóstico"></a></td>

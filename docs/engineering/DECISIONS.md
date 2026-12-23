@@ -70,7 +70,7 @@
 
 ## D24.1 — Diagnostics is metadata-only and allowlisted
 
-- Decision: diagnostics is off by default and desktop-only; it reports only a fixed allowlist of `storages/dsh-composer-plus/` metadata, known Host switch states, audit status and sanitized watcher/job counts; no contents, secrets, chat/project/profile ids or absolute paths. Settings export merges browser switches; route export returns Host view only.
+- Decision: diagnostics is desktop-only and, since 1.53.0, on by default (the owner's choice, 2026-12-23; before that it was off by default). A saved off stays off, and a damaged settings file answers 503. Diagnostics reports only a fixed allowlist of `storages/dsh-composer-plus/` metadata, known Host switch states, audit status and sanitized watcher/job counts; no contents, secrets, chat/project/profile ids or absolute paths. Settings export merges browser switches; route export returns Host view only.
 - Consequence: diagnostics is useful for support without becoming a data exfiltration path; storage checksums cover only profiles/bindings/audit state.
 
 ## D25.1 — Turn duration only for completed turns
@@ -91,4 +91,4 @@
 ## D27.1 — Work-continuing features on by default (2026-12-23)
 
 - Decision: the owner asked that the features that keep work going start by themselves. `assistantAutoQueue`, `assistantNotify`, `goalContinue`, `resumeAfterRestart`, `pdos`, `watchers`, `durableJobs`, `memorySuggest`, `virtualMemory`, `projectMemory` and `plannedSteps` are on by default. A missing settings file means on, and a saved off stays off. `mergedWorktreeCleanup` stays off by default by the owner's explicit choice.
-- Consequence: `OFF_BY_DEFAULT` has 13 ids; the other 11 features start without a click, and a user can still switch each one off in Settings.
+- Consequence: `OFF_BY_DEFAULT` has 12 ids (`diagnostics` left the list on the same day, see D24.1); the other 11 features start without a click, and a user can still switch each one off in Settings.

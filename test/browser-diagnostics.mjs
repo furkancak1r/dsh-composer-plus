@@ -1,4 +1,4 @@
-// Real-app check of Diagnostics: Settings switch (off by default, desktop Host), metadata-only panel,
+// Real-app check of Diagnostics: Settings switch (on by default, desktop Host), metadata-only panel,
 // JSON export, reload persistence, secret redaction, cleanup. SHOT=1 writes assets/features/diagnostics.webp.
 // PLAYWRIGHT=/path/to/playwright [SHOT=1] node test/browser-diagnostics.mjs /path/to/dsh/lib/bin.js
 import assert from 'node:assert/strict';
@@ -154,15 +154,13 @@ try {
   await settings();
   const sw = page.getByRole('switch', { name: 'Diagnostics', exact: true });
   await sw.waitFor();
-  assert.equal((await read()).on, false);
-  assert.equal(await sw.isChecked(), false);
+  assert.equal((await read()).on, true, 'on by default');
+  assert.equal(await sw.isChecked(), true);
   const toggle = async (on) => {
-    const response = page.waitForResponse((r) => r.url().endsWith(api) && r.request().method() === 'POST');
-    await sw.click(); const saved = await response;
+    const [saved] = await Promise.all([page.waitForResponse((r) => r.url().endsWith(api) && r.request().method() === 'POST'), sw.click()]);
     assert.equal(saved.status(), 200); assert.equal((await saved.json()).on, on);
     await sw.waitFor(); assert.equal(await sw.isChecked(), on);
   };
-  await toggle(true);
   await page.locator('[data-composer-plus-diagnostics]').waitFor();
   const panel = page.locator('[data-composer-plus-diagnostics]');
   for (const section of ['switches', 'storage', 'audit', 'watchers', 'features']) await panel.locator(`[data-diagnostics-section="${section}"]`).waitFor();
@@ -174,11 +172,20 @@ try {
   const exported = await page.evaluate(async (route) => (await fetch(route + '?action=export')).json(), api);
   assert.equal(exported.on, true); assert.equal(exported.redacted, true);
   assert.equal(JSON.stringify(exported).includes('TOP-SECRET-DIAGNOSTICS-42'), false);
+  // A saved off stays off after a reload, and on shows the panel again.
+  await toggle(false);
+  await panel.waitFor({ state: 'detached' });
+  // The switch works again at once, without a new visit to Settings.
+  await toggle(true);
+  await panel.waitFor();
+  await toggle(false);
   await page.reload(); await page.locator('[data-composer-input]').waitFor();
   const refreshed = page.waitForResponse((r) => r.url().endsWith(api) && r.request().method() === 'GET').catch(() => null);
   await settings(); await sw.waitFor(); await refreshed;
-  for (let i = 0; i < 50 && !(await sw.isChecked()); i++) await pause(100);
-  assert.equal(await sw.isChecked(), true);
+  for (let i = 0; i < 50 && (await sw.isChecked() || await sw.isDisabled()); i++) await pause(100);
+  assert.equal(await sw.isChecked(), false, 'a saved off survives the reload');
+  assert.equal(await panel.count(), 0);
+  await toggle(true);
   await page.locator('[data-composer-plus-diagnostics]').waitFor();
   if (shot) {
     const row = sw.locator('xpath=ancestor::div[.//div[text()="Diagnostics"]][1]');

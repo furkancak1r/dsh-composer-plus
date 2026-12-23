@@ -1340,7 +1340,7 @@
 </td>
 <td valign="top">
 
-<a id="feature-diagnostics"></a>Standardmäßig aus. In Einstellungen → Composer Plus → Diagnose einschalten, um Speichergesundheit nur als Metadaten, Host-Schalterzustände, Audit-Integrität und Watcher-/Job-Zähler zu sehen und einen geschwärzten JSON-Bericht zu exportieren. Keine Dateiinhalte, Chattexte, Geheimnisse oder absolute Pfade. Nur Desktop; standardmäßig aus.
+<a id="feature-diagnostics"></a>Standardmäßig an. Einstellungen → Composer Plus → Diagnose zeigt Speichergesundheit nur als Metadaten, Host-Schalterzustände, Audit-Integrität und Watcher-/Job-Zähler und exportiert einen geschwärzten JSON-Bericht. Keine Dateiinhalte, Chattexte, Geheimnisse oder absolute Pfade. Nur Desktop.
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/diagnostics.webp"><img src="../../assets/features/diagnostics.webp" width="160" alt="Screenshot: Diagnose"></a></td>

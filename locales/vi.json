@@ -3294,7 +3294,7 @@
     "turnDuration.minutes": "phút",
     "turnDuration.seconds": "giây",
     "feature.diagnostics": "Chẩn đoán",
-    "feature.diagnostics.description": "Mặc định tắt. Công tắc Host chỉ dành cho máy tính. Hiển thị siêu dữ liệu sức khỏe lưu trữ, trạng thái công tắc Host, toàn vẹn kiểm toán và số lượng trình quan sát/tác vụ, và xuất báo cáo JSON đã che thông tin; không có nội dung tệp, văn bản trò chuyện hay bí mật.",
+    "feature.diagnostics.description": "Mặc định bật. Công tắc Host chỉ dành cho máy tính. Hiển thị siêu dữ liệu sức khỏe lưu trữ, trạng thái công tắc Host, toàn vẹn kiểm toán và số lượng trình quan sát/tác vụ, và xuất báo cáo JSON đã che thông tin; không có nội dung tệp, văn bản trò chuyện hay bí mật.",
     "diagnostics.hint": "Chỉ xem siêu dữ liệu của lưu trữ và công tắc Host trên Mac này. Bản xuất thêm công tắc tính năng trình duyệt; không bao giờ chứa nội dung tệp, văn bản trò chuyện, bí mật hay đường dẫn tuyệt đối.",
     "diagnostics.restart": "Khởi động lại dsh để dùng Chẩn đoán.",
     "diagnostics.down": "Không tải được chẩn đoán: {error}",

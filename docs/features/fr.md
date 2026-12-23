@@ -1340,7 +1340,7 @@
 </td>
 <td valign="top">
 
-<a id="feature-diagnostics"></a>Désactivé par défaut. Dans Paramètres → Composer Plus → Diagnostic, activez-le pour voir la santé du stockage en métadonnées uniquement, l’état des interrupteurs du Host, l’intégrité de l’audit et les compteurs de surveillants/tâches, et exporter un rapport JSON expurgé. Aucun contenu de fichier, texte de discussion, secret ni chemin absolu n’est inclus. Bureau uniquement ; désactivé par défaut.
+<a id="feature-diagnostics"></a>Activé par défaut. Paramètres → Composer Plus → Diagnostic affiche la santé du stockage en métadonnées uniquement, l’état des interrupteurs du Host, l’intégrité de l’audit et les compteurs de surveillants/tâches, et exporte un rapport JSON expurgé. Aucun contenu de fichier, texte de discussion, secret ni chemin absolu n’est inclus. Bureau uniquement.
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/diagnostics.webp"><img src="../../assets/features/diagnostics.webp" width="160" alt="Capture d’écran : Diagnostic"></a></td>

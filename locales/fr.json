@@ -3294,7 +3294,7 @@
     "turnDuration.minutes": "min",
     "turnDuration.seconds": "s",
     "feature.diagnostics": "Diagnostic",
-    "feature.diagnostics.description": "Désactivé par défaut. Interrupteur Host réservé au bureau. Affiche les métadonnées de santé du stockage, l’état des interrupteurs du Host, l’intégrité de l’audit et les compteurs de surveillants/tâches, et exporte un rapport JSON expurgé ; sans contenu de fichiers, texte de discussions ni secrets.",
+    "feature.diagnostics.description": "Activé par défaut. Interrupteur Host réservé au bureau. Affiche les métadonnées de santé du stockage, l’état des interrupteurs du Host, l’intégrité de l’audit et les compteurs de surveillants/tâches, et exporte un rapport JSON expurgé ; sans contenu de fichiers, texte de discussions ni secrets.",
     "diagnostics.hint": "Vue uniquement des métadonnées du stockage et des interrupteurs du Host de ce Mac. L’export ajoute les interrupteurs de fonctions du navigateur ; il ne contient jamais de contenu de fichiers, de texte de discussion, de secret ni de chemin absolu.",
     "diagnostics.restart": "Redémarrez dsh pour utiliser Diagnostic.",
     "diagnostics.down": "Impossible de charger le diagnostic : {error}",

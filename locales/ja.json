@@ -3294,7 +3294,7 @@
     "turnDuration.minutes": "分",
     "turnDuration.seconds": "秒",
     "feature.diagnostics": "診断",
-    "feature.diagnostics.description": "初期設定ではオフ。デスクトップ専用の Host スイッチ。ストレージの状態メタデータ、Host スイッチの状態、監査の整合性、ウォッチャー/ジョブの件数を表示し、秘匿処理済みの JSON レポートを書き出します。ファイル内容、チャット本文、シークレットは含みません。",
+    "feature.diagnostics.description": "初期設定ではオン。デスクトップ専用の Host スイッチ。ストレージの状態メタデータ、Host スイッチの状態、監査の整合性、ウォッチャー/ジョブの件数を表示し、秘匿処理済みの JSON レポートを書き出します。ファイル内容、チャット本文、シークレットは含みません。",
     "diagnostics.hint": "この Mac の Host ストレージとスイッチのメタデータだけを表示します。書き出しにはブラウザーの機能スイッチが追加されますが、ファイル内容、チャット本文、シークレット、絶対パスは含まれません。",
     "diagnostics.restart": "診断を使うには dsh を再起動してください。",
     "diagnostics.down": "診断を読み込めませんでした：{error}",

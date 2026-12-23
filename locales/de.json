@@ -3294,7 +3294,7 @@
     "turnDuration.minutes": "Min.",
     "turnDuration.seconds": "Sek.",
     "feature.diagnostics": "Diagnose",
-    "feature.diagnostics.description": "Standardmäßig aus. Desktop-only Host-Schalter. Zeigt Metadaten zur Speichergesundheit, Host-Schalterzustände, Audit-Integrität und Watcher-/Job-Zähler und exportiert einen geschwärzten JSON-Bericht; keine Dateiinhalte, Chattexte oder Geheimnisse.",
+    "feature.diagnostics.description": "Standardmäßig an. Desktop-only Host-Schalter. Zeigt Metadaten zur Speichergesundheit, Host-Schalterzustände, Audit-Integrität und Watcher-/Job-Zähler und exportiert einen geschwärzten JSON-Bericht; keine Dateiinhalte, Chattexte oder Geheimnisse.",
     "diagnostics.hint": "Nur-Metadaten-Ansicht des Host-Speichers und der Schalter dieses Macs. Der Export fügt die Browser-Feature-Schalter hinzu; er enthält nie Dateiinhalte, Chattexte, Geheimnisse oder absolute Pfade.",
     "diagnostics.restart": "dsh neu starten, um Diagnose zu nutzen.",
     "diagnostics.down": "Diagnose konnte nicht geladen werden: {error}",

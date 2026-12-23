@@ -3294,7 +3294,7 @@
     "turnDuration.minutes": "min",
     "turnDuration.seconds": "s",
     "feature.diagnostics": "Diagnóstico",
-    "feature.diagnostics.description": "Desativado por padrão. Chave Host apenas para desktop. Mostra metadados de saúde do armazenamento, estados das chaves do Host, integridade da auditoria e contagens de observadores/tarefas, e exporta um relatório JSON redigido; sem conteúdo de arquivos, texto de conversas ou segredos.",
+    "feature.diagnostics.description": "Ativado por padrão. Chave Host apenas para desktop. Mostra metadados de saúde do armazenamento, estados das chaves do Host, integridade da auditoria e contagens de observadores/tarefas, e exporta um relatório JSON redigido; sem conteúdo de arquivos, texto de conversas ou segredos.",
     "diagnostics.hint": "Visão apenas de metadados do armazenamento e das chaves do Host deste Mac. A exportação adiciona as chaves de recursos do navegador; nunca inclui conteúdo de arquivos, texto de conversas, segredos ou caminhos absolutos.",
     "diagnostics.restart": "Reinicie o dsh para usar Diagnóstico.",
     "diagnostics.down": "Não foi possível carregar o diagnóstico: {error}",

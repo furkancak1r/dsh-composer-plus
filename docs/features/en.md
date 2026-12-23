@@ -1340,7 +1340,7 @@
 </td>
 <td valign="top">
 
-<a id="feature-diagnostics"></a>Off by default. In Settings → Composer Plus → Diagnostics, turn it on to see metadata-only storage health, Host switch states, audit integrity and watcher/job counts, and export a redacted JSON report. No file contents, chat text, secrets or absolute paths are included. Desktop only; off by default.
+<a id="feature-diagnostics"></a>On by default. Settings → Composer Plus → Diagnostics shows metadata-only storage health, Host switch states, audit integrity and watcher/job counts, and exports a redacted JSON report. No file contents, chat text, secrets or absolute paths are included. Desktop only.
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/diagnostics.webp"><img src="../../assets/features/diagnostics.webp" width="160" alt="Screenshot: Diagnostics"></a></td>

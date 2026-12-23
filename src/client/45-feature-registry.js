@@ -22,8 +22,9 @@
      * a turn in another chat only after the user allows it on the approval card.) Codex dark theme changes all of dsh's dark
      * colors, so the user picks it (kept in this browser, like the other client-only switches).
      * The features that keep work going without a click (the to-do queue, news from chats, goal and restart continuation,
-     * PDOS, watchers, durable jobs, the memories and planned steps) are on by default: the owner's choice, 2026-12-23. */
-    const OFF_BY_DEFAULT = ['mobileConnect', 'remoteComputers', 'typingCompletion', 'branchTree', 'autoBackup', 'advisor', 'codexTheme', 'longPaste', 'loginRunner', 'mergedWorktreeCleanup', 'agentProfiles', 'auditLog', 'diagnostics'];
+     * PDOS, watchers, durable jobs, the memories and planned steps) and Diagnostics are on by default: the owner's
+     * choice, 2026-12-23. */
+    const OFF_BY_DEFAULT = ['mobileConnect', 'remoteComputers', 'typingCompletion', 'branchTree', 'autoBackup', 'advisor', 'codexTheme', 'longPaste', 'loginRunner', 'mergedWorktreeCleanup', 'agentProfiles', 'auditLog'];
     /** Features that a dsh version does itself (`native`) or shows in its Session panel (`sessionPanel`): `detect(locale)`
      * is a fast check without side effects. When it is true, the feature is off until the user switches it on, and its
      * Settings row shows `settings.<reason>Note` (each reason needs that key in en, zh and locales/*.json). */
@@ -64,7 +65,12 @@
       const merged = () => {
         const next = { ...state };
         for (const id of ['watchers', 'durableJobs', 'loginRunner', 'mergedWorktreeCleanup', 'agentProfiles', 'auditLog', 'diagnostics']) if (hostSwitches[id]) delete next[id];
-        for (const [id, store] of Object.entries(hostSwitches)) { const on = store.getSnapshot().on; if (typeof on === 'boolean') next[id] = on; }
+        for (const [id, store] of Object.entries(hostSwitches)) {
+          const { on, error, restart } = store.getSnapshot();
+          if (typeof on === 'boolean') next[id] = on;
+          // Diagnostics answers an error when its settings file is damaged: the lost choice can be an off, so do not show On.
+          else if (id === 'diagnostics' && (error || restart)) next[id] = false;
+        }
         return next;
       };
       return {

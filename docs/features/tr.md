@@ -1340,7 +1340,7 @@
 </td>
 <td valign="top">
 
-<a id="feature-diagnostics"></a>Varsayılan olarak kapalıdır. Ayarlar → Composer Plus → Tanılama bölümünde açın; yalnız meta veri içeren depolama sağlığını, Host anahtar durumlarını, denetim bütünlüğünü ve gözcü/görev sayılarını görün ve redakte edilmiş JSON raporu dışa aktarın. Dosya içeriği, sohbet metni, gizli bilgi veya mutlak yol yoktur. Yalnız masaüstü; varsayılan kapalı.
+<a id="feature-diagnostics"></a>Varsayılan olarak açıktır. Ayarlar → Composer Plus → Tanılama bölümü yalnız meta veri içeren depolama sağlığını, Host anahtar durumlarını, denetim bütünlüğünü ve gözcü/görev sayılarını gösterir ve redakte edilmiş JSON raporu dışa aktarır. Dosya içeriği, sohbet metni, gizli bilgi veya mutlak yol yoktur. Yalnız masaüstü.
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/diagnostics.webp"><img src="../../assets/features/diagnostics.webp" width="160" alt="Ekran görüntüsü: Tanılama"></a></td>

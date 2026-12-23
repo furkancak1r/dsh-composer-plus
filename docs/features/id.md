@@ -1340,7 +1340,7 @@
 </td>
 <td valign="top">
 
-<a id="feature-diagnostics"></a>Nonaktif secara default. Di Pengaturan → Composer Plus → Diagnostik, aktifkan untuk melihat kesehatan penyimpanan hanya metadata, status sakelar Host, integritas audit, dan jumlah pengamat/tugas, serta mengekspor laporan JSON yang disensor. Tidak memuat isi file, teks obrolan, rahasia, atau jalur absolut. Khusus desktop; nonaktif secara default.
+<a id="feature-diagnostics"></a>Aktif secara default. Pengaturan → Composer Plus → Diagnostik menampilkan kesehatan penyimpanan hanya metadata, status sakelar Host, integritas audit, dan jumlah pengamat/tugas, serta mengekspor laporan JSON yang disensor. Tidak memuat isi file, teks obrolan, rahasia, atau jalur absolut. Khusus desktop.
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/diagnostics.webp"><img src="../../assets/features/diagnostics.webp" width="160" alt="Tangkapan layar: Diagnostik"></a></td>

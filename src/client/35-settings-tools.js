@@ -2,28 +2,15 @@
     const AGENT_PROFILES_ROUTE = '/api/composer-plus.agent-profiles';
     function createAgentProfiles() {
       const store = createMobile(AGENT_PROFILES_ROUTE);
-      const baseSetOn = store.setOn.bind(store);
-      let saving = false;
       const baseRefresh = store.refresh;
-      store.refresh = () => (saving ? Promise.resolve(store.getSnapshot()) : baseRefresh());
-      store.available = () => typeof store.getSnapshot().on === 'boolean' && !store.getSnapshot().busy && !saving;
-      // One switch/save/remove at a time (AGENTS rule 7): a click while one runs is ignored,
-      // and the switch POST itself sets saving so a stale answer cannot overwrite a newer change.
-      store.setOn = (on) => {
-        if (saving || !store.available()) return Promise.resolve(store.getSnapshot());
-        saving = true;
-        return (async () => { try { return await baseSetOn(on); } finally { saving = false; } })();
-      };
-      store.save = async (profile) => {
-        if (saving || !store.available()) return store.getSnapshot();
-        saving = true;
-        try { return await store.post({ action: 'save', profile }, { busy: true }); } finally { saving = false; }
-      };
-      store.remove = async (id) => {
-        if (saving || !store.available()) return store.getSnapshot();
-        saving = true;
-        try { return await store.post({ action: 'remove', id }, { busy: true }); } finally { saving = false; }
-      };
+      store.refresh = () => (store.getSnapshot().busy ? Promise.resolve(store.getSnapshot()) : baseRefresh());
+      store.available = () => typeof store.getSnapshot().on === 'boolean' && !store.getSnapshot().busy;
+      // One switch/save/remove at a time (AGENTS rule 7): a click while one runs is ignored. `busy` is part of the state,
+      // so the answer clears it in the same notification and the Settings switch is enabled again.
+      const change = (body, pending = {}) => (store.available() ? store.post(body, { ...pending, busy: true }) : Promise.resolve(store.getSnapshot()));
+      store.setOn = (on) => change({ on }, { on });
+      store.save = (profile) => change({ action: 'save', profile });
+      store.remove = (id) => change({ action: 'remove', id });
       return store;
     }
     /** Weekdays from the Settings field: 1..7, sorted and unique; blank or invalid input uses Monday to Friday. */
@@ -119,7 +106,6 @@
     function createDiagnostics() {
       let state = {};
       let seq = 0;
-      let saving = false;
       const listeners = new Set();
       const set = (next) => { state = next; for (const fn of [...listeners]) fn(); return state; };
       const call = async (init, fallback) => {
@@ -136,14 +122,14 @@
       const store = {
         getSnapshot: () => state,
         subscribe: (fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; },
-        refresh: () => (saving ? Promise.resolve(state) : call(undefined, state)),
-        available: () => typeof state.on === 'boolean' && !saving,
+        refresh: () => (state.busy ? Promise.resolve(state) : call(undefined, state)),
+        available: () => typeof state.on === 'boolean' && !state.busy,
         setOn: (on) => {
-          if (saving || typeof state.on !== 'boolean') return Promise.resolve(state);
-          saving = true;
+          if (!store.available()) return Promise.resolve(state);
           const before = state;
-          set({ ...state, on, error: undefined, restart: undefined });
-          return call({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ on }) }, before).finally(() => { saving = false; });
+          // The answer replaces `busy` in the same notification, so the Settings switch is enabled again.
+          set({ ...state, on, busy: true, error: undefined, restart: undefined });
+          return call({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ on }) }, before);
         },
         exportJson: async (features = {}) => {
           const response = await fetch(DIAGNOSTICS_ROUTE + '?action=export');
@@ -223,7 +209,6 @@
     function createAuditLog() {
       let state = {};
       let seq = 0;
-      let saving = false;
       const listeners = new Set();
       const set = (next) => { state = next; for (const fn of [...listeners]) fn(); return state; };
       const call = async (url, init, fallback) => {
@@ -243,23 +228,22 @@
         const text = params.toString();
         return text === '' ? AUDIT_LOG_ROUTE : `${AUDIT_LOG_ROUTE}?${text}`;
       };
+      // The answer replaces `busy` in the same notification, so the Settings switch is enabled again.
       const post = async (body, pending = {}) => {
-        if (saving) return state;
-        saving = true;
+        if (state.busy) return state;
         const before = state;
-        set({ ...state, ...pending, error: undefined, restart: undefined });
-        try { return await call(AUDIT_LOG_ROUTE, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }, before); }
-        finally { saving = false; }
+        set({ ...state, ...pending, busy: true, error: undefined, restart: undefined });
+        return call(AUDIT_LOG_ROUTE, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }, before);
       };
       const store = {
         getSnapshot: () => state,
         subscribe: (fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; },
-        refresh: (filters) => (saving ? Promise.resolve(state) : call(query(filters), undefined, state)),
-        available: () => typeof state.on === 'boolean' && !state.busy && !saving,
-        setOn: (on) => (saving || !store.available() ? Promise.resolve(state) : post({ on }, { on })),
-        saveRule: (rule) => post({ action: 'add-rule', rule }, { busy: true }),
-        removeRule: (id) => post({ action: 'remove-rule', id }, { busy: true }),
-        moveRule: (id, direction) => post({ action: 'move-rule', id, direction }, { busy: true }),
+        refresh: (filters) => (state.busy ? Promise.resolve(state) : call(query(filters), undefined, state)),
+        available: () => typeof state.on === 'boolean' && !state.busy,
+        setOn: (on) => (store.available() ? post({ on }, { on }) : Promise.resolve(state)),
+        saveRule: (rule) => post({ action: 'add-rule', rule }),
+        removeRule: (id) => post({ action: 'remove-rule', id }),
+        moveRule: (id, direction) => post({ action: 'move-rule', id, direction }),
         exportLog: async () => {
           const response = await fetch(AUDIT_LOG_ROUTE + '?action=export');
           if (!response.ok) throw new Error(`HTTP ${response.status}`);
