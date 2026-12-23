@@ -15143,7 +15143,7 @@ Last checkpoint: 1.53.0 commit on main; see chat for the full `npm test` result,
 
 ### Sonuç
 - Tek review turu: P0, P1 ve P2 yok; 2 P3, 4 P4. Hepsi düzeltildi.
-- Açık konu (kod, bu işte düzeltilmedi): Damon sanal hafızası, kopyalandıktan sonra geri alınan bir mesajı arşivden çıkarmaz ve modele yine gönderebilir (`installCorvidMemory`, AGENTS.md madde 9). README bu sınırı yazar.
+- Açık konu (kod, bu işte düzeltilmedi): Damon sanal hafızası, kopyalandıktan sonra geri alınan bir mesajı arşivden çıkarmaz ve modele yine gönderebilir (`installCorvidMemory`, AGENTS.md madde 9). README bu sınırı yazar. U36'da düzeltildi.
 
 ### Last checkpoint
 - 2026-12-23: belge ve testler bitti; iş main'e tek commit olarak girer. Canlı kopya güncellemesi, GitHub release v1.53.0 ve npm yayını ayrı onay ister.
@@ -15175,3 +15175,30 @@ Last checkpoint: 1.53.0 commit on main; see chat for the full `npm test` result,
 
 ### Last checkpoint
 - 2026-12-23: kod, belge ve testler bitti; iş main'e tek commit olarak girer. Canlı kopya güncellemesi, GitHub release v1.53.0 ve npm yayını ayrı onay ister.
+
+## U36, Geri alınan mesaj sanal hafızadan çıkar (2026-12-23)
+
+### İstek ve kapsam
+- Furkan (2026-12-23): U34'teki açık konu için "düzelt". Bu mesaj işin yetkisidir. Sürüm hazırlığı, canlı kopya, GitHub release ve npm ayrı onay ister.
+- `corvid-bridge.py` (yeni `forget` işlemi), `index.js` (`installCorvidMemory`), `scripts/live-copy-check.mjs` (köprü dosyası da denetlenir), 13 README, `AGENTS.md` ve `docs/engineering/`.
+
+### Kararlar
+- Arşiv sayfasında yalnız metin var, bu yüzden silme metin eşitliğiyle yapılır. Aynı metni taşıyan ve geri alınmamış bir mesaj varsa sayfa kalır.
+- İki geri alma işareti sayılır (`composer-plus-rollback`, `dsh-rewind`). dsh'nin `/compact` işareti sayılmaz.
+- İlk denetim, önceki Damon sohbetlerini de okur, çünkü sayfaları aynı arşivdedir. Silinmiş ya da bozuk sohbet atlanır. İlk denetim bitmeden modele not eklenmez.
+- Silme işleminden önce ya da silme başarısız olursa `agent/pre-step` geri alınmış sayfayı süzer. Mesaj modele gitmez.
+- FTS `optimize` sözcükleri dizinden, `VACUUM` da dosyanın boş sayfalarından çıkarır. `VACUUM` eşleşme yokken de çalışır; böylece yarım kalan bir silme sonraki denemede tamamlanır.
+- Durum dosyası sohbetin kimliğini tutar. Yeni bir Damon sohbeti baştan kopyalanır (önceden eski sohbetin sıra numarasından sürüyordu).
+- Bilinen sınır: sonraki denetimler eski sohbetleri yeniden okumaz. Geri alınan metin eski bir Damon sohbetinde de aynen varsa o sayfa da silinir.
+
+### Denetimler
+- `npm test`; `browser-corvid-memory`, gerçek `corvidkv` ile dsh 0.3.0-rc.2 ve 0.2.2-rc.5. dsh 0.2.0-rc.2 ve 0.2.1-rc.2 bu Mac'te kurulu değil, doğrulanmadı.
+
+### Sonuç (tek review turu: P0 yok, 1 P1, 1 P2, 3 P3, 3 P4; hepsi düzeltildi)
+- P1: dsh, devir mesajındaki sohbet bağlantısını log'a `@<sohbet kimliği>` olarak yazar. Önceki Damon sohbetleri bu yüzden denetlenmiyordu. İki biçim de okunur.
+- P2: `secure_delete` silinen sözcükleri dosyanın boş sayfalarında bırakabiliyordu. Yerine `VACUUM` geldi.
+- P3: durum okuması, aynı anda süren kopyalamanın hatasını silmez. Not içindeki kesme de yarım emoji bırakmaz. Eksik testler eklendi.
+- Review dışında bulundu: devir mesajı gelmeden çalışan bir denetim eski sohbeti atlıyordu. Metinsiz yeni sohbet durumu değiştirmez.
+
+### Last checkpoint
+- 2026-12-23: kod, testler ve belgeler bitti; iş main'e tek commit olarak girer. Sürüm hazırlığı, canlı kopya, GitHub release ve npm ayrı onay ister.

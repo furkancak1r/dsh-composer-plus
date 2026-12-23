@@ -49,4 +49,5 @@
 - Native selection Quote pill and composer quote chip exist on dsh 0.2.2+; older dsh and file previews use the plugin's floating button and 2,000-character cap. Tether has no selection pill/native chip yet (gap in tether/FEATURES.md).
 - The phone has no manual Suggest for memory button. Since 1.53.0 it needs none: the Host saves the automatic notes by itself, and the phone shows them in Project memory.
 - Automatic memory notes (1.53.0) are saved without a check by the user, so a note can be wrong. The first message of a chat that Composer Plus itself starts (for example New worktree) is not read. A call that fails, or that dsh's quit cuts, is not repeated.
+- Damon virtual memory compares a rolled-back message with the archive by its text. After the first check of a chat, it does not read the older Damon chats again: when an older Damon chat has a message with exactly the same text, that page is deleted too.
 - Local U29 browser tests and real dsh 0.2.0-rc.2/0.2.1-rc.2 runs were blocked in the authoring session by a broken macOS Directory Services lookup (os.userInfo ENOENT, Chromium bootstrap_check_in); CI browser smoke covers 0.2.1-rc.2.

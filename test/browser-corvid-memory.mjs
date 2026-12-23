@@ -3,7 +3,11 @@
 // 1. Switching virtual memory on (the Host route) shows its row in the status panel (the Notes tab) and in the header's "…" menu.
 // 2. "Index now" ingests the Damon chat (the fact below becomes a page).
 // 3. Asking about the fact brings the injected passage into Damon's turn (the fake model answers from it).
-// 4. Switching it off removes the row.
+// 4. A message that is rolled back after its copy (↶ → Chat only) does not go to the model again, and "index now" takes
+//    its text out of the archive file.
+// 5. Switching it off removes the row.
+// 6. New Damon chat: a message that was rolled back in the older chat while the feature was off leaves the archive too
+//    (dsh saves the link to the older chat as `@<chat id>`), and the kept messages of the older chat still ride along.
 // PLAYWRIGHT=/path/to/playwright PYTHONPATH=/path/to/corvidkv node test/browser-corvid-memory.mjs /path/to/dsh/lib/bin.js
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -31,6 +35,7 @@ const textOf = (c) => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((p) 
 
 // Fake model: anything whose newest own message carries the fact answers with it (the injected passage does);
 // everything else is a short 'ok'.
+const requests = []; // the message texts of each chat turn's model request
 const fake = createServer((req, res) => {
   let body = ''; req.on('data', (c) => { body += c; }); req.on('end', () => {
     if (!req.url.includes('chat/completions')) { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"data":[{"id":"demo"}]}'); return; }
@@ -40,10 +45,12 @@ const fake = createServer((req, res) => {
     const say = (t) => { send({ role: 'assistant', content: t }); send({}, 'stop'); res.end('data: [DONE]\n\n'); };
     const system = textOf(msgs.find((m) => m.role === 'system' || m.role === 'developer')?.content);
     if (/^You keep the long-term memory/.test(system)) return say('ok');
+    if (system.startsWith('You write a handoff note')) return say('## Task\n- Keep the notes of acme-web');
     if (/session title/i.test(textOf(msgs.at(-1)?.content))) return say('Demo chat');
     if (/You predict the next message|You complete the message that the user is typing|label a coding task|Translate each line/.test(msgs.map((m) => textOf(m.content)).join('\n'))) return say('');
     const isOwn = (m) => m.role === 'user' && !/^<|^Current runtime context|^Time sampled|^Task discipline:|^Composer Plus: |^\[Composer Plus → Assistant\] These to-do items wait/.test(textOf(m.content).trim());
     const newest = textOf(msgs.findLast(isOwn)?.content ?? '');
+    requests.push(msgs.map((m) => textOf(m.content)));
     if (/5200/.test(newest)) return say('Port 5200');
     return say('ok');
   });
@@ -96,7 +103,7 @@ try {
       for (let i = 0; i < 400 && !log.match(/http:\/\/[^\s]*token=[^\s]*/); i++) { if (child.exitCode !== null) throw Error(`test dsh exited (${child.exitCode})`); await pause(250); }
       const url = log.match(/http:\/\/[^\s]*token=[^\s]*/)?.[0]; assert.ok(url, 'test server URL available');
       const context = await browser.newContext({ locale: 'en-US', viewport: { width: 1280, height: 860 }, deviceScaleFactor: 2, colorScheme: 'light' }); contexts.push(context);
-      await context.addInitScript(() => { if (localStorage.getItem('dsh-composer-plus.features') === null) localStorage.setItem('dsh-composer-plus.features', '{"autoUpdate":false,"worktreeChats":false,"idleSwitch":false}'); });
+      await context.addInitScript(() => { if (localStorage.getItem('dsh-composer-plus.features') === null) localStorage.setItem('dsh-composer-plus.features', '{"autoUpdate":false,"worktreeChats":false,"idleSwitch":false,"assistantReplyCards":false}'); }); // the cards hide your messages and their ↶
       page = await context.newPage(); page.on('pageerror', (e) => errors.push(String(e)));
       const corvidNet = [];
       page.on('response', (r) => { if (r.url().includes('corvid-memory')) corvidNet.push(`${r.request().method()} ${r.status()}`); });
@@ -163,10 +170,68 @@ try {
       await until(() => page.evaluate(() => (document.body.innerText.match(/Port 5200/g) ?? []).length >= 2), 'the injected answer', 90000);
       note('3: the answer carries the injected fact');
 
-      // 4. Switching off removes the row.
-      await page.evaluate(async () => { await fetch('/api/composer-plus.corvid-memory', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ on: false }) }); });
+      // 4. A rollback after the copy: the message leaves the notes at once and the archive at the next indexing.
+      const indexNow = async () => {
+        await page.evaluate(async () => { await fetch('/api/composer-plus.corvid-memory', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'ingestNow' }) }); });
+        await until(async () => (await corvidStatus()).ingesting === false, 'indexing done');
+      };
+      const archived = (word) => readFileSync(join(dshHome, 'storages/dsh-composer-plus/corvid/pages.db')).includes(word);
+      /** Asks in the Damon chat and gives the model request of that turn: its hidden note (the newest; those of earlier turns stay in the chat) and all its text. */
+      const asked = async (text) => {
+        const from = requests.length;
+        await send(text);
+        const sent = await until(async () => requests.slice(from).find((r) => r.some((t) => t.includes(text))), `the request for "${text}"`);
+        await page.locator('[data-chat-flow]').getByText(text, { exact: true }).first().waitFor({ timeout: 30000 });
+        return { note: sent.findLast((t) => t.startsWith('[Composer Plus → Sanal hafıza]')) ?? '', all: sent.join('\n') };
+      };
+      /** ↶ → Chat only on the message with this text. */
+      const rollBack = async (text) => {
+        const row = page.locator('[data-chat-flow-kind="user"], [data-chat-flow-kind="steering"]').filter({ hasText: text }).first();
+        const back = row.getByRole('button', { name: 'Roll back to before this message' });
+        await until(async () => { await row.hover(); return back.isVisible(); }, 'the rollback button');
+        await back.click();
+        const pop = page.locator('[data-composer-plus-rollback]');
+        await pop.getByRole('button', { name: /^Chat only/ }).click();
+        await pop.waitFor({ state: 'detached', timeout: 20000 });
+      };
+      await asked('Not: kasa kodu 7781 oldu');
+      await until(async () => { await indexNow(); return archived('7781'); }, 'the message is in the archive', 30000);
+      assert.match((await asked('kasa kodu acaba neydi?')).note, /7781/, 'before the rollback the message rides along');
+      await rollBack('Not: kasa kodu 7781 oldu');
+      const later = await asked('kasa kodu ve staging portu peki neydi?');
+      assert.match(later.note, /5200/, 'the kept messages still ride along');
+      assert.ok(!later.all.includes('7781'), 'the model does not get the rolled-back message');
+      await until(async () => { await indexNow(); return !archived('7781'); }, 'the text leaves the archive file', 30000);
+      assert.equal((await corvidStatus()).lastError, null, 'no error');
+      note('4: a rolled-back message does not go to the model and leaves the archive file');
+
+      // 5. Switching off removes the row.
+      await asked('Not: depo kodu 4410 oldu'); // for step 6
+      await until(async () => { await indexNow(); return archived('4410'); }, 'the second message is in the archive', 30000);
+      const setOn = (on) => page.evaluate(async (value) => { await fetch('/api/composer-plus.corvid-memory', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ on: value }) }); }, on);
+      await setOn(false);
       await corvidState.waitFor({ state: 'hidden', timeout: 45000 });
-      note('4: switched off: the status line is gone');
+      note('5: switched off: the status line is gone');
+
+      // 6. The rollback comes while the feature is off, so only the check of the new chat can remove the page.
+      await rollBack('Not: depo kodu 4410 oldu');
+      const damon = () => page.evaluate(async () => (await (await fetch('/api/composer-plus.assistant-status')).json()).sessionId);
+      const old = await damon();
+      await panel.locator('[data-composer-plus-status-menu]').click();
+      await page.locator('[role="menuitem"][data-composer-plus-renew]').click();
+      const confirm = page.locator('[data-composer-plus-renew-confirm]'); await confirm.waitFor({ timeout: 5000 });
+      const [made] = await Promise.all([page.waitForResponse((r) => r.url().includes('/api/composer-plus.assistant-renew'), { timeout: 90000 }), confirm.click()]);
+      assert.equal(made.status(), 200, 'a new Damon chat');
+      await until(async () => { const id = await damon(); return id && id !== old; }, 'the new Damon chat is the Damon chat');
+      await page.getByText('Continue this work. The earlier chat, for reference only:', { exact: false }).first().waitFor({ state: 'attached', timeout: 20000 });
+      assert.ok(archived('4410'), 'the page of the older chat is still in the archive');
+      await setOn(true);
+      await until(async () => { await indexNow(); return !archived('4410'); }, 'the text of the older chat leaves the archive file', 30000);
+      const renewed = await asked('depo kodu ve staging portu neydi acaba?');
+      assert.match(renewed.note, /5200/, 'the kept messages of the older chat still ride along');
+      assert.doesNotMatch(renewed.note, /4410/, 'the rolled-back message of the older chat does not');
+      assert.equal((await corvidStatus()).lastError, null, 'no error');
+      note('6: New Damon chat: a message rolled back in the older chat leaves the archive file');
 
       assert.deepEqual(errors, [], 'no page errors');
       passed = true;

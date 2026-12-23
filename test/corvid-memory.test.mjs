@@ -4,11 +4,12 @@
 // corvid-switch.json is missing; a saved {"on": false} stays off and starts nothing.
 import './temp-home.mjs';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { CORVID_MEMORY_PATH, installCorvidMemory } from '../index.js';
+import { fileURLToPath } from 'node:url';
+import { CORVID_MEMORY_PATH, handoffMessage, installCorvidMemory, sessionLink } from '../index.js';
 
 const root = mkdtempSync(join(tmpdir(), 'corvid-memory-test-'));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -37,6 +38,14 @@ elif op == "route":
     scored.sort(key=lambda x: (-x[0], x[1]))
     hits = [{"page_num": i, "score": s, "text": t} for s, i, t in scored[: int(req.get("top_k") or 3)] if s > 0]
     print(json.dumps({"ok": True, "route_ms": 1, "pages": hits}, ensure_ascii=False))
+elif op == "forget":
+    if os.path.exists(os.path.join(store, "no-forget")):
+        print(json.dumps({"error": "forget failed"}))
+    else:
+        gone = set(req.get("texts") or [])
+        kept = [t for t in pages if t not in gone]
+        json.dump(kept, open(pages_file, "w"))
+        print(json.dumps({"ok": True, "removed": len(pages) - len(kept)}))
 elif op == "stats":
     print(json.dumps({"ok": True, "stats": {"l2_pages": len(pages)}}))
 else:
@@ -49,7 +58,7 @@ let spawns = [];
 const fakeSubprocess = {
   resolveExecutable: async () => 'python3',
   spawn: ({ argv, stdio, signal, env, cwd }) => {
-    spawns.push({ argv, cwdExists: cwd === undefined ? undefined : existsSync(cwd) });
+    spawns.push({ argv, cwdExists: cwd === undefined ? undefined : existsSync(cwd), op: JSON.parse(stdio.stdin.data).op });
     const chunks = [];
     const done = new Promise((resolve) => {
       const child = spawn(argv[0], argv.slice(1), { env: { ...process.env, ...(env ?? {}) } });
@@ -93,6 +102,12 @@ const call = async (routes, { body, method = 'POST' } = {}) => {
 };
 
 const msg = (seq, type, text, extra = {}) => ({ seq, time: 1700000000000 + seq * 1000, type, data: { content: [{ type: 'text', text }], ...extra } });
+const typed = (seq, text) => msg(seq, 'user/message', text, { source: { kind: 'user' } });
+/** The marker of a rollback (both kinds) or of dsh's /compact: it hides `seqs`. */
+const marker = (seq, kind, seqs) => ({ ...msg(seq, 'user/message', '(empty message)', { source: { kind } }), sourceEventSeqs: seqs });
+/** The Damon agent as dsh gives it to the pre-step hook: its session has the live log. */
+const agentOf = (events, id = 'damon1', inheritedEventCount = 0) => ({ id, session: { inheritedEventCount, snapshotEvents: () => events } });
+const isNote = (m) => m?.source?.kind === 'composer-plus-corvid-memory';
 
 try {
   const home = join(root, 'home');
@@ -124,7 +139,7 @@ try {
   // The pre-step hook exists but does nothing while off.
   const preStep = async (messages) => {
     let out = { kind: 'enter', messages };
-    for (const fn of fake.handlers.get('agent/pre-step') ?? []) out = await fn({ agent: { id: 'damon1' } }, async () => out);
+    for (const fn of fake.handlers.get('agent/pre-step') ?? []) out = await fn({ agent: agentOf(events) }, async () => out);
     return out;
   };
   const userMsg = (id, text) => ({ id, role: 'user', content: [{ type: 'text', text }], source: { kind: 'user' } });
@@ -137,7 +152,7 @@ try {
   // Switch on: the status route answers, the catch-up ingest indexes the seeded chat.
   r = await call(fake.routes, { body: { on: true } });
   assert.equal(r.body.on, true);
-  await until(async () => (await call(fake.routes, { method: 'GET' })).body.pages > 0, 'the catch-up ingest');
+  await until(async () => { const s = (await call(fake.routes, { method: 'GET' })).body; return s.pages > 0 && !s.ingesting; }, 'the catch-up ingest');
   r = await call(fake.routes, { method: 'GET' });
   assert.equal(r.body.available, true, 'the bridge answered');
   assert.equal(r.body.pages, 3, 'user + two assistant pages; the guard and hidden notes are skipped');
@@ -304,10 +319,251 @@ try {
     assert.equal(badStatus.available, false, 'a missing bridge reports unavailable');
     assert.ok(typeof badStatus.lastError === 'string' && badStatus.lastError !== '', 'with the reason');
     let bout = { kind: 'enter', messages: q1 };
-    for (const fn of broken.handlers.get('agent/pre-step') ?? []) bout = await fn({ agent: { id: 'damon1' } }, async () => bout);
+    for (const fn of broken.handlers.get('agent/pre-step') ?? []) bout = await fn({ agent: agentOf(events) }, async () => bout);
     assert.deepEqual(bout.messages, q1, 'a failed route leaves the turn untouched');
     broken.effects.forEach((off) => off?.());
     assert.ok(handle.isOn() === false, 'the first handle stayed off');
+  }
+
+  // 7. A message that a rollback withdraws after its copy: it never goes to the model again, and the next tick removes its
+  // page. `chats` holds the logs by chat id: {events, inheritedEventCount} or an error to throw.
+  const world = async (name, chats, { id = 'damon1', state } = {}) => {
+    const wHome = join(root, name); const wDir = join(wHome, 'storages', 'dsh-composer-plus');
+    mkdirSync(join(wDir, 'corvid'), { recursive: true });
+    if (state) { writeFileSync(join(wDir, 'corvid-state.json'), JSON.stringify(state.saved)); writeFileSync(join(wDir, 'corvid', 'fake-pages.json'), JSON.stringify(state.pages)); }
+    const w = fakeCtx([]);
+    w.ctx.sessionQuery = { observeSession: async (sid) => { const c = chats[sid]; if (c === undefined || c instanceof Error) throw c ?? new Error(`unexpected chat ${sid}`); return { inheritedEventCount: 0, ...c }; } };
+    const who = { id: () => id, isAssistant: (a) => a?.id === id };
+    const h = installCorvidMemory(w.ctx, wHome, who, { dir: wDir, bridgePath: fakeBridge });
+    const status = async () => (await call(w.routes, { method: 'GET' })).body;
+    await until(async () => { const s = await status(); return (s.available || s.lastError) && !s.ingesting && s.lastIngestAt; }, `${name}: the first ingest`);
+    return {
+      h, status, dir: wDir, warnings: w.warnings,
+      pages: () => JSON.parse(readFileSync(join(wDir, 'corvid', 'fake-pages.json'), 'utf8')),
+      saved: () => JSON.parse(readFileSync(join(wDir, 'corvid-state.json'), 'utf8')),
+      set: (on) => call(w.routes, { body: { on } }),
+      /** The text of the hidden note for a question, or undefined. */
+      ask: async (text) => {
+        let out = { kind: 'enter', messages: [userMsg('q', text)] };
+        for (const fn of w.handlers.get('agent/pre-step') ?? []) out = await fn({ agent: agentOf(chats[id].events, id, chats[id].inheritedEventCount) }, async () => out);
+        return out.messages.find(isNote)?.content[0].text;
+      },
+      end: () => w.effects.forEach((off) => off?.()),
+    };
+  };
+  const kept = typed(1, 'kasa dairesi üçüncü katta duruyor');
+  const secret = typed(2, 'kasa şifresi mavi balina kelimesidir');
+  for (const kind of ['composer-plus-rollback', 'dsh-rewind']) {
+    const chats = { damon1: { events: [kept, secret] } };
+    const w = await world(`withdraw-${kind}`, chats);
+    assert.equal(w.pages().length, 2, `${kind}: both messages are copied`);
+    assert.match(await w.ask('kasa şifresi nedir acaba?'), /mavi balina/, `${kind}: before the rollback the message rides along`);
+    chats.damon1.events = [kept, secret, marker(3, kind, [2])];
+    // Before the next tick the page is still in the archive: the hook leaves it out.
+    const early = await w.ask('kasa şifresi neydi peki?');
+    assert.equal(w.pages().length, 2, `${kind}: the page is still in the archive`);
+    assert.match(early, /üçüncü katta/, `${kind}: the kept message still rides along`);
+    assert.doesNotMatch(early, /mavi balina/, `${kind}: the withdrawn message does not go to the model before the tick`);
+    await w.h.ingestNow();
+    assert.deepEqual(w.pages(), ['Kullanıcı: kasa dairesi üçüncü katta duruyor'], `${kind}: the tick removes only the withdrawn page`);
+    assert.equal((await w.status()).pages, 1, `${kind}: the page count follows`);
+    const at = spawns.length;
+    await w.h.ingestNow();
+    assert.equal(spawns.length, at, `${kind}: a later tick asks nothing again`);
+    // The user writes the same text again and keeps it: it is copied and stays.
+    chats.damon1.events = [...chats.damon1.events, typed(4, 'kasa şifresi mavi balina kelimesidir'), typed(5, 'geçici not: yarın silinecek'), marker(6, kind, [5])];
+    await w.h.ingestNow();
+    assert.ok(w.pages().includes('Kullanıcı: kasa şifresi mavi balina kelimesidir'), `${kind}: a kept message with the same text stays`);
+    assert.match(await w.ask('kasa şifresi hangi kelimeydi?'), /mavi balina/, `${kind}: and rides along`);
+    w.end();
+  }
+
+  // 7b. dsh's /compact hides messages that the user did not withdraw: their pages stay (AGENTS.md rule 9).
+  {
+    const chats = { damon1: { events: [kept, secret] } };
+    const w = await world('compact', chats);
+    chats.damon1.events = [kept, secret, marker(3, 'compact-checkpoint', [1, 2])];
+    assert.match(await w.ask('kasa şifresi nedir acaba?'), /mavi balina/, 'compact: the message still rides along');
+    await w.h.ingestNow();
+    assert.ok(w.pages().includes('Kullanıcı: kasa şifresi mavi balina kelimesidir'), 'compact: the page stays');
+    w.end();
+  }
+
+  // 7c. A forked chat (AGENTS.md rule 10): the copy of the parent's events, also a marker in it, is not its own.
+  {
+    const chats = { damon1: { events: [kept, secret, marker(3, 'dsh-rewind', [2]), typed(4, 'kasa dairesi üçüncü katta duruyor')], inheritedEventCount: 3 } };
+    const w = await world('fork', chats, { state: { saved: { lastSeq: null, pages: 1 }, pages: ['Kullanıcı: kasa şifresi mavi balina kelimesidir'] } });
+    assert.deepEqual(w.pages(), ['Kullanıcı: kasa şifresi mavi balina kelimesidir', 'Kullanıcı: kasa dairesi üçüncü katta duruyor'], 'fork: only its own events count');
+    // Its own message is rolled back: the inherited message with the same text does not keep it.
+    chats.damon1.events = [...chats.damon1.events, marker(5, 'dsh-rewind', [4])];
+    assert.doesNotMatch(await w.ask('kasa dairesi nerede acaba?'), /üçüncü katta/, 'fork: the hook reads only its own events');
+    w.end();
+  }
+
+  // 7d. The removal fails: one log line, the message still does not go to the model, and a later tick removes it.
+  {
+    const chats = { damon1: { events: [kept, secret] } };
+    const w = await world('forget-fails', chats);
+    chats.damon1.events = [kept, secret, marker(3, 'composer-plus-rollback', [2])];
+    writeFileSync(join(w.dir, 'corvid', 'no-forget'), '');
+    for (let i = 0; i < 3; i++) await w.h.ingestNow();
+    assert.match((await w.status()).lastError, /forget failed/, 'the failed removal is reported');
+    assert.equal(w.warnings.length, 1, 'one log line for the same error');
+    assert.equal(w.pages().length, 2, 'the page is still in the archive');
+    assert.doesNotMatch(await w.ask('kasa şifresi nedir acaba?'), /mavi balina/, 'a failed removal: the message does not go to the model');
+    rmSync(join(w.dir, 'corvid', 'no-forget'));
+    await w.h.ingestNow();
+    assert.equal(w.pages().length, 1, 'the next tick removes it');
+    assert.equal((await w.status()).lastError, null, 'and the error goes');
+    w.end();
+  }
+
+  // 7e. Rolled back while the feature was off: the switch-on removes the page.
+  {
+    const chats = { damon1: { events: [kept, secret] } };
+    const w = await world('rollback-while-off', chats);
+    await w.set(false);
+    chats.damon1.events = [kept, secret, marker(3, 'composer-plus-rollback', [2])];
+    await w.h.ingestNow();
+    assert.equal(w.pages().length, 2, 'off: nothing is removed');
+    await w.set(true);
+    await until(() => w.pages().length === 1, 'the switch-on removes the withdrawn page');
+    w.end();
+  }
+
+  // 7f. A state file of 1.53.0 and older (no chat, no marker): the first check removes the withdrawn pages that are already
+  // in the archive, also those of the Damon chats before this one. No page goes to the model before that check.
+  {
+    const old = { events: [kept, secret, marker(3, 'composer-plus-rollback', [2]), typed(4, 'garaj kodu 7781 olarak kaldı')] };
+    // dsh saves the link of the handoff message as `@<chat id>`; without its session references the link stays.
+    const after0 = (link) => ({ events: [typed(1, handoffMessage('Özet: kasa işi sürüyor.', link)), typed(2, 'depo kodu 4410 oldu'), marker(3, 'dsh-rewind', [2])] });
+    const next = after0('@damon0');
+    const pagesBefore = ['Kullanıcı: kasa dairesi üçüncü katta duruyor', 'Kullanıcı: kasa şifresi mavi balina kelimesidir', 'Kullanıcı: garaj kodu 7781 olarak kaldı', 'Kullanıcı: depo kodu 4410 oldu'];
+    const state = { saved: { lastSeq: 3, pages: 4, lastIngestAt: 1 }, pages: pagesBefore };
+    const chats = { damon0: old, damon1: next };
+    for (const [name, link] of [['saved', '@damon0'], ['link', sessionLink('damon0')]]) {
+      const w = await world(`old-state-${name}`, { damon0: old, damon1: after0(link) }, { state });
+      assert.deepEqual(w.pages(), [pagesBefore[0], pagesBefore[2]], `${name}: the withdrawn pages of both chats are gone`);
+      assert.deepEqual({ chat: w.saved().chat, cleanedSeq: w.saved().cleanedSeq, pages: w.saved().pages }, { chat: 'damon1', cleanedSeq: 3, pages: 2 }, `${name}: the state names the chat and the newest marker`);
+      w.end();
+    }
+    // The older chat was deleted or is damaged: this chat's own pages are still cleaned.
+    for (const code of ['SESSION_QUERY_SESSION_NOT_FOUND', 'SESSION_QUERY_CORRUPT_SESSION']) {
+      const gone = await world(`old-chat-${code}`, { damon0: Object.assign(new Error('no log'), { code }), damon1: next }, { state });
+      assert.deepEqual(gone.pages(), pagesBefore.slice(0, 3), `${code}: only this chat is checked`);
+      gone.end();
+    }
+    // The older chat cannot be read now: no note until a check succeeds.
+    chats.damon0 = Object.assign(new Error('disk busy'), { code: 'SESSION_QUERY_PERSISTENCE_FAILED' });
+    const late = await world('old-chat-unreadable', chats, { state });
+    assert.match((await late.status()).lastError, /disk busy/, 'the read error is reported');
+    assert.equal(await late.ask('kasa şifresi nedir acaba?'), undefined, 'before the first check no page goes to the model');
+    chats.damon0 = old;
+    await late.h.ingestNow();
+    assert.deepEqual(late.pages(), [pagesBefore[0], pagesBefore[2]], 'the next tick checks again');
+    const after = await late.ask('kasa şifresi nedir acaba?');
+    assert.match(after, /üçüncü katta/, 'after the check the notes work');
+    assert.doesNotMatch(after, /mavi balina/, 'and leave the withdrawn message out');
+    late.end();
+  }
+
+  // 7g. A New Damon chat: the saved lastSeq is of the older chat, so the new chat is copied from its start.
+  {
+    const chats = { damon0: { events: [kept, secret] }, damon1: { events: [typed(1, 'yeni sohbetin ilk mesajı'), typed(2, 'yeni sohbetin ikinci mesajı')] } };
+    const w = await world('renewed', chats, { state: { saved: { chat: 'damon0', cleanedSeq: -1, lastSeq: 2, pages: 0 }, pages: [] } });
+    assert.equal(w.pages().length, 2, 'both messages of the new chat are copied');
+    w.end();
+    // The older chat had a rollback that no tick cleaned. The first read of the new chat fails: no note until a check succeeds.
+    chats.damon0 = { events: [kept, secret, marker(3, 'composer-plus-rollback', [2])] };
+    chats.damon1 = Object.assign(new Error('disk busy'), { code: 'SESSION_QUERY_PERSISTENCE_FAILED' });
+    const late = await world('renewed-pending', chats, { state: { saved: { chat: 'damon0', cleanedSeq: -1, lastSeq: 2, pages: 2, lastIngestAt: 1 }, pages: ['Kullanıcı: kasa dairesi üçüncü katta duruyor', 'Kullanıcı: kasa şifresi mavi balina kelimesidir'] } });
+    chats.damon1 = { events: [typed(1, handoffMessage('Özet: sürüyor.', '@damon0'))] };
+    assert.equal(await late.ask('kasa şifresi nedir acaba?'), undefined, 'the check of the older chat does not count for the new chat');
+    await late.h.ingestNow();
+    assert.equal(late.pages().some((t) => t.includes('mavi balina')), false, 'the first check of the new chat removes the page of the older chat');
+    assert.match(await late.ask('kasa şifresi nedir acaba?'), /üçüncü katta/, 'then the notes work');
+    late.end();
+    // A tick between the creation of the new chat and its handoff message: it waits, so the older chat is still checked.
+    chats.damon1 = { events: [] };
+    const early = await world('renewed-empty', chats, { state: { saved: { chat: 'damon0', cleanedSeq: -1, lastSeq: 2, pages: 2, lastIngestAt: 1 }, pages: ['Kullanıcı: kasa dairesi üçüncü katta duruyor', 'Kullanıcı: kasa şifresi mavi balina kelimesidir'] } });
+    assert.equal(early.saved().chat, 'damon0', 'an empty new chat changes no state');
+    chats.damon1 = { events: [typed(1, handoffMessage('Özet: sürüyor.', '@damon0'))] };
+    await early.h.ingestNow();
+    assert.equal(early.pages().some((t) => t.includes('mavi balina')), false, 'the handoff message comes later: the older chat is checked then');
+    early.end();
+  }
+
+  // 7h. A cut inside an emoji gives no half character: in the page (character 1,200) SQLite would refuse the whole batch,
+  // and the note cuts a page again (character 900).
+  {
+    const w = await world('emoji', { damon1: { events: [typed(1, `${'a'.repeat(1199)}😀 son`)] } });
+    assert.equal(w.pages()[0].isWellFormed(), true, 'the page text is well formed');
+    w.end();
+    const page = `${'Kullanıcı: kasa '.padEnd(899, 'a')}😀 son`;
+    const cut = await world('emoji-note', { damon1: { events: [typed(1, page.slice('Kullanıcı: '.length))] } });
+    assert.deepEqual(cut.pages(), [page], 'the page is not cut');
+    const text = await cut.ask('kasa nerede acaba?');
+    assert.match(text, /aaa/, 'the page rides along');
+    assert.equal(text.isWellFormed(), true, 'the note text is well formed');
+    cut.end();
+  }
+
+  // 7i. The withdrawn pages fill the first three results: the hook asks for more, so a kept page still rides along.
+  {
+    const lost = [2, 3, 4].map((seq) => typed(seq, `kasa şifresi mavi balina ${seq}`));
+    const chats = { damon1: { events: [kept, ...lost] } };
+    const w = await world('many-lost', chats);
+    chats.damon1.events = [kept, ...lost, marker(5, 'composer-plus-rollback', [2, 3, 4])];
+    const text = await w.ask('kasa şifresi mavi neydi?');
+    assert.match(text, /üçüncü katta/, 'a kept page rides along');
+    assert.doesNotMatch(text, /mavi balina/, 'no withdrawn page');
+    w.end();
+  }
+
+  // 8. The `forget` step of the real bridge on a real FTS5 table, with a stand-in for the package (its table and calls).
+  {
+    const pkg = join(root, 'pkg'); const store = join(root, 'real-store');
+    mkdirSync(join(pkg, 'corvidkv'), { recursive: true });
+    writeFileSync(join(pkg, 'corvidkv', '__init__.py'), '');
+    writeFileSync(join(pkg, 'corvidkv', 'scale_mmu.py'), `
+import os, sqlite3
+class CorvidScaleMMU:
+    def __init__(self, store):
+        os.makedirs(store, exist_ok=True)
+        self._db = sqlite3.connect(os.path.join(store, "pages.db"))
+        self._db.execute("CREATE VIRTUAL TABLE IF NOT EXISTS pages USING fts5(text)")
+        self._db.commit()
+    def ingest_pages_batch(self, texts):
+        self._db.executemany("INSERT INTO pages(text) VALUES (?)", [(t,) for t in texts])
+        self._db.commit()
+        return (0, len(texts))
+    def storage_stats(self):
+        return {"l2_pages": self._db.execute("SELECT COUNT(*) FROM pages").fetchone()[0]}
+    def close(self):
+        self._db.close()
+`);
+    const bridge = fileURLToPath(new URL('../corvid-bridge.py', import.meta.url));
+    const ask = (payload) => {
+      const run = spawnSync('python3', [bridge, store], { input: JSON.stringify({ store, ...payload }), encoding: 'utf8', env: { ...process.env, PYTHONPATH: pkg } });
+      return JSON.parse(run.stdout);
+    };
+    // One commit per message, as the ticks do: FTS5 merges its index between them, and old copies stay in free pages.
+    const filled = spawnSync('python3', ['-c', `
+import sys
+from corvidkv.scale_mmu import CorvidScaleMMU
+mmu = CorvidScaleMMU(sys.argv[1])
+for i in range(64):
+    mmu.ingest_pages_batch(["kasa şifresi mavibalina" if i in (0, 3) else f"sayfa {i} konusu"])
+mmu.close()
+`, store], { encoding: 'utf8', env: { ...process.env, PYTHONPATH: pkg } });
+    assert.equal(filled.status, 0, filled.stderr);
+    ask({ op: 'ingest', texts: ['kasa dairesi'] });
+    const inFile = () => readFileSync(join(store, 'pages.db')).includes('mavibalina');
+    assert.equal(inFile(), true, 'the word is in the file');
+    assert.deepEqual(ask({ op: 'forget', texts: ['kasa şifresi mavibalina', 'kasa', 'no such page'] }), { ok: true, removed: 2 }, 'every page with exactly this text goes');
+    assert.equal(ask({ op: 'stats' }).stats.l2_pages, 63, 'the other pages stay');
+    assert.equal(inFile(), false, 'the word is no longer in the file');
+    assert.deepEqual(ask({ op: 'forget', texts: ['kasa şifresi mavibalina'] }), { ok: true, removed: 0 }, 'a second time removes nothing');
   }
 } finally {
   rmSync(root, { recursive: true, force: true });

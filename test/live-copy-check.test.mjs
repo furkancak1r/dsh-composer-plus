@@ -17,7 +17,7 @@ try {
   mkdirSync(repo); mkdirSync(live);
   const git = (...a) => execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...a], { stdio: ['ignore', 'pipe', 'pipe'] }).toString().trim();
   const client = (n) => ['// c', ...Array.from({ length: 10 }, (_, i) => `// line ${i + 2}`), "  id: 'dsh-composer-plus',", `const n = ${n};`, ''].join('\n');
-  const FILES = ['client.js', 'index.js', 'backup.mjs', 'package.json', 'release-notes.json', 'memory-candidates.py', 'tether/gateway/server.mjs', 'tether/gateway/admin.html', 'tether/gateway/qr.swift'];
+  const FILES = ['client.js', 'index.js', 'backup.mjs', 'package.json', 'release-notes.json', 'memory-candidates.py', 'corvid-bridge.py', 'tether/gateway/server.mjs', 'tether/gateway/admin.html', 'tether/gateway/qr.swift'];
   mkdirSync(join(repo, 'tether/gateway'), { recursive: true }); mkdirSync(join(live, 'tether/gateway'), { recursive: true });
   mkdirSync(join(repo, 'src/host'), { recursive: true }); mkdirSync(join(live, 'src/host'), { recursive: true });
   const pkg = (v, name = '@local/dsh-composer-history') => `${JSON.stringify({ name, version: `1.0.${v}`, dsh: { client: { inject: ['@deepseek-ai/dsh-client-locale'] } } }, null, 2)}\n`;
@@ -136,7 +136,7 @@ try {
   r = run('--commits', '1');
   assert.match(r.stdout, /^index\.js none$/m);
 
-  // 4. All 9 files count: package.json, release-notes.json, memory-candidates.py and tether/gateway/* too.
+  // 4. All 10 files count: package.json, release-notes.json, memory-candidates.py, corvid-bridge.py and tether/gateway/* too.
   copyAll('HEAD');
   assert.equal(run().stdout.trim(), `MATCH ${short('HEAD')} third (newest main commit)`);
   writeFileSync(join(repo, 'release-notes.json'), '{"a":1}\n'); git('add', '.'); git('commit', '-m', 'notes');
@@ -146,7 +146,7 @@ try {
   assert.equal(r.status, 1);
   assert.match(r.stdout, /^release-notes\.json none$/m);
   // A file that the copy forgot is none (missing), also when the other files match and with more commits.
-  for (const f of ['release-notes.json', 'tether/gateway/server.mjs']) {
+  for (const f of ['release-notes.json', 'corvid-bridge.py', 'tether/gateway/server.mjs']) {
     copyAll('HEAD');
     unlinkSync(join(live, f));
     r = run('--commits', '10');

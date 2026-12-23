@@ -1,6 +1,6 @@
 // Live copy check (read only): does the live copy of the plugin match ONE commit of main?
 // Usage: node scripts/live-copy-check.mjs [--live <folder>] [--commits <n>] [--repo <folder>]
-// It compares client.js, index.js, backup.mjs, package.json (its runtime fields), release-notes.json, memory-candidates.py,
+// It compares client.js, index.js, backup.mjs, package.json (its runtime fields), release-notes.json, memory-candidates.py, corvid-bridge.py,
 // tether/gateway/{server.mjs,admin.html,qr.swift} and every file under src/ (Host modules and client fragments)
 // with `git show <commit>:<file>` for the newest n first-parent commits of the local main, and when none matches, with the
 // commits of the newest 20 tags merged into main (`MATCH <short sha> <tag> (…)`). A file missing on one side
@@ -91,7 +91,7 @@ try {
 } catch (error) { fail(`live-copy-check: ${error.message.trim()}`); }
 if (!log.length) fail('live-copy-check: no commits on main');
 
-const files = ['client.js', 'index.js', 'backup.mjs', 'package.json', 'release-notes.json', 'memory-candidates.py', 'tether/gateway/server.mjs', 'tether/gateway/admin.html', 'tether/gateway/qr.swift'];
+const files = ['client.js', 'index.js', 'backup.mjs', 'package.json', 'release-notes.json', 'memory-candidates.py', 'corvid-bridge.py', 'tether/gateway/server.mjs', 'tether/gateway/admin.html', 'tether/gateway/qr.swift'];
 // package.json: the linked live copy keeps its own name and private flag and lacks main's publish-only fields
 // (scripts, files, engines, ...). Compare the runtime fields in both directions: a changed or missing field, or an
 // unexpected extra field in the live copy, is not a match. An npm installation copies the published file as it is.

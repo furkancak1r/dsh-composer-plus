@@ -164,3 +164,11 @@ No P0 findings. Remaining limits documented in `KNOWN_LIMITATIONS.md`.
 - **Client**: the dialog, the watcher and the confirmation are gone. Only the Settings switch stays.
 - **Tests**: `test/memory-suggest.test.mjs`, `test/toggles.test.mjs`; `test/browser-memory-features.mjs` with `ONLY=suggest` passed on dsh 0.3.0-rc.2 and 0.2.2-rc.5. dsh 0.2.0-rc.2 and 0.2.1-rc.2 are not verified, because they are not installed on this Mac.
 - **Status**: COMPLETED. The live copy, the GitHub release and npm need a separate approval.
+
+## U36 — A rolled-back message leaves Damon virtual memory (2026-12-23)
+
+- **Request**: the owner asked for a fix of the open point of U34 (D27.3).
+- **Host**: `installCorvidMemory` leaves withdrawn pages out of the hidden note at once, and the next run deletes them with the new `forget` operation of `corvid-bridge.py`. A new Damon chat is copied from its start. A cut inside an emoji no longer makes SQLite refuse the batch.
+- **Live copy check**: `scripts/live-copy-check.mjs` also compares `corvid-bridge.py`.
+- **Tests**: `test/corvid-memory.test.mjs`, `test/live-copy-check.test.mjs`; `test/browser-corvid-memory.mjs` with the real `corvidkv` package passed on dsh 0.3.0-rc.2 and 0.2.2-rc.5. dsh 0.2.0-rc.2 and 0.2.1-rc.2 are not verified, because they are not installed on this Mac.
+- **Status**: COMPLETED. The release, the live copy and npm need a separate approval.

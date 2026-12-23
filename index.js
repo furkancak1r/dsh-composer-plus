@@ -18215,9 +18215,10 @@ const CORVID_INITIAL_EVENTS = 6000; // the first run indexes this many newest ev
 const CORVID_INJECT_CHARS = 3000; // the hidden note's whole budget (snippets are cut to fit)
 
 /** One Damon log event as a virtual-memory page, or undefined when it carries no kept text. Guard and system
- *  notes are left out (they are instructions to the model, not memory); withdrawn messages never enter. */
+ *  notes are left out (they are instructions to the model, not memory). A cut inside an emoji leaves half of it,
+ *  which SQLite refuses together with its whole batch: toWellFormed replaces that half. */
 function corvidPageText(event) {
-  const clip = (t, n) => (t.length > n ? `${t.slice(0, n)}…` : t);
+  const clip = (t, n) => (t.length > n ? `${t.slice(0, n)}…` : t).toWellFormed();
   if (event?.type === 'user/message') {
     if (typeof event.data?.source?.kind === 'string' && event.data.source.kind.startsWith('composer-plus-')) return undefined;
     const text = textBlocks(event.data?.content).trim();
@@ -18244,11 +18245,36 @@ function corvidPageText(event) {
   return undefined;
 }
 
+/** The page texts that the rollbacks after marker `since` withdrew from `logs` (each a chat's own events). A page has
+ *  only its text, so a text that a kept message has too stays (the user rolled back a message and sent it again). */
+function corvidWithdrawnPages(logs, since = -1) {
+  const texts = new Set();
+  for (const events of logs) {
+    const spans = rollbackSpans(events, [ROLLBACK_SOURCE, REWIND_SOURCE]).filter(([, seq]) => seq > since);
+    if (spans.length > 0) for (const e of events) if (spans.some(([a, b]) => e.seq >= a && e.seq <= b)) texts.add(corvidPageText(e));
+  }
+  texts.delete(undefined);
+  if (texts.size > 0) for (const events of logs) { const gone = withdrawn(events); for (const e of events) if (!gone(e.seq)) texts.delete(corvidPageText(e)); }
+  return texts;
+}
+
+/** The Damon chat that this one continues (New Damon chat): the link that ends its handoffMessage, or undefined. dsh's
+ *  session references save that link as `@<chat id>`; without them the message keeps `dsh-session:…`. */
+function corvidFormerChat(events) {
+  for (const e of events) {
+    const found = e?.type === 'user/message' ? /The earlier chat, for reference only: (?:@(\S+)|dsh-session:([\w-]+))$/.exec(textBlocks(e.data?.content).trim()) : null;
+    if (found === null) continue;
+    try { const id = found[1] ?? JSON.parse(Buffer.from(found[2], 'base64url').toString('utf8')); return isText(id, 128) ? id : undefined; } catch { return undefined; }
+  }
+  return undefined;
+}
+
 /** Damon virtual memory (Host half): a local CorvidKV archive of the Damon chat, consulted at each of Damon's
  *  turns. On by default: the switch is Host-kept like PDOS. While on, a background tick
  *  ingests new Damon messages (the newest ~6k events first, then increments), and the pre-step hook adds the
  *  few most relevant older passages as one hidden note (a strict character budget; nothing when nothing
- *  matches). One-shot bridge calls through dsh's subprocess service (`corvid-bridge.py`): no persistent
+ *  matches). A message that a rollback withdraws after its copy leaves the archive at the next tick, and until then
+ *  the hook leaves its page out. One-shot bridge calls through dsh's subprocess service (`corvid-bridge.py`): no persistent
  *  process of ours. A missing Python/CorvidKV marks the feature unavailable and stops the calls until the next
  *  start, switch-on or "index now": a computer without them gets no Python process per minute. */
 export function installCorvidMemory(ctx, home, assistant, { dir = join(home, 'storages', 'dsh-composer-plus'), bridgePath, command, pythonPathOf } = {}) {
@@ -18265,11 +18291,14 @@ export function installCorvidMemory(ctx, home, assistant, { dir = join(home, 'st
   let lastIngestAt = null;
   let lastError = null;
   let ingesting = false;
-  let state = { lastSeq: null, pages: 0 };
+  // chat: the chat that lastSeq and cleanedSeq belong to. cleanedSeq: the newest rollback marker whose pages left the
+  // archive (-1: checked, no marker); null until the first check of this chat succeeds.
+  let state = { chat: null, lastSeq: null, cleanedSeq: null, pages: 0 };
   try {
     const saved = JSON.parse(readFileSync(stateFile, 'utf8'));
     if (plainObject(saved)) {
       if (Number.isSafeInteger(saved.lastSeq)) state.lastSeq = saved.lastSeq;
+      if (isText(saved.chat, 128)) { state.chat = saved.chat; if (Number.isSafeInteger(saved.cleanedSeq)) state.cleanedSeq = saved.cleanedSeq; }
       if (Number.isSafeInteger(saved.pages) && saved.pages >= 0) state.pages = saved.pages;
       if (Number.isSafeInteger(saved.lastIngestAt)) lastIngestAt = saved.lastIngestAt;
     }
@@ -18330,11 +18359,37 @@ export function installCorvidMemory(ctx, home, assistant, { dir = join(home, 'st
     try {
       const data = await runBridge({ op: 'stats' }, 30000);
       if (Number.isSafeInteger(data.stats?.l2_pages)) { pages = data.stats.l2_pages; state.pages = pages; }
-      worked();
+      available = true; // not worked(): the ingest that runs at the same time can already have an error to show
     } catch (error) {
       available = false;
       failed(error);
     }
+  };
+  /** Removes the pages of the messages that a rollback withdrew after their copy: at the first check of a chat and after
+   *  each new marker. The first check also reads the Damon chats before this one: their pages are in the same archive.
+   *  ponytail: a later check does not read those long logs again, so a rolled-back text that is also a message of an
+   *  older Damon chat ("devam et") leaves the archive too. */
+  const forgetWithdrawn = async (sid, own) => {
+    const newest = rollbackSpans(own, [ROLLBACK_SOURCE, REWIND_SOURCE]).at(-1)?.[1] ?? -1;
+    if (newest === state.cleanedSeq) return false;
+    const logs = [own];
+    const seen = new Set([sid]);
+    for (let id = state.cleanedSeq === null ? corvidFormerChat(own) : undefined; id !== undefined && !seen.has(id); id = corvidFormerChat(logs.at(-1))) {
+      seen.add(id);
+      logs.push(await savedEvents(ctx.sessionQuery, id).catch((error) => {
+        // A deleted or damaged chat has no log to compare. Another error can pass: the next tick reads it again.
+        if (['SESSION_QUERY_SESSION_NOT_FOUND', 'SESSION_QUERY_CORRUPT_SESSION'].includes(error?.code)) return [];
+        throw error;
+      }));
+    }
+    const texts = [...corvidWithdrawnPages(logs)];
+    if (texts.length > 0) {
+      const data = await runBridge({ op: 'forget', texts }, CORVID_BATCH_MS);
+      state.pages = pages = Math.max(0, state.pages - (Number.isSafeInteger(data.removed) ? data.removed : 0));
+    }
+    state.cleanedSeq = newest;
+    await saveState();
+    return texts.length > 0;
   };
   const ingestNow = async () => {
     if (!on || ingesting) return { started: false };
@@ -18343,20 +18398,15 @@ export function installCorvidMemory(ctx, home, assistant, { dir = join(home, 'st
       const sid = assistant?.id?.();
       if (!sid) return { started: false }; // no Damon chat yet: nothing to index
       if (!ctx.sessionQuery?.observeSession) throw new Error('Damon sohbeti okunamadı');
-      const observation = await ctx.sessionQuery.observeSession(sid, { projectionMode: 'none' });
-      const events = Array.isArray(observation?.events) ? observation.events : [];
-      const inherited = Number.isSafeInteger(observation?.inheritedEventCount) && observation.inheritedEventCount > 0 ? observation.inheritedEventCount : 0;
-      const own = events.slice(inherited);
+      const own = await savedEvents(ctx.sessionQuery, sid);
+      // New Damon chat makes the chat first and sends the handoff message (the link to the older chat) a moment later.
+      if (state.chat !== sid && !own.some((e) => corvidPageText(e) !== undefined)) return { started: true, ingested: 0 };
       const gone = withdrawn(own);
-      let from = 0;
-      if (state.lastSeq !== null) {
-        const idx = own.findIndex((e) => e?.seq === state.lastSeq);
-        from = idx >= 0 ? idx + 1 : Math.max(0, own.length - CORVID_INITIAL_EVENTS);
-      } else {
-        from = Math.max(0, own.length - CORVID_INITIAL_EVENTS);
-      }
+      // A state file without a chat (1.53.0 and older) is of the Damon chat of the moment: its lastSeq still counts.
+      const last = state.chat === null || state.chat === sid ? own.findIndex((e) => e?.seq === state.lastSeq) : -1;
+      const from = last >= 0 ? last + 1 : Math.max(0, own.length - CORVID_INITIAL_EVENTS);
       const texts = [];
-      let processedSeq = state.lastSeq;
+      let processedSeq = last >= 0 ? state.lastSeq : null;
       for (let i = from; i < own.length; i++) {
         const event = own[i];
         if (Number.isSafeInteger(event?.seq)) processedSeq = event.seq;
@@ -18370,12 +18420,14 @@ export function installCorvidMemory(ctx, home, assistant, { dir = join(home, 'st
         const added = Number.isSafeInteger(data.to) && Number.isSafeInteger(data.from) ? data.to - data.from : texts.length;
         state.pages += Math.max(0, added);
         pages = state.pages;
-        worked();
-      } else if (available) worked(); // no bridge call: only an older read error goes
+      }
+      if (state.chat !== sid) { state.chat = sid; state.cleanedSeq = null; }
       state.lastSeq = processedSeq;
       lastIngestAt = Date.now();
       state.lastIngestAt = lastIngestAt;
       await saveState();
+      const asked = await forgetWithdrawn(sid, own);
+      if (texts.length > 0 || asked || available) worked(); // no bridge call: only an older read error goes
       return { started: true, ingested: texts.length };
     } catch (error) {
       failed(error);
@@ -18385,7 +18437,7 @@ export function installCorvidMemory(ctx, home, assistant, { dir = join(home, 'st
     }
   };
   /** A start, a switch-on or "index now": asks for Python and CorvidKV again. */
-  const begin = () => { missing = python = undefined; void refreshStats(); void ingestNow(); };
+  const begin = () => { missing = python = undefined; lastError = null; void refreshStats(); void ingestNow(); };
   const status = () => ({ on, available, pages, lastIngestAt, lastError, ingesting });
   const ready = sw.read().then((value) => {
     on = value;
@@ -18393,8 +18445,10 @@ export function installCorvidMemory(ctx, home, assistant, { dir = join(home, 'st
   }, () => {});
   let switching = ready;
   // The turn injection: the newest own user message queries the archive; the best pages ride along as one
-  // hidden note under a strict budget. A slow or failed bridge never delays or breaks the turn.
-  const injectedFor = new Map(); // chat id -> { query, pagesKey }
+  // hidden note under a strict budget. A slow or failed bridge never delays or breaks the turn. A withdrawn message never
+  // rides along: no note before the first check of the chat, and later the hook leaves out each page that a rollback
+  // withdrew and that is still in the archive (the next tick removes it; also when that removal fails).
+  const injectedFor = new Map(); // chat id -> the query of its newest note
   ctx.on?.('agent/pre-step', async (payload, next) => {
     const decision = await next();
     if (!on || decision?.kind !== 'enter' || !Array.isArray(decision.messages) || !assistant?.isAssistant?.(payload?.agent)) return decision;
@@ -18410,22 +18464,25 @@ export function installCorvidMemory(ctx, home, assistant, { dir = join(home, 'st
       }
       if (at < 0 || query.length < 8) return decision;
       const chatId = payload.agent.id;
-      if (injectedFor.get(chatId)?.query === query) return decision;
-      const data = await runBridge({ op: 'route', query, top_k: 3 }, CORVID_ROUTE_MS);
+      if (injectedFor.get(chatId) === query) return decision;
+      if (state.chat !== chatId || state.cleanedSeq === null) return decision;
+      const { session } = payload.agent;
+      const lost = corvidWithdrawnPages([session.snapshotEvents().slice(session.inheritedEventCount ?? 0)], state.cleanedSeq);
+      const data = await runBridge({ op: 'route', query, top_k: lost.size > 0 ? 20 : 3 }, CORVID_ROUTE_MS);
       const found = (Array.isArray(data?.pages) ? data.pages : [])
-        .filter((p) => typeof p?.text === 'string' && p.text.trim() !== '').slice(0, 3);
+        .filter((p) => typeof p?.text === 'string' && p.text.trim() !== '' && !lost.has(p.text)).slice(0, 3);
       if (found.length === 0) return decision;
       let budget = CORVID_INJECT_CHARS;
       const parts = [];
       for (const p of found) {
-        const snippet = p.text.trim().slice(0, Math.min(900, budget));
+        const snippet = p.text.trim().slice(0, Math.min(900, budget)).toWellFormed();
         if (!snippet) break;
         parts.push(`--- (sayfa ${p.page_num})\n${snippet}`);
         budget -= snippet.length;
         if (budget <= 0) break;
       }
       if (parts.length === 0) return decision;
-      injectedFor.set(chatId, { query, pagesKey: found.map((p) => p.page_num).join(',') });
+      injectedFor.set(chatId, query);
       const note = Object.freeze({
         id: randomUUID(), role: 'user',
         content: Object.freeze([Object.freeze({ type: 'text', text: `[Composer Plus → Sanal hafıza] Bu turun konusuyla ilgili eski kayıtlardan bulunabilenler (CorvidKV arşivi; bağlam amaçlıdır, kullanıcının yeni mesajı esastır):\n\n${parts.join('\n\n')}` })]),
