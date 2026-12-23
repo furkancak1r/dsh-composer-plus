@@ -15057,3 +15057,33 @@ Last checkpoint: release 1.52.0 commit; see chat for CI, GitHub release, npm ver
 - Tuvalin %119 görünümünün nasıl kaydedildiği doğrulanmadı.
 
 Last checkpoint: 1.53.0 commit on main; see chat for the full `npm test` result, CI and the live copy.
+
+## U31, Öneri getir: proje seçimi ve normal sohbetin sağ menüsü (1.53.0, 2026-12-23)
+
+### İstek ve onay
+- Furkan (2026-12-23): "öneri getir var ya o güzel çalışıyor dropdown şeklinde projeler listelensin default tümü seçili olsun kullanıcı isterse bir veya birden fazla proje seçebilsin sadece o projelere özgü özellik önersin ayrıca damon dışında normal projelerde iken sağdaki menüyü açıyoruz özellik öner var ya onun gibi öneri getiri de oraya ekle". Bu mesaj işin yetkisidir. main'e merge ve main push kalıcı onaylıdır; canlı kopya, GitHub release ve npm ayrı onay ister.
+
+### Değişmezler
+- Proje seçilmeyince istek gövdesi (`{sessionId, action: "suggest"}`), gizli not ve sonuç bugünkü gibi kalır. `STATUS_SUGGEST_NOTE` metni değişmez.
+- Açık istek varken ikinci istek yeni bir iş başlatmaz. Durdurma, tekrar etmeme ve onay sözcüğü denetimleri aynı kalır.
+- Model yalnız tıklamayla çalışır. Yeni özellik anahtarı yoktur: seçim `assistantTodos`, sağ menü `featureIdeas` parçasıdır.
+
+### Kapsam
+- A, Damon: `ASSISTANT_TODOS_PATH` rotası `suggest` için isteğe bağlı `projects` alır (kayıtlı, benzersiz kimlikler; bilinmeyen kimlik 400). Seçim bir sonraki tıklamaya kadar geçerlidir, notun sonuna eklenir ve `status_suggestions_set` başka projenin ya da projesiz önerinin kartını göstermez.
+- A, arayüz: durum panelinde ve öneri penceresinde aynı seçici. Varsayılan "Tüm projeler". Seçim sayfa açık kaldığı sürece sohbet başına tutulur.
+- B, normal sohbet: `IDEAS_PATH` rotası isteğe bağlı `mode: "advice"` alır (başka değer 400). Aynı özet, aynı biçim; istem darboğaz, iyileştirme ve daha iyi yol ister. Sağ menüde ayrı "Öneri getir" sekmesi; liste, Sonra ve sohbet başlatma ortaktır.
+- Metinler (13 dil), `docs/features.json`, README gizlilik maddesi, sürüm notları, Tether satırı.
+
+### Kontroller
+- Birim: rota doğrulaması, not eki, kart eleme, seçici, sekme kaydı ve gövdeler. `npm test`, üç `--check`, `git diff --check`.
+- Gerçek dsh 0.3.0-rc.2 ve 0.2.2-rc.5: `browser-suggestions`, `browser-feature-ideas`.
+- Tek review turu.
+
+### Sonuç
+- Gerçek dsh koşusu, asistanın aynı turda ikinci bir küme gönderebildiğini gösterdi. Seçim ilk kümeyle silindiği için ikinci küme bütün projelere açılıyordu. Seçim artık bir sonraki tıklamaya kadar durur; ulaşmayan istek (502) önceki seçimi geri getirir.
+- Tek review turu: 1 P2, 3 P3, 11 P4. Hepsi düzeltildi. P2 (sonraki turda gelen küme seçime uymuyordu) `test/assistant-suggest.test.mjs` içinde sınanır.
+- Review sonrası davranış: panel filtresi bir projedeyken istek yalnız o proje içindir. Aynı başlıklı projeler yol sonuyla ayrılır ve kart `projectId` taşır. Damon'ın kendi klasörü filtresi bütün öneri kartlarını gösterir. Alçak pencerede içerik kayar, sor düğmesine ulaşılır.
+- `npm test` 221/221. Üç `--check` ve `git diff --check` temiz. `browser-suggestions` ve `browser-feature-ideas`, dsh 0.3.0-rc.2 ve 0.2.2-rc.5'te geçti (dört koşu).
+
+### Last checkpoint
+- 2026-12-23: kod, belge ve testler bitti; iş main'e tek commit olarak girer. Canlı kopya (1.52.2), GitHub release ve npm ayrı onay ister. Tether değişikliği iPhone'a kurulmadı.

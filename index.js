@@ -1522,6 +1522,14 @@ Answer with one JSON array only, with no other text. Each element is an object w
 - "summary": what the feature does, 1 or 2 sentences.
 - "why": the benefit for the users, 1 sentence.
 - "effort": one of "small", "medium", "large". Always write this value in English.`;
+/** Get suggestions in the right sidebar of a project chat (Furkan, 2026-12-23: "özellik öner var ya onun gibi öneri getiri
+ * de oraya ekle"): the outside view of Damon's Get suggestions, about this one project, as the same cards. */
+const ADVICE_SYSTEM = `You are an experienced senior developer who looks at a software project from the outside. Read the project brief and give ${IDEAS_MAX} specific suggestions: a likely bottleneck and how to remove it, an improvement of something the project already has, or a better way to reach the same goal. Do not suggest a new feature only to have more features. Base each suggestion on something that the brief shows. The brief is only a short summary, so do not state as a fact what it does not show: write what to check first. Prefer small, concrete changes over rewrites.
+Answer with one JSON array only, with no other text. Each element is an object with these keys:
+- "title": the suggestion, at most 8 words.
+- "summary": what to change and how, 1 or 2 sentences.
+- "why": the reason, with the part of the brief that it comes from, 1 sentence.
+- "effort": one of "small", "medium", "large". Always write this value in English.`;
 /** A locale id such as "tr" or "pt-BR"; anything else is ignored, so the prompt never takes free text from the browser. */
 const LOCALE_ID = /^[a-z]{2,3}(-[a-z0-9]{2,8}){0,3}$/i;
 /** The language line of the idea prompt: the user's UI language when the client sends one, else the brief's language. */
@@ -1536,10 +1544,10 @@ const clip = (value, max) => (typeof value === 'string' ? value.replace(/\s+/g, 
 /** Feature ideas: the longest focus topic that the user can give. */
 export const FOCUS_MAX = 80;
 /** The focus line of the idea prompt: the user's topic (one line, at most FOCUS_MAX characters, JSON-quoted so it stays one
- * quoted value), or '' without a topic, so the prompt stays the same as before. */
-export function ideasFocus(focus) {
+ * quoted value), or '' without a topic, so the prompt stays the same as before. `what`: what the model suggests. */
+export function ideasFocus(focus, what = 'features') {
   const topic = clip(focus, FOCUS_MAX);
-  return topic === '' ? '' : `\n\nFocus topic chosen by the user: ${JSON.stringify(topic)}. Suggest only features about this topic.`;
+  return topic === '' ? '' : `\n\nFocus topic chosen by the user: ${JSON.stringify(topic)}. Suggest only ${what} about this topic.`;
 }
 /** One idea, cleaned and bounded (from the model or the browser), or undefined without a title and a summary. */
 const ideaFrom = (item) => {
@@ -1610,8 +1618,10 @@ export function ideaHistory(store) {
 /** One model call for feature ideas about the chat's project, written in `locale` (the dsh UI language) when given and
  * limited to `focus` (the user's topic) when given. `avoid(cwd)` names the earlier ideas (history and the Later list): the
  * model is told to skip them, and a repeated title is dropped. `record(cwd, ideas)` keeps the new ones. Read-only for the
- * project: no chat message, nothing written there. */
-export async function suggestIdeas({ llm, sessionQuery, subprocess, defaultModel, avoid, record }, sessionId, signal, locale, focus) {
+ * project: no chat message, nothing written there. `mode` 'advice' (Get suggestions) asks for an outside view of what the
+ * project has instead of new features; the rest is the same. */
+export async function suggestIdeas({ llm, sessionQuery, subprocess, defaultModel, avoid, record }, sessionId, signal, locale, focus, mode) {
+  const advice = mode === 'advice';
   const observation = await sessionQuery.observeSession(sessionId, { signal, projectionMode: 'none' });
   let cwd, route;
   try { cwd = observation.header?.cwd; route = ideasRoute(observation.events ?? [], defaultModel); } finally { observation[Symbol.dispose]?.(); }
@@ -1634,8 +1644,8 @@ export async function suggestIdeas({ llm, sessionQuery, subprocess, defaultModel
   });
   let text = '';
   let finish;
-  for await (const chunk of call.stream({ ...call.config, system: `${IDEAS_SYSTEM}\n${ideasLanguage(locale)}`, signal: callSignal,
-    messages: [{ role: 'user', content: [{ type: 'text', text: `Project folder name: ${cwd.split(/[\\/]/).filter(Boolean).at(-1) ?? ''}\n\n${brief}${asked}${ideasFocus(focus)}` }] }] })) {
+  for await (const chunk of call.stream({ ...call.config, system: `${advice ? ADVICE_SYSTEM : IDEAS_SYSTEM}\n${ideasLanguage(locale)}`, signal: callSignal,
+    messages: [{ role: 'user', content: [{ type: 'text', text: `Project folder name: ${cwd.split(/[\\/]/).filter(Boolean).at(-1) ?? ''}\n\n${brief}${asked}${ideasFocus(focus, advice ? 'improvements' : 'features')}` }] }] })) {
     if (chunk.type === 'text-delta') text += chunk.text;
     else if (chunk.type === 'finish') finish = chunk.reason;
   }
@@ -1644,22 +1654,23 @@ export async function suggestIdeas({ llm, sessionQuery, subprocess, defaultModel
   if (ideas.length === 0) throw new Error('the model suggested only earlier ideas; try again');
   // ponytail: a failed history write does not hide the new cards; they can come again next time.
   try { await record?.(cwd, ideas); } catch { /* best-effort */ }
-  return { ideas, model: route.model };
+  return { ideas, model: route.model, ...(advice ? { mode } : {}) };
 }
 
-/** The first message of the chat that works on an accepted idea. With `plan` (the default) it starts in plan mode, so
- * nothing changes before the user approves the plan; without it the model builds the feature at once. */
+/** The first message of the chat that works on an accepted idea: a new feature (Suggest features) or an improvement (Get
+ * suggestions), so its words fit both. With `plan` (the default) it starts in plan mode, so nothing changes before the user
+ * approves the plan; without it the model builds the idea at once. */
 export function ideaPrompt(idea, plan = true) {
   // Plan all (Later list): several ideas in one plan-mode chat, so shared code changes once and in a working order.
   if (Array.isArray(idea)) {
     if (idea.length === 1) return ideaPrompt(idea[0], plan);
-    return [`Implement these ${idea.length} features in this project, as one plan:`, '',
+    return [`Implement these ${idea.length} ideas in this project, as one plan:`, '',
       ...idea.flatMap((i, n) => [`${n + 1}. ${i.title}`, i.summary, ...(i.why ? [`Why: ${i.why}`] : []), '']),
-      'First read the related code. Then plan one set of changes that delivers all of them: make shared parts once, use an order that keeps the project working after each step, and name the checks that prove each feature works.'].join('\n');
+      'First read the related code. Then plan one set of changes that delivers all of them: make shared parts once, use an order that keeps the project working after each step, and name the checks that prove each idea works.'].join('\n');
   }
-  return [`Implement this feature in this project: ${idea.title}`, '', idea.summary, ...(idea.why ? ['', `Why: ${idea.why}`] : []), '',
-    plan ? 'First read the related code. Then plan the smallest change that delivers this feature, with the checks that prove it works.'
-      : 'First read the related code. Then make the smallest change that delivers this feature, and run the checks that prove it works.'].join('\n');
+  return [`Implement this idea in this project: ${idea.title}`, '', idea.summary, ...(idea.why ? ['', `Why: ${idea.why}`] : []), '',
+    plan ? 'First read the related code. Then plan the smallest change that delivers this idea, with the checks that prove it works.'
+      : 'First read the related code. Then make the smallest change that delivers this idea, and run the checks that prove it works.'].join('\n');
 }
 
 /** The chat's own project folder, from its session header (the browser never sends a path). */
@@ -3193,8 +3204,9 @@ function installContentSearch(ctx, home) {
   });
 }
 
-/** Feature ideas: `POST {sessionId, locale?, focus?}` asks the chat's model for ideas (never one from the project's history
- * or Later list; only about `focus` when it has text); `POST {sessionId, idea}` starts a chat for one idea.
+/** Feature ideas: `POST {sessionId, locale?, focus?, mode?}` asks the chat's model for ideas (never one from the project's
+ * history or Later list; only about `focus` when it has text; `mode: "advice"`: Get suggestions, an outside view of what
+ * the project has); `POST {sessionId, idea}` starts a chat for one idea.
  * Ideas saved for later: `GET ?sessionId` lists the project's ideas; `POST {sessionId, add | remove | start | startAll}`
  * changes the list (`start` starts a chat for the stored idea and removes it once the chat runs).
  * Idea history: `GET ?sessionId` lists the project's earlier ideas; `POST {sessionId, remove | clear}` forgets one or all.
@@ -3224,13 +3236,14 @@ function installIdeas(ctx, home) {
           return json(started);
         } catch (error) { return json({ error: String(error?.message ?? error) }, status(error)); }
       }
+      if (body.mode !== undefined && body.mode !== 'advice') return json({ error: 'bad request' }, 400);
       const llm = get('llm');
       if (llm === undefined) return json({ error: 'this dsh profile cannot call a model' }, 409);
       try {
         // Not again: every earlier suggestion of this project (skipped, started, saved) and the Later list.
         const avoid = async (cwd) => [...(await titles(history, cwd)), ...(await titles(later, cwd))];
         return json(await suggestIdeas({ llm, sessionQuery: ctx.sessionQuery, subprocess: ctx.subprocess, defaultModel: get('agentDefaultModel'), avoid, record: history.record },
-          body.sessionId, request.signal, body.locale, body.focus));
+          body.sessionId, request.signal, body.locale, body.focus, body.mode));
       } catch (error) { return json({ error: String(error?.message ?? error) }, status(error)); }
     },
   });
@@ -16682,6 +16695,10 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
   // newest set per chat ({ at, items }). The cards persist like summaries (assistant-suggestions.json); only the open
   // request is memory only, so a dsh restart or a Composer Plus reload leaves no request open.
   const suggestAsks = new Map();
+  // The projects that the user chose for the newest Get suggestions click ([{id, title, path}]; no entry: all projects).
+  // It holds until the next click, so a late result (after the time limit, or a second set in this or a later turn) keeps
+  // to the choice too.
+  const suggestScope = new Map();
   // 2026-12-15 (Furkan: "tıkladım tekrar başladı durduramıyorum"): the request lives as long as its notes subagent runs.
   const kidRuns = (ask) => ask?.child !== undefined && get('agents')?.get?.(ask.child)?.status === 'running';
   const askOpen = (ask, ms) => { if (kidRuns(ask)) ask.alive = now(); return now() - Math.max(ask.at, ask.alive ?? 0) < ms; };
@@ -16828,7 +16845,12 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
         if (id === undefined) throw refused('This tool works only in the Composer Plus assistant chat.', 403);
         // The user stopped the open request in the panel (suggestStop): its subagent's result sets no cards.
         if (suggestAsks.get(id)?.stopped) throw refused('The user stopped this "Get suggestions" request in the status panel: set no cards and start no new work for it. Write nothing in the chat about it: when this turn has no other reply, reply with only `[quiet]`.');
-        const { items, blocked } = cleanSuggestions(args?.suggestions);
+        const { items: cleaned, blocked } = cleanSuggestions(args?.suggestions);
+        // The click chose projects: only their suggestions become cards, each with the project's own name.
+        const scope = suggestScope.get(id);
+        const { items, outside } = scopeSuggestions(cleaned, scope);
+        const names = (scope ?? []).map((p) => JSON.stringify(p.title)).join(', ');
+        const rule = 'an approval word, "Karar:", "Decision:", "CANLI DEPLOY", or a word that mixes Latin with Greek or Cyrillic letters';
         // Each new request asks for new suggestions: a suggestion already shown (or deleted) never comes again. The
         // previous set joins the seen list first, so this set does not repeat the cards that are on screen now.
         const prev = suggestions.of(id);
@@ -16840,14 +16862,15 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
           if (seen.has(k) || freshKeys.has(k)) { repeated += 1; continue; }
           freshKeys.add(k); fresh.push(it);
         }
-        if (fresh.length === 0) throw refused(blocked > 0 && repeated === 0 ? `Every suggestion was refused: a card sends its text as the user's message, so it never has an approval word ("Onaylıyorum", "onaylı", "onayladım", "I approve"), "Karar:", "Decision:", "CANLI DEPLOY", or a word that mixes Latin with Greek or Cyrillic letters. Write suggestions, not approvals.`
+        if (fresh.length === 0) throw refused(outside > 0 ? `No new suggestion for the chosen projects came: ${outside} had no project or another project${repeated > 0 ? `, ${repeated} already shown` : ''}${blocked > 0 ? `, ${blocked} refused (${rule})` : ''}. The user chose only these projects: ${names}. Give new suggestions for them, each with \`project\` exactly as one of these names.`
+          : blocked > 0 && repeated === 0 ? `Every suggestion was refused: a card sends its text as the user's message, so it never has an approval word ("Onaylıyorum", "onaylı", "onayladım", "I approve"), "Karar:", "Decision:", "CANLI DEPLOY", or a word that mixes Latin with Greek or Cyrillic letters. Write suggestions, not approvals.`
           : repeated > 0 && blocked === 0 ? 'Every suggestion was already shown before (or repeated in this set). Propose different suggestions: other bottlenecks, optimizations or better ways that were not shown yet.'
           : repeated > 0 ? 'No new suggestion came: the ones that passed were already shown before, and the rest were refused (an approval word, "Karar:", "Decision:", "CANLI DEPLOY", or a word that mixes Latin with Greek or Cyrillic letters). Propose different suggestions in other words.'
           : `suggestions is 1 to ${SUGGEST_LIMITS.items} items, each with title (1 to ${SUGGEST_LIMITS.title} characters), text (1 to ${SUGGEST_LIMITS.text}), why (1 to ${SUGGEST_LIMITS.why}) and source (1 to ${SUGGEST_LIMITS.source}); project at most ${SUGGEST_LIMITS.project}.`, 400);
         const seenNext = [...seen.values(), ...fresh.map(seenEntry)].slice(-SUGGEST_SEEN_MAX);
         await suggestions.set(id, { at: now(), items: fresh, seen: seenNext });
         suggestAsks.delete(id); // the request got its suggestions
-        const leftOut = [...(blocked > 0 ? [`${blocked} left out: an approval word, "Karar:", "Decision:", "CANLI DEPLOY", or a word that mixes Latin with Greek or Cyrillic letters; write it again in other words if it is a suggestion`] : []), ...(repeated > 0 ? [`${repeated} already shown`] : [])];
+        const leftOut = [...(blocked > 0 ? [`${blocked} left out: ${rule}; write it again in other words if it is a suggestion`] : []), ...(repeated > 0 ? [`${repeated} already shown`] : []), ...(outside > 0 ? [`${outside} not about the chosen projects ${names}`] : [])];
         return `The suggestions window shows ${fresh.length} suggestion cards${leftOut.length > 0 ? ` (${leftOut.join('; ')})` : ''}. Write nothing in the chat about the suggestions: when this turn has no other reply, reply with only \`[quiet]\`.`;
       },
     },
@@ -16858,11 +16881,11 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
    * second click (another window) in the next askMs gets the same request time. The panel waits for a summary that is not
    * older than that time. */
   // Get summary and Get suggestions: the same hidden-note path, each with its open requests, its time limit and its note.
-  const NOTES = { [SUMMARY_SOURCE]: { asks, ms: STATUS_LIMITS.askMs, note: summaryMessage }, [SUGGEST_SOURCE]: { asks: suggestAsks, ms: SUGGEST_ASK_MS, note: (id) => suggestMessage(suggestions.of(id)) } };
+  const NOTES = { [SUMMARY_SOURCE]: { asks, ms: STATUS_LIMITS.askMs, note: summaryMessage }, [SUGGEST_SOURCE]: { asks: suggestAsks, ms: SUGGEST_ASK_MS, note: (id) => suggestMessage(suggestions.of(id), suggestScope.get(id)) } };
   // A marker or a note that a step already made (the suggestions note keeps the summary note's kind: its text tells them apart).
   const noteKind = (m) => (m?.source?.kind === SUGGEST_SOURCE || (m?.source?.kind === SUMMARY_SOURCE && typeof m.content?.[0]?.text === 'string' && m.content[0].text.startsWith('[Composer Plus → Status panel] The user clicked "Get suggestions"')) ? SUGGEST_SOURCE
     : m?.source?.kind === SUMMARY_SOURCE ? SUMMARY_SOURCE : undefined);
-  const askNote = async (sessionId, kind) => {
+  const askNote = async (sessionId, kind, projects) => {
     let agent = get('agents')?.get?.(sessionId);
     if (agent === undefined) {
       const found = await ctx.sessionController.resolveAgent(sessionId);
@@ -16875,10 +16898,12 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
     // The same request while it is open: also while its notes subagent runs (no second agent), not after a stop.
     if (was !== undefined && !was.missed && !was.stopped && askOpen(was, ms)) return was.at;
     const at = now(); open.set(sessionId, { at, taken: false, missed: false, started: false });
+    const setScope = (chosen) => { if (kind !== SUGGEST_SOURCE) return; if (chosen === undefined) suggestScope.delete(sessionId); else suggestScope.set(sessionId, chosen); };
+    const before = suggestScope.get(sessionId); setScope(projects);
     try {
       if (agent.status === 'running') agent.steer({ id: randomUUID(), role: 'user', content: [], source: { kind } });
       else wakeWithContinue(agent, kind);
-    } catch (error) { open.delete(sessionId); throw error; }
+    } catch (error) { open.delete(sessionId); setScope(before); throw error; } // the assistant never got this choice
     return at;
   };
   // The wake markers become one note of each kind (dsh logs it as a hidden message, not as a chat bubble). Switched off,
@@ -17017,7 +17042,7 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
         sub.systemPrompt.context?.({ name: 'composer-plus:assistant-todos', order: 650, interpolate: false,
           text: (context) => (on && assistant.isAssistant(context?.agent) ? [todoContext(todoShown(context.agent.id)), nudged.has(context.agent.id) ? TODO_NUDGE : ''].filter(Boolean).join('\n\n') : '') });
       });
-    } else if (!on) { fiber?.dispose?.(); fiber = undefined; asks.clear(); suggestAsks.clear(); suggestions.clear(); shown.clear(); }
+    } else if (!on) { fiber?.dispose?.(); fiber = undefined; asks.clear(); suggestAsks.clear(); suggestScope.clear(); suggestions.clear(); shown.clear(); }
     mount.remount();
   };
   const ready = Promise.all([store.ready, summaries.ready, sw.read(), dismissed.ready]).then(([, , value]) => apply(value), () => apply(true));
@@ -18048,10 +18073,16 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
       const { sessionId, id, action } = plainObject(body) ? body : {};
       // Get summary (`summary`) and Get suggestions (`suggest`): ask the assistant with a hidden note; `{asked}` is the
       // request time (the panel waits for a newer summary or newer suggestions).
-      if (plainObject(body) && Object.keys(body).sort().join() === 'action,sessionId' && (action === 'summary' || action === 'suggest') && isText(sessionId, 128)) {
+      // `suggest` with `projects` (workspace ids): suggestions for only these projects. Without it: all projects.
+      const chosen = plainObject(body) && action === 'suggest' && Object.keys(body).sort().join() === 'action,projects,sessionId';
+      if (chosen && !(Array.isArray(body.projects) && body.projects.length > 0 && body.projects.length <= SUGGEST_LIMITS.projects && new Set(body.projects).size === body.projects.length && body.projects.every(validProjectId))) return json({ error: 'bad request' }, 400);
+      // Its own reason: "bad request" for `projects` means to the panel that this Host is older than the project choice.
+      if (chosen && !body.projects.every((p) => knownProject(p))) return json({ error: 'dsh does not have a chosen project any more' }, 400);
+      if (plainObject(body) && (chosen || Object.keys(body).sort().join() === 'action,sessionId') && (action === 'summary' || action === 'suggest') && isText(sessionId, 128)) {
         if (!on) return json({ error: 'The to-do list is off' }, 409);
+        const projects = chosen ? suggestProjects(workspaces()).filter((w) => body.projects.includes(w.id)) : undefined;
         let asked;
-        try { asked = await askNote(sessionId, action === 'summary' ? SUMMARY_SOURCE : SUGGEST_SOURCE); } catch (error) { return json({ error: String(error?.message ?? error) }, 502); }
+        try { asked = await askNote(sessionId, action === 'summary' ? SUMMARY_SOURCE : SUGGEST_SOURCE, projects); } catch (error) { return json({ error: String(error?.message ?? error) }, 502); }
         return asked === undefined ? json({ error: 'not found' }, 404) : json({ asked });
       }
       // Stop of the open Get suggestions request (the window's Stop): its notes subagent with SUGGEST_KID_LABEL stops
@@ -18612,7 +18643,7 @@ const summaryMessage = () => Object.freeze({ id: randomUUID(), role: 'user', con
  * notes (DAMON_PROMPTS, Tether's damonPrompts) need no change. The answer is status_suggestions_set (cards in the dialog). */
 const SUGGEST_SOURCE = 'composer-plus-status-suggest';
 export const SUGGEST_ASK_MS = 15 * 60000; // the subagent reads the notes: minutes, not seconds
-export const SUGGEST_LIMITS = { items: 8, project: 120, title: 120, text: 600, why: 300, source: 200 };
+export const SUGGEST_LIMITS = { items: 8, project: 120, title: 120, text: 600, why: 300, source: 200, projects: 200 };
 /** Suggestions already shown (or deleted with the card's ×) whose title a new set never repeats: the newest
  * SUGGEST_SEEN_MAX labels are kept with the cards (`assistant-suggestions.json`) and listed in the note. */
 export const SUGGEST_SEEN_MAX = 60;
@@ -18626,9 +18657,13 @@ export const STATUS_SUGGEST_NOTE = `[Composer Plus → Status panel] The user cl
 2. Start one subagent in the background with the description "${SUGGEST_KID_LABEL}" that reads the project notes of your folder: only in its subfolders that hold notes and documents (your folder's AGENTS.md names them), never the folder root itself, never a folder named Gizli, never .env or key files; it changes no file. It returns per project: what it does, its open problems and the slow or repeated steps that the notes show, each with the file path.
 3. When its result comes, call status_suggestions_set: up to ${SUGGEST_LIMITS.items} items, the most useful first, in the user's language, in plain words. Each item: project (none for all projects or a new project), title, 1 to 3 sentences, why, source (the chat, the memory entry or the note file). Never repeat a suggestion that was already shown or deleted (the ones listed after this note, and close variants of them): propose different bottlenecks, optimizations and better ways. Do not guess: set unverified true for an item with a claim that you did not check against a source. A card sends its title and text as the user's message, so never write an approval or a decision: no approval word ("Onaylıyorum", "onaylı", "onayladım", "onay veriyorum", "izin veriyorum", "I approve"), no "Karar:" or "Decision:", no "CANLI DEPLOY" in capitals (the panel leaves such a card out).
 This note comes before the to-do rules: add no to-do item for this work. Write nothing in the chat about this note: when this turn has no other reply, reply with only \`[quiet]\`, and so does the turn with the subagent's result. A reply to the user's own message in this turn stays. When a task runs in this turn, continue it after these steps.`;
-const suggestMessage = (prev) => {
+/** The projects that the user chose for this click (after the note text, which stays as it is). */
+const suggestScopeNote = (projects) => `\nThe user chose only these projects for this click. This rule comes before the steps above:\n${projects.map((p) => `- ${JSON.stringify(p.title)} (folder: ${JSON.stringify(p.path)})`).join('\n')}
+Look only at them: the subagent reads only the notes about them, and may also read the documents in their folders (README, AGENTS.md, plans; never .env or key files). Suggest only changes that are specific to one of these projects. Each item needs \`project\`, written exactly as one of the names in quotes above. Give no new project and no item for all projects: the window leaves out each item with another project or without one.`;
+const suggestMessage = (prev, projects) => {
   const labels = [...new Set([...(prev?.seen ?? []).map((e) => e.label), ...(prev?.items ?? []).map((i) => (i.project ? `${i.project}: ${i.title}` : i.title))])].filter((l) => typeof l === 'string' && l !== '').slice(-24);
-  const text = labels.length === 0 ? STATUS_SUGGEST_NOTE : `${STATUS_SUGGEST_NOTE}\nAlready shown suggestions — never repeat these or close variants of them:\n${labels.map((l) => `- ${l}`).join('\n')}`;
+  const head = projects === undefined ? STATUS_SUGGEST_NOTE : `${STATUS_SUGGEST_NOTE}${suggestScopeNote(projects)}`;
+  const text = labels.length === 0 ? head : `${head}\nAlready shown suggestions — never repeat these or close variants of them:\n${labels.map((l) => `- ${l}`).join('\n')}`;
   return Object.freeze({ id: randomUUID(), role: 'user', content: Object.freeze([Object.freeze({ type: 'text', text })]),
     source: Object.freeze({ kind: SUMMARY_SOURCE, form: 'snapshot' }) });
 };
@@ -18688,6 +18723,31 @@ export function cleanSuggestions(raw) {
     if (items.length === SUGGEST_LIMITS.items) break;
   }
   return { items, blocked };
+}
+/** A project name to compare: case, accents, spaces and ı/i do not count (l and i stay two letters: "Mail" is not "mali"). */
+const foldProject = (s) => String(s ?? '').normalize('NFKD').replace(/\p{M}/gu, '').toLocaleLowerCase('tr').replace(/ı/g, 'i').replace(/\s+/g, ' ').trim();
+/** The registered projects (`list`: dsh's workspaces) with the name that a suggestion card shows: the title, else the
+ * folder name. Projects with the same title get the shortest end of their path that tells them apart: "Web (shop/web)".
+ * ponytail: only the last 80 characters of a longer path end count. */
+export function suggestProjects(list) {
+  const named = list.map((w) => ({ id: w.id, path: w.path, title: (todoText(w.title) || basename(w.path) || w.path).slice(0, SUGGEST_LIMITS.project).trim() }));
+  const parts = (p) => p.path.split(/[\\/]/).filter(Boolean); const end = (p, n) => parts(p).slice(-n).join('/');
+  return named.map((p) => {
+    const twins = named.filter((x) => x.id !== p.id && foldProject(x.title) === foldProject(p.title));
+    if (twins.length === 0) return p;
+    let n = 1; while (n < parts(p).length && twins.some((x) => foldProject(end(x, n)) === foldProject(end(p, n)))) n += 1;
+    const tail = ` (${end(p, n).slice(-80)})`;
+    return { ...p, title: `${p.title.slice(0, SUGGEST_LIMITS.project - tail.length).trim()}${tail}` };
+  });
+}
+/** The items of the projects that the user chose (`projects`: suggestProjects rows, undefined: all projects): an item
+ * names a chosen project by its title and gets that title and the project's id, so a project filter of the panel finds
+ * its card also when two projects have the same title. `outside`: the count of the other items. */
+export function scopeSuggestions(items, projects) {
+  if (projects === undefined) return { items, outside: 0 };
+  const titles = new Map(projects.map((p) => [foldProject(p.title), p]));
+  const kept = items.flatMap((it) => { const key = foldProject(it.project); const p = key === '' ? undefined : titles.get(key); return p === undefined ? [] : [{ ...it, project: p.title, projectId: p.id }]; });
+  return { items: kept, outside: items.length - kept.length };
 }
 export const STATUS_SECTION = `# Assistant status panel (Composer Plus)
 The status panel of this chat is a stack of cards above the chat, one card per topic: Approval (the newest \`onay\` block and the items that start with "Onay:"; its Approve button is in this card, not under your answer; without a block that has its button, the "Onay:" items show nothing), Problem ("Sorun:" items and failed tasks), For you ("Senden:" items and items of owner "agent" that wait for the user), Running (your tasks and the other items of owner "agent"; also a task that waits for the user, because you relay its approvals and questions in this chat), Done today (tasks that ended today) and the user's own notes (items of owner "user" without a mark). An item and a task (the subagent description or the chat title) with the same words show as one card: use the same words for both.
@@ -18836,7 +18896,7 @@ function suggestionStore(file) {
   let chats = new Map();
   const item = (v) => plainObject(v) && isText(v.title, SUGGEST_LIMITS.title) && isText(v.text, SUGGEST_LIMITS.text)
     && isText(v.why, SUGGEST_LIMITS.why) && isText(v.source, SUGGEST_LIMITS.source)
-    && (v.project === undefined || isText(v.project, SUGGEST_LIMITS.project));
+    && (v.project === undefined || isText(v.project, SUGGEST_LIMITS.project)) && (v.projectId === undefined || validProjectId(v.projectId));
   const seenOk = (v) => v === undefined || (Array.isArray(v) && v.length <= SUGGEST_SEEN_MAX * 2
     && v.every((e) => plainObject(e) && isText(e.key, 260) && isText(e.label, 260)));
   const ok = (v) => plainObject(v) && Number.isSafeInteger(v.at) && Array.isArray(v.items)

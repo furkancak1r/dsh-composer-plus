@@ -223,7 +223,7 @@
             'feature.changesPanel': 'Changes panel',
             'feature.changesPanel.description': 'Right sidebar page with uncommitted, staged and branch changes and their diffs, the files that this chat wrote, and the branches with their commits. A switch hides whitespace-only changes. A file\'s “…” menu lists the chats that changed it.',
             'feature.featureIdeas': 'Feature ideas',
-            'feature.featureIdeas.description': 'Right sidebar page: the chat\'s model reads a short summary of the project and suggests features as cards. Swipe right (or ✓, →) to start a new chat that plans the feature; ▶ (or ↑) starts a chat that builds it at once, without a plan; swipe left (or ✕, ←) to skip it; ↓ saves it in the project\'s “Later” list, where one click starts a chat that plans or builds it, “Copy as checklist” copies the list as Markdown, and “Open GitHub issue” opens an issue for an idea in the project\'s GitHub repository with your GitHub CLI (gh) login. An optional focus topic (type one, or pick Performance, Accessibility, Tests…) limits the suggestions to that topic. The model runs only when you click “Suggest features”.',
+            'feature.featureIdeas.description': 'Right sidebar page: the chat\'s model reads a short summary of the project and suggests features as cards. Swipe right (or ✓, →) to start a new chat that plans the feature; ▶ (or ↑) starts a chat that builds it at once, without a plan; swipe left (or ✕, ←) to skip it; ↓ saves it in the project\'s “Later” list, where one click starts a chat that plans or builds it, “Copy as checklist” copies the list as Markdown, and “Open GitHub issue” opens an issue for an idea in the project\'s GitHub repository with your GitHub CLI (gh) login. An optional focus topic (type one, or pick Performance, Accessibility, Tests…) limits the suggestions to that topic. The model runs only when you click “Suggest features”. “Get suggestions” is a second page with the same cards: the model looks at the project from outside and suggests likely bottlenecks to remove, improvements and better ways. It also runs only when you click.',
             'ideas.title': 'Ideas',
             'ideas.guide': 'Feature ideas',
             'ideas.guideDescription': 'Get feature ideas for this project as cards and swipe through them',
@@ -994,7 +994,17 @@
             'decide.close': 'Close',
             'decide.remove': 'Remove',
             'suggest.row': 'Get suggestions',
-            'suggest.rowHint': '{name} reads the chat, the memory and the project notes, and writes suggestions for all projects from an outside view.',
+            'suggest.rowHint': '{name} reads the chat, the memory and the project notes, and writes suggestions from an outside view for the projects that you choose (all projects by default).',
+            'suggest.projectsCount': '{count} projects',
+            'suggest.guideDescription': 'Get an outside view of this project as cards: bottlenecks, improvements and better ways',
+            'suggest.emptyTitle': 'Suggestions for this project',
+            'suggest.emptyHint': 'The chat\'s model reads a short summary of this project (README, manifest, recent commits) and suggests improvements from an outside view. Nothing in the project changes.',
+            'suggest.card': 'Suggestion',
+            'suggest.thinking': 'Preparing suggestions…',
+            'suggest.build': 'Implement this suggestion',
+            'suggest.buildHint': 'Start a new chat that plans this suggestion (→)',
+            'suggest.buildNowHint': 'Start a new chat that implements this suggestion at once, without a plan (↑)',
+            'suggest.restart': 'Restart dsh to use Get suggestions.',
             'vm.indexing': 'Indexing…',
             'vm.ready': 'Virtual memory: {pages} pages',
             'vm.unavailable': 'Virtual memory unavailable (Python 3 + corvidkv not found)',
@@ -1782,7 +1792,7 @@
             'feature.changesPanel': '改动面板',
             'feature.changesPanel.description': '右侧边栏页面，显示未提交、已暂存和分支改动及其差异、本对话写入的文件，以及各分支及其提交。一个开关可隐藏仅空白字符的改动。文件的“…”菜单会列出改动过它的对话。',
             'feature.featureIdeas': '功能创意',
-            'feature.featureIdeas.description': '右侧边栏页面：对话的模型读取项目的简短概要，并以卡片形式推荐功能。向右滑动（或 ✓、→）会新建一个对话来规划该功能；▶（或 ↑）会新建一个对话直接实现它，不先做规划；向左滑动（或 ✕、←）跳过；↓ 会把它保存到本项目的“稍后”列表，在列表中点击一次即可新建对话来规划或直接实现它，“复制为清单”会把列表复制为 Markdown，“创建 GitHub issue”会用你的 GitHub CLI（gh）登录在项目的 GitHub 仓库中为该想法创建 issue。可选的关注主题（自行输入，或选择性能、无障碍、测试…）会把推荐限制在该主题。只有点击“推荐功能”时才会调用模型。',
+            'feature.featureIdeas.description': '右侧边栏页面：对话的模型读取项目的简短概要，并以卡片形式推荐功能。向右滑动（或 ✓、→）会新建一个对话来规划该功能；▶（或 ↑）会新建一个对话直接实现它，不先做规划；向左滑动（或 ✕、←）跳过；↓ 会把它保存到本项目的“稍后”列表，在列表中点击一次即可新建对话来规划或直接实现它，“复制为清单”会把列表复制为 Markdown，“创建 GitHub issue”会用你的 GitHub CLI（gh）登录在项目的 GitHub 仓库中为该想法创建 issue。可选的关注主题（自行输入，或选择性能、无障碍、测试…）会把推荐限制在该主题。只有点击“推荐功能”时才会调用模型。“获取建议”是使用相同卡片的第二个页面：模型从局外审视项目，建议可消除的潜在瓶颈、改进和更好的做法。它同样只在你点击时运行。',
             'ideas.title': '创意',
             'ideas.guide': '功能创意',
             'ideas.guideDescription': '以卡片形式获取本项目的功能创意并逐一滑动浏览',
@@ -2553,7 +2563,17 @@
             'decide.close': '关闭',
             'decide.remove': '删除',
             'suggest.row': '获取建议',
-            'suggest.rowHint': '{name} 会阅读对话、记忆和项目笔记，并以局外视角为所有项目写出建议。',
+            'suggest.rowHint': '{name} 会阅读对话、记忆和项目笔记，并以局外视角为你选择的项目写出建议（默认为所有项目）。',
+            'suggest.projectsCount': '{count} 个项目',
+            'suggest.guideDescription': '以卡片形式从局外视角审视本项目：瓶颈、改进和更好的做法',
+            'suggest.emptyTitle': '针对本项目的建议',
+            'suggest.emptyHint': '对话的模型会读取本项目的简短概要（README、清单文件、最近的提交），并以局外视角提出改进建议。项目中的任何内容都不会改变。',
+            'suggest.card': '建议',
+            'suggest.thinking': '正在准备建议…',
+            'suggest.build': '实施此建议',
+            'suggest.buildHint': '新建一个对话来规划此建议（→）',
+            'suggest.buildNowHint': '新建一个对话直接实施此建议，不先做规划（↑）',
+            'suggest.restart': '重启 dsh 后即可使用“获取建议”。',
             'vm.indexing': '索引中…',
             'vm.ready': '虚拟记忆：{pages} 页',
             'vm.unavailable': '虚拟记忆不可用（未找到 Python 3 + corvidkv）',
@@ -3528,28 +3548,33 @@
             locale: LOCALE_NS,
           }, ChangesTitle)), 'dsh-composer-plus: changes tab title');
         }), () => stopJump()]);
-        // Feature ideas: a right-sidebar page; nothing calls a model until the user clicks "Suggest features".
+        // Feature ideas and Get suggestions: two right-sidebar pages of one feature; nothing calls a model until the user
+        // clicks "Suggest features" or "Get suggestions".
         feature('featureIdeas', () => injectScope(['sidebarRight', 'sidebarRightTabs', 'uiWorkspace'], (scope) => {
           const t = ctx.locale.bind(LOCALE_NS);
-          scope.effect(() => scope.sidebarRightTabs.register({
-            id: IDEAS_ID,
-            kind: IDEAS_KIND,
-            priority: 'extension',
-            title: () => t('ideas.title'),
-            guide: [{ id: 'open', order: 26, title: () => t('ideas.guide'), description: () => t('ideas.guideDescription'),
-              ...(primitives.GuideArtworkFiles === undefined ? {} : { icon: primitives.GuideArtworkFiles }) }],
-          }), 'dsh-composer-plus: ideas tab type');
-          scope.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
-            name: 'sidebar.right.pane.tab',
-            key: IDEAS_ID,
-            locale: LOCALE_NS,
-            inject: () => ({ openSession: (sessionId) => scope.uiWorkspace.openSession(sessionId), uiLocale: () => ctx.locale.getLocale?.().active }),
-          }, IdeasTab)), 'dsh-composer-plus: ideas tab body');
-          scope.effect(() => ctx.slots.inject('sidebar.right.pane.tab.title', () => ctx.slots.register({
-            name: 'sidebar.right.pane.tab.title',
-            key: IDEAS_ID,
-            locale: LOCALE_NS,
-          }, IdeasTitle)), 'dsh-composer-plus: ideas tab title');
+          const page = ({ id, kind, name, title, guide, description, order, Title, mode }) => {
+            scope.effect(() => scope.sidebarRightTabs.register({
+              id,
+              kind,
+              priority: 'extension',
+              title: () => t(title),
+              guide: [{ id: 'open', order, title: () => t(guide), description: () => t(description),
+                ...(primitives.GuideArtworkFiles === undefined ? {} : { icon: primitives.GuideArtworkFiles }) }],
+            }), `dsh-composer-plus: ${name} tab type`);
+            scope.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
+              name: 'sidebar.right.pane.tab',
+              key: id,
+              locale: LOCALE_NS,
+              inject: () => ({ openSession: (sessionId) => scope.uiWorkspace.openSession(sessionId), uiLocale: () => ctx.locale.getLocale?.().active, ...(mode ? { mode } : {}) }),
+            }, IdeasTab)), `dsh-composer-plus: ${name} tab body`);
+            scope.effect(() => ctx.slots.inject('sidebar.right.pane.tab.title', () => ctx.slots.register({
+              name: 'sidebar.right.pane.tab.title',
+              key: id,
+              locale: LOCALE_NS,
+            }, Title)), `dsh-composer-plus: ${name} tab title`);
+          };
+          page({ id: IDEAS_ID, kind: IDEAS_KIND, name: 'ideas', title: 'ideas.title', guide: 'ideas.guide', description: 'ideas.guideDescription', order: 26, Title: IdeasTitle });
+          page({ id: ADVICE_ID, kind: ADVICE_KIND, name: 'advice', title: 'suggest.title', guide: 'suggest.row', description: 'suggest.guideDescription', order: 26.5, Title: AdviceTitle, mode: 'advice' });
         }));
         // Context: a right-sidebar page; it reads the chat log through the Host (no model call).
         feature('contextBreakdown', () => injectScope(['sidebarRight', 'sidebarRightTabs'], (scope) => {

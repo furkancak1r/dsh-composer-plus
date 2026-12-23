@@ -114,7 +114,7 @@ try {
 
   // Prompt for the new chat.
   const prompt = ideaPrompt({ title: 'Dark mode', summary: 'Add a dark theme.', why: 'Night use.' });
-  assert.match(prompt, /^Implement this feature in this project: Dark mode/); assert.match(prompt, /Add a dark theme\./); assert.match(prompt, /Why: Night use\./);
+  assert.match(prompt, /^Implement this idea in this project: Dark mode/); assert.match(prompt, /Add a dark theme\./); assert.match(prompt, /Why: Night use\./);
   assert.ok(!ideaPrompt({ title: 'A', summary: 'B' }).includes('Why:'));
   assert.match(prompt, /plan the smallest change/, 'the default prompt asks for a plan');
   const now = ideaPrompt({ title: 'Dark mode', summary: 'Add a dark theme.' }, false);
@@ -163,6 +163,20 @@ try {
   await suggestIdeas({ llm: llm(answer), sessionQuery: { observeSession: observe([header('d', 'm')]) } }, 's1g', undefined, undefined, '');
   assert.equal(call.options.messages[0].content[0].text.replace(/ideas-test-[^\n]*/, ''), plain.replace(/ideas-test-[^\n]*/, ''), 'an empty topic sends the same prompt as before');
   assert.deepEqual(disposed, ['s1', 's1b', 's1f', 's1g'], 'the observation is closed');
+  // Get suggestions (`mode` 'advice'): the outside view instead of features, the same brief, language line and cards; the
+  // answer names the mode (the client uses it to see an older Host half). Without a mode, prompt and answer stay as before.
+  {
+    const features = call.options;
+    assert.match(features.system, /^You suggest new features for a software project/); assert.ok(!/from the outside/.test(features.system)); assert.ok(!('mode' in out), 'no mode in a features answer');
+    const advice = await suggestIdeas({ llm: llm(answer), sessionQuery: { observeSession: observe([header('d', 'm')]) } }, 's1h', undefined, 'tr', 'Tests', 'advice');
+    assert.deepEqual({ mode: advice.mode, model: advice.model, titles: advice.ideas.map((i) => i.title) }, { mode: 'advice', model: 'm', titles: ['Search notes'] });
+    assert.match(call.options.system, /experienced senior developer who looks at a software project from the outside/); assert.match(call.options.system, /bottleneck/);
+    assert.match(call.options.system, /JSON array/); assert.match(call.options.system, /in Turkish \(tr\)/, 'the language line stays');
+    const sent = call.options.messages[0].content[0].text;
+    assert.match(sent, /Focus topic chosen by the user: "Tests"\. Suggest only improvements about this topic\.$/);
+    assert.equal(sent.slice(0, sent.indexOf('\n\nFocus topic')), features.messages[0].content[0].text, 'the same brief');
+    assert.equal(ideasFocus('Tests'), '\n\nFocus topic chosen by the user: "Tests". Suggest only features about this topic.', 'the features line does not change');
+  }
   // Earlier ideas: the model is told to skip them, a repeated title (any case or spacing) is dropped, the new ones are
   // recorded; only repeats is an error, and nothing is recorded then.
   const two = ['[{"title":"search  NOTES","summary":"Again."},{"title":"Tags","summary":"Group notes by tag."},{"title":"Tags","summary":"Twice."}]'];
@@ -210,7 +224,7 @@ try {
   const idea = { title: 'Dark mode', summary: 'Add a dark theme.' };
   let run = make();
   assert.deepEqual(await startIdeaChat(run.deps, 'src-1', idea), { sessionId: 'new-1', plan: true, cwd: dir });
-  assert.deepEqual(run.calls, [['create', { workspaceId: 'w-acme' }], ['resolve', 'new-1'], ['execute', '/plan Implement this feature in this project: Dark mode', 0, true]]);
+  assert.deepEqual(run.calls, [['create', { workspaceId: 'w-acme' }], ['resolve', 'new-1'], ['execute', '/plan Implement this idea in this project: Dark mode', 0, true]]);
   run = make({ group: false }); await startIdeaChat(run.deps, 'src-1', idea);
   assert.deepEqual(run.calls[0], ['create', { cwd: dir }], 'a chat outside any group starts in the same folder');
   for (const opts of [{ hasPlan: false }, { planKind: 'error' }, { planKind: 'throw' }]) {
@@ -278,6 +292,12 @@ try {
   assert.ok(!/Focus topic/.test(call.options.messages[0].content[0].text), 'no focus line without `focus`');
   res = await post({ sessionId: 'src-1', focus: 'Tests' }); assert.equal(res.status, 502);
   assert.match(call.options.messages[0].content[0].text, /Focus topic chosen by the user: "Tests"\. Suggest only features about this topic\.$/, 'the route passes the focus topic');
+  // `mode`: only 'advice' (Get suggestions); another value asks no model.
+  const asked = call;
+  for (const mode of ['x', 7, '', null, ['advice']]) assert.equal((await post({ sessionId: 'src-1', mode })).status, 400, JSON.stringify(mode));
+  assert.equal(call, asked, 'a wrong mode calls no model');
+  res = await post({ sessionId: 'src-1', mode: 'advice' }); assert.equal(res.status, 502, 'both pages share the project history');
+  assert.match(call.options.system, /from the outside/, 'the route passes the mode'); assert.match(call.options.messages[0].content[0].text, /- Search notes/);
   const historyRoute = routes.get(HISTORY_PATH);
   const hget = async () => (await historyRoute.fetch(new Request(`http://h${HISTORY_PATH}?sessionId=src-1`))).json();
   const hpost = async (body) => { const r = await historyRoute.fetch(new Request(`http://h${HISTORY_PATH}`, { method: 'POST', body: JSON.stringify(body) })); return { status: r.status, body: await r.json() }; };
@@ -330,7 +350,7 @@ try {
   res = await lpost({ sessionId: 'src-1', start: saved.id }); assert.equal(res.status, 409, 'a second start of the same idea waits for none');
   go(); res = await first; host.sessionController.create = create;
   assert.deepEqual(res.body, { sessionId: 'new-1', plan: true, ideas: [] }, 'start answers the new chat and the shorter list');
-  assert.match(hostRun.calls.findLast((c) => c[0] === 'execute')[1], /^\/plan Implement this feature in this project: Pantry tracker$/, 'the stored text goes to /plan');
+  assert.match(hostRun.calls.findLast((c) => c[0] === 'execute')[1], /^\/plan Implement this idea in this project: Pantry tracker$/, 'the stored text goes to /plan');
   assert.equal((await lpost({ sessionId: 'src-1', start: saved.id })).status, 409, 'a started idea is gone');
   // Build now on a saved idea: a chat without /plan, and the idea leaves the list.
   res = await lpost({ sessionId: 'src-1', add: { title: 'Pantry tracker', summary: 'Track food at home.' } });
@@ -349,12 +369,12 @@ try {
   res = await lpost({ sessionId: 'src-1', startAll: shownIds, plan: false });
   assert.deepEqual({ ...res.body, ideas: res.body.ideas.map((i) => i.id) }, { sessionId: 'new-1', plan: true, ideas: [added] }, 'Plan all always plans; the new idea stays');
   const allPlan = hostRun.calls.findLast((c) => c[0] === 'execute')[1];
-  assert.equal(allPlan, '/plan Implement these 3 features in this project, as one plan:', 'one /plan for all of them');
+  assert.equal(allPlan, '/plan Implement these 3 ideas in this project, as one plan:', 'one /plan for all of them');
   const marked = (await hget()).ideas.filter((i) => i.started).map((i) => i.title);
   assert.ok(['Pantry tracker', 'Shopping list', 'Meal plan'].every((t) => marked.includes(t)), 'Plan all marks every idea started in the history');
   assert.equal((await lpost({ sessionId: 'src-1', startAll: shownIds })).status, 409, 'started ideas are gone');
   const allText = ideaPrompt([{ title: 'A', summary: 'Do A.' }, { title: 'B', summary: 'Do B.', why: 'Needed.' }]);
-  assert.match(allText, /^Implement these 2 features[\s\S]*1\. A\nDo A\.\n\n2\. B\nDo B\.\nWhy: Needed\.\n\n[\s\S]*make shared parts once/);
+  assert.match(allText, /^Implement these 2 ideas[\s\S]*1\. A\nDo A\.\n\n2\. B\nDo B\.\nWhy: Needed\.\n\n[\s\S]*make shared parts once/);
   assert.equal(ideaPrompt([{ title: 'A', summary: 'Do A.' }]), ideaPrompt({ title: 'A', summary: 'Do A.' }), 'a list of one is the single prompt');
   res = await lpost({ sessionId: 'src-1', remove: added }); assert.deepEqual(res.body, { ideas: [] });
   res = await lpost({ sessionId: 'src-1', add: { title: 'Timer', summary: 'Start a timer.' } });

@@ -27,7 +27,7 @@ let mod; globalThis.window = { __ModuleLoader__: { load: (m) => { mod = m; } } }
 const ANCHOR = '/** Feature switches, in Settings order.';
 const src = read('client.js');
 assert.ok(src.includes(ANCHOR));
-eval(src.replace(ANCHOR, `globalThis.__dc = { decisionQueue, isDecision, decisionOption, DecisionDialog, DecidePeek, canPeek, decideSeen, createOptionPicks, SuggestionsDialog, DECIDE_CSS, DECIDE_PEEK_QUIET_MS, suggestionMessage, suggestBlocked };\n    ${ANCHOR}`));
+eval(src.replace(ANCHOR, `globalThis.__dc = { decisionQueue, isDecision, decisionOption, DecisionDialog, DecidePeek, canPeek, decideSeen, createOptionPicks, SuggestionsDialog, SuggestProjects, DECIDE_CSS, DECIDE_PEEK_QUIET_MS, suggestionMessage, suggestBlocked };\n    ${ANCHOR}`));
 
 // A hook runtime: state, refs and layout effects (with deps) by call order.
 let hooks = []; let hi = 0; let pending = [];
@@ -541,6 +541,63 @@ for (const h of hooks) h?.off?.(); assert.equal(dialog.open, false); assert.equa
   assert.match(text(find(tree, (n) => n.p?.role === 'alert')[0]), /Öneri silinemedi/);
   dismissOk = true; clock += 1000; delBtns()[0].p.onClick(); await flush(); draw();
   assert.deepEqual(dismissedSg, [0, 1, 1]); assert.equal(cards5().length, 0);
+
+  // The project dropdown (Furkan, 2026-12-23): "Tüm projeler" by default; one or more projects; the last tick that goes
+  // brings "Tüm projeler" back; the search; Esc and a click outside close only the list.
+  {
+    const { SuggestProjects } = globalThis.__dc;
+    const projects = [{ id: 'w-web', label: 'acme-web' }, { id: 'w-cli', label: 'weather-cli' }, { id: 'w-is', label: 'IŞIK Takip' }];
+    let chosen = []; const chosenLog = []; let list; hooks = [];
+    // This part runs its effects too (the others keep them off), on a fake document.
+    const realEffect = React.useEffect; const effs = [];
+    React.useEffect = (f, deps) => { const i = hi++; const old = hooks[i]; if (old === undefined || changed(old.deps, deps)) effs.push(() => { old?.off?.(); hooks[i] = { deps, off: f() }; }); };
+    const docOn = new Map(); const rootOn = new Map(); const inside = {}; let buttonFocus = 0;
+    const on = (map) => ({ addEventListener: (k, f) => map.set(k, f), removeEventListener: (k, f) => { if (map.get(k) === f) map.delete(k); } });
+    const rootEl = { ownerDocument: on(docOn), ...on(rootOn), contains: (el) => el === inside, querySelector: (sel) => (sel === 'button' ? { focus: () => { buttonFocus += 1; } } : null) };
+    const drawList = () => { hi = 0; effs.length = 0; list = SuggestProjects({ id: 'sgp', projects, picked: chosen, onPick: (ids) => { chosenLog.push(ids); chosen = ids; }, t }); list.p.ref.current = rootEl; for (const f of effs.splice(0)) f(); return list; };
+    const trigger = () => find(list, (n) => n.t === 'button')[0];
+    const boxes = () => find(list, (n) => n.t === 'input' && n.p.type === 'checkbox');
+    const rows = () => find(list, (n) => n.t === 'label').map((n) => text(n).trim()); const ticked = () => boxes().filter((n) => n.p.checked).map((n) => n.p['data-suggest-project']);
+    const box = (key) => boxes().find((n) => n.p['data-suggest-project'] === key); const query = () => find(list, (n) => n.t === 'input' && n.p.type === 'search')[0];
+    const status = () => find(list, (n) => n.p?.role === 'status');
+    drawList();
+    assert.match(text(trigger()), /Tüm projeler/, 'all projects by default'); assert.equal(trigger().p['aria-label'], 'Projeler: Tüm projeler');
+    assert.equal(trigger().p['aria-expanded'], false); assert.equal(boxes().length, 0, 'the list is closed'); assert.equal(docOn.size + rootOn.size, 0, 'a closed list has no listener');
+    trigger().p.onClick(); drawList();
+    assert.equal(status().length, 1, 'the live region is there before it has text'); assert.equal(text(status()[0]), '');
+    assert.equal(trigger().p['aria-expanded'], true); assert.equal(trigger().p['aria-controls'], find(list, (n) => n.p?.role === 'group')[0].p.id, 'the button names its list');
+    assert.deepEqual(rows(), ['Tüm projeler', 'acme-web', 'weather-cli', 'IŞIK Takip']); assert.deepEqual(ticked(), [''], 'only "Tüm projeler" has a tick');
+    box('w-web').p.onChange(); drawList();
+    assert.deepEqual(chosen, ['w-web']); assert.deepEqual(ticked(), ['w-web'], 'a project takes the tick from "Tüm projeler"'); assert.match(text(trigger()), /acme-web/, 'one project: its name');
+    assert.equal(trigger().p['aria-expanded'], true, 'the list stays open for the next one');
+    box('w-is').p.onChange(); drawList(); assert.deepEqual(chosen, ['w-web', 'w-is']); assert.match(text(trigger()), /2 proje/, 'more: their count');
+    box('w-web').p.onChange(); drawList(); assert.deepEqual(chosen, ['w-is']);
+    box('w-is').p.onChange(); drawList(); assert.deepEqual(chosen, [], 'the last tick goes: all projects again'); assert.deepEqual(ticked(), ['']);
+    box('w-cli').p.onChange(); drawList(); box('').p.onChange(); drawList(); assert.deepEqual(chosen, [], '"Tüm projeler" clears the choice');
+    // Search: Turkish letters and case do not matter; "Tüm projeler" always stays; a miss says so.
+    query().p.onChange({ target: { value: 'ışık' } }); drawList(); assert.deepEqual(rows(), ['Tüm projeler', 'IŞIK Takip']); assert.equal(text(status()[0]), '', 'with a match it says nothing');
+    query().p.onChange({ target: { value: 'zzz' } }); drawList(); assert.deepEqual(rows(), ['Tüm projeler']);
+    assert.equal(status().length, 1); assert.equal(text(status()[0]), 'Eşleşen proje yok');
+    // Esc on the list's own element (the window stops its keys before React): the list closes, the window does not get it.
+    const esc = (over = {}) => { const ev = { key: 'Escape', isComposing: false, stopped: false, prevented: false, stopPropagation() { this.stopped = true; }, preventDefault() { this.prevented = true; }, ...over }; rootOn.get('keydown')(ev); return ev; };
+    assert.equal(esc({ key: 'a' }).stopped, false, 'other keys go on'); assert.equal(esc({ isComposing: true }).stopped, false, 'an IME keeps its Esc');
+    const ev = esc(); assert.ok(ev.stopped && ev.prevented, 'Esc stays in the list'); assert.equal(buttonFocus, 1, 'the focus goes back to the button');
+    drawList(); assert.equal(boxes().length, 0, 'closed'); assert.equal(docOn.size + rootOn.size, 0, 'its listeners go');
+    trigger().p.onClick(); drawList(); assert.equal(query().p.value, '', 'opened again: an empty search'); assert.equal(rows().length, 4);
+    docOn.get('click')({ target: inside }); drawList(); assert.equal(rows().length, 4, 'a click inside keeps it open');
+    docOn.get('click')({ target: {} }); drawList(); assert.equal(rows().length, 0, 'a click outside closes it');
+    // Without onPick (the panel's project filter chose the project): the name only, no list, also when it was open.
+    trigger().p.onClick(); hi = 0; effs.length = 0; list = SuggestProjects({ id: 'sgp', projects, picked: ['w-web'], onPick: undefined, t });
+    assert.equal(trigger().p.disabled, true); assert.match(text(trigger()), /acme-web/); assert.equal(boxes().length, 0, 'no list'); assert.equal(find(list, (n) => n.p?.role === 'group').length, 0);
+    for (const h of hooks) h?.off?.(); React.useEffect = realEffect;
+    // In the window: over the ask button; not while a request runs, and not without projects.
+    const windowOf = (state, over) => { hooks = []; hi = 0; pending = []; return SuggestionsDialog({ sessionId: 's-s', suggest: null, sgAsk: state, decide, setDecide, picks, t, lang: 'tr', onClose() {}, onAsk() {}, onStop() {}, projects, picked: ['w-cli'], onPick() {}, ...over }); };
+    const chooserIn = (tr) => find(tr, (n) => n.t === SuggestProjects);
+    const shownIn = chooserIn(windowOf(null)); assert.equal(shownIn.length, 1); assert.deepEqual([shownIn[0].p.projects, shownIn[0].p.picked], [projects, ['w-cli']]);
+    for (const state of ['asking', 'waiting', 'stopping']) assert.equal(chooserIn(windowOf({ state, asked: 1 })).length, 0, `${state}: no dropdown`);
+    for (const state of ['stopped', 'late', 'done']) assert.equal(chooserIn(windowOf({ state, asked: 1 })).length, 1, `${state}: the dropdown is back`);
+    assert.equal(chooserIn(windowOf(null, { projects: [] })).length, 0, 'no projects: no dropdown'); assert.equal(chooserIn(windowOf(null, { projects: undefined })).length, 0);
+  }
 
   // With a decision on screen, the suggestion cards come after the card area; still no ask button.
   {

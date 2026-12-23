@@ -14,6 +14,8 @@
 //    keeps the topic; the chip again empties it.
 // 10. Later → Copy as checklist: the clipboard holds one `- [ ] Title — Summary` line per saved idea, and no request goes
 //    to the Host or the model meanwhile.
+// 11. "Get suggestions" (2026-12-23): a second page in the right sidebar of a project chat. No model call before the
+//    click; one call with the outside-view prompt and the brief; its cards are its own deck; ✓ starts a chat.
 // PLAYWRIGHT=/path/to/playwright node test/browser-feature-ideas.mjs /path/to/dsh/lib/bin.js [...]
 // SHOT=1 also writes assets/features/featureIdeas.webp (English UI, demo project only).
 import assert from 'node:assert/strict';
@@ -44,6 +46,10 @@ const MORE_IDEAS = [
   { title: 'Recipe scaling', summary: 'Scale a recipe to more or fewer people.', why: 'Cook for any group size.', effort: 'medium' },
 ];
 const FIRST_CHAT = 'Review the recipe search page';
+const ADVICE = [
+  { title: 'Index the recipe search', summary: 'Build a small search index at save time.', why: 'The README names search as the main task.', effort: 'medium' },
+  { title: 'Run the tests on each push', summary: 'Add a CI job for the test script.', why: 'The manifest has a test script only.', effort: 'small' },
+];
 // Fake OpenAI-compatible model. Ideas request (system prompt asks for a JSON array) → the list; titles → a title; every
 // other request → a short answer. Every request is recorded.
 const seen = [];
@@ -52,12 +58,14 @@ const fake = createServer((req, res) => {
     if (!req.url.includes('chat/completions')) { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"data":[{"id":"demo"}]}'); return; }
     const request = JSON.parse(body); const msgs = request.messages ?? [];
     const all = JSON.stringify(msgs);
-    const kind = /suggest new features for a software project/i.test(all) ? 'ideas' : /session title/i.test(JSON.stringify(msgs.at(-1)?.content ?? '')) ? 'title' : 'chat';
+    const kind = /suggest new features for a software project/i.test(all) ? 'ideas' : /looks at a software project from the outside/i.test(all) ? 'advice'
+      : /session title/i.test(JSON.stringify(msgs.at(-1)?.content ?? '')) ? 'title' : 'chat';
     seen.push({ kind, all });
     const chunk = (delta, finish) => `data: ${JSON.stringify({ id: 'x', object: 'chat.completion.chunk', created: 1, model: 'demo', choices: [{ index: 0, delta, finish_reason: finish ?? null }], ...(finish ? { usage: { prompt_tokens: 50, completion_tokens: 10, total_tokens: 60 } } : {}) })}\n\n`;
     res.writeHead(200, { 'content-type': 'text/event-stream' });
     const answer = (text) => res.end(chunk({ role: 'assistant', content: text }) + chunk({}, 'stop') + 'data: [DONE]\n\n');
     if (kind === 'ideas') answer('```json\n' + JSON.stringify(/Do not suggest any of them again/.test(all) ? MORE_IDEAS : IDEAS) + '\n```');
+    else if (kind === 'advice') answer(JSON.stringify(ADVICE));
     else if (kind === 'title') answer(/Weekly meal planner/.test(all) ? 'Weekly meal planner' : /Pantry tracker/.test(all) ? 'Pantry tracker' : /Cooking timer steps/.test(all) ? 'Cooking timer steps' : 'Recipe search review');
     else answer('I will read the related code first and then present a plan.');
   });
@@ -192,7 +200,7 @@ try {
       for (let i = 0; i < 80 && !seen.slice(chatRequests).some((s) => s.kind === 'chat' && s.all.includes(IDEAS[1].title)); i++) await pause(250);
       const planned = seen.slice(chatRequests).find((s) => s.kind === 'chat' && s.all.includes(IDEAS[1].title));
       assert.ok(planned, 'the new chat sends the idea to the model');
-      assert.match(planned.all, /Implement this feature in this project: Weekly meal planner/);
+      assert.match(planned.all, /Implement this idea in this project: Weekly meal planner/);
       assert.ok(!planned.all.includes(FIRST_CHAT), 'it is a new chat, not the first one');
       // dsh opens the new chat; the result of its /plan command shows in the chat, and dsh's plan chip is on.
       await page.getByText('Plan mode on', { exact: false }).first().waitFor({ timeout: 20000 });
@@ -223,11 +231,11 @@ try {
       for (let i = 0; i < 80 && !seen.slice(nowRequests).some((s) => s.kind === 'chat' && s.all.includes(IDEAS[3].title)); i++) await pause(250);
       const built = seen.slice(nowRequests).find((s) => s.kind === 'chat' && s.all.includes(IDEAS[3].title));
       assert.ok(built, 'Build now sends the idea to the model');
-      assert.match(built.all, /Implement this feature in this project: Cooking timer steps[\s\S]*make the smallest change/);
+      assert.match(built.all, /Implement this idea in this project: Cooking timer steps[\s\S]*make the smallest change/);
       assert.ok(!built.all.includes('plan the smallest change') && !built.all.includes(FIRST_CHAT), 'a new chat that asks for the change, not a plan');
       await page.locator('[data-row-key^="session:"]').filter({ hasText: 'Cooking timer steps' }).first().waitFor({ timeout: 20000 });
       // The open chat is the Build now chat (its own first message shows), then dsh's plan chip is off there.
-      await page.locator('[data-chat-flow]').getByText('Implement this feature in this project: Cooking timer steps', { exact: false }).first().waitFor({ timeout: 20000 });
+      await page.locator('[data-chat-flow]').getByText('Implement this idea in this project: Cooking timer steps', { exact: false }).first().waitFor({ timeout: 20000 });
       await pause(500);
       assert.equal(await planChip.count(), 0, 'the Build now chat is not in plan mode');
       assert.equal(await page.getByText('Plan mode on', { exact: false }).count(), 0, 'and no /plan result in it');
@@ -246,7 +254,7 @@ try {
       await saved.first().getByRole('button', { name: 'Plan', exact: true }).click();
       for (let i = 0; i < 80 && !seen.slice(laterRequests).some((s) => s.kind === 'chat' && s.all.includes(IDEAS[2].title)); i++) await pause(250);
       const plannedLater = seen.slice(laterRequests).find((s) => s.kind === 'chat' && s.all.includes(IDEAS[2].title));
-      assert.ok(plannedLater, 'the saved idea goes to a new chat'); assert.match(plannedLater.all, /Implement this feature in this project: Pantry tracker/);
+      assert.ok(plannedLater, 'the saved idea goes to a new chat'); assert.match(plannedLater.all, /Implement this idea in this project: Pantry tracker/);
       assert.ok(!plannedLater.all.includes('Weekly meal planner') && !plannedLater.all.includes(FIRST_CHAT), 'it is a new chat');
       await page.getByText('Plan mode on', { exact: false }).first().waitFor({ timeout: 20000 });
       await page.locator('[data-row-key^="session:"]').filter({ hasText: 'Pantry tracker' }).first().waitFor({ timeout: 20000 });
@@ -268,13 +276,13 @@ try {
       await ideasPage.getByRole('button', { name: 'Later (2)' }).click();
       const allRequests = seen.length;
       await ideasPage.getByRole('button', { name: 'Plan all (2)' }).click();
-      const both = (s) => s.kind === 'chat' && s.all.includes('Implement these 2 features');
+      const both = (s) => s.kind === 'chat' && s.all.includes('Implement these 2 ideas');
       for (let i = 0; i < 80 && !seen.slice(allRequests).some(both); i++) await pause(250);
       const planAll = seen.slice(allRequests).find(both);
       assert.ok(planAll, 'one new chat gets all the saved ideas');
       assert.ok(planAll.all.includes(MORE_IDEAS[1].title) && planAll.all.includes(MORE_IDEAS[2].title) && !planAll.all.includes(FIRST_CHAT), 'both ideas, in a new chat');
       assert.equal(seen.slice(allRequests).filter((s) => s.kind === 'chat' && s.all.includes(MORE_IDEAS[1].title) && !both(s)).length, 0, 'no chat per idea');
-      await page.locator('[data-chat-flow]').getByText('Implement these 2 features', { exact: false }).first().waitFor({ timeout: 20000 });
+      await page.locator('[data-chat-flow]').getByText('Implement these 2 ideas', { exact: false }).first().waitFor({ timeout: 20000 });
       await planChip.first().waitFor({ timeout: 20000 });
       assert.deepEqual(JSON.parse(await readFile(laterFile, 'utf8')), {}, 'Plan all empties the list');
       // 8. History: every earlier idea of the project, the started ones marked; the file is owner-only.
@@ -332,6 +340,27 @@ try {
       assert.equal(await page.evaluate(() => navigator.clipboard.readText()), savedNow.map((i) => `- [ ] ${i.title} — ${i.summary}`).join('\n') + '\n', 'the clipboard holds the checklist');
       assert.deepEqual(hostRequests, [], 'no request to the Host'); assert.equal(seen.length, modelBefore, 'no model call');
       await ideasPage.getByRole('button', { name: 'Copy as checklist' }).waitFor({ timeout: 5000 });
+      // 11. Get suggestions: another chat of the project, whose right sidebar still shows its guide.
+      await page.locator('[data-row-key^="session:"]').filter({ hasText: 'Pantry tracker' }).first().click();
+      await page.locator('[data-chat-flow]').getByText('Implement this idea in this project: Pantry tracker', { exact: false }).first().waitFor({ timeout: 20000 });
+      const adviceGuide = page.getByText('Get suggestions', { exact: true });
+      if (!(await adviceGuide.first().waitFor({ timeout: 3000 }).then(() => true, () => false))) await page.locator('button[aria-label*="ight sidebar" i], button[aria-label*="ight panel" i]').first().click();
+      await adviceGuide.first().click();
+      await ideasPage.getByText('Suggestions for this project', { exact: true }).waitFor({ timeout: 10000 });
+      await pause(500); assert.equal(seen.filter((s) => s.kind === 'advice').length, 0, 'opening the page calls no model');
+      if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, `advice-empty-${index}.png`) });
+      const adviceRequests = seen.length;
+      await ideasPage.getByRole('button', { name: 'Get suggestions', exact: true }).click(); await top().waitFor({ timeout: 20000 });
+      const advised = seen.slice(adviceRequests);
+      assert.deepEqual(advised.map((s) => s.kind), ['advice'], 'one model call, with the outside-view prompt');
+      assert.match(advised[0].all, /Recipe Box/, 'the model sees the project README'); assert.ok(!advised[0].all.includes('never-send-this'), 'the secret file is not sent');
+      assert.equal(await top().getAttribute('aria-label'), ADVICE[0].title, 'its own deck');
+      await ideasPage.getByText('2 idea(s) left').waitFor(); await ideasPage.getByRole('button', { name: 'Get new suggestions' }).waitFor();
+      if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, `advice-cards-${index}.png`) });
+      const adviceChat = seen.length; await ideasPage.getByRole('button', { name: 'Implement this suggestion' }).click();
+      const fromAdvice = (s) => s.kind === 'chat' && s.all.includes(`Implement this idea in this project: ${ADVICE[0].title}`);
+      for (let i = 0; i < 80 && !seen.slice(adviceChat).some(fromAdvice); i++) await pause(250);
+      assert.ok(seen.slice(adviceChat).some(fromAdvice), '✓ starts a chat for the suggestion');
       assert.deepEqual(errors, [], 'no browser exceptions');
       passed = true;
       console.log(`PASS ${bin}: Ideas page → no model call before the click → one call with the project brief (no secret) → drag left skips, a short drag springs back, Undo, ← → ✓ starts a new chat in plan mode with the idea → ↓ saves for later (0600 file, per project) → ▶ Build now starts a chat without plan mode → reload, other chat shows Later (1) → Plan starts a plan-mode chat and empties the list → the next suggestion skips earlier ideas → Plan all (2) starts one plan-mode chat with both ideas → History lists all 6, started ones marked → Forget all empties it → the Tests chip sends a focus line, Enter sends a typed topic → Copy as checklist fills the clipboard without a request`);

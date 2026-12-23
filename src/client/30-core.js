@@ -4834,6 +4834,10 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
      * skipped card back. The deck lives in memory per chat for this dsh run. */
     const IDEAS_KIND = 'composer-plus-ideas';
     const IDEAS_ID = 'dsh-composer-plus/ideas';
+    /** Get suggestions (Furkan, 2026-12-23): the same page with `mode: 'advice'`, where the model gives an outside view of
+     * what the project has. Its cards are their own deck; the Later list and the history are the project's, so shared. */
+    const ADVICE_KIND = 'composer-plus-advice';
+    const ADVICE_ID = 'dsh-composer-plus/advice';
     const IDEAS_ROUTE = '/api/composer-plus.ideas';
     const LATER_ROUTE = '/api/composer-plus.later';
     const HISTORY_ROUTE = '/api/composer-plus.idea-history';
@@ -4871,13 +4875,15 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
     }
     /** `locale` is dsh's UI language at the click: the model writes the cards in it (ponytail: cards already on the deck keep
      * their language when the UI language changes; the next load uses the new one). A focus topic (`deck.focus`) goes with
-     * the request only when it has text, so an empty field sends the same request as before. */
-    async function suggestIdeas(deck, sessionId, locale) {
+     * the request only when it has text, so an empty field sends the same request as before. `mode`: 'advice' for Get
+     * suggestions. */
+    async function suggestIdeas(deck, sessionId, locale, mode) {
       if (deckBusy(deck)) return;
       const focus = deck.focus.trim();
       deckChanged(deck, { status: 'loading', error: undefined });
       try {
-        const data = await hostJson(IDEAS_ROUTE, { sessionId, ...(locale ? { locale } : {}), ...(focus ? { focus } : {}) });
+        const data = await hostJson(IDEAS_ROUTE, { sessionId, ...(locale ? { locale } : {}), ...(focus ? { focus } : {}), ...(mode ? { mode } : {}) });
+        if (mode && data.mode !== mode) throw new Error('restart'); // an older Host half ignores `mode` and answers features
         deckChanged(deck, { status: 'ready', cards: [...deck.cards, ...data.ideas] });
       } catch (error) { deckChanged(deck, { status: deck.cards.length > 0 ? 'ready' : 'idle', error: String(error?.message ?? error) }); }
     }
@@ -5020,22 +5026,23 @@ a.cpi-btn{text-decoration:none;color:var(--dsw-alias-state-business-primary,#3b6
 .cpi-chip{height:24px;padding:0 10px;border-radius:12px;border:1px solid var(--dsw-alias-border-l1,rgba(127,127,127,.25));background:none;color:var(--dsw-alias-label-secondary,inherit);font:inherit;font-size:12px;cursor:pointer}
 .cpi-chip[aria-pressed=true]{background:var(--dsw-alias-state-business-primary,#3b6cf6);border-color:transparent;color:#fff}
 @media (prefers-reduced-motion:reduce){.cpi-card{transition:none!important}}`;
-    function IdeaCard({ card, top, depth, drag, t }) {
+    function IdeaCard({ card, top, depth, drag, t, advice }) {
       const dx = top ? drag.dx : 0;
       const style = top
         ? { transform: `translate(${dx}px, ${drag.dy * 0.2}px) rotate(${dx / 18}deg)`, transition: drag.active ? 'none' : 'transform .25s ease, opacity .18s ease', zIndex: 3, ...(drag.fade ? { opacity: 0 } : {}) }
         : { transform: `translateY(${depth * 10}px) scale(${1 - depth * 0.05})`, zIndex: 3 - depth, opacity: depth > 1 ? 0.6 : 1 };
       const side = dx > 30 ? 'right' : dx < -30 ? 'left' : null;
       return React.createElement('div', { className: 'cpi-card', style, 'data-top': top ? '' : undefined, 'aria-hidden': top ? undefined : true,
-        ...(top ? { tabIndex: 0, role: 'group', 'aria-roledescription': t('ideas.card'), 'aria-label': card.title, onPointerDown: drag.start, 'data-composer-plus-idea': card.id } : {}) },
+        ...(top ? { tabIndex: 0, role: 'group', 'aria-roledescription': t(advice ? 'suggest.card' : 'ideas.card'), 'aria-label': card.title, onPointerDown: drag.start, 'data-composer-plus-idea': card.id } : {}) },
         side === null ? null : React.createElement('span', { className: 'cpi-stamp', 'data-side': side }, t(side === 'right' ? 'ideas.yes' : 'ideas.no')),
         React.createElement('div', { className: 'cpi-title' }, card.title),
         React.createElement('div', { className: 'cpi-summary' }, card.summary),
         card.why ? React.createElement('div', { className: 'cpi-why' }, card.why) : null,
         card.effort ? React.createElement('span', { className: 'cpi-effort' }, t(`ideas.effort.${card.effort}`)) : null);
     }
-    function IdeasTab({ sessionId, t, openSession, uiLocale }) {
-      const deck = ideaDeck(sessionId);
+    function IdeasTab({ sessionId, t, openSession, uiLocale, mode }) {
+      const deck = ideaDeck(mode ? `${mode}:${sessionId}` : sessionId);
+      const advice = mode === 'advice';
       const [, setVersion] = React.useState(0);
       React.useEffect(() => { const fn = () => setVersion((n) => n + 1); deck.listeners.add(fn); return () => { deck.listeners.delete(fn); }; }, [deck]);
       const [drag, setDrag] = React.useState({ dx: 0, dy: 0, active: false });
@@ -5095,19 +5102,20 @@ a.cpi-btn{text-decoration:none;color:var(--dsw-alias-state-business-primary,#3b6
         else if ((event.key === 'z' || event.key === 'Backspace') && deck.history.length > 0) { event.preventDefault(); undoIdea(deck); }
       };
       const busy = deckBusy(deck);
-      const errorText = deck.error === undefined ? null : deck.error === 'restart' ? t('ideas.restart') : t('ideas.failed', { error: deck.error });
+      const errorText = deck.error === undefined ? null : deck.error === 'restart' ? t(advice ? 'suggest.restart' : 'ideas.restart') : t('ideas.failed', { error: deck.error });
       const suggest = React.createElement('button', { type: 'button', className: `cpi-btn${deck.cards.length === 0 ? ' cpi-primary' : ''}`, disabled: busy,
-        onClick: () => suggestIdeas(deck, sessionId, uiLocale?.()) }, deck.status === 'loading' ? t('ideas.loading') : deck.cards.length === 0 ? t('ideas.suggest') : t('ideas.more'));
+        onClick: () => suggestIdeas(deck, sessionId, uiLocale?.(), mode) }, deck.status === 'loading' ? t(advice ? 'suggest.thinking' : 'ideas.loading')
+        : deck.cards.length === 0 ? t(advice ? 'suggest.row' : 'ideas.suggest') : t(advice ? 'suggest.again' : 'ideas.more'));
       // Focus topic: a short free text, or a fixed chip that fills it (a second click on the same chip empties it). Enter
       // suggests too; the card keys stay off in the field (`onKeyDown` above skips inputs).
       const focusBox = React.createElement('div', { className: 'cpi-focus', 'data-composer-plus-ideas-focus': '' },
         React.createElement('div', { className: 'cpi-focus-row' },
           React.createElement('input', { type: 'text', className: 'cpi-focus-input', value: deck.focus, maxLength: FOCUS_MAX, placeholder: t('ideas.focusPlaceholder'),
-            'aria-label': t('ideas.focus'), title: t('ideas.focusHint'),
+            'aria-label': t('ideas.focus'), ...(advice ? {} : { title: t('ideas.focusHint') }),
             onChange: (event) => deckChanged(deck, { focus: event.target.value }),
             onKeyDown: (event) => {
               if (event.key !== 'Enter' || event.repeat || event.isComposing || event.keyCode === 229) return;
-              event.preventDefault(); suggestIdeas(deck, sessionId, uiLocale?.());
+              event.preventDefault(); suggestIdeas(deck, sessionId, uiLocale?.(), mode);
             } }),
           suggest),
         React.createElement('div', { className: 'cpi-chips', role: 'group', 'aria-label': t('ideas.focusPresets') },
@@ -5180,18 +5188,18 @@ a.cpi-btn{text-decoration:none;color:var(--dsw-alias-state-business-primary,#3b6
           note === null ? null : React.createElement('div', { className: 'cpi-note' }, note))
         : deck.cards.length === 0
         ? React.createElement('div', { className: 'cpi-empty' },
-          React.createElement('div', { style: { fontSize: 15, fontWeight: 500 } }, t('ideas.emptyTitle')),
-          React.createElement('div', { style: { color: 'var(--dsw-alias-label-secondary)', lineHeight: '18px', maxWidth: 300 } }, t('ideas.emptyHint')),
+          React.createElement('div', { style: { fontSize: 15, fontWeight: 500 } }, t(advice ? 'suggest.emptyTitle' : 'ideas.emptyTitle')),
+          React.createElement('div', { style: { color: 'var(--dsw-alias-label-secondary)', lineHeight: '18px', maxWidth: 300 } }, t(advice ? 'suggest.emptyHint' : 'ideas.emptyHint')),
           focusBox)
         : React.createElement(React.Fragment, null,
           focusBox,
           React.createElement('div', { className: 'cpi-stack', ref: stackRef },
-            ...visible.map((card, depth) => React.createElement(IdeaCard, { key: card.id, card, top: depth === 0, depth, drag: { ...drag, start }, t })).reverse()),
+            ...visible.map((card, depth) => React.createElement(IdeaCard, { key: card.id, card, top: depth === 0, depth, drag: { ...drag, start }, t, advice })).reverse()),
           React.createElement('div', { className: 'cpi-actions' },
             React.createElement('button', { type: 'button', className: 'cpi-btn cpi-round', 'data-side': 'left', disabled: busy, 'aria-label': t('ideas.skip'), title: t('ideas.skipHint'), onClick: () => fling('left') }, '✕'),
             React.createElement('button', { type: 'button', className: 'cpi-btn cpi-round', 'data-side': 'later', disabled: busy, 'aria-label': t('ideas.later'), title: t('ideas.laterHint'), onClick: () => fling('later') }, '↓'),
-            React.createElement('button', { type: 'button', className: 'cpi-btn cpi-round', 'data-side': 'up', disabled: busy, 'aria-label': t('ideas.buildNow'), title: t('ideas.buildNowHint'), onClick: () => fling('up') }, '▶'),
-            React.createElement('button', { type: 'button', className: 'cpi-btn cpi-round', 'data-side': 'right', disabled: busy, 'aria-label': t('ideas.build'), title: t('ideas.buildHint'), onClick: () => fling('right') }, '✓')),
+            React.createElement('button', { type: 'button', className: 'cpi-btn cpi-round', 'data-side': 'up', disabled: busy, 'aria-label': t('ideas.buildNow'), title: t(advice ? 'suggest.buildNowHint' : 'ideas.buildNowHint'), onClick: () => fling('up') }, '▶'),
+            React.createElement('button', { type: 'button', className: 'cpi-btn cpi-round', 'data-side': 'right', disabled: busy, 'aria-label': t(advice ? 'suggest.build' : 'ideas.build'), title: t(advice ? 'suggest.buildHint' : 'ideas.buildHint'), onClick: () => fling('right') }, '✓')),
           React.createElement('div', { className: 'cpi-note' }, note ?? t('ideas.hint')));
       return React.createElement('section', { className: 'cpi-root', 'data-composer-plus-ideas': '', tabIndex: -1, onKeyDown, 'aria-busy': busy },
         React.createElement('style', null, IDEAS_CSS), head,
@@ -5202,6 +5210,7 @@ a.cpi-btn{text-decoration:none;color:var(--dsw-alias-state-business-primary,#3b6
           ...deck.accepted.map((card) => React.createElement('button', { key: card.id, type: 'button', title: card.summary, onClick: () => openSession?.(card.sessionId) }, `${card.now ? '▶' : '✓'} ${card.title}`))));
     }
     function IdeasTitle({ t }) { return t('ideas.title'); }
+    function AdviceTitle({ t }) { return t('suggest.title'); }
 
     /** A switch that the Host half keeps (Mobile connect, Resume after restart): one state for every window, saved under the
      * dsh home. State: the Host's answer (`{ on, … }`), or `restart: true` while the Host half is older than this client (its

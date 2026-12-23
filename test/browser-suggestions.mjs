@@ -12,6 +12,9 @@
 // 5. Cards that come while you type do not open the window: the row shows the badge N; one click on it shows those
 //    N cards and asks nothing. Shown and deleted cards never come again (the Host keeps a seen list).
 // 6. After a dsh restart the cards and the seen list are still there (assistant-suggestions.json).
+// 7. 2026-12-23 (Furkan: "dropdown şeklinde projeler listelensin default tümü seçili olsun"): the project dropdown in
+//    the panel and in the window. Step 1 asks with "All projects" (no `projects` in the POST); step 7 asks for one
+//    project: the POST and the note name it, and only its card shows. Escape closes the list, not the window.
 // PLAYWRIGHT=/path/to/playwright node test/browser-suggestions.mjs /path/to/dsh/lib/bin.js [...]
 // SHOTS=<folder> writes screenshots there (<version>-1-badge, -2-window-cards, -3-running-stop, -4-after-stop, ...).
 import assert from 'node:assert/strict';
@@ -48,7 +51,12 @@ const CARDS2 = [...CARDS,
   { title: 'One-page deploy status', text: 'Show every deploy on one page.', why: 'Three dashboards get missed.', source: 'chat' }];
 const CARDS3 = [CARDS2[2],
   { title: 'Nightly slow-query report', text: 'List the slowest queries every night.', why: 'They creep in unnoticed.', source: 'chat' }];
-const ROUNDS = [CARDS, CARDS2, CARDS2, CARDS3]; // the round is how many "Get suggestions" notes the chat history already holds
+// Round 5 asks for acme-web only: its own card shows, the card without a project and the other project's card do not.
+const CARDS4 = [{ project: 'acme-web', title: 'Smaller first page', text: 'Load the charts only when they show.', why: 'The first page is slow.', source: 'note' },
+  { title: 'Team wiki', text: 'Keep the runbooks in one wiki.', why: 'They are in five places.', source: 'memory' },
+  { project: 'acme-api', title: 'Rate limits', text: 'Limit the calls of one client.', why: 'One client can block the others.', source: 'note' }];
+const ROUNDS = [CARDS, CARDS2, CARDS2, CARDS3, CARDS4]; // the round is how many "Get suggestions" notes the chat history already holds
+const notes = []; // the "Get suggestions" note of each model call that starts a subagent
 let childGate = null; // while set, the notes subagent's model call waits (so the request runs and can be stopped)
 let childCalls = 0; // the notes subagents' model calls: one per request
 
@@ -77,6 +85,7 @@ const fake = createServer((req, res) => {
     const after = msgs.slice(msgs.findLastIndex(isOwn) + 1).some((m) => m.role === 'tool');
     if (/CHILD: find bottlenecks/.test(newest)) { childCalls += 1; if (childGate) await childGate; return say('Bottleneck: the tests run by hand in three projects'); }
     if (/clicked "Get suggestions"/.test(newest) && !after) {
+      notes.push(newest);
       // 0.2.0's tool waits unless run_in_background is true; 0.2.1+ always returns at once (no such parameter).
       const bg = (parsed.tools ?? []).find((t) => t.function?.name === 'subagent')?.function?.parameters?.properties?.run_in_background !== undefined;
       return tool('subagent', { description: SUGGEST_KID_LABEL, prompt: `CHILD: find bottlenecks in the project notes\n\n${SUBAGENT_LINES.join('\n')}`, ...(bg ? { run_in_background: true } : {}) });
@@ -146,10 +155,11 @@ try {
   config: { provider: demo, model: demo }
 `);
     const dir = join(home, 'projects', 'acme-web'); await mkdir(dir, { recursive: true }); await writeFile(join(dir, 'README.md'), '# acme-web\n');
-    const wid = randomUUID(); const now = new Date().toISOString();
+    const dir2 = join(home, 'projects', 'acme-api'); await mkdir(dir2, { recursive: true });
+    const wid = randomUUID(); const wid2 = randomUUID(); const now = new Date().toISOString(); notes.length = 0;
     await mkdir(join(dshHome, 'storages'), { recursive: true });
     await writeFile(join(dshHome, 'storages/workspace.json'), JSON.stringify({ unit: { name: 'workspace', version: 2 },
-      global: { initialized: true, workspaceIds: [wid], archivedSessionIds: [], pinnedSessionIds: [], defaultWorkspaceId: wid }, tables: { workspaces: { [wid]: { path: dir, title: 'acme-web', sessionIds: [], createdAt: now, updatedAt: now } } } }));
+      global: { initialized: true, workspaceIds: [wid, wid2], archivedSessionIds: [], pinnedSessionIds: [], defaultWorkspaceId: wid }, tables: { workspaces: { [wid]: { path: dir, title: 'acme-web', sessionIds: [], createdAt: now, updatedAt: now }, [wid2]: { path: dir2, title: 'acme-api', sessionIds: [], createdAt: now, updatedAt: now } } } }));
     const spawnDsh = () => {
       const child = spawn(process.execPath, [bin, '--profile', 'web', '--port', '3277', '--no-open'], { cwd: dir,
         env: { ...process.env, HOME: home, DSH_HOME: dshHome, DEMO_KEY: 'demo', npm_config_cache: join(tmpdir(), 'npm-cache'), npm_config_update_notifier: 'false', npm_config_fund: 'false', npm_config_audit: 'false' }, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -195,12 +205,33 @@ try {
       await sgBtn.waitFor({ timeout: 20000 });
       assert.match(await sgBtn.innerText(), /Get suggestions/, 'the row asks for suggestions');
 
+      // The project dropdown under the row: All projects by default; a tick on a project leaves it, the last untick
+      // brings it back; the search filters; Escape closes the list and gives the focus back to its button.
+      const projBtn = panel.locator('[data-suggest-projects]'); const projName = projBtn.locator('.cp-sgp-name');
+      const boxIn = (root, key) => root.locator(`input[data-suggest-project="${key}"]`);
+      assert.equal(await projName.innerText(), 'All projects', 'all projects by default');
+      await projBtn.click();
+      assert.deepEqual(await panel.locator('.cp-sgp-row').allInnerTexts(), ['All projects', 'acme-web', 'acme-api'], 'each project of dsh, without the assistant\'s own folder');
+      assert.equal(await boxIn(panel, '').isChecked(), true); assert.equal(await boxIn(panel, wid).isChecked(), false);
+      await boxIn(panel, wid).click(); await boxIn(panel, wid2).click();
+      assert.equal(await projName.innerText(), '2 projects'); assert.equal(await boxIn(panel, '').isChecked(), false);
+      await boxIn(panel, wid2).click(); assert.equal(await projName.innerText(), 'acme-web', 'one project shows its name');
+      await panel.locator('.cp-sgp-search').fill('api'); assert.deepEqual(await panel.locator('.cp-sgp-row').allInnerTexts(), ['All projects', 'acme-api'], 'the search filters');
+      await panel.locator('.cp-sgp-search').fill(''); await boxIn(panel, wid).click();
+      assert.equal(await projName.innerText(), 'All projects', 'the last untick is all projects again'); assert.equal(await boxIn(panel, '').isChecked(), true);
+      await shot('0-projects', panel);
+      await page.keyboard.press('Escape');
+      assert.equal(await projBtn.getAttribute('aria-expanded'), 'false', 'Escape closes the list');
+      assert.equal(await projBtn.evaluate((el) => el === document.activeElement), true, 'the focus is back on its button');
+      note('0: the project dropdown: all by default, one or more, search, Escape');
+
       // 1+2. One click asks; the cards' window opens by itself when they arrive.
       const [askResponse] = await Promise.all([
         page.waitForResponse((r) => r.url().includes('/api/composer-plus.assistant-todos') && r.request().method() === 'POST', { timeout: 30000 }),
         sgBtn.click(),
       ]);
       assert.equal(askResponse.status(), 200, 'the ask POST is accepted');
+      assert.deepEqual(Object.keys(JSON.parse(askResponse.request().postData())).sort(), ['action', 'sessionId'], 'all projects: no `projects` in the request');
       assert.equal(await sgBtn.getAttribute('aria-busy'), 'true', 'the row shows that it runs');
       await sgDialog.waitFor({ timeout: 120000 });
       note('1: the ask goes out; the row waits');
@@ -335,6 +366,38 @@ try {
       assert.equal(texts3.length, 1, 'only the never-shown card shows after the restart');
       assert.match(texts3[0], /Nightly slow-query report/);
       note('6: after a restart no request ran; only never-shown cards came');
+
+      // 7. One project, chosen in the window: the POST and the note name it, and only its card shows.
+      const proj2 = sgDialog2.locator('[data-suggest-projects]'); const projName2 = proj2.locator('.cp-sgp-name');
+      assert.equal(await projName2.innerText(), 'All projects');
+      await proj2.click(); await boxIn(sgDialog2, wid).click();
+      assert.equal(await projName2.innerText(), 'acme-web');
+      await settle(page2); assert.deepEqual(await dialogFaults(sgDialog2), [], 'the open list: no cut text, no covering buttons');
+      await shot('5-window-projects', sgDialog2);
+      // A low window: the open list does not fit, so the content scrolls and the ask button stays in reach.
+      await page2.setViewportSize({ width: 1280, height: 360 }); await settle(page2);
+      const content = sgDialog2.locator('.cp-dc-in'); const ask2 = sgDialog2.locator('[data-dc="suggest"]');
+      assert.ok(await content.evaluate((el) => el.scrollHeight > el.clientHeight), 'the open list does not fit a low window');
+      const contentBox = await content.boundingBox(); await page2.mouse.move(contentBox.x + contentBox.width / 2, contentBox.y + 4);
+      await page2.mouse.wheel(0, 2000); await pause(500);
+      const reached = await ask2.evaluate((el) => { const r = el.getBoundingClientRect(); const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return el === top || el.contains(top); });
+      assert.ok(reached, 'the wheel brings the ask button into the low window');
+      await shot('6-low-window', sgDialog2);
+      await page2.setViewportSize({ width: 1280, height: 860 }); await settle(page2);
+      await page2.keyboard.press('Escape'); await pause(300);
+      assert.equal(await proj2.getAttribute('aria-expanded'), 'false', 'Escape closes the list'); assert.equal(await sgDialog2.count(), 1, 'the window stays open');
+      const [scoped] = await Promise.all([
+        page2.waitForRequest((r) => r.url().includes('/api/composer-plus.assistant-todos') && r.method() === 'POST', { timeout: 30000 }),
+        sgDialog2.locator('[data-dc="suggest"]').click(),
+      ]);
+      assert.deepEqual(JSON.parse(scoped.postData()).projects, [wid], 'the request names the project');
+      await until(async () => /Smaller first page/.test(await sgDialog2.innerText()), 'the project\'s card in the open window', 120000);
+      const texts4 = await sgDialog2.locator('[data-suggestion]').allInnerTexts();
+      assert.equal(texts4.length, 1, 'only the chosen project\'s card'); assert.match(texts4[0], /acme-web[\s\S]*Smaller first page/);
+      assert.match(notes.at(-1), /The user chose only these projects for this click[\s\S]*- "acme-web" \(folder: /); assert.doesNotMatch(notes.at(-1), /acme-api/);
+      assert.ok(notes.slice(0, -1).every((n) => !/The user chose only these projects/.test(n)), 'the earlier notes were for all projects');
+      assert.equal(await projName2.innerText(), 'acme-web', 'the choice stays');
+      note('7: one project: the request and the note name it; only its card shows');
 
       assert.deepEqual(errors, [], 'no page errors');
       passed = true;

@@ -346,6 +346,39 @@ state = []; page = render('chat-1'); find(page, (n) => n.t === 'button' && text(
   globalThis.fetch = realFetch;
 }
 
+// Get suggestions (Furkan, 2026-12-23: "sağdaki menüyü açıyoruz özellik öner var ya onun gibi öneri getiri de oraya
+// ekle"): the same page with `mode: 'advice'`: its own deck and words, and `mode` in the request.
+{
+  const sent = []; const realFetch = globalThis.fetch; let host = (body) => ({ ideas: ideas(2, 400), ...(body.mode ? { mode: body.mode } : {}) });
+  globalThis.fetch = async (url, init) => { const body = JSON.parse(init.body); sent.push([url, body]); return { ok: true, status: 200, json: async () => host(body) }; };
+  const go = (mode) => { si = 0; return IdeasTab({ sessionId: 'adv', t, openSession: () => {}, uiLocale: () => 'tr', mode }); };
+  const button = (view, label) => find(view, (n) => n.t === 'button' && text(n) === label);
+  state = []; let page = go('advice');
+  assert.ok(text(page).includes('suggest.emptyTitle') && text(page).includes('suggest.emptyHint')); assert.ok(!/ideas\.(emptyTitle|emptyHint|suggest)/.test(text(page)), 'no feature words on this page');
+  assert.equal(find(page, (n) => n.p?.className === 'cpi-focus-input').p.title, undefined, 'the features hint is not on its focus field');
+  await button(page, 'suggest.row').p.onClick();
+  assert.deepEqual(sent, [['/api/composer-plus.ideas', { sessionId: 'adv', locale: 'tr', mode: 'advice' }]]);
+  const A = ideaDeck('advice:adv'); assert.deepEqual(A.cards.map((c) => c.id), ['i400', 'i401']); assert.equal(ideaDeck('adv').cards.length, 0, 'the features deck of the chat stays empty');
+  state = []; page = go('advice'); assert.ok(button(page, 'suggest.again'), 'with cards: Get new suggestions'); assert.equal(button(page, 'ideas.more'), undefined);
+  // The card and its buttons speak of a suggestion, not of a feature; the features page keeps its own words.
+  const side = (view, name) => find(view, (n) => n.t === 'button' && n.p['data-side'] === name).p;
+  const cardOf = (view, advice) => { const el = find(view, (n) => n.p?.top === true); return typeof el.t === 'function' ? el.t(el.p) : advice; };
+  assert.equal(cardOf(page).p['aria-roledescription'], 'suggest.card');
+  assert.deepEqual([side(page, 'right')['aria-label'], side(page, 'right').title, side(page, 'up').title], ['suggest.build', 'suggest.buildHint', 'suggest.buildNowHint']);
+  A.status = 'loading'; assert.ok(button(go('advice'), 'suggest.thinking'), 'while it runs'); A.status = 'ready';
+  // Enter in the focus field asks in the same mode.
+  A.focus = 'speed'; page = go('advice'); find(page, (n) => n.p?.className === 'cpi-focus-input').p.onKeyDown({ key: 'Enter', preventDefault() {} }); await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(sent.at(-1)[1], { sessionId: 'adv', locale: 'tr', focus: 'speed', mode: 'advice' }); assert.equal(A.cards.length, 4);
+  // An older Host half does not know `mode` and answers features: they never show as suggestions.
+  host = () => ({ ideas: ideas(2, 500) }); page = go('advice'); await button(page, 'suggest.again').p.onClick();
+  assert.equal(A.error, 'restart'); assert.equal(A.cards.length, 4, 'no feature card in this deck'); assert.ok(text(go('advice')).includes('suggest.restart'));
+  // The features page of the same chat asks as before.
+  state = []; page = go(); await button(page, 'ideas.suggest').p.onClick(); assert.deepEqual(sent.at(-1)[1], { sessionId: 'adv', locale: 'tr' }); assert.equal(ideaDeck('adv').cards.length, 2);
+  page = go(); assert.equal(cardOf(page).p['aria-roledescription'], 'ideas.card');
+  assert.deepEqual([side(page, 'right')['aria-label'], side(page, 'right').title, side(page, 'up').title], ['ideas.build', 'ideas.buildHint', 'ideas.buildNowHint']);
+  globalThis.fetch = realFetch;
+}
+
 // Copy as checklist: the Later view copies the list as a Markdown checklist, without a network call.
 {
   assert.equal(laterChecklist([{ title: 'Dark mode', summary: 'A dark theme.' }, { title: 'Export', summary: 'Save as CSV.', why: 'x' }]), '- [ ] Dark mode — A dark theme.\n- [ ] Export — Save as CSV.\n');
@@ -379,9 +412,15 @@ assert.ok(tabs.has('dsh-composer-plus/ideas')); assert.deepEqual(ideaSlots(), ['
 const body = [...live.values()].find((o) => o.key === 'dsh-composer-plus/ideas' && o.name === 'sidebar.right.pane.tab');
 body.inject().openSession('s-7'); assert.equal(opened.at(-1), 'ws:s-7', 'opening a started chat goes through dsh navigation');
 assert.equal(body.inject().uiLocale(), 'ko', 'the page reads dsh’s active UI language');
+// Get suggestions is the second page of the same feature and switch.
+const adviceSlots = () => [...live.values()].filter((o) => o.key === 'dsh-composer-plus/advice');
+assert.ok(tabs.has('dsh-composer-plus/advice')); assert.deepEqual(adviceSlots().map((o) => o.name).sort(), ['sidebar.right.pane.tab', 'sidebar.right.pane.tab.title']);
+assert.equal(adviceSlots().find((o) => o.name === 'sidebar.right.pane.tab').inject().mode, 'advice'); assert.ok(!('mode' in body.inject()), 'the features page has no mode');
 const settings = [...live.values()].find((o) => o.id === 'composer-plus');
 settings.inject().setFeature('featureIdeas', false);
 assert.ok(!tabs.has('dsh-composer-plus/ideas'), 'switching off removes the tab type'); assert.deepEqual(ideaSlots(), [], 'and both slots');
+assert.ok(!tabs.has('dsh-composer-plus/advice')); assert.deepEqual(adviceSlots(), [], 'Get suggestions goes with it');
 assert.ok(tabs.has('dsh-composer-plus/changes'), 'other features stay');
 settings.inject().setFeature('featureIdeas', true); assert.ok(tabs.has('dsh-composer-plus/ideas'), 'switching on again reinstalls');
+assert.ok(tabs.has('dsh-composer-plus/advice')); assert.equal(adviceSlots().length, 2);
 console.log('feature-ideas client checks passed');

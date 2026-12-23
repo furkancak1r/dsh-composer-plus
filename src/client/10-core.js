@@ -4912,13 +4912,15 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
         },
         /** Get suggestions ("Öneri getir" in the panel with no cards, else the suggestions window's own button): asks the
          * assistant for suggestion cards (a hidden note; the assistant reads the notes with a subagent). It waits as long
-         * as the Host keeps the request. One request at a time per chat: false while one is asked, runs or is stopped. */
-        async askSuggest(id) {
+         * as the Host keeps the request. One request at a time per chat: false while one is asked, runs or is stopped.
+         * `projects`: the workspace ids that you chose (none: all projects). A Host that is older than this page refuses
+         * them as a bad request: the error `restart`. */
+        async askSuggest(id, projects = []) {
           if (['asking', 'waiting', 'stopping'].includes(of(id).sgAsk?.state)) return false;
           patch(id, { sgAsk: Object.freeze({ state: 'asking' }) });
           const run = runs; let failure;
           try {
-            const response = await fetch(TODOS_ROUTE, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sessionId: id, action: 'suggest' }) });
+            const response = await fetch(TODOS_ROUTE, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sessionId: id, action: 'suggest', ...(projects.length > 0 ? { projects } : {}) }) });
             const data = await response.json().catch(() => ({}));
             if (run !== runs) return false;
             if (response.ok && Number.isFinite(data.asked)) {
@@ -4932,7 +4934,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
               if (!ready) store.schedule(id);
               return true;
             }
-            failure = data?.error ?? `HTTP ${response.status}`;
+            failure = projects.length > 0 && response.status === 400 && data?.error === 'bad request' ? 'restart' : data?.error ?? `HTTP ${response.status}`;
           } catch (error) { failure = String(error?.message ?? error); }
           if (run !== runs) return false;
           patch(id, { sgAsk: Object.freeze({ state: 'error', error: failure }) });
@@ -5486,6 +5488,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
     }
     const CARD_SYMBOL = { onay: '●', sorun: '▲', senden: '◆', karar: '◇', suruyor: '○', bitti: '✓' };
     const statusTabs = new Map(); // the status panel's tab that you chose, per chat (until the page loads again)
+    const suggestPicks = new Map(); // the projects that you chose for Get suggestions, per chat (until the page loads again)
     const DONE_SEEN_KEY = 'dsh-composer-plus.status-done-seen'; // when you last left the Bitti tab
     const readNumber = (key) => { try { return Number(localStorage.getItem(key)) || 0; } catch { return 0; } };
     /** A text in at most three lines (CSS line clamp) with Tam metin / Kısalt when it is longer (Furkan, 2026-12-15: sağ
@@ -5572,6 +5575,8 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       const message = t('suggest.message', { title: one(item.title), text: one(item.text) });
       return [item.project, item.title, item.text, item.why, item.source, message].some(suggestBlocked) ? null : message;
     }
+    /** The error line of a failed Get suggestions request (`restart`: this page is newer than the running Host). */
+    const suggestError = (error, t) => (error === 'restart' ? t('suggest.restart') : t('suggest.failed', { error }));
     const DECIDE_ATTR = 'data-composer-plus-decide';
     const SUMMARY_ATTR = 'data-composer-plus-summary';
     const SUGGEST_ATTR = 'data-composer-plus-suggestions'; // the suggestions window (SuggestionsDialog)
@@ -5883,19 +5888,79 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
         card, rest));
     }
     // The suggestions window's own layout on DECIDE_CSS: the header and the status lines stay put, only the cards
-    // scroll (their own box, so a scroll does not repaint the header or the blurred backdrop behind it).
+    // scroll (their own box, so a scroll does not repaint the header or the blurred backdrop behind it). Only when the
+    // open project list does not fit (a low window), the whole content scrolls, so the ask button stays in reach.
     const SUGGEST_CSS = `dialog[${SUGGEST_ATTR}][open]{display:flex;flex-direction:column}`
-      + `[${SUGGEST_ATTR}] .cp-dc-in{overflow:visible;max-height:none;flex:1;min-height:0}`
+      + `[${SUGGEST_ATTR}] .cp-dc-in{overflow:hidden auto;max-height:none;flex:1;min-height:0}[${SUGGEST_ATTR}] .cp-dc-in>:not(.cp-sg-scroll){flex-shrink:0}`
       + `[${SUGGEST_ATTR}] .cp-sg-scroll{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable}`
+      + `[${SUGGEST_ATTR}] .cp-sg-scroll:not(:empty){min-height:96px}`
       + `[${SUGGEST_ATTR}] .cp-sg-item{position:relative}[${SUGGEST_ATTR}] .cp-sg-item .cp-dc-sg{padding-right:42px}[${SUGGEST_ATTR}] .cp-sg-del{position:absolute;top:6px;right:6px}`;
+    // The project dropdown of Get suggestions, in the panel and in the suggestions window. It opens in the page flow, so
+    // no scroll box or dialog edge cuts it.
+    const SUGGEST_PROJECTS_CSS = '.cp-sgp{min-width:0;font-size:12px;line-height:18px}'
+      + '.cp-sgp-btn{display:flex;align-items:center;gap:6px;box-sizing:border-box;width:100%;min-height:28px;padding:4px;border:0;border-radius:var(--dsw-radius-md,8px);background:none;color:var(--dsw-alias-label-secondary,#555);font:inherit;text-align:left;cursor:pointer}'
+      + '.cp-sgp-btn>:first-child,.cp-sgp-btn>:last-child{flex:none;display:inline-flex;align-items:center}.cp-sgp-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}'
+      + '.cp-sgp-btn:disabled{cursor:default}'
+      + '.cp-sgp-menu{display:flex;flex-direction:column;gap:6px;margin-top:4px;padding:8px;border:.5px solid var(--dsw-alias-border-l2,rgba(127,127,127,.35));border-radius:var(--dsw-radius-lg,12px)}'
+      + '.cp-sgp-search{box-sizing:border-box;width:100%;min-width:0;height:28px;padding:0 8px;border:.5px solid var(--dsw-alias-border-l2,rgba(127,127,127,.35));border-radius:var(--dsw-radius-md,8px);background:none;color:inherit;font:inherit}'
+      + '.cp-sgp-rows{max-height:min(240px,40vh);overflow-y:auto;overscroll-behavior:contain}'
+      + '.cp-sgp-row{display:flex;align-items:center;gap:8px;min-height:28px;padding:2px 6px;border-radius:var(--dsw-radius-md,8px);cursor:pointer}.cp-sgp-row>input{flex:none;margin:0;accent-color:var(--dsw-alias-state-business-primary,#3b6cf6)}'
+      + '.cp-sgp-empty:not(:empty){padding:4px 6px;color:var(--dsw-alias-label-tertiary,#888)}'
+      + '@media (hover:hover){.cp-sgp-btn:enabled:hover,.cp-sgp-row:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.12))}}';
+    /** Which projects Get suggestions looks at (Furkan, 2026-12-23: "dropdown şeklinde projeler listelensin default tümü
+     * seçili olsun kullanıcı isterse bir veya birden fazla proje seçebilsin"): "All projects", or one or more of `projects`
+     * ({ id, label }). `picked`: the chosen ids, empty: all; a tick on a project leaves "All projects", and the last tick
+     * that goes brings it back. Esc and a click outside close the list. Without `onPick` it only names the project (the
+     * panel's project filter chose it). */
+    function SuggestProjects({ id, projects, picked, onPick, t }) {
+      const ref = React.useRef(null); const search = React.useRef(null);
+      const [open, setOpen] = React.useState(false);
+      const [query, setQuery] = React.useState('');
+      React.useEffect(() => {
+        const root = ref.current;
+        if (!open || root == null) return undefined;
+        const doc = root.ownerDocument;
+        // `click`, not `pointerdown`: the list is in the page flow, so an earlier close would move the button under the
+        // pointer before its click.
+        const onClick = (ev) => { if (!root.contains(ev.target)) setOpen(false); };
+        // Not onKeyDown: the suggestions window stops its keys (modalEvents) before React gets them, and Esc would close it.
+        const onKey = (ev) => {
+          if (ev.key !== 'Escape' || ev.isComposing) return;
+          ev.preventDefault(); ev.stopPropagation(); setOpen(false); root.querySelector('button')?.focus();
+        };
+        doc.addEventListener('click', onClick, true); root.addEventListener('keydown', onKey);
+        search.current?.focus();
+        return () => { doc.removeEventListener('click', onClick, true); root.removeEventListener('keydown', onKey); };
+      }, [open]);
+      const terms = statusFold(query.trim()).split(/\s+/).filter(Boolean);
+      const shown = projects.filter((p) => terms.every((term) => statusFold(p.label).includes(term)));
+      const label = picked.length === 0 ? t('board.allProjects') : picked.length === 1 ? projects.find((p) => p.id === picked[0])?.label : t('suggest.projectsCount', { count: picked.length });
+      const row = (key, name, checked, onChange) => React.createElement('label', { key: `p-${key}`, className: 'cp-sgp-row', title: name },
+        React.createElement('input', { type: 'checkbox', checked, 'data-suggest-project': key, onChange }), React.createElement('span', { className: 'cp-sgp-name' }, name));
+      return React.createElement('div', { ref, className: 'cp-sgp' },
+        React.createElement('style', null, SUGGEST_PROJECTS_CSS),
+        React.createElement('button', { type: 'button', className: 'cp-sgp-btn', 'data-suggest-projects': String(picked.length), disabled: onPick === undefined, 'aria-expanded': open, ...(open ? { 'aria-controls': id } : {}),
+          'aria-label': `${t('status.projects')}: ${label}`, title: `${t('status.projects')}: ${label}`, onClick: () => { setQuery(''); setOpen(!open); } },
+        React.createElement(TodoIcon, { name: 'IconFolderOpenOutlineRegular', glyph: '▤' }), React.createElement('span', { className: 'cp-sgp-name' }, label),
+        onPick === undefined ? null : React.createElement(TodoIcon, { name: 'IconChevronDownOutlineRegular', glyph: '▾' })),
+        !open || onPick === undefined ? null : React.createElement('div', { id, className: 'cp-sgp-menu', role: 'group', 'aria-label': t('status.projects') },
+          React.createElement('input', { ref: search, type: 'search', className: 'cp-sgp-search', value: query, placeholder: t('projectPicker.search'), 'aria-label': t('projectPicker.search'),
+            autoComplete: 'off', spellCheck: false, onChange: (ev) => setQuery(ev.target.value) }),
+          React.createElement('div', { className: 'cp-sgp-rows' },
+            row('', t('board.allProjects'), picked.length === 0, () => onPick([])),
+            shown.map((p) => row(p.id, p.label, picked.includes(p.id), () => onPick(picked.includes(p.id) ? picked.filter((x) => x !== p.id) : [...picked, p.id]))),
+            // One live region while the list is open (a region that comes with its text is not read by every screen reader).
+            React.createElement('div', { role: 'status', className: 'cp-sgp-empty' }, shown.length === 0 ? t('projectPicker.empty') : ''))));
+    }
     /** The suggestions window (Furkan, 2026-12-09: independent of Kararlar): the newest Get suggestions cards in
      * their own modal dialog (DECIDE_CSS, like SummaryDialog). The panel opens it by itself when the asked cards
      * arrive (unless a dsh question waits, another dialog is open, you are typing, or you left the Damon chat:
      * then the panel row's badge shows them). One click on a card sends "Öneri: <title> — <text>" (never an
      * approval or a decision: suggestionMessage); a sent card leaves the list at once (decide.suggested, per chat). 2026-12-15:
      * its own "Öneri getir" / "Yeni öneri getir" (`onAsk`) asks for new cards; while a request runs, "Durdur" (`onStop`)
-     * is in its place (one element, so the focus stays on it) and the last cards stay. */
-    function SuggestionsDialog({ sessionId, suggest, sgAsk, decide, setDecide, picks, t, lang, onClose, onDismiss, onAsk, onStop }) {
+     * is in its place (one element, so the focus stays on it) and the last cards stay. `projects`, `picked`, `onPick`: the
+     * project dropdown over the ask button (SuggestProjects), not while a request runs. */
+    function SuggestionsDialog({ sessionId, suggest, sgAsk, decide, setDecide, picks, t, lang, onClose, onDismiss, onAsk, onStop, projects = [], picked = [], onPick }) {
       const ref = React.useRef(null); const down = React.useRef(false);
       const close = React.useRef(onClose); close.current = onClose;
       const one = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
@@ -5972,7 +6037,8 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
           !sgWait || sgAsk?.stopError == null ? null : sgLine('cp-dc-err', 'alert', `${t('suggest.stop')}: ${sgAsk.stopError}`),
           sgLine('cp-dc-ok', 'status', sgWait ? t('suggest.loading', { name: ASSISTANT_NAME }) : sgStopped ? t('status.task.stopped') : '', { 'data-dc-suggest-state': sgWait ? 'loading' : sgStopped ? 'stopped' : '' }),
           sgAsk?.state === 'late' ? sgLine('cp-dc-err', 'alert', t('suggest.late'), { 'data-dc-suggest-state': 'late' })
-            : sgAsk?.state === 'error' ? sgLine('cp-dc-err', 'alert', t('suggest.failed', { error: sgAsk.error }), { 'data-dc-suggest-state': 'error' }) : null,
+            : sgAsk?.state === 'error' ? sgLine('cp-dc-err', 'alert', suggestError(sgAsk.error, t), { 'data-dc-suggest-state': 'error' }) : null,
+          sgWait || projects.length === 0 ? null : React.createElement(SuggestProjects, { key: 'sg-projects', id: `${titleId}-projects`, projects, picked, onPick, t }),
           React.createElement('div', { className: 'cp-dc-acts' }, sgAct),
           React.createElement('div', { className: 'cp-sg-scroll' }, sgItems.length === 0 ? null : React.createElement('ul', { className: 'cp-dc-opts', role: 'list', 'aria-labelledby': `${titleId}` }, sgItems.map((s) => {
           return React.createElement('li', { key: s.key, className: 'cp-sg-item' },
@@ -6660,7 +6726,8 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
     }
     /** The assistant chat's own tasks and unscoped items (no projectId/session id) belong to the workspace of that chat.
      * With `assistant` ({ sessionId, workspaceId }): map the assistant chat id to its workspace and keep those rows under
-     * that workspace's filter; under any other project filter they stay out, as do conflicting rows. */
+     * that workspace's filter; under any other project filter they stay out, as do conflicting rows. The assistant's
+     * suggestion cards are its own too: its workspace's filter shows each of them, also a card about another project. */
     function assistantProjectScope(data, id, assistant = undefined) {
       if (!id) return { state: data, matches: () => true };
       const project = data.projects.find((p) => p.id === id);
@@ -6680,8 +6747,9 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       const tasks = data.tasks.filter((task) => project && owns(task, owners.has(task.id) || (task.chat && task.projectId == null)));
       const items = data.items?.filter(matches) ?? null;
       const summary = data.summary && { ...data.summary, projects: data.summary.projects.filter(named) };
-      const suggest = data.suggest && { ...data.suggest, items: data.suggest.items.filter(named),
-        indices: data.suggest.items.flatMap((item, index) => named(item) ? [index] : []) };
+      const card = (item) => ownWorkspace || named(item);
+      const suggest = data.suggest && { ...data.suggest, items: data.suggest.items.filter(card),
+        indices: data.suggest.items.flatMap((item, index) => card(item) ? [index] : []) };
       const outage = data.outage && { ...data.outage, chats: data.outage.chats.filter((c) => project && statusOwner(c, owners, true) === id) };
       return { matches, state: { ...data, projects: project ? [project] : [], tasks, items, summary: summary?.projects.length ? summary : null,
         suggest, outage: outage?.chats.length ? outage : null } };
@@ -6734,6 +6802,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       const [doneSeen, setDoneSeen] = React.useState(() => readNumber(DONE_SEEN_KEY));
       const [summaryOpen, setSummaryOpen] = React.useState(false); // the summary window (SummaryDialog): a click, or Get summary's answer
       const [suggestOpen, setSuggestOpen] = React.useState(false); // the suggestions window (SuggestionsDialog): a click, or the asked cards' arrival
+      const [sgChosen, setSgChosen] = React.useState(() => suggestPicks.get(sessionId) ?? []); // the projects for Get suggestions (none: all)
       const [runFilter, setRunFilterState] = React.useState(readRunFilter);
       // The canvas view (tuval; Furkan 2026-11-24: "ona tıklayınca sohbet alanı filan da kalksın sadece o gelsin"): the same
       // cards on a canvas over the whole chat body. The chat under it is hidden, not removed, so its scroll and its draft stay.
@@ -7246,13 +7315,21 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       // The cards of this request came (review 1: the dialog is closed now, so the end of the wait was silent): the live
       // line says when they were written ("Hazırlandı: …"), next to the Kararlar button that shows them.
       const sgReady = state.sgAsk?.state === 'done' && sgAgain && state.suggest.at >= state.sgAsk.asked;
+      // Its projects: every project of dsh without Damon's own folder. A chosen project that dsh no longer has goes. The
+      // panel's project filter hides the cards of the other projects, so under it the request is for that project only.
+      const sgAll = all.projects.filter((p) => p.id !== assistantProjectId).map((p) => ({ id: p.id, label: projectTitle(p) }));
+      const sgFiltered = projectId ? sgAll.filter((p) => p.id === projectId) : [];
+      const sgProjects = sgFiltered.length > 0 ? sgFiltered : sgAll;
+      const sgPicked = sgFiltered.length > 0 ? [projectId] : sgChosen.filter((id) => sgProjects.some((p) => p.id === id));
+      const pickSuggest = sgFiltered.length > 0 ? undefined : (ids) => { suggestPicks.set(sessionId, ids); setSgChosen(ids); };
       const suggestRow = [
         React.createElement('button', { key: 'suggest', id: `${headId}-suggest`, type: 'button', className: 'cp-td-group cp-sg-open', 'data-composer-plus-suggest': '', 'aria-busy': sgWait,
           ...(sgOpens ? { 'aria-haspopup': 'dialog', 'aria-expanded': suggestOpen } : { title: t('suggest.rowHint', { name }) }),
-          onClick: () => { if (sgOpens) { setSuggestOpen(true); if (state.suggest) sgMarkSeen(state.suggest.at); } else void store.askSuggest(sessionId); } },
+          onClick: () => { if (sgOpens) { setSuggestOpen(true); if (state.suggest) sgMarkSeen(state.suggest.at); } else void store.askSuggest(sessionId, sgPicked); } },
         sgWait ? React.createElement('span', { className: 'cp-st-spin', 'aria-hidden': true }) : React.createElement('span', { 'aria-hidden': true }, '✦'),
         React.createElement('span', null, t(sgOpens ? 'suggest.title' : 'suggest.row')),
         sgUnseen ? React.createElement('span', { className: 'cp-dc-badge', 'data-suggest-count': '' }, String(sgValid.length)) : null),
+        sgOpens || sgProjects.length === 0 ? null : React.createElement(SuggestProjects, { key: 'suggest-projects', id: `${headId}-suggest-projects`, projects: sgProjects, picked: sgPicked, onPick: pickSuggest, t }),
         sgWait ? React.createElement('button', { key: 'stop', type: 'button', className: 'cp-td-group', 'data-dc': 'suggest-stop',
           disabled: !(state.sgAsk.state === 'waiting' || state.sgAsk.state === 'asking'), onClick: () => void store.stopSuggest(sessionId) }, t('suggest.stop')) : null,
         sgWait && state.sgAsk.stopError ? React.createElement('p', { key: 'stop-error', role: 'alert', className: 'cp-td-err' }, state.sgAsk.stopError) : null,
@@ -7260,7 +7337,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
         React.createElement('p', { key: 'suggest-wait', className: 'cp-st-note cp-sg-line', role: 'status', 'data-suggest-state': sgWait ? 'loading' : sgReady ? 'done' : '' },
           sgWait ? t('suggest.loading', { name }) : sgReady ? t('suggest.when', { when: clockText(state.suggest.at, lang) }) : ''), // a clock time: a live region must not change each minute (review 2)
         state.sgAsk?.state === 'late' ? React.createElement('p', { key: 'suggest-late', className: 'cp-td-err', role: 'alert', 'data-suggest-state': 'late' }, t('suggest.late'))
-          : state.sgAsk?.state === 'error' ? React.createElement('p', { key: 'suggest-error', className: 'cp-td-err', role: 'alert', 'data-suggest-state': 'error' }, t('suggest.failed', { error: state.sgAsk.error })) : null];
+          : state.sgAsk?.state === 'error' ? React.createElement('p', { key: 'suggest-error', className: 'cp-td-err', role: 'alert', 'data-suggest-state': 'error' }, suggestError(state.sgAsk.error, t)) : null];
       // Virtual memory status (right under Get suggestions): only the state line, drawn while the Host switch
       // is on. Indexing runs by itself in the background (on switch-on and every minute); there is no button.
       const corvidRow = !corvidState.on ? null : [
@@ -7358,7 +7435,8 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       };
       const suggestDialog = !suggestOpen || createPortal === undefined || globalThis.document?.body == null ? null
         : createPortal(React.createElement(SuggestionsDialog, { sessionId, suggest: state.suggest, sgAsk: state.sgAsk, decide, setDecide, picks, t, lang, onClose: closeSuggestWindow,
-          onDismiss: (index, at, item) => store.dismissSuggest(sessionId, index, at, item), onAsk: () => store.askSuggest(sessionId), onStop: () => store.stopSuggest(sessionId) }), globalThis.document.body, `${sessionId}-suggest`);
+          projects: sgProjects, picked: sgPicked, onPick: pickSuggest,
+          onDismiss: (index, at, item) => store.dismissSuggest(sessionId, index, at, item), onAsk: () => store.askSuggest(sessionId, sgPicked), onStop: () => store.stopSuggest(sessionId) }), globalThis.document.body, `${sessionId}-suggest`);
       const summaryCard = !state.shown ? null : React.createElement('div', { id: `${headId}-summary-card`, className: 'cp-st-summary', role: 'region', 'aria-labelledby': `${headId}-summary`, 'aria-busy': asking,
         'data-opens': String(summary !== null),
         // A click on the row opens the window; not a click on its buttons and not the end of a text selection in the row

@@ -54,6 +54,7 @@ const same = {
   Result: 'callouts.result', Problem: 'callouts.problem', 'Approval needed': 'callouts.approval', 'Open questions': 'callouts.questions',
   Important: 'callouts.important', 'Still running': 'callouts.running', Details: 'callouts.details',
   'replies.forYou': 'replies.forYou', 'replies.failed': 'replies.failed',
+  'Get suggestions': 'suggest.row', 'Get new suggestions': 'suggest.again', Suggestions: 'suggest.title', 'Suggestions for this project': 'suggest.emptyTitle',
   'replies.new': 'replies.new', 'replies.readAll': 'replies.readAll', 'replies.loadEarlier': 'replies.loadEarlier',
 };
 const mac = (k) => trMac[k].replace(/\{\w+\}/g, '%@');

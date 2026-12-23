@@ -2673,6 +2673,23 @@
       },
       "shouldTranslate": false
     },
+    "Composer Plus on your Mac cannot give suggestions for a project yet. Update it on the Mac.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Composer Plus on your Mac cannot give suggestions for a project yet. Update it on the Mac."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac’inizdeki Composer Plus henüz bir proje için öneri veremiyor. Composer Plus’ı Mac’te güncelleyin."
+          }
+        }
+      }
+    },
     "Composer Plus on your Mac has no task board. Update it on the Mac.": {
       "extractionState": "manual",
       "localizations": {
@@ -3944,6 +3961,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Özellik fikirleri"
+          }
+        }
+      }
+    },
+    "Get suggestions": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Get suggestions"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Öneri getir"
+          }
+        }
+      }
+    },
+    "Get new suggestions": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Get new suggestions"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yeni öneri getir"
           }
         }
       }
@@ -9451,6 +9502,40 @@
         }
       }
     },
+    "Suggestions": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suggestions"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Öneriler"
+          }
+        }
+      }
+    },
+    "Suggestions for this project": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suggestions for this project"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu proje için öneriler"
+          }
+        }
+      }
+    },
     "Suggest features": {
       "extractionState": "manual",
       "localizations": {
@@ -10156,6 +10241,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Asistan sohbeti açılamadı."
+          }
+        }
+      }
+    },
+    "The chat's model reads a short summary of this project (README, manifest, recent commits) and suggests improvements from an outside view. Nothing in the project changes.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The chat's model reads a short summary of this project (README, manifest, recent commits) and suggests improvements from an outside view. Nothing in the project changes."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sohbetin modeli bu projenin kısa bir özetini (README, manifest dosyası, son commit’ler) okur ve dışarıdan bakarak iyileştirme önerir. Projede hiçbir şey değişmez."
           }
         }
       }

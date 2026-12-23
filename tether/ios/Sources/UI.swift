@@ -634,6 +634,7 @@ struct ConversationView: View {
     @State private var openTurns = Set<UUID>()
     @State private var showChanges = false
     @State private var showIdeas = false
+    @State private var showAdvice = false
     @State private var showMemory = false
     @State private var showHandoff = false
     @State private var showSide = false
@@ -704,6 +705,7 @@ struct ConversationView: View {
             .sheet(isPresented: $creating) { NewSessionSheet() }
             .sheet(isPresented: $showChanges) { if let id = c.current { ChangesSheet(sessionId: id, map: c.plus.contains("graph")) } }
             .sheet(isPresented: $showIdeas) { if let id = c.current { IdeasSheet(sessionId: id) } }
+            .sheet(isPresented: $showAdvice) { if let id = c.current { IdeasSheet(sessionId: id, advice: true) } }
             .sheet(isPresented: $showMemory) { MemorySheet(cwd: c.currentSess?.cwd ?? "") }
             .sheet(isPresented: $showHandoff) { if let id = c.current { HandoffSheet(sessionId: id) } }
             .sheet(isPresented: $showSide) { if let id = c.current { SideChatSheet(sessionId: id) } }
@@ -937,6 +939,8 @@ struct ConversationView: View {
                         if damon, c.plus.contains("assistant-todos") { row(LocalizedStringKey(String(localized: "status.title", defaultValue: "Status", bundle: uiStrings)), "checklist") { showStatus = true } }
                         if c.plus.contains("changes") { row("Changes", "plusminus") { showChanges = true } }
                         if c.plus.contains("ideas") { row("Feature ideas", "lightbulb") { showIdeas = true } }
+                        // Not in the Damon chat: its own suggestions cover all or the chosen projects (the Status sheet shows them).
+                        if !damon, c.plus.contains("ideas") { row("Get suggestions", "sparkles") { showAdvice = true } }
                         if c.plus.contains("memory-edit") { row("Project memory", "brain") { showMemory = true } }
                         if let off = c.memoryChatOff {
                             Toggle(isOn: Binding(get: { !off }, set: { on in Task { await c.setMemoryChat(!on) } })) { Label("Use project memory", systemImage: "brain.head.profile").foregroundStyle(.primary) }
@@ -3968,10 +3972,13 @@ struct DiffView: View {
 
 /// Feature ideas: the chat's model suggests features for this project as cards. Swipe right or Plan: a new chat plans
 /// it; Build now: a new chat builds it at once; swipe left: skip; Later: save it in this project's list.
+/// `advice`: Get suggestions, the same cards with an outside view of the project (improvements instead of new features);
+/// the Later list and the history are the project's, so both sheets share them.
 struct IdeasSheet: View {
     @EnvironmentObject var c: Client
     @Environment(\.dismiss) private var dismiss
     let sessionId: String
+    var advice = false
     @State private var deck: [J] = []
     @State private var skipped: [J] = []
     @State private var later: [J] = []
@@ -4009,7 +4016,7 @@ struct IdeasSheet: View {
                     HStack {
                         Text("\(deck.count) idea(s) left").font(.footnote).foregroundStyle(.secondary)
                         Spacer()
-                        Button { suggest() } label: { Label("More ideas", systemImage: "sparkles") }.font(.footnote)
+                        Button { suggest() } label: { Label(advice ? "Get new suggestions" : "More ideas", systemImage: "sparkles") }.font(.footnote)
                     }
                     card(top)
                         .offset(drag).rotationEffect(.degrees(Double(drag.width) / 25))
@@ -4027,12 +4034,13 @@ struct IdeasSheet: View {
                     if !skipped.isEmpty { Button("Undo") { deck.insert(skipped.removeLast(), at: 0) }.font(.footnote) }
                 } else {
                     Spacer()
-                    Image(systemName: "lightbulb").font(.system(size: 40)).foregroundStyle(.tint).accessibilityHidden(true)
-                    Text("Feature ideas for this project").font(.title3.bold())
-                    Text("The chat's model reads a short summary of this project (README, manifest, recent commits) and suggests features. Nothing in the project changes.")
+                    Image(systemName: advice ? "sparkles" : "lightbulb").font(.system(size: 40)).foregroundStyle(.tint).accessibilityHidden(true)
+                    Text(advice ? "Suggestions for this project" : "Feature ideas for this project").font(.title3.bold())
+                    Text(advice ? "The chat's model reads a short summary of this project (README, manifest, recent commits) and suggests improvements from an outside view. Nothing in the project changes."
+                        : "The chat's model reads a short summary of this project (README, manifest, recent commits) and suggests features. Nothing in the project changes.")
                         .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal, 24)
                     focusBox.padding(.horizontal, 24)
-                    Button { suggest() } label: { Label(skipped.isEmpty ? "Suggest features" : "More ideas", systemImage: "sparkles").frame(maxWidth: .infinity).padding(.vertical, 4) }
+                    Button { suggest() } label: { Label(advice ? (skipped.isEmpty ? "Get suggestions" : "Get new suggestions") : (skipped.isEmpty ? "Suggest features" : "More ideas"), systemImage: "sparkles").frame(maxWidth: .infinity).padding(.vertical, 4) }
                         .buttonStyle(.borderedProminent).controlSize(.large).padding(.horizontal, 24)
                     Spacer()
                 }
@@ -4040,7 +4048,7 @@ struct IdeasSheet: View {
             }
             .padding()
             .disabled(busy != nil)
-            .navigationTitle("Feature ideas").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(advice ? "Suggestions" : "Feature ideas").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
                 ToolbarItem(placement: .topBarLeading) {
@@ -4078,7 +4086,10 @@ struct IdeasSheet: View {
             var body: J = ["sessionId": sessionId, "locale": Locale.preferredLanguages.first ?? "en"]
             let topic = focus.trimmingCharacters(in: .whitespacesAndNewlines)
             if !topic.isEmpty { body["focus"] = topic }
+            if advice { body["mode"] = "advice" }
             let o = try await c.plusCall("ideas", body: body)
+            // An older Composer Plus on the Mac ignores `mode` and answers features: do not show them as suggestions.
+            if advice, o["mode"] as? String != "advice" { throw Fail(String(localized: "Composer Plus on your Mac cannot give suggestions for a project yet. Update it on the Mac.")) }
             // More ideas adds to the cards left (as on the Mac); a fresh deck forgets the old Undo list.
             if deck.isEmpty { skipped = [] }
             deck += o["ideas"] as? [J] ?? []

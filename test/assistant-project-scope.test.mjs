@@ -79,6 +79,11 @@ assert.equal(stale.matches({ text: 'API' }), false);
   assert.deepEqual(ownCards.groups.suruyor.map((c) => c.key).sort(), ['sub1', 'sub2', 'u1']);
   assert.equal(ownCards.counts.suruyor, 3, 'two running subagents and the owner-agent to-do show under Damon');
   assert.equal(own.matches({ text: 'unscoped' }), true, 'unscoped rows belong to the assistant chat workspace');
+  // The suggestion cards are the assistant's own: its folder's filter shows each of them, with their positions.
+  const suggested = { ...assistantData, suggest: { at: now, items: [{ project: 'API', title: '1' }, { title: '2' }] } };
+  const ownSuggest = assistantProjectScope(suggested, 'd', context).state.suggest;
+  assert.deepEqual([ownSuggest.items.map((i) => i.title), ownSuggest.indices], [['1', '2'], [0, 1]]);
+  assert.deepEqual(assistantProjectScope(suggested, 'a', context).state.suggest.items.map((i) => i.title), ['1'], 'another project: only its cards');
   assert.equal(own.matches({ projectId: 'a', workspaceId: 'd', text: 'conflict' }), false, 'conflicting ownership stays hidden');
   const other = assistantProjectScope(assistantData, 'a', context);
   assert.deepEqual(other.state.tasks.map((t) => t.id), ['t-one']);
@@ -111,6 +116,9 @@ for (const [id, chat] of [['a', 'one'], ['b', 'two']]) {
   assert.deepEqual(scope.state.suggest.items, []);
   assert.equal(scope.matches({ text: 'Approve API?' }), false);
   assert.equal(scope.matches({ sessionId: chat, project: 'API' }), true);
+  // A card of a chosen project has its id, so it shows also when two projects have the same title.
+  const byId = assistantProjectScope({ ...duplicate, suggest: { items: [{ project: 'API', projectId: 'a', title: 'a' }, { project: 'API', projectId: 'b', title: 'b' }] } }, id).state.suggest;
+  assert.deepEqual([byId.items.map((i) => i.title), byId.indices], [[id], [id === 'a' ? 0 : 1]]);
 }
 for (const row of [{ id: 'one' }, { project: 'API' }, { text: 'Deploy' }, { projectId: 'a', sessionId: 'two' },
   { projectId: 'a', sourceSessionId: 'missing' }, { workspaceId: 'b', projectId: 'a' }]) assert.equal(matches(row), false);

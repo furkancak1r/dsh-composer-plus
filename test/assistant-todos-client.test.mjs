@@ -33,7 +33,7 @@ let askedAt = null; let askFail = null; let missed = false; let readFail = null;
 let outage; // the Host's `outage` (Resume after an AIProxy outage): {at, chats: [{id, title}]}
 // Get suggestions (Kararlar): the Host's cards, its open request (`suggestAsked`, `suggestMissed`, `suggestStopped`) and a
 // refused request.
-let suggestCards; let sgAskedAt = null; let sgMissed = false; let sgFail = null; let sgDismissFail = false; let sgStopped = false; let stopGate = null; let stopFail = null; let sgAskGate = null;
+let suggestCards; let sgAskedAt = null; let sgMissed = false; let sgFail = null; let sgFailCode = 502; let sgDismissFail = false; let sgStopped = false; let stopGate = null; let stopFail = null; let sgAskGate = null;
 globalThis.fetch = async (url, init) => {
   const u = String(url);
   if (u === '/api/composer-plus.assistant-auto-queue') {
@@ -47,7 +47,7 @@ globalThis.fetch = async (url, init) => {
       if ('on' in body) { switchOn = body.on; return Response.json({ on: switchOn }); }
       if (body.action === 'suggest') {
         if (sgAskGate) await sgAskGate;
-        if (sgFail) return Response.json({ error: sgFail }, { status: 502 });
+        if (sgFail) return Response.json({ error: sgFail }, { status: sgFailCode });
         if (sgStopped) { sgStopped = false; sgAskedAt = Math.max(Date.now(), sgAskedAt + 1); } // a stopped request ended: a new one
         sgAskedAt ??= Date.now(); return Response.json({ asked: sgAskedAt });
       }
@@ -884,6 +884,54 @@ const cardsOf = (tr, g) => find(tr, (n) => n.t === 'li' && n.p.className === 'cp
     await panelProps.store.load('s-assistant');
     assert.equal(panelProps.store.of('s-assistant').sgAsk.state, 'done');
     suggestCards = undefined; await panelProps.store.load('s-assistant'); tr = panel();
+    // Furkan, 2026-12-23 ("dropdown şeklinde projeler listelensin default tümü seçili olsun kullanıcı isterse bir veya
+    // birden fazla proje seçebilsin"): the project dropdown under the button, all projects by default (the ask above has
+    // no `projects`). The window has the same choice; both send it with the ask.
+    {
+      const chooser = (t2) => find(t2, (n) => n.t?.name === 'SuggestProjects')[0]?.p;
+      const wsDamon = (pick) => pick({ items: [{ workspaceId: 'w-damon', title: 'Damon', sessionIds: ['s-assistant'] }, { workspaceId: 'w-other', title: 'Other', sessionIds: [] }], archivedSessionIds: [] });
+      assert.deepEqual(chooser(tr).projects, [{ id: 'w-web', label: 'acme-web' }, { id: 'w-cli', label: 'weather-cli' }], 'every project of dsh, by its name');
+      assert.deepEqual(chooser(tr).picked, [], 'all projects by default');
+      assert.deepEqual(chooser(panel({ useWorkspaces: wsDamon })).projects.map((p) => p.id).sort(), ['w-cli', 'w-other', 'w-web'], 'not Damon\'s own folder');
+      const finish = async () => { suggestCards = { at: sgAskedAt + 1, items: [] }; sgAskedAt = null; await panelProps.store.load('s-assistant'); suggestCards = undefined; await panelProps.store.load('s-assistant'); tr = panel(); };
+      tr = panel(); chooser(tr).onPick(['w-web', 'w-cli']); tr = panel(); assert.deepEqual(chooser(tr).picked, ['w-web', 'w-cli']);
+      let from = posts.length; sgBtn(tr).p.onClick(); await tick(); tr = panel();
+      assert.deepEqual(posts.slice(from), [{ sessionId: 's-assistant', action: 'suggest', projects: ['w-web', 'w-cli'] }], 'the ask names the chosen projects');
+      assert.equal(chooser(tr), undefined, 'no dropdown in the panel while a request runs (its button opens the window)');
+      sgBtn(tr).p.onClick(); tr = panel(); await finish();
+      const win = sgDlg(tr).p; assert.deepEqual([win.picked, win.projects.map((p) => p.id)], [['w-web', 'w-cli'], ['w-web', 'w-cli']], 'the window has the same projects and choice');
+      win.onPick(['w-cli']); tr = panel(); assert.deepEqual(chooser(tr).picked, ['w-cli'], 'a choice in the window shows in the panel');
+      from = posts.length; assert.equal(await sgDlg(tr).p.onAsk(), true); assert.deepEqual(posts.slice(from), [{ sessionId: 's-assistant', action: 'suggest', projects: ['w-cli'] }]); await finish();
+      sgDlg(tr).p.onClose(); await new Promise((r) => setTimeout(r, 5));
+      // The choice stays when the panel draws anew (another chat and back). A project that dsh no longer has leaves it.
+      rt.clear(); tr = panel(); assert.deepEqual(chooser(tr).picked, ['w-cli'], 'the choice stays for this chat');
+      const keepProjects = projects; projects = projects.filter((p) => p.id !== 'w-cli'); await panelProps.store.load('s-assistant'); tr = panel();
+      assert.deepEqual(chooser(tr).picked, [], 'a removed project is no choice: all projects');
+      from = posts.length; sgBtn(tr).p.onClick(); await tick(); assert.deepEqual(posts.slice(from), [{ sessionId: 's-assistant', action: 'suggest' }], 'and the ask says so');
+      projects = keepProjects; await finish();
+      projects = []; await panelProps.store.load('s-assistant'); tr = panel(); assert.equal(chooser(tr), undefined, 'no projects: no dropdown'); assert.ok(sgBtn(tr), 'the button stays');
+      projects = keepProjects; await panelProps.store.load('s-assistant'); tr = panel(); chooser(tr).onPick([]); tr = panel(); assert.deepEqual(chooser(tr).picked, []);
+      // The panel's project filter hides the cards of the other projects, so under it the request is for that project
+      // only and the dropdown only names it. Your own choice comes back with the filter's end.
+      chooser(tr).onPick(['w-cli']); panelProps.projectScope.set('w-web'); tr = panel();
+      assert.deepEqual([chooser(tr).projects.map((p) => p.id), chooser(tr).picked, chooser(tr).onPick], [['w-web'], ['w-web'], undefined]);
+      from = posts.length; sgBtn(tr).p.onClick(); await tick(); tr = panel();
+      assert.deepEqual(posts.slice(from), [{ sessionId: 's-assistant', action: 'suggest', projects: ['w-web'] }], 'the ask names the filter\'s project'); await finish();
+      // Damon's own folder shows every card, so its filter leaves the choice as it is.
+      // (its other rows can open another tab: the suggestions row is in Notlar)
+      const notlar = (extra) => { tabBtn(panel(extra), 'notes').p.onClick(); return panel(extra); };
+      panelProps.projectScope.set('w-damon'); tr = notlar({ useWorkspaces: wsDamon });
+      assert.deepEqual([chooser(tr).projects.map((p) => p.id).sort(), chooser(tr).picked, typeof chooser(tr).onPick], [['w-cli', 'w-other', 'w-web'], ['w-cli'], 'function']);
+      panelProps.projectScope.set(''); tr = notlar(); assert.deepEqual(chooser(tr).picked, ['w-cli']);
+      // A Host that is older than this page refuses `projects` as a bad request: "restart dsh"; any other reason shows as it is.
+      sgFailCode = 400; sgFail = 'bad request'; sgBtn(tr).p.onClick(); await tick(); tr = panel();
+      assert.equal(text(find(tr, (n) => n.p?.['data-suggest-state'] === 'error')[0]), 'suggest.restart');
+      sgFail = 'dsh does not have a chosen project any more'; sgBtn(tr).p.onClick(); await tick(); tr = panel();
+      assert.match(text(find(tr, (n) => n.p?.['data-suggest-state'] === 'error')[0]), /suggest\.failed.*does not have a chosen project/);
+      chooser(tr).onPick([]); tr = panel(); sgFail = 'bad request'; sgBtn(tr).p.onClick(); await tick(); tr = panel();
+      assert.match(text(find(tr, (n) => n.p?.['data-suggest-state'] === 'error')[0]), /suggest\.failed/, 'without projects "bad request" is no version difference');
+      sgFail = null; sgFailCode = 502; await panelProps.store.askSuggest('s-assistant'); await finish();
+    }
   }
   // Sorun: "Damon'a sor" writes the card's data into the composer (nothing sent).
   const before = posts.length; composer.draft = '';
