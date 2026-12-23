@@ -15087,3 +15087,22 @@ Last checkpoint: 1.53.0 commit on main; see chat for the full `npm test` result,
 
 ### Last checkpoint
 - 2026-12-23: kod, belge ve testler bitti; iş main'e tek commit olarak girer. Canlı kopya (1.52.2), GitHub release ve npm ayrı onay ister. Tether değişikliği iPhone'a kurulmadı.
+
+## U32, Bekleyen onaylar tam metin görünür (1.53.0, 2026-12-23)
+
+### İstek ve onay
+- Furkan (2026-12-23): "bekleyen onayların hepsi tam metin olarak gelsin kısaltılmış şekilde görünmesin". Bu mesaj işin yetkisidir. Canlı kopya, GitHub release ve npm ayrı onay ister.
+
+### Kapsam
+- Onay kartı (`src/client/10-core.js`): cümle düz metindir. `ClampText`, üç satır sınırı ve bu karttaki Tam metin / Kısalt bağlantısı kalktı. "Onay:" maddelerinin listesi açık gelir.
+- Asistan haberi (`index.js` `askNow`): 1500 karakter sınırı bütün cümlelerin toplamına değil, her cümleye uygulanır. Düğmeli bir cümle en çok 500 karakterdir, bu yüzden hiç kesilmez.
+- Değişmeyenler: soru, plan ve araç onayının 1500 sınırı (`askOf`); Senden, Sürüyor ve Bitti kartlarının iki satırlık başlığı; Sorun kartının Tam metin / Kısalt bağlantısı; onay bloğu yokken Onay kartının çıkmaması. Tether kodu değişmedi.
+
+### Sonuç
+- Ölçüm: uzun bir cümle, 800 px ve daha alçak pencerede açık sekmeye 14 px bırakıyordu. Artık açık sekme yer varsa 88 px'e kadar yer tutar, sekme satırı görünür kalır, sabit bölüm kendi içinde kayar. Onayla düğmesi önceliklidir. Yer hesabının sınırı koddaki `ponytail:` notundadır.
+- `npm test` 221/221. Üç `--check` ve `git diff --check` temiz. `browser-approval-card` dsh 0.3.0-rc.2 ve 0.2.2-rc.5'te (1100 ile 600 px arası beş pencere), `browser-panel-cap` 0.3.0-rc.2'de geçti.
+- Tek review turu: 1 P4 (test başlığı alçak pencere denetimini anmıyordu), düzeltildi.
+- Bu değişiklikten önce de düşen tarayıcı testleri (`04b675af` kopyasında, dsh 0.3.0-rc.2, aynı satırlar): `browser-panel-narrow` (Senden kartının düğme satırı), `browser-card-stack` (iki bekleyen görevle sekme sayıları), `browser-assistant-callouts` (`details` kutusu). Bu işte düzeltilmedi.
+
+### Last checkpoint
+- 2026-12-23: kod, belge ve testler bitti; iş main'e tek commit olarak girer. Canlı kopya `3345d83c` (1.53.0). Canlı kopya güncellemesi, GitHub release v1.53.0 ve npm yayını ayrı onay ister.

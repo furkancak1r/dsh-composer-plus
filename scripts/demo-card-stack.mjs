@@ -19,6 +19,8 @@ import { SUBAGENT_LINES } from '../index.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 export const APPROVAL = "Onaylıyorum (canlı değil): montaj testi dalı main'e alınsın ve servis betiği test servisinde denensin.";
+/** An approval sentence near the 500 character limit of the Approve button (DEMO-LONG-APPROVAL). */
+export const LONG_APPROVAL = `Onaylıyorum (canlı değil): ${Array.from({ length: 10 }, (_, i) => `acme-web ${i + 1}. adım test servisinde denensin`).join(', ')}.`;
 /** The sample texts: Turkish for the owner's demo, English for the Settings screenshot (AGENTS.md rule 2). All made up. */
 const SAMPLES = {
   tr: { seed: 'Örnek verileri yükle', approval: APPROVAL, ready: '**Örnek veriler hazır.** Durum paneli sohbetin sağında.\n\nİki iş onay bekliyor:', approved: "**Onay alındı.** Montaj testi dalı main'e alınıyor (örnek: gerçek bir iş yapılmaz).\n\nServis betiği ne zaman denensin?\n\n**Seçenekler:**\n1. Hemen denensin\n2. Yarın sabah denensin",
@@ -174,6 +176,8 @@ export async function fakeModel(calls = [], lang = 'tr', { onRequest } = {}) {
       // Damon reply cards (test/browser-status-canvas.mjs): "DEMO-REPLY-CARD" gets one answer with a bold title, a Senden
       // line, a closed details section, an `onay` block and an option list (one card with Onayla and option buttons).
       if (damonStep && newest.trim() === 'DEMO-REPLY-CARD') return say(S.card);
+      // test/browser-approval-card.mjs: "DEMO-LONG-APPROVAL" gets an `onay` block with a sentence of almost 500 characters.
+      if (damonStep && newest.trim() === 'DEMO-LONG-APPROVAL') return say(`${S.ready}\n\n\`\`\`onay\n${LONG_APPROVAL}\n\`\`\`\n`);
       // test/browser-privacy-off.mjs: "DEMO-TOOLS <folder> <root>" reads notes-demo.md of the folder with dsh's read and
       // glob, and greps <root> (the ones this dsh has), then gets one short reply.
       const toolRun = damonStep ? /^DEMO-TOOLS (\/\S+) (\/\S+)$/.exec(newest.trim()) : null;

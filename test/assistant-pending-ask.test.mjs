@@ -124,7 +124,8 @@ assert.ok(!note.includes(ASSISTANT_NEWS_APPROVAL), 'the note of 5. holds no appr
 assert.ok(assistantNewsNote([{ ...approvalItem, ask: asked }, approvalItem]).includes(ASSISTANT_NEWS_APPROVAL), 'one approval among other items is enough');
 
 // 6. The bot (fake dsh): a delegated chat that waits on a card gives a note with the question; a turn that ends with an
-//    onay block gives its sentence; a cut reply that still holds the sentence does not repeat it.
+//    onay block gives its sentence; a cut reply that still holds the sentence does not repeat it; many long sentences
+//    come whole (the limit is per sentence).
 const home = await mkdtemp(join(tmpdir(), 'cp-pending-ask-'));
 try {
   const listeners = new Map(); const agents = new Map(); const steers = [];
@@ -173,6 +174,17 @@ try {
   assert.match(cutNote, /Open for the user: "\[approval sentence\] Onaylıyorum: v1\.2\.3 yayınla\."/);
   assert.ok(cutNote.endsWith(ASSISTANT_NEWS_APPROVAL), 'the bot path: a new approval sentence closes the note');
   assert.ok(!doneNote.includes(ASSISTANT_NEWS_APPROVAL), 'the bot path: a reply that holds its sentence whole gives no approval sentence');
+  // Every waiting approval comes whole (Furkan, 2026-12-23): four sentences of 500 characters are longer than the limit
+  // of a question (1500) together, and none is cut.
+  const four = [1, 2, 3, 4].map((k) => `Onaylıyorum ${k}: `.padEnd(499, 'iş ') + '.');
+  assert.deepEqual(four.map((s) => s.length), [500, 500, 500, 500]);
+  clock += 1000; tasks.set('s-four', { title: 'Dört onay', project: 'acme' });
+  emit('session/event', newAgent('s-four', { cwd: '/demo/acme' }, [ev('turn/start', {}), um('release it'),
+    am(`${'Long report line. '.repeat(200)}\n${four.map((s) => `\`\`\`onay\n${s}\n\`\`\``).join('\n')}`)]).session, { type: 'turn/end', data: { reason: { kind: 'completed' } } });
+  await until(() => steers.length === 4, 'the note with four approvals');
+  const fourNote = await told();
+  assert.ok(fourNote.includes(JSON.stringify(four.map((s) => `[approval sentence] ${s}`).join('\n'))), 'four long approval sentences, each whole');
+  assert.doesNotMatch(fourNote, /kısaltıldı/, 'no cut mark');
   // Error review of 2026-12-07: a finding level in the full reply (here after the cut) gives the finding sentence; "bulgu yok" gives none.
   const FINDING = 'This news has a security finding or an Auto review refusal: do not reply with only `[quiet]`. Write one short line with the finding or the refusal and its reason.';
   for (const [id, text, has] of [['s-orta', `${'Long report line. '.repeat(200)}\n**ORTA bulgu 1, P2:** onay metninde dil adları eksik.\nSenden: dalı incele.`, true],

@@ -4534,6 +4534,12 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       // fixed part scrolls only when it alone is higher than the stack, so Onayla is always in the stack (review 1).
       // No cap of its own (2026-11-24: it was 40vh, also at the right where the panel is higher): the cards shrink first
       // (flex-shrink 1000), the fixed part only after them.
+      // An approval shows its whole text (2026-12-23), so a long one can fill a low panel: the open tab then keeps up to 88px
+      // and the tabs stick to the end of the fixed part, which scrolls. Onayla comes first: `--cp-cs-room` is what the panel
+      // has above the 210px of the header, the button's line and the tabs; without that room the tabs and the cards go out
+      // of sight under the fixed part, as before. ponytail: the room is computed (76px of dsh's chat header, 168px under the
+      // panel); a higher chat header makes it too large by its extra lines. Upgrade: measure the panel (ResizeObserver).
+      + `[${TODOS_ATTR}]{--cp-cs-room:calc(100vh - 454px - var(--cp-dsh-top,12px))}[${TODOS_ATTR}] .cp-cs-fixed>.cp-st-tabs{position:sticky;bottom:clamp(-40px,var(--cp-cs-room),0px);z-index:1;background:var(--dsw-alias-bg-base)}`
       + `[${TODOS_ATTR}] .cp-cs-fixed{flex:0 1 auto;min-height:0;overflow-y:auto;padding:0 6px}[${TODOS_ATTR}] .cp-st-summary{box-sizing:border-box}`
       // The summary row (Furkan, 2026-11-27): the project names in at most two lines; a click opens the summary window.
       + `[${TODOS_ATTR}] .cp-st-summary[data-opens="true"]{cursor:pointer}[${TODOS_ATTR}] .cp-st-summary>.cp-st-old{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}`
@@ -4548,6 +4554,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       + `[${TODOS_ATTR}] .cp-cs-act[data-primary]{background:var(--cp-co);color:var(--dsw-alias-label-primary-foreground,#fff);font-weight:600}[${TODOS_ATTR}] .cp-cs-act:disabled{opacity:.5;cursor:default}`
       + `[${TODOS_ATTR}] .cp-cs-tag{margin-left:6px;padding:0 5px;border-radius:4px;font-size:10px;font-weight:700;line-height:16px;color:var(--dsw-alias-label-primary-foreground,#fff);background:var(--dsw-alias-state-error-label,#d92d20)}[${TODOS_ATTR}] .cp-cs-new{color:var(--dsw-alias-state-success-label,#1a7f37);font-weight:600}`
       + `[${TODOS_ATTR}] .cp-cs-sentence{margin:6px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}[${TODOS_ATTR}] .cp-st-body{flex:1 1000 auto;min-height:0}`
+      + `[${TODOS_ATTR}] .cp-cs-fixed:has(>[data-card="onay"])+.cp-st-body{min-height:clamp(0px,var(--cp-cs-room),88px)}`
       + `[${TODOS_ATTR}] .cp-cs-card[data-card="karar"]{--cp-co:var(--dsw-alias-state-warn-primary,#f59e0b)}[${TODOS_ATTR}] .cp-cs-card[data-opens="true"]{cursor:pointer}`
       // Sürüyor: a card that runs now has a blue dot that pulses (still with reduced motion); Damon's to-do keeps ○. Above
       // the cards, two chips (Çalışıyor, Damon'ın sırası) choose which kind shows.
@@ -4572,7 +4579,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       + `[${TODOS_ATTR}] .cp-cs-when{flex:none;max-width:45%;font-size:11px;line-height:18px;color:var(--dsw-alias-label-tertiary);text-align:right;overflow-wrap:anywhere}[${TODOS_ATTR}] .cp-cs-who{color:var(--dsw-alias-state-warn-label,#b25000);font-weight:600}`
       + `[${TODOS_ATTR}] .cp-cs-label{display:inline-block;margin-top:2px;padding:0 5px;border:.5px solid var(--dsw-alias-border-l1);border-radius:4px;font-size:10px;line-height:16px;color:var(--dsw-alias-label-secondary)}`
       + `[${TODOS_ATTR}] .cp-cs-btns{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin:6px 0 2px 20px}@media (hover:hover){[${TODOS_ATTR}] .cp-cs-card:not([data-card="senden"]):not([data-card="karar"]):not([data-cp-hold]):not(:hover):not(:has(:focus-visible)):not(:has([data-more][aria-expanded="true"])):not(:has(details[open])) .cp-cs-btns{opacity:0;height:0;margin:0;overflow:hidden}}`
-      + `[${TODOS_ATTR}] .cp-cs-sentence:not([data-full]){display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}[${TODOS_ATTR}] .cp-cs-fold{font-size:12px;font-weight:500}`
+      + `[${TODOS_ATTR}] .cp-cs-fold{font-size:12px;font-weight:500}`
       // The tabs (one line) and Sürüyor's "N çalışıyor · sırada M" line. Small spaces, so that the five Turkish and English
       // tabs with one-digit counts fit in the 300px panel (cp-browser, dsh 0.3.0-rc.2: 325 > 286 px cut "Notlar"; 2026-12-17:
       // English 298 > 286 px with the Done dot cut "Notes 2"); the spare room goes between the tabs. ponytail: a longer
@@ -5491,18 +5498,6 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
     const suggestPicks = new Map(); // the projects that you chose for Get suggestions, per chat (until the page loads again)
     const DONE_SEEN_KEY = 'dsh-composer-plus.status-done-seen'; // when you last left the Bitti tab
     const readNumber = (key) => { try { return Number(localStorage.getItem(key)) || 0; } catch { return 0; } };
-    /** A text in at most three lines (CSS line clamp) with Tam metin / Kısalt when it is longer (Furkan, 2026-12-15: sağ
-     * panel UX önerisi). The whole text stays in the page: a screen reader and a search read all of it. */
-    function ClampText({ more, less, children }) {
-      const ref = React.useRef(null);
-      const [full, setFull] = React.useState(false);
-      const [long, setLong] = React.useState(false);
-      // After each draw: is the clamped text higher than its box? (A test double has no element.)
-      React.useLayoutEffect(() => { const el = ref.current; if (el == null || full) return; const over = el.scrollHeight > el.clientHeight + 1; if (over !== long) setLong(over); });
-      return React.createElement('div', { className: 'cp-cs-main' },
-        React.createElement('p', { ref, className: 'cp-cs-sentence', ...(full ? { 'data-full': '' } : {}) }, children),
-        long || full ? React.createElement('button', { type: 'button', className: 'cp-st-link cp-cs-fold', 'aria-expanded': full, onClick: () => setFull(!full) }, full ? less : more) : null);
-    }
     /** The decision queue's "karar" entry: the option list at the end of the chat's newest answer (Option picks' offer, its
      * rules and its store), published like OnayCodeBlocks' approval offer: one per open chat, dsh's composer dock, which has
      * the chat's hooks. Draws nothing. */
@@ -7209,6 +7204,8 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       // The Onay card: the sentences that the chat offers now (the newest `onay` block after your newest message), each with
       // Onayla; it sends the exact sentence as your message through Option picks' store, the path and guard of the button
       // under a reply (one send per chat at a time). The buttons show only while the composer is empty (today's rule).
+      // Every waiting approval shows its whole text: no line clamp, and the list of "Onay:" items starts open (Furkan,
+      // 2026-12-23: "bekleyen onayların hepsi tam metin olarak gelsin kısaltılmış şekilde görünmesin").
       const pick = offerNow?.state ?? { busy: false, error: null };
       const approval = cards.approval;
       const onayCardOf = (sfx = '') => (approval === null ? null : React.createElement('div', { className: 'cp-cs-card', 'data-card': 'onay', role: 'region', 'aria-labelledby': `${headId}-onay${sfx}`,
@@ -7222,11 +7219,11 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
           // Sonra for a click too (the S key does the same): in "…" while something else waits.
           laterAct('onay').length === 0 ? null : React.createElement('span', { className: 'cp-cs-acts' }, more(`onay${sfx}`, t('cards.onay'), laterAct('onay')))),
         ...(offer?.options ?? []).map((option) => React.createElement('div', { key: option.n, className: 'cp-cs-line' },
-          React.createElement(ClampText, { more: t('cards.fullText'), less: t('cards.shortText') }, option.text),
+          React.createElement('p', { className: 'cp-cs-main cp-cs-sentence' }, option.text),
           offerNow?.empty !== true || (canvas && sel === 'onay' && !sfx) ? null : React.createElement('button', { type: 'button', className: 'cp-cs-act', 'data-primary': '', disabled: pick.busy, title: option.text,
             'aria-label': `${t('approve.button')}: ${option.label}`, 'data-composer-plus-approve': 'card', onClick: () => { picks.pick(sessionId, offer, option.n); } }, t('approve.button')))),
         pick.error === null || pick.error === undefined ? null : React.createElement('p', { className: 'cp-td-err', role: 'alert' }, t('approve.failed', { error: pick.error })),
-        approval.items.length === 0 ? null : React.createElement('details', null, React.createElement('summary', { className: 'cp-st-sub' }, t('cards.topics', { count: approval.items.length })),
+        approval.items.length === 0 ? null : React.createElement('details', { open: true }, React.createElement('summary', { className: 'cp-st-sub' }, t('cards.topics', { count: approval.items.length })),
           React.createElement('ul', { style: { margin: 0, padding: 0 } }, approval.items.map((i) => React.createElement('li', { key: i.id, className: 'cp-cs-line' },
             React.createElement('span', { className: 'cp-cs-main' }, cardMark(i.text).title, sub(clockText(i.created, lang))),
             React.createElement('button', { type: 'button', className: 'cp-st-link', 'aria-label': t('todos.remove', { item: i.text }), 'data-act': 'close', 'aria-disabled': state.busy, onClick: () => { act(i.id, 'remove'); } }, t('todos.removeShort'))))))));

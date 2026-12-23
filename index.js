@@ -14938,12 +14938,13 @@ export function installAssistantBot(ctx, home, assistant, { dir = join(home, 'st
     if (afterIdle && agent?.id === assistant.id() && status !== 'running') { afterIdle = false; scheduleBatch(); }
   });
   /** What the chat asks the user now (askOf), else the `onay` sentences of its newest reply (the Approve button's
-   * approvals) that the cut reply `shown` of the line does not hold whole: `{ask}` or `{}`. */
+   * approvals) that the cut reply `shown` of the line does not hold whole: `{ask}` or `{}`. The limit is per
+   * sentence, not for all of them: a sentence with a button (APPROVAL_MAX) is never cut (Furkan, 2026-12-23). */
   const askNow = (agent, inherited, shown = '') => {
     const max = timing.ask ?? ASSISTANT_NEWS.ask;
     const own = eventsOf(agent).slice(inherited);
     let ask = askOf(own, max);
-    if (ask === '') ask = cutAsk(onayBlocks(lastReply(own)).filter((s) => !shown.includes(s)).map((s) => `[approval sentence] ${s}`).join('\n'), max);
+    if (ask === '') ask = onayBlocks(lastReply(own)).filter((s) => !shown.includes(s)).map((s) => `[approval sentence] ${cutAsk(s, max)}`).join('\n');
     return ask === '' ? {} : { ask };
   };
   /** A chat that the assistant gave work to (chat_new, with or without branch, or chat_send): its turn end and its waits are news while Assistant news

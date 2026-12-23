@@ -5,14 +5,17 @@
 //    (no "onay" tab: 2026-12-15, the tabs replaced the count bar).
 // 2. A new message of yours: the block has no button now. The two "Onay:" items stay in the Host's list, but the panel
 //    shows no Onay card, no note ("… Onayla gelir"), no "onay" tab and no Onay item in the queue.
+// 3. A sentence of almost 500 characters: the card shows its whole text (no line clamp, no Tam metin link) with Onayla in
+//    the panel, and the list of the "Onay:" items is open (Furkan, 2026-12-23). In windows of 1100 to 600px, Onayla and
+//    the tabs take a click and the open tab keeps room for its cards.
 // PLAYWRIGHT=/path/to/playwright [SHOTS=<folder> PREFIX=<file name start>] [SCHEME=light|dark] [OLD=1] node test/browser-approval-card.mjs <dsh/lib/bin.js>
-// SHOTS writes <folder>/<PREFIX>-blok-var.png and <folder>/<PREFIX>-blok-yok.png (the panel). OLD=1: the code before the
-// fix (only the picture without the block, no check of step 2).
+// SHOTS writes <folder>/<PREFIX>-blok-var.png, -blok-yok.png and -uzun.png (the panel). OLD=1: the code before the fix
+// (only the picture without the block, no check of steps 2 and 3).
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { fakeModel, demoHome, startDemo, seed, rpcOf } from '../scripts/demo-card-stack.mjs';
+import { fakeModel, demoHome, startDemo, seed, rpcOf, LONG_APPROVAL } from '../scripts/demo-card-stack.mjs';
 const require = createRequire(import.meta.url);
 const { PLAYWRIGHT, SHOTS, PREFIX = 'onay-karti', SCHEME = 'dark', OLD, KEEP } = process.env;
 if (!PLAYWRIGHT || process.argv.length < 3) throw Error('Set PLAYWRIGHT and pass one dsh CLI entry path');
@@ -99,6 +102,41 @@ try {
     assert.doesNotMatch(await panel.locator('[role="tablist"]').innerText(), /onay/i, 'no "onay" in the tabs');
     assert.doesNotMatch(await panel.locator('[data-composer-plus-active]').evaluate((e) => e.textContent), /Onay/, 'no Onay item in the queue');
     console.log('  2: no block: the "Onay:" items stay in the list; no Onay card, no note, no onay tab, no queue item');
+    // 3. A long sentence.
+    await rpc('session/prompt', { request: { requestId: `long-${Date.now()}`, sessionId, mode: 'queue', content: [{ type: 'text', text: 'DEMO-LONG-APPROVAL' }] } });
+    await onay.locator('[data-composer-plus-approve="card"]').waitFor({ timeout: 30000 });
+    const seen = await onay.locator('.cp-cs-sentence').evaluate((e) => {
+      const c = getComputedStyle(e); const lines = e.getBoundingClientRect().height / parseFloat(c.lineHeight);
+      return { text: e.textContent, cut: e.scrollHeight - e.clientHeight, lines, clamp: c.webkitLineClamp };
+    });
+    assert.equal(seen.text, LONG_APPROVAL, 'the whole sentence');
+    assert.ok(seen.cut <= 1 && seen.clamp === 'none' && !(seen.lines <= 3.5), `no line is cut: ${JSON.stringify(seen)}`);
+    assert.equal(await onay.locator('.cp-cs-fold').count(), 0, 'no Tam metin link');
+    assert.equal(await onay.locator('details').evaluate((e) => e.open), true, 'the list of the "Onay:" items is open');
+    assert.equal(await onay.locator('details li').count(), 2, 'both "Onay:" items');
+    for (const li of await onay.locator('details li').all()) assert.ok(await li.isVisible(), 'an "Onay:" item shows without a click');
+    // The summary window of 1b is open over the page (a modal): Esc closes it.
+    assert.equal(await page.locator('dialog[data-composer-plus-summary][open]').count(), 1, 'the summary window is open');
+    await page.keyboard.press('Escape'); await until(async () => (await page.locator('dialog[open]').count()) === 0, 'Esc closes the summary window');
+    // The end of the sentence and the button can come into view, and nothing covers the button.
+    const button = onay.locator('[data-composer-plus-approve="card"]');
+    await button.scrollIntoViewIfNeeded();
+    assert.equal(await button.evaluate((e) => { const r = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); }), true, 'Onayla is on the screen');
+    await shot('uzun');
+    // A low window: Onayla and the tabs take a click, and the open tab keeps room for its cards (before: 14px at 800px).
+    for (const height of [1100, 900, 800, 700, 600]) {
+      await page.setViewportSize({ width: 1280, height }); await pause(600);
+      const low = await panel.evaluate((p) => {
+        const hit = (e) => { const r = e.getBoundingClientRect(); const at = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return at !== null && e.contains(at); };
+        const body = p.querySelector('.cp-st-body'); const last = p.querySelector('.cp-cs-fixed'); last.scrollTop = last.scrollHeight;
+        const list = [...p.querySelectorAll('[data-card="onay"] details li')].every((li) => { const r = li.getBoundingClientRect(); return r.bottom <= p.querySelector('[role="tablist"]').getBoundingClientRect().top + 1; });
+        last.scrollTop = 0;
+        return { approve: hit(p.querySelector('[data-composer-plus-approve="card"]')), tab: hit(p.querySelector('[role="tab"][aria-selected="true"]')), body: Math.round(body.getBoundingClientRect().height), content: body.scrollHeight, list };
+      });
+      assert.ok(low.approve && low.tab && low.list && low.body >= 60, `a window of ${height}px: ${JSON.stringify(low)}`);
+      console.log(`  3: ${height}px: ${JSON.stringify(low)}`);
+    }
+    console.log(`  3: a sentence of ${LONG_APPROVAL.length} characters: whole (${seen.lines.toFixed(1)} lines), with Onayla and an open list`);
   }
   assert.deepEqual(errors, [], 'no page errors');
   await context.close();

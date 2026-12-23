@@ -738,6 +738,22 @@ newest.unmount(); older.unmount(); third.unmount(); live.unmount();
   // A live sentence gets the CANLI label.
   view = chat(user(300, 'y'), tail(30, 310, block(LIVE))); dock.render(); await flush(); dock.render(); await flush();
   assert.ok(texts(onayCard(stack.render())).includes('cards.live'), 'a live sentence: CANLI');
+  // Every waiting approval shows its whole text (Furkan, 2026-12-23): the longest sentence with a button (APPROVAL_MAX)
+  // is one plain text, without a Full text link, and the "Onay:" items are in an open list.
+  {
+    const LONG = `Onaylıyorum (canlı değil): ${'uzun iş kalemi, '.repeat(29)}montaj`;
+    assert.ok(LONG.length > 480 && LONG.length <= 500, `a long sentence with a button: ${LONG.length}`);
+    view = chat(user(320, 'u'), tail(32, 330, block(LONG))); dock.render(); await flush(); dock.render(); await flush();
+    const longCard = onayCard(stack.render()); const nodes = [];
+    const walk = (n) => { if (Array.isArray(n)) return n.forEach(walk); if (n === null || typeof n !== 'object') return; nodes.push(n); (n.c ?? []).forEach(walk); }; walk(longCard);
+    const sentence = nodes.filter((n) => /\bcp-cs-sentence\b/.test(n.p?.className ?? ''));
+    assert.deepEqual(sentence.map((n) => [n.t, texts(n)]), [['p', [LONG]]], 'the whole sentence in one paragraph');
+    assert.equal(btns(longCard).filter((b) => /cp-cs-fold/.test(b.p.className ?? '')).length, 0, 'no Full text / Show less link');
+    assert.equal(btns(longCard).filter((b) => b.p['data-composer-plus-approve'] === 'card').length, 1, 'with its Onayla');
+    assert.deepEqual(nodes.filter((n) => n.t === 'details').map((n) => n.p?.open), [true], 'the list of "Onay:" items is open');
+    const rules = src.match(/\.cp-cs-sentence[^{}]*\{[^}]*\}/g);
+    assert.ok(rules?.length > 0 && rules.every((r) => !/line-clamp|overflow:hidden|text-overflow/.test(r)), 'the CSS does not cut the sentence');
+  }
   // Without a block there is no Onayla (Furkan, 2026-11-25: "onay butonu gelince görüyorum zaten"): no Onay card, no
   // note, no count and no queue entry. The "Onay:" item stays in the data (Damon reads it).
   view = chat(user(400, 'z'), tail(40, 410, 'Ok.')); dock.render(); await flush(); dock.render(); await flush();
