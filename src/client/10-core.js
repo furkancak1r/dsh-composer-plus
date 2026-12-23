@@ -235,7 +235,10 @@
 
     /** ponytail: use dsh's chat rows until it offers a message action slot. */
     const QUOTE_MAX = 2000;
-    const QUOTE_SOURCE = '[data-text-interaction-source], [data-chat-flow-kind="assistant-step"] [data-slot="conversation.chat.node"], [data-chat-flow-kind="user"], [data-chat-flow-kind="steering"]';
+    /** A Damon reply card in the feed over the chat (`REPLY_FEED_ATTR`). Not in the canvas's side panel: the message box is
+     * hidden while the canvas is open. */
+    const QUOTE_CARD = '[data-composer-plus-reply-feed] article.cp-rc';
+    const QUOTE_SOURCE = `[data-text-interaction-source], [data-chat-flow-kind="assistant-step"] [data-slot="conversation.chat.node"], [data-chat-flow-kind="user"], [data-chat-flow-kind="steering"], ${QUOTE_CARD}`;
     /** dsh 0.2.2 and later render their own floating selection pill (Quote text + the selection-actions slot, which on
      * 0.3.0 also carries the harness Copy action). Composer Plus lets that pill show (Furkan, 2026-12-22: "Seçimde
      * alıntılama yine çıksın. Eklentinin ve harness'in görünümü aynı olsun") and only keeps its own floating button for
@@ -272,13 +275,39 @@
       return `${lead}${body}${tail}`;
     }
     const inConversation = (el, id) => el.closest('[data-conversation-session]')?.getAttribute('data-conversation-session') === id;
-    /** The message node that holds the whole selection, when it is in this chat's body; else null. */
+    /** The reply card that `range` starts in, when no text after the card is selected; else null. A triple click on the last
+     * paragraph of a card ends at the start of the next block, outside the card: the next card, or below the newest card the
+     * status panel or a layer of dsh. The text in between that the browser does not select (a <style>, a hidden panel,
+     * `user-select: none`) does not count. */
+    function quoteCardOf(range) {
+      const start = range.startContainer;
+      const card = (start?.nodeType === 1 ? start : start?.parentElement)?.closest?.(QUOTE_CARD) ?? null;
+      if (card === null) return null;
+      const walker = document.createTreeWalker(document.body, 4 /* NodeFilter.SHOW_TEXT */);
+      let last = card; while (last.lastChild) last = last.lastChild;
+      walker.currentNode = last;
+      for (let node = walker.nextNode(); node !== null && range.comparePoint(node, 0) <= 0; node = walker.nextNode()) {
+        const text = node === range.endContainer ? node.data.slice(0, range.endOffset) : node.data;
+        const el = node.parentElement;
+        if (text.trim() !== '' && el.checkVisibility?.({ visibilityProperty: true }) !== false && getComputedStyle(el).userSelect !== 'none') return null;
+      }
+      return card;
+    }
+    /** The part of `range` in `target`: only its boxes place the button and the menu. */
+    function quoteRange(range, target) {
+      const part = range.cloneRange();
+      if (!target.contains(part.endContainer)) part.setEnd(target, target.childNodes.length);
+      return part;
+    }
+    /** The message node (or the reply card) that holds the whole selection, when it is in this chat's body; else null. */
     function quoteTarget(selection, sessionId) {
       if (selection === null || selection === undefined || selection.rangeCount !== 1 || selection.isCollapsed) return null;
       const el = (node) => (node?.nodeType === 1 ? node : node?.parentElement ?? null);
       const sourceOf = (node) => el(node)?.closest?.(QUOTE_SOURCE) ?? null;
       let a = sourceOf(selection.anchorNode); let b = sourceOf(selection.focusNode);
-      if (a !== null && a !== b) {
+      const card = a === b ? null : quoteCardOf(selection.getRangeAt(0));
+      if (card !== null) a = card;
+      else if (a !== null && a !== b) {
         // A selection over two Markdown blocks of one message (0.2.2+/0.3.0 puts data-text-interaction-source on each
         // block): accept it when both ends are in the same chat row.
         const rowOf = (node) => el(node)?.closest?.('[data-chat-anchor-key], [data-chat-node-key], [data-chat-flow-kind="assistant-step"]') ?? null;
@@ -319,10 +348,12 @@
         const at = message ?? live.current.at;
         if (at === null || inputActions === undefined) return false;
         if (menu && !at.whole && rollback) {
-          const row = at.target.closest('[data-chat-node-key], [data-chat-anchor-key]');
+          // A reply card has the seq of its message; it is no chat row.
+          const card = at.target.dataset?.reply;
+          const row = card === undefined ? at.target.closest('[data-chat-node-key], [data-chat-anchor-key]') : at.target;
           const chat = chatOf(sessionId);
           const node = chat?.nodes.get(row?.dataset.chatNodeKey ?? row?.dataset.chatAnchorKey);
-          const seq = node?.data?.closing?.finalNode?.seq ?? node?.data?.finalNode?.seq ?? node?.data?.seq ?? node?.anchorSeq;
+          const seq = card === undefined ? node?.data?.closing?.finalNode?.seq ?? node?.data?.finalNode?.seq ?? node?.data?.seq ?? node?.anchorSeq : Number(card);
           if (!row?.isConnected || !inConversation(row, sessionId) || !check.ready(sessionId, chatStateKey(chat))
             || !Number.isSafeInteger(seq) || seq < 0 || inSpans(rollback.of(sessionId).withdrawn, seq)) { setAt(null); return false; }
         }
@@ -363,14 +394,14 @@
             const selection = window.getSelection?.() ?? null;
             const target = pick(selection, sessionId);
             if (target === null) return;
-            const range = selection.getRangeAt(0).cloneRange();
+            const range = quoteRange(selection.getRangeAt(0), target);
             // On the selected text: in the message, a pointer in one of its boxes (dsh's own rule; the menu key has no
             // pointer), or the text position under the pointer in the selection (the browser's rule: it keeps the selection
             // and shows its own Copy). A drag ends past the last selected letter, outside its box: a right-click there at once.
             const key = event.clientX === 0 && event.clientY === 0;
             const onBox = target.contains?.(event.target) === true
               && (key || [...(range.getClientRects?.() ?? [])].some((b) => event.clientX >= b.left && event.clientX <= b.right && event.clientY >= b.top && event.clientY <= b.bottom));
-            if (!onBox && (key || !pointInRange(range, event.clientX, event.clientY))) return;
+            if (!onBox && (key || !pointInRange(selection.getRangeAt(0), event.clientX, event.clientY))) return;
             // Only left-out parts selected (a code block's language label): nothing to quote, the browser's menu.
             const text = quoteSelectionText(selection, target);
             if (text.trim() === '') return;
@@ -387,7 +418,7 @@
           const selection = window.getSelection?.() ?? null;
           const target = pick(selection, sessionId);
           if (target === null) { setAt(null); return; }
-          const range = selection.getRangeAt(0);
+          const range = menu ? quoteRange(selection.getRangeAt(0), target) : selection.getRangeAt(0);
           const rect = range.getBoundingClientRect();
           const text = menu ? quoteSelectionText(selection, target) : selection.toString();
           if (!text.trim() || rect.bottom < 0 || rect.top > window.innerHeight) { setAt(null); return; }
@@ -402,26 +433,26 @@
           window.removeEventListener('scroll', read, true);
         };
       }, [sessionId, pick]);
-      const actions = menu && chatOf && inputActions ? React.createElement(MessageLinks, { sessionId, chatOf, rollback, check, quote: insert, t }) : null;
-      const withActions = (child) => actions ? React.createElement(React.Fragment, null, actions, child) : child;
-      if (menu && (at === null || at.menu)) {
-        if (primitives.Menu === undefined || inputActions === undefined) return actions;
-        return withActions(pointMenu(at, {
-          open: at !== null, autoFocus: true, dense: true,
-          // ponytail: Copy has the label of the other Mac's menu (`computers.edit.copy`, 13 languages); one word, one key.
-          items: [{ id: 'copy', label: t('computers.edit.copy') }, { id: 'quote', label: t('quote.button') }],
-          onClose: () => setAt(null),
-          onSelect: (id) => { if (id === 'copy') copy(); else insert(); setAt(null); },
-        }));
-      }
-      if (at === null || createPortal === undefined || inputActions === undefined) return null;
-      const style = { position: 'fixed', left: Math.max(8, Math.min(at.x - 40, (window.innerWidth ?? 1280) - 96)), top: Math.max(8, at.y - 38), zIndex: 50 };
-      return withActions(createPortal(React.createElement('button', {
-        type: 'button', className: 'cp-quote', style, [mark]: '', title: t(title ?? 'quote.button'),
+      if (inputActions === undefined) return null;
+      const actions = menu && chatOf ? React.createElement(MessageLinks, { sessionId, chatOf, rollback, check, quote: insert, t }) : null;
+      const opened = at?.menu === true;
+      // The closed menu stays mounted beside the floating button. A Menu that mounts open puts its list into <body> before
+      // the box that it is anchored to, and dsh 0.3.0 (CSS anchors) then shows it in the bottom right corner.
+      const menuPart = !menu || primitives.Menu === undefined ? null : pointMenu(opened ? at : null, {
+        open: opened, autoFocus: true, dense: true,
+        // ponytail: Copy has the label of the other Mac's menu (`computers.edit.copy`, 13 languages); one word, one key.
+        items: [{ id: 'copy', label: t('computers.edit.copy') }, { id: 'quote', label: t('quote.button') }],
+        onClose: () => setAt(null),
+        onSelect: (id) => { if (id === 'copy') copy(); else insert(); setAt(null); },
+      });
+      const button = at === null || opened || createPortal === undefined ? null : createPortal(React.createElement('button', {
+        type: 'button', className: 'cp-quote', [mark]: '', title: t(title ?? 'quote.button'),
+        style: { position: 'fixed', left: Math.max(8, Math.min(at.x - 40, (window.innerWidth ?? 1280) - 96)), top: Math.max(8, at.y - 38), zIndex: 50 },
         // mousedown would clear the selection before the click: keep it.
         onMouseDown: (event) => event.preventDefault(),
         onClick: () => insert(),
-      }, React.createElement('style', null, QUOTE_CSS), t('quote.button')), document.body));
+      }, React.createElement('style', null, QUOTE_CSS), t('quote.button')), document.body);
+      return menu ? React.createElement(React.Fragment, null, actions, menuPart, button) : button;
     }
     /** Quote in reply's text: the selection as `> ` lines. */
     const quoteFormat = (at, before, after) => at.whole ? quoteSpaced(quoteLines(at.text), before, after) : quoteText(at.text, before, after);
@@ -6499,7 +6530,8 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
         // On the canvas its frame takes the focus (one tab stop per card) and opens the side panel.
         ...(focusable ? { tabIndex: 0 } : {}), 'aria-label': unread ? `${t('replies.new')}: ${title}` : title, onClick,
         onKeyDown: (ev) => { if (ev.key === 'Enter' && ev.target === ev.currentTarget) read(); } },
-        React.createElement('div', { className: 'cp-rc-top' }, unread ? React.createElement('span', { className: 'cp-rc-new' }, t('replies.new')) : null,
+        // The New badge and the time are no part of the reply: Quote in reply leaves them out (QUOTE_SKIP).
+        React.createElement('div', { className: 'cp-rc-top', 'data-text-interaction-exclude': '' }, unread ? React.createElement('span', { className: 'cp-rc-new' }, t('replies.new')) : null,
           Number.isFinite(card.time) ? React.createElement('span', null, clockText(card.time, lang)) : null),
         React.createElement('h3', { className: 'cp-rc-q' }, title),
         parts.forYou === '' ? null : React.createElement('p', { className: 'cp-rc-for', 'data-reply-for': '' }, `${t('replies.forYou')}: ${parts.forYou}`),

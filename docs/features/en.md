@@ -963,7 +963,7 @@
 </td>
 <td valign="top">
 
-<a id="feature-quotereply"></a>Use the quote button below your message or a finished AI answer to insert its full text at the caret. For a passage, select it and click Quote or right-click for Copy or Quote. The full message keeps its Markdown. Selected text and Tether quotes are limited to 2,000 characters. On dsh 0.2.2 and later, you can also quote your own messages and an open reasoning; dsh's own **Quote text** selection pill stays visible (the harness look), and whole messages use dsh's native quote chip in the composer when available. Tool rows do not count. `Cmd+Z` (`Ctrl+Z`) removes it. In Tether: touch and hold an answer → Quote.
+<a id="feature-quotereply"></a>Use the quote button below your message or a finished AI answer to insert its full text at the caret. For a passage, select it and click Quote or right-click for Copy or Quote. The full message keeps its Markdown. Selected text and Tether quotes are limited to 2,000 characters. On dsh 0.2.2 and later, you can also quote your own messages and an open reasoning; dsh's own **Quote text** selection pill stays visible (the harness look), and whole messages use dsh's native quote chip in the composer when available. Tool rows do not count. In the assistant chat, you can select and quote text inside one reply card in the same way (not over two cards, and not on the canvas). `Cmd+Z` (`Ctrl+Z`) removes it. In Tether: touch and hold an answer → Quote.
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/quoteReply.webp"><img src="../../assets/features/quoteReply.webp" width="160" alt="Screenshot: Quote in reply"></a></td>

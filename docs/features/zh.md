@@ -963,7 +963,7 @@
 </td>
 <td valign="top">
 
-<a id="feature-quotereply"></a>点击自己的消息或 AI 最终回答下方的引用按钮，在光标处插入全文。要引用片段，请选中文字后点击“引用”，或右键选择“复制”或“引用”。 整条消息保留 Markdown 格式。选区引用和 Tether 引用最多为 2,000 个字符。 在 dsh 0.2.2 及更高版本中，你自己的消息和展开的思考过程也可以引用；dsh 自己的 **引用文本** 选区按钮会继续显示（与 harness 外观一致），整条消息在可用时使用 dsh 原生的输入框引用标签。工具行不适用。 `Cmd+Z`（`Ctrl+Z`）可以撤销。Tether 中：长按一条回答 → Quote。
+<a id="feature-quotereply"></a>点击自己的消息或 AI 最终回答下方的引用按钮，在光标处插入全文。要引用片段，请选中文字后点击“引用”，或右键选择“复制”或“引用”。 整条消息保留 Markdown 格式。选区引用和 Tether 引用最多为 2,000 个字符。 在 dsh 0.2.2 及更高版本中，你自己的消息和展开的思考过程也可以引用；dsh 自己的 **引用文本** 选区按钮会继续显示（与 harness 外观一致），整条消息在可用时使用 dsh 原生的输入框引用标签。工具行不适用。 在助理对话中，也可以用同样的方式选中并引用一张回复卡片中的文字（不能跨两张卡片，画布上也不适用）。 `Cmd+Z`（`Ctrl+Z`）可以撤销。Tether 中：长按一条回答 → Quote。
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/quoteReply.webp"><img src="../../assets/features/quoteReply.webp" width="160" alt="截图：引用回复"></a></td>

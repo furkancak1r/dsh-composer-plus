@@ -162,7 +162,7 @@ No P0 findings. Remaining limits documented in `KNOWN_LIMITATIONS.md`.
 - **Request**: the owner asked that the suggested notes are saved by themselves and that no window opens (D27.2).
 - **Host**: `installMemory` saves the notes of the automatic call in one `store.batch` with the source `<chat> #<seq>` and the actor `suggest`. The list of waiting suggestions and the GET method are gone.
 - **Client**: the dialog, the watcher and the confirmation are gone. Only the Settings switch stays.
-- **Tests**: `test/memory-suggest.test.mjs`, `test/toggles.test.mjs`; `test/browser-memory-features.mjs` with `ONLY=suggest` passed on dsh 0.3.0-rc.2 and 0.2.2-rc.5. dsh 0.2.0-rc.2 and 0.2.1-rc.2 are not verified, because they are not installed on this Mac.
+- **Tests**: `test/memory-suggest.test.mjs`, `test/toggles.test.mjs`; `test/browser-memory-features.mjs` with `ONLY=suggest` passed on dsh 0.3.0-rc.2 and 0.2.2-rc.5. It did not run on dsh 0.2.0-rc.2 and 0.2.1-rc.2: not verified there.
 - **Status**: COMPLETED. The live copy, the GitHub release and npm need a separate approval.
 
 ## U36 — A rolled-back message leaves Damon virtual memory (2026-12-23)
@@ -170,5 +170,15 @@ No P0 findings. Remaining limits documented in `KNOWN_LIMITATIONS.md`.
 - **Request**: the owner asked for a fix of the open point of U34 (D27.3).
 - **Host**: `installCorvidMemory` leaves withdrawn pages out of the hidden note at once, and the next run deletes them with the new `forget` operation of `corvid-bridge.py`. A new Damon chat is copied from its start. A cut inside an emoji no longer makes SQLite refuse the batch.
 - **Live copy check**: `scripts/live-copy-check.mjs` also compares `corvid-bridge.py`.
-- **Tests**: `test/corvid-memory.test.mjs`, `test/live-copy-check.test.mjs`; `test/browser-corvid-memory.mjs` with the real `corvidkv` package passed on dsh 0.3.0-rc.2 and 0.2.2-rc.5. dsh 0.2.0-rc.2 and 0.2.1-rc.2 are not verified, because they are not installed on this Mac.
+- **Tests**: `test/corvid-memory.test.mjs`, `test/live-copy-check.test.mjs`; `test/browser-corvid-memory.mjs` with the real `corvidkv` package passed on dsh 0.3.0-rc.2 and 0.2.2-rc.5. It did not run on dsh 0.2.0-rc.2 and 0.2.1-rc.2: not verified there.
+- **Status**: COMPLETED. The release, the live copy and npm need a separate approval.
+
+## U37 — Quote in reply works on the Damon reply cards (2026-12-23)
+
+- **Request**: the owner reported that a text selection in a Damon reply card shows no Quote option.
+- **Cause**: Quote in reply knew only the rows of dsh's chat. The cards lie over the chat and are not such rows.
+- **Client**: a reply card of the feed is a quote source. The quote uses the message seq of the card, with the same rollback check as a chat row. The New label and the time are left out.
+- **Right-click menu**: on dsh 0.3.0 the menu opened in the bottom right corner of the page, also in the normal chat. A menu that mounts open puts its list into the page before the box that it is anchored to. The closed menu now stays mounted, and a right-click only opens it.
+- **Tests**: `test/quote-reply.test.mjs`, `test/reply-cards.test.mjs`; the new `test/browser-reply-quote.mjs` and `test/browser-quote-menu.mjs` passed on dsh 0.3.0-rc.2, 0.2.2-rc.5, 0.2.0-rc.2 and 0.2.1-rc.2. `browser-reply-quote.mjs` is red on the code before this change.
+- **Tether**: no code change. Touch and hold a Damon card → Quote already quotes the topic of that card (read in `ios/Sources/UI.swift`, not tested on a phone).
 - **Status**: COMPLETED. The release, the live copy and npm need a separate approval.

@@ -15166,7 +15166,7 @@ Last checkpoint: 1.53.0 commit on main; see chat for the full `npm test` result,
 - `assets/features/memorySuggest.webp` artık kullanılmıyor, satır `memorySource` görselini gösterir. Dosya silinmedi, çünkü silme komutu korumaya takıldı.
 
 ### Denetimler
-- `npm test`; `ONLY=suggest` ile `browser-memory-features`, dsh 0.3.0-rc.2 ve 0.2.2-rc.5. dsh 0.2.0-rc.2 ve 0.2.1-rc.2 bu Mac'te kurulu değil, doğrulanmadı.
+- `npm test`; `ONLY=suggest` ile `browser-memory-features`, dsh 0.3.0-rc.2 ve 0.2.2-rc.5. dsh 0.2.0-rc.2 ve 0.2.1-rc.2'de çalıştırılmadı, doğrulanmadı.
 
 ### Sonuç
 - Tek review turu: P0 ve P1 yok; 2 P2, 1 P3, 5 P4. Hepsi düzeltildi.
@@ -15192,13 +15192,43 @@ Last checkpoint: 1.53.0 commit on main; see chat for the full `npm test` result,
 - Bilinen sınır: sonraki denetimler eski sohbetleri yeniden okumaz. Geri alınan metin eski bir Damon sohbetinde de aynen varsa o sayfa da silinir.
 
 ### Denetimler
-- `npm test`; `browser-corvid-memory`, gerçek `corvidkv` ile dsh 0.3.0-rc.2 ve 0.2.2-rc.5. dsh 0.2.0-rc.2 ve 0.2.1-rc.2 bu Mac'te kurulu değil, doğrulanmadı.
+- `npm test`; `browser-corvid-memory`, gerçek `corvidkv` ile dsh 0.3.0-rc.2 ve 0.2.2-rc.5. dsh 0.2.0-rc.2 ve 0.2.1-rc.2'de çalıştırılmadı, doğrulanmadı.
 
 ### Sonuç (tek review turu: P0 yok, 1 P1, 1 P2, 3 P3, 3 P4; hepsi düzeltildi)
 - P1: dsh, devir mesajındaki sohbet bağlantısını log'a `@<sohbet kimliği>` olarak yazar. Önceki Damon sohbetleri bu yüzden denetlenmiyordu. İki biçim de okunur.
 - P2: `secure_delete` silinen sözcükleri dosyanın boş sayfalarında bırakabiliyordu. Yerine `VACUUM` geldi.
 - P3: durum okuması, aynı anda süren kopyalamanın hatasını silmez. Not içindeki kesme de yarım emoji bırakmaz. Eksik testler eklendi.
 - Review dışında bulundu: devir mesajı gelmeden çalışan bir denetim eski sohbeti atlıyordu. Metinsiz yeni sohbet durumu değiştirmez.
+
+### Last checkpoint
+- 2026-12-23: kod, testler ve belgeler bitti; iş main'e tek commit olarak girer. Sürüm hazırlığı, canlı kopya, GitHub release ve npm ayrı onay ister.
+
+## U37, Damon yanıt kartlarında seçili metni alıntılama (2026-12-23)
+
+### İstek ve kapsam
+- Furkan (2026-12-23): "damonda kart yapısı var ya onda metin seçince alıntıla filan seçenekleri çıkmıyor ... düzelt". Bu mesaj işin yetkisidir. Sürüm hazırlığı, canlı kopya, GitHub release ve npm ayrı onay ister.
+- `src/client/10-core.js` (Yanıtta alıntıla ve yanıt kartı), testler, `docs/features.json` (13 dil), `tether/FEATURES.md` ve `docs/engineering/`.
+
+### Neden
+- Yanıtta alıntıla yalnız dsh'nin sohbet satırlarını tanıyordu. Kartlar sohbetin üstünde ayrı bir katmandadır, bu yüzden kartta ne düğme ne sağ tık menüsü çıkıyordu.
+- Ayrıca bulundu: dsh 0.3.0'da sağ tık menüsü, normal sohbette de, imleç yerine sayfanın sağ alt köşesinde açılıyordu. Menü açık olarak yeni takılınca listesi, bağlı olduğu kutudan önce sayfaya giriyordu.
+
+### Kararlar
+- Akıştaki her yanıt kartı bir alıntı kaynağıdır. Alıntı, kartın taşıdığı mesaj numarasını kullanır ve sohbet satırıyla aynı geri alma denetiminden geçer.
+- "Yeni" etiketi ve saat alıntıya girmez. Metin seçmek kartı okundu yapmaz.
+- Son paragrafa üç kez tıklayınca tarayıcı seçimi sonraki kartta, en yeni kartta ise durum panelinde ya da dsh'nin bir katmanında bitirir. Kartın dışında görünür ve seçilebilir metin yoksa bu seçim tek kart sayılır. Düğme ve menü yalnız karttaki parçaya göre yerleşir.
+- Kapalı menü hep takılı kalır, sağ tık onu yalnız açar. Böylece dsh 0.3.0'da da imleçte açılır.
+- İki karta yayılan seçimde ve tuvalde alıntı yoktur. Tuval açıkken mesaj kutusu gizlidir.
+- Tether'de kod değişikliği gerekmez: karta uzun basınca çıkan Quote, kartın konusunu alıntılar (kod okundu, telefonda denenmedi).
+
+### Denetimler
+- `npm test`; `test/browser-reply-quote.mjs` ve `test/browser-quote-menu.mjs`, dsh 0.3.0-rc.2, 0.2.2-rc.5, 0.2.0-rc.2 ve 0.2.1-rc.2'de geçti. `browser-reply-quote.mjs`, `df2c8d54` kodunda kırmızı.
+
+### Sonuç (tek review turu: P0 ve P1 yok, 2 P2, 2 P3, 1 P4)
+- P2: belgeler dsh 0.2.0-rc.2 ve 0.2.1-rc.2 için "kurulu değil" diyordu. İki sürüm de kurulu; U37 orada da denendi, U35 ve U36 kayıtları düzeltildi.
+- P2: "seçim akışı kaydırır" bulgusu ölçümle doğrulanmadı, akış yerinde kalıyor. Denetim tarayıcı testine eklendi.
+- P3: en yeni kartın son paragrafına üç kez tıklayınca Alıntıla çıkmıyordu. Düzeltildi, testi var.
+- P3 ve P4: eksik denetim ve belge cümleleri eklendi.
 
 ### Last checkpoint
 - 2026-12-23: kod, testler ve belgeler bitti; iş main'e tek commit olarak girer. Sürüm hazırlığı, canlı kopya, GitHub release ve npm ayrı onay ister.

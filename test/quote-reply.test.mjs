@@ -3,13 +3,15 @@
 //   at the end of the draft one more line break (the real dsh drops one when you type there); CRLF and NBSP; at most QUOTE_MAX characters (cut with …, by code point); blank → ''.
 // - quoteTarget: only a selection whose two ends are in one message node of this chat's body counts: an answer (dsh 0.2.0,
 //   0.2.1) or dsh's own quote source (0.2.2+: your message too); not two messages, another chat, a tool row, a collapsed
-//   or blank selection.
+//   or blank selection. A Damon reply card of the feed over the chat counts too (Furkan, 2026-12-23: "kart yapısında
+//   çalışmıyor"): one card, also when a triple click ends in the next block; not two cards, not the canvas's side panel.
 // - QuoteReply with `menu` (Quote in reply): floating selection button and whole-message actions. A right-click on the selected text opens dsh's Menu at
 //   the pointer with Copy and Quote (in this order, from the language packs), also at once where a drag ended (past the
 //   last selected letter: its text position is in the selection); a link, a part with its own menu, a click
 //   beside the selected text (also in the same message) or no selection keeps the browser's menu. Quote inserts at the caret (dsh's insertQuote
 //   when it has one, else `> ` lines through insertText with the captured span), clears the selection, focuses the
 //   composer; a refused insert shows the notice. Copy selects the text again and runs the copy command.
+//   The closed Menu stays mounted beside the floating button: a Menu that mounts open has no anchor on dsh 0.3.0.
 // - The labels in 13 languages: tr Kopyala / Alıntıla, en Copy / Quote, zh 复制 / 引用, the others not empty.
 // - The feature through plugin.apply: on by default, `conversation.input.right` slot and the empty entry over dsh's
 //   "Quote text" button; switched off, both go.
@@ -26,7 +28,7 @@ let mod; globalThis.window = { __ModuleLoader__: { load: (m) => { mod = m; } }, 
 globalThis.document = { body: { id: 'body' }, addEventListener: on(listeners.doc), removeEventListener: off(listeners.doc), querySelector: () => null };
 const ANCHOR = '/** Feature switches, in Settings order.';
 assert.ok(src.includes(ANCHOR));
-eval(src.replace(ANCHOR, `globalThis.__q = { createRollback, createRollbackCheck, quoteText, quoteTarget, QuoteReply, QUOTE_MAX, QUOTE_SOURCE, QUOTE_SKIP, quoteSelectionText, primitives };\n    ${ANCHOR}`));
+eval(src.replace(ANCHOR, `globalThis.__q = { createRollback, createRollbackCheck, quoteText, quoteTarget, QuoteReply, QUOTE_MAX, QUOTE_SOURCE, QUOTE_CARD, QUOTE_SKIP, quoteSelectionText, primitives };\n    ${ANCHOR}`));
 let cur;
 const React = { Fragment: 'F', createElement: (t, p, ...c) => ({ t, p: p ?? {}, c }),
   useState: (v) => { const i = cur.si++; const s = cur.state; if (!(i in s)) s[i] = v; return [s[i], (x) => { s[i] = typeof x === 'function' ? x(s[i]) : x; }]; },
@@ -39,7 +41,7 @@ const React = { Fragment: 'F', createElement: (t, p, ...c) => ({ t, p: p ?? {}, 
     cur.cleanups[i]?.(); cur.deps[i] = deps ?? []; cur.cleanups[i] = f();
   } };
 const plugin = mod.factory((n) => (n === 'react' ? React : n === 'react-dom' ? { createPortal: (el, host) => ({ portal: el, host }) } : { Button: 'Button', Menu: 'Menu' }));
-const { quoteText, quoteTarget, QuoteReply, QUOTE_MAX, QUOTE_SOURCE, QUOTE_SKIP, quoteSelectionText, primitives } = globalThis.__q;
+const { quoteText, quoteTarget, QuoteReply, QUOTE_MAX, QUOTE_SOURCE, QUOTE_CARD, QUOTE_SKIP, quoteSelectionText, primitives } = globalThis.__q;
 
 // --- quoteText ---
 assert.equal(quoteText('Use pnpm.'), '> Use pnpm.\n\n\n', 'at the end of the draft: three line breaks');
@@ -76,7 +78,8 @@ const node = (attrs, parent = null) => {
   return n;
 };
 // An answer (`answer`: the answer node of dsh 0.2.0/0.2.1) or dsh 0.2.2's quote source (`source`: your message too).
-const matches = (x, sel) => (sel === '[data-chat-node-key], [data-chat-anchor-key]' ? !!x.dataset : sel === QUOTE_SOURCE ? x.attrs.answer === true || x.attrs.source === true : sel === '[data-conversation-session]' ? x.attrs['data-conversation-session'] !== undefined : false);
+// A reply card (`card`) is a quote source of its own and no chat row.
+const matches = (x, sel) => (sel === '[data-chat-node-key], [data-chat-anchor-key]' ? !!x.dataset && x.attrs.card !== true : sel === QUOTE_CARD ? x.attrs.card === true : sel === QUOTE_SOURCE ? x.attrs.answer === true || x.attrs.source === true || x.attrs.card === true : sel === '[data-conversation-session]' ? x.attrs['data-conversation-session'] !== undefined : false);
 const text = (parent) => ({ nodeType: 3, parentElement: parent });
 const body = node({ 'data-conversation-session': 'S' });
 const answer1 = node({ answer: true }, node({}, body));
@@ -86,7 +89,7 @@ const tool = node({}, body);
 const other = node({ answer: true }, node({ 'data-conversation-session': 'T' }));
 const sel = (a, f, str = 'Use pnpm.', more = {}) => ({ rangeCount: 1, isCollapsed: false, anchorNode: a, focusNode: f, toString: () => str,
   // The selected text has two line boxes: 400..640 × 210..230 and 380..520 × 230..250.
-  getRangeAt: () => ({ getBoundingClientRect: () => ({ left: 500, right: 600, top: 300, bottom: 320 }), getClientRects: () => [{ left: 400, right: 640, top: 210, bottom: 230 }, { left: 380, right: 520, top: 230, bottom: 250 }],
+  getRangeAt: () => ({ endContainer: f, getBoundingClientRect: () => ({ left: 500, right: 600, top: 300, bottom: 320 }), getClientRects: () => [{ left: 400, right: 640, top: 210, bottom: 230 }, { left: 380, right: 520, top: 230, bottom: 250 }],
     isPointInRange: (node) => node === 'in', cloneRange() { return this; } }), ...more });
 
 // --- quoteTarget ---
@@ -101,6 +104,34 @@ assert.equal(quoteTarget(sel(text(answer1), text(answer1), '  \n'), 'S'), null, 
 assert.equal(quoteTarget(sel(text(answer1), text(answer1), 'x', { isCollapsed: true }), 'S'), null, 'collapsed');
 assert.equal(quoteTarget(sel(text(answer1), text(answer1), 'x', { rangeCount: 0 }), 'S'), null, 'no range');
 assert.equal(quoteTarget(null, 'S'), null);
+// Damon reply cards.
+const cardNode = (reply, parent = body) => Object.assign(node({ card: true }, node({}, parent)), { dataset: { reply }, isConnected: true, childNodes: ['top', 'title', 'body'], lastChild: { lastChild: { data: 'body' } } });
+const card1 = cardNode('2'); const card2 = cardNode('5'); const feed = node({}, body);
+/** A selection from `a` to `f` whose range starts in `from`. `rest`: the text nodes after card1: [text, how it is hidden,
+ * how many of its letters are in the range]. The range ends in the first one with a number; the nodes after it are outside. */
+globalThis.getComputedStyle = (el) => ({ userSelect: el.hide === 'select' ? 'none' : 'auto' });
+const span = (a, f, from, ...rest) => { const base = sel(a, f);
+  const nodes = rest.map(([data, hide]) => ({ data, parentElement: { hide, checkVisibility: (o) => { assert.equal(o.visibilityProperty, true); return hide !== 'css'; } } }));
+  const end = rest.findIndex((r) => r[2] !== undefined);
+  return { ...base, getRangeAt: () => {
+    document.createTreeWalker = (root, what) => { assert.equal(root, document.body); assert.equal(what, 4, 'text nodes'); let i = 0;
+      return { set currentNode(n) { assert.equal(n, card1.lastChild.lastChild, 'from the end of the card'); }, nextNode: () => nodes[i++] ?? null }; };
+    return { ...base.getRangeAt(0), startContainer: from, ...(end < 0 ? {} : { endContainer: nodes[end], endOffset: rest[end][2] }), comparePoint: (n) => (end >= 0 && nodes.indexOf(n) > end ? 1 : 0) }; } }; };
+{
+  assert.ok(QUOTE_SOURCE.endsWith(`, ${QUOTE_CARD}`), 'a card is a quote source');
+  assert.equal(QUOTE_CARD, `[${/const REPLY_FEED_ATTR = '([^']+)'/.exec(src)[1]}] article.cp-rc`, 'only a card of the feed: the message box is hidden while the canvas is open');
+  assert.equal(quoteTarget(sel(text(card1), text(card1)), 'S'), card1, 'one reply card');
+  assert.equal(quoteTarget(sel(text(cardNode('2', node({ 'data-conversation-session': 'T' })))), 'S'), null, 'a card of another chat');
+  const c1 = text(card1);
+  assert.equal(quoteTarget(span(c1, text(card2), c1, ['Next', undefined, 0], ['More']), 'S'), card1, 'a triple click on the last paragraph ends at the start of the next card');
+  assert.equal(quoteTarget(span(c1, feed, c1, [' \n']), 'S'), card1, 'and below the newest card');
+  assert.equal(quoteTarget(span(c1, feed, c1, ['.cp-st{color:red}', 'css'], ['New tab', 'select'], ['Status', undefined, 0]), 'S'), card1, 'a <style>, a hidden panel and text that nobody can select are no selected text');
+  assert.equal(quoteTarget(span(c1, feed, c1, ['.cp-st{color:red}', 'css'], ['Status', undefined, 2]), 'S'), null, 'two letters of the status panel count');
+  assert.equal(quoteTarget(span(feed, c1, c1), 'S'), card1, 'a selection that goes backward: the start of its range counts');
+  assert.equal(quoteTarget(span(card1, feed, card1), 'S'), card1, 'the card element as the start');
+  assert.equal(quoteTarget(span(c1, text(card2), c1, ['Next']), 'S'), null, 'two cards');
+  assert.equal(quoteTarget(span(feed, c1, feed), 'S'), null, 'from above the card');
+}
 
 // --- QuoteReply (Quote in reply: the right-click menu) ---
 const mount = (C, props) => {
@@ -118,7 +149,7 @@ const rightClick = (on, x = 410, y = 220, more = {}) => { let prevented = false;
   const props = { sessionId: 'S', menu: true, useInput: (f) => f({ draft }), inputActions, focusComposer: () => { focused += 1; }, notify: (level, text) => notes.push([level, text]), t };
   // The Menu is portaled under <body> (dsh 0.2.2-rc.2 places it at anchorPoint with position: fixed).
   const m = mount(QuoteReply, props);
-  const v = { render: (more) => { const r = m.render(more); assert.equal(r?.host, document.body, 'the menu is under <body>');
+  const v = { render: (more) => { const r = m.render(more).c[1]; assert.equal(r?.host, document.body, 'the menu is under <body>');
     assert.equal(r.portal.p.style.position, 'fixed', 'in a fixed box: out of the page flow'); return r.portal.c[0]; }, unmount: m.unmount };
   let out = v.render();
   assert.equal(out.t, 'Menu', "dsh's Menu"); assert.equal(out.p.open, false, 'closed until a right-click'); assert.equal(out.p.anchorPoint, undefined);
@@ -194,9 +225,12 @@ const rightClick = (on, x = 410, y = 220, more = {}) => { let prevented = false;
   for (const source of [user, answer1]) {
     selection = sel(text(source), text(source), 'selected words');
     fire(listeners.doc, 'selectionchange');
-    const button = m.render().portal;
+    const button = m.render().c[2].portal;
     assert.equal(button.p['data-composer-plus-quote'], '');
     assert.equal(button.p.style.position, 'fixed');
+    const closed = v.render(); assert.equal(closed.t, 'Menu', 'the menu stays mounted beside the floating button'); assert.equal(closed.p.open, false); assert.equal(closed.p.anchorPoint, undefined);
+    rightClick(source); assert.equal(v.render().p.open, true, 'a right-click opens the mounted menu'); assert.equal(m.render().c[2], null, 'no floating button beside the open menu');
+    v.render().p.onClose(); m.render(); fire(listeners.doc, 'selectionchange'); m.render();
     button.p.onClick({ type: 'click' });
     assert.deepEqual(inserts.at(-1), ['\n\n> selected words\n\n\n', span]);
     assert.equal(selection, null);
@@ -232,7 +266,7 @@ const rightClick = (on, x = 410, y = 220, more = {}) => { let prevented = false;
     const selected = () => {
       selection = sel(text(answer1), text(answer1), 'part');
       fire(listeners.doc, 'selectionchange');
-      whole.render().c[1].portal.p.onClick({});
+      whole.render().c[2].portal.p.onClick({});
     };
     let quoted = 0;
     inputActions.insertQuote = () => { quoted++; return true; };
@@ -252,6 +286,17 @@ const rightClick = (on, x = 410, y = 220, more = {}) => { let prevented = false;
     chat.nodes.set('step', { kind: 'assistant-step', data: { finalNode: { seq: 5 } } });
     selected();
     assert.equal(quoted, 2, 'tail and assistant-step selections use native insertion');
+    // A reply card: the seq of its message, through the same checks as a chat row.
+    const fromCard = (card) => { selection = sel(text(card), text(card), 'part'); fire(listeners.doc, 'selectionchange'); const b = whole.render().c[2]?.portal; assert.equal(b?.p['data-composer-plus-quote'], '', 'the floating button on a card'); b.p.onClick({}); };
+    fromCard(card1); assert.equal(quoted, 3, 'a reply card');
+    ready = false; fromCard(card1); ready = true;
+    withdrawn.push([2, 2]); fromCard(card1); withdrawn.pop();
+    card1.isConnected = false; fromCard(card1); card1.isConnected = true;
+    fromCard(cardNode('x'));
+    assert.equal(quoted, 3, 'a pending, withdrawn, removed or invalid card stays out of the draft');
+    selection = sel(text(card1), text(card1), 'part'); assert.equal(rightClick(card1), true, 'a right-click on a card: our menu');
+    const menu = whole.render().c[1].portal.c[0]; assert.equal(menu.t, 'Menu'); assert.equal(menu.p.open, true);
+    menu.p.onSelect('quote'); assert.equal(quoted, 4, 'Quote of the menu on a card');
     wholeQuoted.length = 0;
     inputActions.insertQuote = (text) => { wholeQuoted.push(text); return true; };
     for (const button of buttons) {

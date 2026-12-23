@@ -400,6 +400,10 @@ try {
         } else {
           await row.evaluate((el) => el.scrollIntoView({ block: 'center' }));
           await selectPart(pa, pa, expected, undefined, kind);
+          // The row can be taller than the chat: put the selected text, not the row, in the middle. dsh hides its button
+          // while the text is out of view.
+          await row.evaluate((el) => { const box = el.closest('[data-conversation-scroll]'); if (box) box.scrollTop += getSelection().getRangeAt(0).getBoundingClientRect().top - box.getBoundingClientRect().top - box.clientHeight / 3; });
+          await pause(400);
           await (await floatingQuote(pa)).click();
         }
         const before = sent.length;
