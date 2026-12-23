@@ -22,6 +22,10 @@ try {
     const files = [parseMemory('# Memory\n\n- Run tests with `npm test` [source: session-1 #3; added: 2026-11-01]\n\n## Index\n- [[deploy]]\n'), { ...parseMemory('# deploy\n\n- Tag first [added: 2026-11-02]\n'), topic: 'deploy' }];
     const section = exportSection(files);
     assert.equal(section, `${MEMORY_EXPORT_BEGIN}\n## Project memory (Composer Plus)\n\n- Run tests with \`npm test\`\n\n### deploy\n\n- Tag first\n${MEMORY_EXPORT_END}`);
+    // A note on trial stays out, and so does a topic that has only such notes.
+    const tried = [parseMemory('# Memory\n\n- Port 5200 [source: session-1 #3; trial: yes; added: 2026-11-01]\n- Uses pnpm\n'), { ...parseMemory('# deploy\n\n- Tag first [trial: yes; added: 2026-11-02]\n'), topic: 'deploy' }];
+    assert.equal(exportSection(tried), `${MEMORY_EXPORT_BEGIN}\n## Project memory (Composer Plus)\n\n- Uses pnpm\n${MEMORY_EXPORT_END}`);
+    assert.match(exportSection(tried.slice(1)), /\(no notes\)/);
     assert.equal(withExportSection(null, 'S'), 'S\n', 'a new file');
     assert.equal(withExportSection('# Rules\n\n- one\n\n\n', 'S'), '# Rules\n\n- one\n\nS\n', 'added at the end');
     assert.equal(withExportSection(`# Rules\n${MEMORY_EXPORT_BEGIN}\nold\n${MEMORY_EXPORT_END}\ntail\n`, 'S'), '# Rules\nS\ntail\n', 'replaced in place');

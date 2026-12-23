@@ -77,6 +77,49 @@ try {
   { const { text } = memoryReviewRequest(big, bigScope, [{ who: 'user', text: 'hi', seq: 1 }]);
     assert.match(text, /Fact number 59 /); assert.doesNotMatch(text, /Fact number 0 /, 'the oldest is not sent'); assert.ok(text.length < 40000, `bounded: ${text.length}`); }
 
+  // Notes on trial: the section gives only their count (main file and topics), and no name of a topic that has only such notes.
+  // They take nothing of the budget. The same words saved by the user make the note lasting, once, also from another place.
+  { const t = memoryStore(join(root, 'trial'), { today: () => '2026-12-23' }); const ts = t.project(project); const trial = { trial: 'yes' };
+    const part = () => memorySection(t, ts).split('## Global memory')[0];
+    await t.add({ scope: ts, text: 'Port 5200 is the staging port', meta: { source: 'session-a #1', ...trial }, actor: 'suggest' });
+    assert.match(part(), /\(Entries on trial that are not shown here: 1\. Find them with memory_recall\.\)/); assert.doesNotMatch(part(), /5200|nothing saved yet|Topics:/);
+    assert.match(memorySection(t, ts), /An entry with "trial: yes" is an automatic note that the user has not confirmed yet/);
+    await t.add({ scope: ts, text: 'Tests run with vitest', actor: 'agent' });
+    await t.add({ scope: ts, topic: 'deploy', text: 'Deploys go out on Friday', meta: trial, actor: 'suggest' });
+    await t.add({ scope: ts, topic: 'api', text: 'The API is on 8080', actor: 'agent' }); await t.add({ scope: ts, topic: 'api', text: 'The API is slow', meta: trial, actor: 'suggest' });
+    assert.match(part(), /- Tests run with vitest \[added: 2026-12-23\]\n\(Entries on trial that are not shown here: 3\. .*\n.*Topics: \[\[api\]\]\n/); assert.doesNotMatch(part(), /deploy|5200/);
+    const logged = memorySection(t, ts); const kept = new Set(t.load(ts)[0].entries.map((e) => formatEntry(e.text, e.meta)));
+    await t.add({ scope: ts, text: 'One more on trial', meta: trial, actor: 'suggest' });
+    assert.equal(keptMemorySection(memorySection(t, ts), `x\n\n${logged}`, kept), logged, 'a chat that runs keeps its section');
+    for (let i = 0; i < 80; i++) await t.add({ scope: ts, text: `Trial ${i} ${'x'.repeat(200)}`, meta: trial, actor: 'suggest' });
+    assert.match(part(), /Tests run with vitest/, 'no lasting note is pushed out'); assert.doesNotMatch(part(), /older entries/);
+    // Lasting: the text stays once, as the newest note of the place that was asked for; an empty topic goes.
+    assert.equal((await t.add({ scope: ts, text: 'port 5200 IS the staging port', meta: { source: 'session-b #9', ...trial }, actor: 'suggest' })).changed, false, 'on trial again: no change');
+    const done = await t.add({ scope: ts, text: 'Port 5200 is the staging port', meta: { source: 'session-b #2' }, actor: 'agent' });
+    assert.equal(done.changed, true); const texts = t.load(ts)[0].entries;
+    assert.deepEqual(texts.filter((e) => /5200/.test(e.text)).map((e) => e.meta), [{ source: 'session-b #2', added: '2026-12-23' }]); assert.match(texts.at(-1).text, /5200/); assert.match(part(), /5200/);
+    await t.add({ scope: ts, text: 'Deploys go out on Friday', actor: 'agent' });
+    assert.deepEqual(t.load(ts).map((f) => f.topic), [undefined, 'api']); assert.doesNotMatch(t.load(ts)[0].content, /\[\[deploy\]\]/); assert.match(part(), /Friday/);
+    const log = (await readFile(join(root, 'trial', 'journal.jsonl'), 'utf8')).trim().split('\n').map((l) => JSON.parse(l)).slice(-1)[0];
+    assert.deepEqual([log.op, /trial: yes/.test(log.before), /trial/.test(log.after)], ['replace', true, false]);
+    // In the same topic file it is one write: titles written by hand stay, also when it is the only note there.
+    await t.add({ scope: ts, topic: 'ops', text: 'Backups run at night', meta: trial, actor: 'suggest' });
+    const ops = join(ts.dir, 'ops.md'); await writeFile(ops, `# ops\n\n## Backups\n\n${(await readFile(ops, 'utf8')).split('\n')[2]}\n\n## Later\n`);
+    await t.add({ scope: ts, topic: 'ops', text: 'Backups run at night', actor: 'agent' });
+    assert.equal(await readFile(ops, 'utf8'), '# ops\n\n## Backups\n\n\n## Later\n\n- Backups run at night [added: 2026-12-23]\n');
+    await t.remove({ scope: ts, match: 'Backups run at night', actor: 'agent' });
+    // A replace whose new text is already a note on trial, in this file or in a topic: the text stays once, and can be removed.
+    for (const topic of [undefined, 'ports']) {
+      await t.add({ scope: ts, text: 'Port 7000 is staging', actor: 'agent' }); await t.add({ scope: ts, topic, text: 'Port 7001 is staging', meta: trial, actor: 'suggest' });
+      await t.replace({ scope: ts, match: 'Port 7000', text: 'Port 7001 is staging', actor: 'agent' });
+      assert.deepEqual(t.load(ts).flatMap((f) => f.entries).filter((e) => /Port 700/.test(e.text)).map((e) => [e.text, e.meta]), [['Port 7001 is staging', { added: '2026-12-23' }]]);
+      await t.remove({ scope: ts, match: 'Port 7001 is staging', actor: 'agent' }); assert.deepEqual(t.load(ts).map((f) => f.topic), [undefined, 'api']);
+    }
+    // A write that fails in the middle puts the note on trial back.
+    const was = t.load(ts).map((f) => f.content);
+    await assert.rejects(t.batch([ts], async (now) => { await now.add({ scope: ts, text: 'The API is slow', actor: 'agent' }); throw new Error('stop'); }), /stop/);
+    assert.deepEqual(t.load(ts).map((f) => f.content), was); }
+
   // A symlink or a FIFO in place of MEMORY.md is not followed and does not block (rule 6).
   const outside = join(root, 'outside.md'); await writeFile(outside, '# Memory\n\n- SECRET outside entry\n');
   const linked = memoryStore(join(root, 'linked')); const ls = linked.project(project);
@@ -336,9 +379,12 @@ try {
         'Onu seçiyorum', // 34: candidate (referential choice, TR)
         'Bunu onaylıyorum', // 35: candidate (referential approval, TR)
         'I wanted to use pnpm', // 36: candidate (past want EN)
+        'From now on answer in English', // 37: candidate (a rule for later work EN)
+        'Bundan sonra raporlar tek sayfa olsun', // 38: candidate (a rule for later work TR)
+        'BUNDAN BÖYLE testler sessiz olsun', // 39: candidate (a rule for later work TR)
       ];
       assert.deepEqual(JSON.parse(runCand(JSON.stringify({ lines })).stdout),
-        { ok: true, candidates: [1, 2, 4, 5, 7, 10, 11, 12, 20, 21, 22, 23, 24, 31, 33, 34, 35, 36], suspects: [13, 14, 15, 18, 19, 25, 26, 27, 28, 29, 30, 32] },
+        { ok: true, candidates: [1, 2, 4, 5, 7, 10, 11, 12, 20, 21, 22, 23, 24, 31, 33, 34, 35, 36, 37, 38, 39], suspects: [13, 14, 15, 18, 19, 25, 26, 27, 28, 29, 30, 32] },
         'corpus: candidate / suspect / none indexes');
       assert.deepEqual(JSON.parse(runCand('{"lines":[]}').stdout), { ok: true, candidates: [], suspects: [] }, 'no lines: no groups');
       assert.match(JSON.parse(runCand('not json').stdout).error, /bad request/, 'a bad request: one JSON error');

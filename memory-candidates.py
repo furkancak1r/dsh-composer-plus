@@ -46,6 +46,8 @@ PATTERNS = [
     re.compile(r"\b(we use|we decided|decided to|we switched|switched to|we run|runs on|we always|we never|deploys? (with|on|every))\b"),
     # Standing facts (TR+EN): her zaman / asla / always / never ...
     re.compile(r"\b(her zaman|asla|genelde|genellikle|always|never|usually)\b"),
+    # A rule for later work (TR+EN): bundan sonra / from now on ...
+    re.compile(r"\b(bundan sonra|bundan böyle|from now on|going forward)\b"),
     # A port number: "portu 5200", "port: 8080", an internal :5200
     re.compile(r"port\w*\s*(?:is|:)?\s*\d{2,5}\b|:\d{4,5}\b"),
     # A file name or a path with an extension (a plain "ve/veya" is not one)

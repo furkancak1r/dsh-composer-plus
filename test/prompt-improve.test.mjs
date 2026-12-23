@@ -164,6 +164,14 @@ try {
       const all = await improveMemory(handle(tie), 's1', repo, 'cart nasıl');
       assert.ok(!all.includes('PIN'), 'no Gizli topic'); assert.ok(all.indexOf('Nasil') > all.indexOf('Global: cart'), '"nasıl" does not match');
     }
+    // A note on trial never goes along: the improved text would come back as the user's own message and confirm it.
+    {
+      const mixed = memoryStore(join(root, 'mixed-dsh'), { folder: join(root, 'mixed-vault'), today: () => '2026-11-20' });
+      await mixed.add({ scope: mixed.project(repo), text: 'Cart uses cents', meta: { trial: 'yes' }, actor: 'suggest' });
+      await mixed.add({ scope: mixed.GLOBAL, text: 'Cart icons are blue', actor: 'agent' });
+      await mixed.add({ scope: mixed.GLOBAL, text: 'Reports are short', meta: { trial: 'yes' }, actor: 'suggest' });
+      assert.equal(await improveMemory(handle(mixed), 's1', repo, 'cart nasıl'), '- (global, 2026-11-20) Cart icons are blue');
+    }
     // Memory empty, off, off for this chat, no handle: no notes.
     assert.equal(await improveMemory(handle(memoryStore(join(root, 'empty-dsh'), { folder: join(root, 'empty-vault') })), 's1', repo, 'login'), '');
     assert.equal(await improveMemory(handle(store, false), 's1', repo, 'login'), '', 'memory off');

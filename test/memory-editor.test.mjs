@@ -53,6 +53,16 @@ try {
     const tagged = planMemoryEdit({ changes: [{ op: 'add', text: 'Uses Node 22' }, { op: 'add', text: 'Uses Node 22', project: [...reqAll.tags.values()][0] }] }, reqAll, all);
     assert.equal(tagged.changes.length, 1); assert.equal(tagged.skipped, 1);
     for (const bad of ['no json', '{"changes":[{"op":"edit","text":"x"}]}', '{"note":"x"}']) assert.equal(parseMemoryEdit(bad), undefined, bad);
+    // A note on trial: the list and the request mark it; an edit with the same text is an add, which makes it lasting.
+    await store.add({ scope: s, text: 'Staging is on port 5200', meta: { source: 'session-a #4', trial: 'yes' }, actor: 'suggest' });
+    const marked = memoryView(store).projects[1].files[0].entries;
+    assert.deepEqual(marked.map((e) => e.trial), [undefined, true]); assert.equal('trial' in marked[0], false);
+    const req2 = memoryEditRequest(store, one, 'keep the port note');
+    assert.match(req2.text, /\(project, on trial\) Staging is on port 5200/); assert.match(req2.text, /\(project\) The user deploys/); assert.match(MEMORY_EDIT_SYSTEM, /A note marked "on trial"/);
+    const n = req2.numbered.findIndex((e) => e.text === 'Staging is on port 5200') + 1;
+    const keep = planMemoryEdit({ changes: [{ op: 'edit', entry: n, text: 'Staging is on port 5200' }] }, req2, one);
+    assert.equal(keep.skipped, 0); assert.deepEqual(keep.changes, [{ op: 'add', scope: s.id, name: 'acme-shop', text: 'Staging is on port 5200' }]);
+    assert.deepEqual(planMemoryEdit({ changes: [{ op: 'edit', entry: n, text: 'Staging is on port 5300' }] }, req2, one).changes.map((c) => [c.op, c.before]), [['edit', 'Staging is on port 5200']]);
   }
 
   // The route.
@@ -125,6 +135,15 @@ try {
   assert.equal((await call(MEMORY_EDIT_PATH, { apply: p2.body.id })).status, 410, 'a preview applies once');
   assert.equal(applied.body.projects[0].count, 3, 'the answer has the new list');
 
+  // Keep a note on trial: it is lasting after Apply, once, in its own topic.
+  await store.add({ scope: s, topic: 'deploy', text: 'Staging is on port 5200', meta: { source: 'session-a #4', trial: 'yes' }, actor: 'suggest' });
+  answer = (req) => JSON.stringify({ changes: [{ op: 'edit', entry: Number(/\[(\d+)\] \(project · deploy, on trial\)/.exec(req)[1]), text: 'Staging is on port 5200' }], note: 'Kept.' });
+  const p3 = await call(MEMORY_EDIT_PATH, { preview: { project: s.id, text: 'keep the port note' } });
+  assert.deepEqual(p3.body.changes.map((c) => [c.op, c.topic, c.text]), [['add', 'deploy', 'Staging is on port 5200']]);
+  const kept = await call(MEMORY_EDIT_PATH, { apply: p3.body.id });
+  assert.equal(kept.body.applied, 1); assert.deepEqual(kept.body.projects[0].files.find((f) => f.topic === 'deploy').entries.map((e) => [e.text, 'trial' in e]), [['Staging is on port 5200', false]]);
+  await store.remove({ scope: s, topic: 'deploy', match: 'port 5200', actor: 'agent' });
+
   // No change: no id, nothing to apply.
   answer = '{"changes":[],"note":"No note is about Docker."}';
   const none = await call(MEMORY_EDIT_PATH, { preview: { project: 'global', text: 'remove the docker note' } });
@@ -187,7 +206,7 @@ try {
   {
     const memStore = new Map();
     globalThis.localStorage = { getItem: (k) => (memStore.has(k) ? memStore.get(k) : null), setItem: (k, v) => memStore.set(k, String(v)) };
-    const view = { projects: [{ id: 'a'.repeat(32), name: 'acme-shop', path: '/p/acme-shop', count: 2, files: [{ topic: null, entries: [{ text: 'The user uses yarn', added: '2026-10-30' }, { text: 'Deploy with make release' }] }] }],
+    const view = { projects: [{ id: 'a'.repeat(32), name: 'acme-shop', path: '/p/acme-shop', count: 2, files: [{ topic: null, entries: [{ text: 'The user uses yarn', added: '2026-10-30' }, { text: 'Deploy with make release', trial: true }] }] }],
       global: { count: 1, files: [{ topic: null, entries: [{ text: 'The user writes in Turkish' }] }] } };
     let hostOn = true; const posts = []; let gate; let applyError;
     globalThis.fetch = async (url, init) => {
@@ -242,6 +261,9 @@ try {
     const groups = all(modal).filter((n) => n.p?.['data-composer-plus-memory-group'] !== undefined);
     assert.deepEqual(groups.map((g) => g.p['data-composer-plus-memory-group']), ['a'.repeat(32), 'global'], 'grouped by project');
     assert.match(text(groups[0]), /The user uses yarn.*2026-10-30/);
+    const tags = all(modal).filter((n) => n.p?.['data-composer-plus-memory-trial'] !== undefined);
+    assert.deepEqual(tags.map((n) => [text(n), n.p.title]), [['memoryEditor.trial', 'memoryEditor.trialHint']], 'only the note on trial has the label');
+    assert.match(text(groups[0]), /Deploy with make release.*memoryEditor\.trial/);
     // Select the project, then filter.
     find(modal, 'data-composer-plus-memory-project') && all(modal).find((n) => n.p?.['data-composer-plus-memory-project'] === 'a'.repeat(32)).p.onClick();
     tree = render();

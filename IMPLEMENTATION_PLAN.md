@@ -15291,3 +15291,47 @@ Last checkpoint: 1.53.0 commit on main; see chat for the full `npm test` result,
 
 ### Last checkpoint
 - 2026-12-23: kod, testler ve belgeler bitti; iş main'e tek commit olarak girer. Sürüm hazırlığı, canlı kopya, GitHub release ve npm ayrı onay ister.
+
+## U40, Otomatik notlar önce denenir (2026-12-23)
+
+### İstek ve kaynak
+- Furkan (2026-12-23): bir X gönderisini verip "bunu composer plusa uygula bir şekilde". Bu mesaj işin yetkisidir. Sürüm hazırlığı, canlı kopya, GitHub release ve npm ayrı onay ister.
+- Kaynak: gönderinin anlattığı makale, CLS-RSI (arXiv 2612.35114). Özet ve ana metin okundu, ekler okunmadı. Ana fikir: tek işten çıkan ders her zaman yüklenen metne hemen girmez. Önce yalnız gerektiğinde bulunan yerde durur, tekrar edip zarar vermediği görülünce her zaman yüklenen metne geçer.
+
+### Neden
+- Otomatik hafıza önerileri (U35) her turda en çok 10 notu doğrudan ana dosyaya yazıyordu. Ana dosyanın en yeni 8.000 karakteri her yeni sohbetin istemine girer. Yani bir kez söylenen, denetlenmemiş bir not hem her sohbete giriyor hem de eski notları istemden çıkarıyordu.
+
+### Kararlar
+- Otomatik not önce "denemede" olur (`trial: yes`). Her sohbetin istemine ve AGENTS.md aktarımına girmez. İstem yalnız sayısını söyler, `memory_recall` onu işaretiyle bulur.
+- Kullanıcı aynı şeyi başka bir sohbette ya da başka bir günde yine söylerse not kalıcı olur ve en yeni not olarak isteme girer. "Başka gün" koşulu gerekli, çünkü Damon sohbeti haftalarca aynı sohbettir. Aynı gün aynı sohbetteki tekrar yetmez. Çatallanan sohbette (Redo, dal) aynı günkü tekrar da yetmez, çünkü mesaj orada yeniden yazılmış olabilir.
+- Kullanıcı bir kuralı ileriye dönük söylerse ("bundan sonra", "her zaman") not hemen kalıcıdır. Gerekçe: bu, tek olaydan çıkarılmış bir ders değil, kullanıcının açık talimatıdır; Furkan aynı şeyi iki kez söylemek istemiyor.
+- Kalıcı bir notun söylediğini düzelten ya da değiştiren mesajın notu da hemen kalıcıdır. Yoksa istem yalnız eski notu gösterir.
+- Kullanıcının yeni mesajı denemedeki notla çelişirse yalnız denemedeki not silinir. Günlük ve sürüm geçmişi kopyasını tutar. Kalıcı notu otomatik çağrı değiştirmez ve silmez.
+- `memory_remember`, Hafızayı aç ve elle kabul edilen öneri kullanıcının kendi isteğidir: not doğrudan kalıcıdır, denemedeki aynı notu da kalıcı yapar. Var olan notlar aynen kalır.
+- Yeni çağrı türü, yeni özellik kimliği ve yeni anahtar yok. Tur başına yine en çok bir çağrı yapılır, ama Python denetiminin elediği bir mesaj denemedeki bir notla sözcük paylaşıyorsa artık o da çağrı başlatır. Yoksa düz bir tekrar ya da "bu yanlış" modele hiç ulaşmaz. Denemedeki not kendiliğinden silinmez, çünkü isteme girmediği için yük getirmez.
+- Çatal kuralı iki yönlüdür: çataldan gelen not `fork: yes` taşır, aynı gün üst sohbetteki tekrar onu kalıcı yapmaz.
+- Improve prompt denemedeki notu hiç almaz: iyileştirilen metin kullanıcının kendi mesajı olarak geri döner ve notu onaylardı.
+- Yapılmayan: makalenin asıl ölçümü (dersin düzelttiği ve bozduğu işleri sayma) doğrulanabilir sonuç ister, sohbetlerde böyle bir sonuç yok. Makaledeki kazancın burada da görüleceği doğrulanmadı.
+
+### Kapsam
+- `index.js` (hafıza deposu, istem bölümü, öneri çağrısı, arama, aktarım, kopyalama, Improve prompt), Hafızayı aç penceresinde "Denemede" etiketi, Tether'de aynı etiket, testler, 13 dilde metinler ve `docs/engineering/`.
+
+### Kabul ölçütleri
+- Denemedeki not yeni sohbetin isteminde ve AGENTS.md aktarımında yok; `memory_recall` onu işaretiyle bulur.
+- Aynı sohbette aynı günkü tekrar kalıcı yapmaz; başka sohbet, başka gün ve açık kural yapar.
+- Çelişki yalnız denemedeki notu siler; çağrı sürerken elle silinen ya da değişen not geri gelmez.
+- Yazma hatasında turun bütün değişiklikleri geri alınır.
+
+### Denetimler
+- `npm test`; `test/browser-memory-features.mjs` `ONLY=suggest` dsh 0.3.0-rc.2 ve 0.2.2-rc.5'te. Kod kopyasında 14 mutantın hepsi review'dan önceki testlerle yakalandı.
+- Tether testleri (iOS 26.5 simülatörü): 145 test, 3'ü atlandı, hata yok. Telefona kurulmadı.
+- Denenmeyen: dsh 0.2.0-rc.2 ve 0.2.1-rc.2'de tarayıcı testi; gerçek bir modelin tekrarı ve çelişkiyi ne kadar doğru gördüğü (testlerde sahte model var).
+
+### Sonuç (tek review turu: P0 ve P1 yok, 2 P2, 5 P3, 4 P4; hepsi düzeltildi)
+- P2: Python ön elemesi düz tekrarı, "bu yanlış" ve "bundan sonra" cümlelerini modele göndermiyordu. Not ne kalıcı oluyor ne de siliniyordu.
+- P2: bir not, denemedeki bir notun metniyle değiştirilince aynı metin iki kez kalıyordu ve silme komutu ikisini ayıramıyordu.
+- P3: Improve prompt denemedeki notu veriyordu; çatal kuralı tek yönlüydü; satırı belli olmayan bir kural hemen kalıcı oluyordu; onaylama, konu dosyasının elle yazılmış başlıklarını siliyordu; çok sayıda not varken eski ama ilgili not modele gösterilmiyordu.
+- P4: `memory_import` açıklaması ve birden çok kopyada birleştirme yanlıştı; elle öneri yanıtında belgelenmemiş bir anahtar vardı; sınır sayfaları çatal kuralını anlatmıyordu.
+
+### Last checkpoint
+- 2026-12-23: kod, testler ve belgeler bitti; iş main'e tek commit olarak girer. Sürüm hazırlığı, canlı kopya, GitHub release ve npm ayrı onay ister.

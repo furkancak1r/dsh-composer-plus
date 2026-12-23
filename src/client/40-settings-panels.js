@@ -678,6 +678,7 @@
 .cp-mem-list li:nth-child(odd){background:var(--dsw-alias-bg-module-platform,rgba(127,127,127,.06))}
 .cp-mem-list li span:first-child,.cp-mem-list li .cp-mem-pick+span{flex:1;min-width:0;overflow-wrap:anywhere}
 .cp-mem-date{flex:none;color:var(--dsw-alias-label-secondary);font-size:11px;font-variant-numeric:tabular-nums}
+.cp-mem-trial{flex:none;padding:0 6px;border:.5px solid var(--dsw-alias-border-l2);border-radius:999px;color:var(--dsw-alias-label-secondary);font-size:11px;line-height:16px;white-space:nowrap;cursor:help}
 .cp-mem-empty{padding:32px 0;color:var(--dsw-alias-label-secondary);font-size:13px;text-align:center}
 .cp-mem-ask{flex:none;display:flex;flex-direction:column;gap:8px;padding:12px 20px 16px;border-top:.5px solid var(--dsw-alias-border-l2)}
 .cp-mem-ask textarea{box-sizing:border-box;width:100%;min-height:64px;max-height:160px;padding:8px 10px;resize:vertical;border:.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md,8px);background:transparent;color:inherit;font:inherit;font-size:13px;line-height:19px}
@@ -815,6 +816,7 @@
               React.createElement('span', null, e.text,
                 staleOf(f.topic, e.text) ? React.createElement('span', { className: 'cp-mem-stale', role: 'note', title: missingText(staleOf(f.topic, e.text)), 'data-composer-plus-memory-stale': '' },
                   `⚠ ${missingText(staleOf(f.topic, e.text))}`) : null),
+              e.trial === true ? React.createElement('span', { className: 'cp-mem-trial', title: t('memoryEditor.trialHint'), 'data-composer-plus-memory-trial': '' }, t('memoryEditor.trial')) : null,
               sourceOn && typeof e.source?.sessionId === 'string' ? React.createElement('button', { type: 'button', className: 'cp-mem-src', 'data-composer-plus-memory-source': e.source.sessionId,
                 title: t(e.source.seq === undefined ? 'memorySource.openChat' : 'memorySource.open'), 'aria-label': t(e.source.seq === undefined ? 'memorySource.openChat' : 'memorySource.open'),
                 onClick: () => openSource({ sessionId: e.source.sessionId, seq: e.source.seq ?? 0 }) }, t('memorySource.label')) : null,

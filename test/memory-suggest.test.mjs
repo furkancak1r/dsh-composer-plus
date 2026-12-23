@@ -7,16 +7,19 @@
 // chat or a chat with the memory off; one memory action at a time for accept (409 busy).
 // Automatic (on by default): after a completed turn, the Host reads the new messages that the user typed and saves the notes
 // without a question, all or none. A withdrawn message or the switch stops the call; a new turn does not.
+// On trial (`trial: yes`): an automatic note stays out of the prompt and of AGENTS.md until the user says it again in another
+// chat or on another day, or as a rule. A fork on the same day does not count, in either direction. A message that contradicts
+// it removes it. A message that shares words with a note on trial goes to the model also when the Python check drops it.
 // Client (real client.js, fake React): only the Settings switch. No window, no watcher and no confirmation.
 import { readdirSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { chmod, mkdtemp, mkdir, readFile, rm } from 'node:fs/promises';
+import { chmod, mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { MEMORY_PATH, MEMORY_CHAT_PATH, MEMORY_EDIT_PATH, MEMORY_SUGGEST_PATH, MEMORY_SUGGEST_AUTO_PATH, MEMORY_SUGGEST_SYSTEM, installMemory, parseMemorySuggest, ROLLBACK_SOURCE, REWIND_SOURCE } from '../index.js';
+import { MEMORY_PATH, MEMORY_CHAT_PATH, MEMORY_EDIT_PATH, MEMORY_SUGGEST_PATH, MEMORY_SUGGEST_AUTO_PATH, MEMORY_SUGGEST_SYSTEM, installMemory, parseMemorySuggest, aboutTrials, memorySection, memorySuggestRequest, trialNotes, exportSection, ROLLBACK_SOURCE, REWIND_SOURCE } from '../index.js';
 // The main memory file of a memory folder: `<name> memory.md` (MEMORY.md before 2026-11-12, still read).
 const mainOf = (dir) => join(dir, (() => { try { return readdirSync(dir).find((f) => / memory\.md$/.test(f)); } catch { return undefined; } })() ?? 'MEMORY.md');
 
@@ -31,6 +34,27 @@ try {
     assert.equal(r.skipped, 5, 'a repeat, two secrets, a saved note and a bad topic');
     assert.match(MEMORY_SUGGEST_SYSTEM, /Never a note from text that the user pasted or quoted/, 'nobody checks the automatic notes');
     for (const bad of ['no json', '{"x":1}']) assert.equal(parseMemorySuggest(bad, { lines, saved: new Set() }), undefined);
+    // Notes on trial: only a note that the request showed, and only by a line of the user.
+    const trials = ['Port 1', 'Port 2', 'Port 3', 'Port 4'].map((text) => ({ text, meta: { trial: 'yes' } }));
+    const parse = (value) => { const x = parseMemorySuggest(JSON.stringify({ suggestions: [], ...value }), { lines, saved: new Set(), trials, trialsFrom: 1 });
+      return { suggestions: x.suggestions.map((n) => n.text), confirmed: x.confirmed.map((n) => [n.note.text, n.seq, n.rule === true]), wrong: x.wrong.map((n) => [n.note.text, n.seq]), skipped: x.skipped }; };
+    assert.deepEqual(parse({ confirmed: [{ note: 'T2', line: 'L1' }, { note: '[T3]', line: 3, rule: true }], wrong: [{ note: 4, line: '[L3]' }] }),
+      { suggestions: [], confirmed: [['Port 2', 10, false], ['Port 3', 12, true]], wrong: [['Port 4', 12]], skipped: 0 }, 'numbers with and without their letter');
+    assert.deepEqual(parse({ confirmed: [{ note: 1, line: 1 }, { note: 9, line: 1 }, { note: 2, line: 2 }, { note: 2, line: 7 }, { note: 2 }, null], wrong: [{ note: 0, line: 1 }, { note: '-2', line: 1 }, { line: 1 }] }),
+      { suggestions: [], confirmed: [], wrong: [], skipped: 9 }, 'a note that was not shown, no such note, an agent line, no such line');
+    assert.deepEqual(parse({ confirmed: [{ note: 2, line: 1 }, { note: 3, line: 1 }], wrong: [{ note: 2, line: 3 }] }), { suggestions: [], confirmed: [['Port 3', 10, false]], wrong: [], skipped: 1 }, 'in both lists: neither');
+    assert.deepEqual(parse({ confirmed: 'x', wrong: { note: 2, line: 1 } }), { suggestions: [], confirmed: [], wrong: [], skipped: 0 }, 'not a list');
+    assert.deepEqual(parse({ suggestions: [{ text: 'port 2', line: 1, rule: true }, { text: 'Port 3', line: 2 }, { text: 'Port 5', line: 3 }] }),
+      { suggestions: ['Port 5'], confirmed: [['Port 2', 10, true]], wrong: [], skipped: 1 }, 'a suggestion with the text of a note on trial confirms it, by a line of the user only');
+    assert.match(MEMORY_SUGGEST_SYSTEM, /pasted or quoted confirms nothing and makes nothing wrong/);
+    // A rule needs a line of the user that the request showed (`"L1"` is line 1): the newest user line is only a guess.
+    const ruled = parseMemorySuggest(JSON.stringify({ suggestions: [{ text: 'Rule A', line: 'L1', rule: true }, { text: 'Rule B', line: 99, rule: true }, { text: 'Rule C', rule: true }, { text: 'Rule D', line: 2, rule: true }, { text: 'Port 2', line: 99, rule: true }] }), { lines, saved: new Set(), trials });
+    assert.deepEqual(ruled.suggestions.map((n) => [n.text, n.seq, n.rule === true]), [['Rule A', 10, true], ['Rule B', 12, false], ['Rule C', 12, false], ['Rule D', 11, false]]);
+    assert.deepEqual([ruled.confirmed, ruled.skipped], [[], 1], 'no such line confirms nothing');
+    // Which messages are about a note on trial: two shared words, or one with a weak sign; words that most notes have do not count.
+    const said = ['That is wrong: the staging server is not on Hetzner', 'Dosyaya bakıver', 'the server is slow', 'The user wants tabs'];
+    const about = (weak) => [...aboutTrials(said, weak, [{ text: 'The staging server is on Hetzner' }, { text: 'The user wants short answers' }]).about].sort();
+    assert.deepEqual([about([]), about([1, 2, 3])], [[0], [0, 2]]);
   }
 
   const project = join(root, 'acme-web'); await mkdir(project);
@@ -199,7 +223,7 @@ try {
     assert.doesNotMatch(asked2(), /Ali ile|PRIVATE REPLY|portu 5[234]|ghp_|5730/, 'only the new messages that the user typed');
     assert.deepEqual((await rows()).slice(-3).map((r) => [r.op, r.actor]), Array(3).fill(['add', 'suggest']));
     for (const [file, port, at] of [[mainOf(scope.dir), 5700, 0], [join(scope.dir, 'deploy.md'), 5710, 1], [mainOf(mem.store.GLOBAL.dir), 5720, 2]]) {
-      assert.match(await readFile(file, 'utf8'), new RegExp(`Port ${port} is in use \\[source: session-gate #${facts[at].seq}; added: `));
+      assert.match(await readFile(file, 'utf8'), new RegExp(`Port ${port} is in use \\[source: session-gate #${facts[at].seq}; trial: yes; added: `));
     }
 
     // A call that runs: `start` holds the model's answer until `release()`.
@@ -289,6 +313,160 @@ try {
       const n = calls.length; end(); await quiet(n, 'a failed call is not repeated');
       warned.length = 0; answer = 'sorry, no list 5970'; type('Bozuk portu 5970'); end();
       await until(() => warned.length > 0, 'a bad answer is logged'); assert.match(warned.join(), /session-gate: bad-answer$/); assert.doesNotMatch(warned.join(), /5970|sorry/);
+      answer = '{"suggestions":[]}';
+    }
+
+    // Notes on trial. `turn` is one finished turn of a chat, up to the end of its save; the model answers with `make(L, T)`,
+    // where L gives the number of a chat line and T the number of a note on trial.
+    {
+      const number = (letter, kind) => (req) => (text) => Number(new RegExp(`^\\[${letter}(\\d+)\\] ${kind}${text}`, 'm').exec(req)?.[1]);
+      const lineOf = number('L', 'User: .*'); const trialOf = number('T', '\\((?:project|global)\\) ');
+      const replies = (make) => (req) => JSON.stringify({ suggestions: [], ...make(lineOf(req), trialOf(req)) });
+      const saved = async () => { await tick(50); await mem.store.batch([scope], async () => {}); }; // the saves run in order
+      const turn = async (id, text, make) => {
+        sessions[id] ??= { events: [], header: { cwd: project } };
+        answer = replies(make); const count = calls.length; const sent = type(text, undefined, id); end('completed', id);
+        await until(() => calls.length === count + 1, text); await saved();
+        return sent.seq;
+      };
+      const learn = (id, port, extra = {}) => turn(id, `Staging portu ${port}`, (L) => ({ suggestions: [{ text: `Port ${port} is in use`, line: L(`Staging portu ${port}`), ...extra }] }));
+      const again = (id, port, extra = {}) => turn(id, `Yine staging portu ${port}`, (L, T) => ({ confirmed: [{ note: T(`Port ${port} is in use`), line: L(`Yine staging portu ${port}`), ...extra }] }));
+      const notes = async (port) => (await memoryText()).split('\n').filter((l) => l.startsWith(`- Port ${port} is in use [`));
+      const lasting = (id, seq2) => new RegExp(`\\[source: ${id} #${seq2}; added: `);
+      const tried = (id, seq2, fork = '') => new RegExp(`\\[source: ${id} #${seq2}; trial: yes; ${fork}added: `);
+      const one = async (port, pattern, why) => { const got = await notes(port); assert.equal(got.length, 1, `${why}: ${got}`); assert.match(got[0], pattern, why); };
+      const recall = (query) => mem.tools.find((t) => t.name === 'memory_recall').execute({ query }, { agent: { id: 'session-a', session: { header: { cwd: project } } } });
+
+      // One event: the note is on trial. It is not in the prompt (only the count) and not in AGENTS.md; memory_recall has it.
+      const first = await learn('session-a', 6000);
+      await one(6000, tried('session-a', first), 'a new note is on trial');
+      const count = trialNotes(mem.store, scope).filter((n) => n.scope === scope).length;
+      assert.doesNotMatch(memorySection(mem.store, scope), /Port 6000/); assert.match(memorySection(mem.store, scope), new RegExp(`\\(Entries on trial that are not shown here: ${count}\\. `));
+      assert.doesNotMatch(exportSection(mem.store.load(scope)), /Port 6000/);
+      assert.match(await recall('6000'), /Port 6000 is in use \[source: session-a #\d+; trial: yes; /);
+
+      // The same chat on the same day, and a fork of it on the same day (Redo, Branch): still one event.
+      await again('session-a', 6000);
+      assert.match(asked2(), /Notes on trial:\n(?:.*\n)*\[T\d+\] \(project\) Port 6000 is in use/); assert.doesNotMatch(asked2(), /^- \(project\) Port 6000/m, 'not with the saved notes');
+      await one(6000, tried('session-a', first), 'the same chat on the same day');
+      sessions['session-a-branch'] = { events: [], header: { cwd: project, parentSession: 'session-a' } };
+      await again('session-a-branch', 6000); await one(6000, tried('session-a', first), 'a branch on the same day');
+      sessions['session-a-redo'] = { events: [ev('user/message', { source: { kind: 'user' }, content: [{ type: 'text', text: 'The copy' }] })], header: { cwd: project }, inheritedEventCount: 1 };
+      await turn('session-a-redo', 'Yine staging portu 6000', (L, T) => ({ confirmed: [{ note: T('Port 6000 is in use'), line: L('Yine staging portu 6000') }] }));
+      await one(6000, tried('session-a', first), 'a redo on the same day');
+      // The other way round: a note that came from a fork, said again on the same day in its parent chat.
+      const forked = await learn('session-a-branch', 6005);
+      await one(6005, tried('session-a-branch', forked, 'fork: yes; '), 'a note of a branch'); await again('session-a', 6005);
+      await one(6005, tried('session-a-branch', forked, 'fork: yes; '), 'the parent on the same day');
+
+      // Another chat: lasting, with that message as its source, and in the prompt.
+      const second2 = await again('session-b', 6000);
+      await one(6000, lasting('session-b', second2), 'another chat makes it lasting');
+      assert.match(memorySection(mem.store, scope), /Port 6000 is in use/); assert.match(exportSection(mem.store.load(scope)), /Port 6000 is in use/);
+      assert.deepEqual((await rows()).slice(-1).map((r) => [r.op, r.actor, /trial: yes/.test(r.before), /trial/.test(r.after)]), [['replace', 'suggest', true, false]]);
+      // No automatic call changes or removes a lasting note: it has no number, and an answer with its text does nothing.
+      const kept = await memoryText();
+      await turn('session-c', 'Artik staging portu 6000 degil', (L) => ({ suggestions: [{ text: 'port 6000 is in use', line: 1 }], wrong: [{ note: 'Port 6000 is in use', line: L('Artik') }] }));
+      assert.doesNotMatch(asked2(), /\[T\d+\] \(project\) Port 6000/); assert.equal(await memoryText(), kept);
+
+      // Another day in the same chat (the assistant's chat runs for weeks), also for a fork.
+      for (const [port, id, fork] of [[6010, 'session-a', false], [6011, 'session-day', true]]) {
+        if (fork) sessions[id] = { events: [], header: { cwd: project, parentSession: 'session-a' } };
+        await learn(id, port);
+        const file = mainOf(scope.dir); const text = await readFile(file, 'utf8');
+        await writeFile(file, text.replace(new RegExp(`(Port ${port} is in use \\[.*added: )[\\d-]+`), '$12026-01-05'));
+        await one(port, /trial: yes; (?:fork: yes; )?added: 2026-01-05\]/, 'an older note on trial');
+        if (!fork) { // the message that made the note, read again on another day, is still one event
+          const first2 = sessions[id].events.findLast((e) => e.type === 'user/message'); const count2 = calls.length;
+          answer = replies((L, T) => ({ confirmed: [{ note: T(`Port ${port} is in use`), line: L(`Staging portu ${port}`) }] }));
+          hooks['session/event']({ id, header: sessions[id].header }, first2); end('completed', id); await until(() => calls.length === count2 + 1, 'the same message'); await saved();
+          await one(port, /trial: yes; added: 2026-01-05\]/, 'the same message read twice');
+        }
+        await one(port, lasting(id, await again(id, port)), 'another day makes it lasting');
+      }
+      // A rule for the future is lasting at once: a new note, and one that is on trial.
+      await one(6020, lasting('session-a', await learn('session-a', 6020, { rule: true })), 'a rule');
+      await learn('session-a', 6021); await one(6021, lasting('session-a', await again('session-a', 6021, { rule: true })), 'said again as a rule in the same chat');
+      // A global note on trial is confirmed from another project, and stays global. A note with a topic keeps its topic.
+      await learn('session-a', 6030, { global: true }); await learn('session-a', 6031, { topic: 'deploy' });
+      const other = join(root, 'acme-api'); await mkdir(other); sessions['session-api'] = { events: [], header: { cwd: other } };
+      const third = await again('session-api', 6030);
+      assert.match(await readFile(mainOf(mem.store.GLOBAL.dir), 'utf8'), new RegExp(`Port 6030 is in use ${lasting('session-api', third).source}`));
+      const fourth = await again('session-b', 6031);
+      assert.match(await readFile(join(scope.dir, 'deploy.md'), 'utf8'), new RegExp(`Port 6031 is in use ${lasting('session-b', fourth).source}`)); assert.equal((await notes(6031)).length, 1);
+      // The words of a note on trial, said again word for word: the Python check still gives them to the model.
+      await turn('session-a', 'Staging portu 6040 kullanimda', (L) => ({ suggestions: [{ text: 'Staging portu 6040 kullanimda', line: L('Staging portu 6040') }] }));
+      const same = await turn('session-b', 'Staging portu 6040 kullanimda', (L) => ({ suggestions: [{ text: 'Staging portu 6040 kullanimda', line: L('Staging portu 6040') }] }));
+      assert.match(await memoryText(), new RegExp(`- Staging portu 6040 kullanimda ${lasting('session-b', same).source}`));
+      // A repeat or a correction without any sign of a lasting fact still goes to the model, because it shares words with the note.
+      const HOST = 'The staging server is on Hetzner'; const hetzner = async () => (await memoryText()).split('\n').filter((l) => l.startsWith(`- ${HOST} [`));
+      const learnHost = () => turn('session-a', 'We use Hetzner for the staging server', () => ({ suggestions: [{ text: HOST, line: 1 }] }));
+      for (const [text, start] of [['That is wrong: the staging server is not on Hetzner', 'That is wrong'], ['Bu yanlış, staging sunucusu Hetzner değil', 'Bu yanl']]) {
+        await learnHost(); assert.match((await hetzner())[0], /trial: yes/);
+        await turn('session-b', text, (L, T) => ({ wrong: [{ note: T(HOST), line: L(start) }] })); assert.deepEqual(await hetzner(), [], text);
+      }
+      await learnHost(); const repeated = await turn('session-b', 'the staging server is on Hetzner', (L, T) => ({ confirmed: [{ note: T(HOST), line: L('the staging server') }] }));
+      assert.match((await hetzner())[0], lasting('session-b', repeated), 'a plain repeat'); assert.equal((await hetzner()).length, 1);
+      const n2 = calls.length; type('Dosyaya bakıver', undefined, 'session-b'); end('completed', 'session-b'); await quiet(n2, 'no sign and no shared word: no call');
+      // A rule for later work has no other sign: the Python check knows "from now on" and "bundan sonra".
+      for (const [text, note] of [['From now on answer in English', 'The user wants answers in English'], ['Bundan sonra raporlar tek sayfa olsun', 'Raporlar tek sayfa olur']]) {
+        const at = await turn('session-b', text, (L) => ({ suggestions: [{ text: note, line: L(text.slice(0, 8)), rule: true }] }));
+        assert.match(await memoryText(), new RegExp(`- ${note} ${lasting('session-b', at).source}`));
+      }
+      // A message that contradicts a note on trial removes it, and the new fact is on trial.
+      await learn('session-a', 6050);
+      const fifth = await turn('session-b', 'Staging portu 6050 degil, 6051', (L, T) => ({ wrong: [{ note: T('Port 6050 is in use'), line: L('Staging portu 6050') }], suggestions: [{ text: 'Port 6051 is in use', line: 1 }] }));
+      assert.deepEqual(await notes(6050), []); await one(6051, tried('session-b', fifth), 'the new fact');
+
+      // What changes while the call runs wins: a note that went, that has other words now, or that is lasting now stays so.
+      for (const port of [6060, 6061, 6062]) await learn('session-a', port);
+      {
+        let release2; hold = new Promise((resolve) => { release2 = () => { hold = undefined; resolve(); }; });
+        const count2 = calls.length; sessions['session-late'] = { events: [], header: { cwd: project } };
+        answer = replies((L, T) => ({ confirmed: [6060, 6061].map((p) => ({ note: T(`Port ${p} is in use`), line: L('Hepsi') })), wrong: [{ note: T('Port 6062 is in use'), line: L('Hepsi') }] }));
+        type('Hepsi portu 6060', undefined, 'session-late'); end('completed', 'session-late'); await until(() => calls.length === count2 + 1, 'the call');
+        await mem.store.remove({ scope, match: 'Port 6060 is in use', actor: 'agent' });
+        await mem.store.replace({ scope, match: 'Port 6061 is in use', text: 'Port 6061 is free', actor: 'agent' });
+        await mem.store.add({ scope, text: 'Port 6062 is in use', actor: 'agent' });
+        const now = await memoryText(); assert.doesNotMatch(now, /Port 606\d.*trial/);
+        release2(); await saved(); assert.equal(await memoryText(), now, 'the user\'s own change stays');
+      }
+      // All or none: the removed, the confirmed and the new notes come back when the last file cannot be written.
+      await learn('session-a', 6070); await learn('session-a', 6071);
+      {
+        const was = await memoryText(); const count3 = (await rows()).length; warned.length = 0;
+        await chmod(mem.store.GLOBAL.dir, 0o500);
+        try {
+          await turn('session-b', 'Staging portu 6070 oldu', (L, T) => ({ wrong: [{ note: T('Port 6070 is in use'), line: 1 }], confirmed: [{ note: T('Port 6071 is in use'), line: 1 }], suggestions: [{ text: 'Port 6072 is in use', line: 1, global: true }] }));
+          await until(() => warned.length > 0, 'the failure is logged');
+        } finally { await chmod(mem.store.GLOBAL.dir, 0o700); }
+        assert.equal(await memoryText(), was); assert.equal((await rows()).length, count3);
+      }
+      // The user's own save makes a note on trial lasting: Accept in a client (that request shows no notes on trial), and
+      // memory_remember, with the same words or with replace.
+      await learn('session-a', 6080); await learn('session-a', 6081); await learn('session-a', 6082);
+      answer = replies((L) => ({ suggestions: [{ text: 'Port 6080 is in use', line: L('Staging portu 6080'), rule: true }] }));
+      const offer = await call(MEMORY_SUGGEST_PATH, { sessionId: 'session-a' });
+      assert.doesNotMatch(asked2(), /Notes on trial|Port 6080/); assert.deepEqual(offer.body.suggestions.map((x) => x.text), ['Port 6080 is in use']);
+      assert.equal('rule' in offer.body.suggestions[0], false, 'a client gets no key that it does not know');
+      assert.match((await notes(6080))[0], /trial: yes/, 'nothing changes before Accept');
+      assert.equal((await call(MEMORY_SUGGEST_PATH, { accept: { id: offer.body.id, index: 0 } })).body.saved, true);
+      const remember = (args) => mem.tools.find((t) => t.name === 'memory_remember').execute(args, { agent: { id: 'session-a', session: { header: { cwd: project } } } });
+      await remember({ text: 'Port 6081 is in use' }); await remember({ text: 'Port 6082 is free', replace: 'Port 6082 is in use' });
+      for (const port of [6080, 6081]) await one(port, /\[source: session-a[^;]*; added: /, 'saved by the user');
+      assert.match(await memoryText(), /Port 6082 is free \[(?!.*trial)/); assert.deepEqual(await notes(6082), []);
+      // The request gives the newest notes on trial that fit, with their numbers in the whole list.
+      {
+        const many = Array.from({ length: 400 }, (_, i) => ({ text: `Note ${i + 1} ${'x'.repeat(100)}`, meta: { trial: 'yes' }, scope }));
+        const req = memorySuggestRequest(mem.store, scope, [{ who: 'user', text: 'x', seq: 1 }], many);
+        assert.ok(req.trialsFrom > 0 && req.trialsFrom < 400); assert.match(req.text, new RegExp(`^\\[T${req.trialsFrom + 1}\\] \\(project\\) Note ${req.trialsFrom + 1} `, 'm')); assert.match(req.text, /^\[T400\] \(project\) Note 400 /m);
+        assert.doesNotMatch(req.text, new RegExp(`Note ${req.trialsFrom} x`));
+        // An old note that the message is about is shown, also when the newest ones alone fill the request.
+        const old = { text: HOST, meta: { trial: 'yes' }, scope }; const { trials: sorted } = aboutTrials(['the staging server is not on Hetzner'], [], [old, ...many]);
+        const shown = (list) => /^\[T(\d+)\] \(project\) The staging server is on Hetzner$/m.exec(memorySuggestRequest(mem.store, scope, [{ who: 'user', text: 'x', seq: 1 }], list).text)?.[1];
+        assert.deepEqual([shown([old, ...many]), shown(sorted)], [undefined, '401']);
+        assert.doesNotMatch(memorySuggestRequest(mem.store, scope, [{ who: 'user', text: 'x', seq: 1 }]).text, /on trial/i);
+      }
       answer = '{"suggestions":[]}';
     }
     ctx.subprocess = undefined;

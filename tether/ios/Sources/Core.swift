@@ -4441,6 +4441,8 @@ struct MemoryNote: Identifiable, Equatable {
     let id: String; let text: String; let added: String?; let topic: String?
     /// The chat (and message) that the note came from (Memory note source link); nil for a note without one.
     var sourceSession: String? = nil; var sourceSeq: Int? = nil
+    /// An automatic note that the user has not confirmed yet: it is not in the prompt of a chat.
+    var trial = false
 }
 /// One project memory (or the global memory: `id == "global"`).
 struct MemoryGroup: Identifiable, Equatable {
@@ -4452,7 +4454,7 @@ struct MemoryGroup: Identifiable, Equatable {
             return (f["entries"] as? [J] ?? []).enumerated().compactMap { n, e in
                 (e["text"] as? String).map { text in
                     let src = e["source"] as? J
-                    return MemoryNote(id: "\(id)/\(topic ?? "")/\(n)", text: text, added: e["added"] as? String, topic: topic, sourceSession: src?["sessionId"] as? String, sourceSeq: src?["seq"] as? Int)
+                    return MemoryNote(id: "\(id)/\(topic ?? "")/\(n)", text: text, added: e["added"] as? String, topic: topic, sourceSession: src?["sessionId"] as? String, sourceSeq: src?["seq"] as? Int, trial: e["trial"] as? Bool ?? false)
                 }
             }
         }

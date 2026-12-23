@@ -205,3 +205,12 @@ No P0 findings. Remaining limits documented in `KNOWN_LIMITATIONS.md`.
 - **Older red tests**: `test/browser-reply-order.mjs` and `test/browser-reply-pages.mjs` were red before this change too. They expected buttons in the card (the status panel holds them since 2026-12-18) and a fixed number of demo replies. Both now follow the current behavior and passed on dsh 0.3.0-rc.2 and 0.2.2-rc.5.
 - **Tether**: no change. The phone draws the cards in the chat list itself, so it has no hidden chat behind them (read in `ios/Sources/UI.swift`, not tested on a phone).
 - **Status**: COMPLETED. The release, the live copy and npm need a separate approval.
+
+## U40 — Automatic memory notes start on trial (2026-12-23)
+
+- **Request**: the owner gave an X post about CLS-RSI (arXiv 2612.35114) and asked to use it in Composer Plus.
+- **Code**: `index.js` (`onTrial`, `trialNotes`, `saidAgain`, the store, the prompt section, the suggestion call, the export, the copy, the merge, Improve prompt), the label **On trial** in **Open memory** and in Tether. See D27.4.
+- **Python check**: `memory-candidates.py` also picks "from now on" and "bundan sonra". `aboutTrials` in `index.js` adds the messages that share words with a note on trial, so a plain repeat or a correction gets to the model. Such a message can start a call that did not run before.
+- **Tests**: `test/memory-suggest.test.mjs` (the life of a note on trial), `test/project-memory.test.mjs`, `test/memory-export.test.mjs`, `test/memory-copy.test.mjs`, `test/memory-editor.test.mjs`, `test/memory-migrate.test.mjs`, `test/prompt-improve.test.mjs`, `test/browser-memory-features.mjs` `ONLY=suggest`, `MemoryEditorTests` in Tether.
+- **Not measured**: how well a real model sees a repeat or a contradiction. The tests use a fake model.
+- **Status**: COMPLETED. The release, the live copy and npm need a separate approval.

@@ -4346,7 +4346,7 @@ struct MemorySheet: View {
                             ForEach(notes) { n in
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(n.text).font(.subheadline)
-                                    let meta = [n.topic.map { String(localized: "Topic: \($0)") }, n.added].compactMap { $0 }.joined(separator: " · ")
+                                    let meta = [n.trial ? String(localized: "On trial") : nil, n.topic.map { String(localized: "Topic: \($0)") }, n.added].compactMap { $0 }.joined(separator: " · ")
                                     if !meta.isEmpty { Text(meta).font(.caption2).foregroundStyle(.secondary) }
                                     if g.id == m.staleProject, let miss = m.stale[MemoryEditor.staleKey(n.topic, n.text)] {
                                         Text("⚠ " + miss.joined(separator: " · ")).font(.caption2).foregroundStyle(.orange)

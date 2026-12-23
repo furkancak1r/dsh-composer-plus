@@ -5915,6 +5915,23 @@
         }
       }
     },
+    "On trial": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "On trial"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Denemede"
+          }
+        }
+      }
+    },
     "Only Damon's replies, approvals, questions and errors come. Damon tells you when your other chats and tasks end, so each event gives one notification.": {
       "extractionState": "manual",
       "localizations": {

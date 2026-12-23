@@ -2504,7 +2504,7 @@ final class BranchStateTests: XCTestCase {
 /// Project memory (`/plus/memory-edit`): the list by project, a preview, Apply, and one preview or apply at a time.
 @MainActor final class MemoryEditorTests: XCTestCase {
     let list: J = ["projects": [["id": "p1", "name": "acme-shop", "path": "/p/acme-shop", "count": 2,
-                                 "files": [["topic": NSNull(), "entries": [["text": "The user uses yarn", "added": "2026-10-30"]]], ["topic": "deploy", "entries": [["text": "Deploy with make release"]]]]]],
+                                 "files": [["topic": NSNull(), "entries": [["text": "The user uses yarn", "added": "2026-10-30"]]], ["topic": "deploy", "entries": [["text": "Deploy with make release", "trial": true]]]]]],
                    "global": ["count": 1, "files": [["topic": NSNull(), "entries": [["text": "The user writes in Turkish"]]]]]]
     func testListPreviewApplyAndOneAtATime() async {
         var bodies: [J?] = []
@@ -2522,6 +2522,7 @@ final class BranchStateTests: XCTestCase {
         }
         await m.load()
         XCTAssertEqual(m.projects.map(\.name), ["acme-shop"]); XCTAssertEqual(m.projects[0].notes.map(\.topic), [nil, "deploy"])
+        XCTAssertEqual(m.projects[0].notes.map(\.trial), [false, true], "a note without the key is lasting (an older Composer Plus)")
         XCTAssertEqual(m.projects[0].notes[0].added, "2026-10-30"); XCTAssertEqual(m.global.count, 1)
         let empty = await m.ask("p1", "   ")
         XCTAssertFalse(empty, "an empty ask sends nothing"); XCTAssertEqual(bodies.count, 1)

@@ -100,6 +100,24 @@ try {
     assert.equal(r.files['ci.md'], '# ci\n\n- CI runs on push [added: 2026-04-04]\n');
     assert.deepEqual(r.dropped, [{ file: 'MEMORY.md', line: '- Kept [added: 2026-02-02]' }]); assert.equal(r.moved.length, 2);
     assert.throws(() => mergeMemory([main], [src(undefined, 'MEMORY.md', '# Memory\n\nA paragraph by hand\n')]), /not entries/);
+    // A lasting copy takes the place of one on trial, from either side; two on trial are one; the lines keep their tags.
+    const T = '- Port 5200 [source: s2; trial: yes; added: 2026-05-05]'; const L = '- Port 5200 [source: s3; added: 2026-06-06]';
+    const at = (...l) => `# Memory\n\n${l.join('\n')}\n`;
+    const mk = (...l) => ({ topic: undefined, file: 'x hafıza.md', content: at(...l), ...parseMemory(at(...l)) });
+    const lineIn = (x) => Object.values(x.files).flatMap((c) => c.split('\n')).filter((l) => l.includes('5200'));
+    const toLasting = mergeMemory([mk(T, '- Last')], [src(undefined, 'MEMORY.md', at(L))]);
+    assert.equal(toLasting.files['x hafıza.md'], at(L, '- Last')); assert.deepEqual([toLasting.moved, toLasting.dropped], [[{ file: 'MEMORY.md', line: L }], [{ file: 'x hafıza.md', line: T }]]);
+    const stays = mergeMemory([mk(L)], [src(undefined, 'MEMORY.md', at(T))]);
+    assert.deepEqual(lineIn(stays), [L]); assert.deepEqual([stays.moved, stays.dropped], [[], [{ file: 'MEMORY.md', line: T }]]);
+    const later = mergeMemory([mk('- Last')], [src(undefined, 'a.md', at(T)), src('ci', 'ci.md', `# ci\n\n${L}\n`)]);
+    assert.deepEqual(lineIn(later), [L]); assert.equal(later.dropped.length, 1);
+    assert.deepEqual(lineIn(mergeMemory([mk(T)], [src(undefined, 'a.md', at(T.replace('s2', 's9')))])), [T]);
+    assert.deepEqual(lineIn(mergeMemory([mk(T)], [src(undefined, 'a.md', at(L)), src(undefined, 'b.md', at(L))])), [L]);
+    // The scope has the text more than once (edited by hand): with a lasting copy nothing changes; of two on trial, one lasting line stays.
+    const T2 = T.replace('s2', 's9'); const L2 = L.replace('s3', 's8');
+    for (const own of [[T, L], [L, T]]) { const both = mergeMemory([mk(...own)], [src(undefined, 'a.md', at(L2))]); assert.deepEqual(lineIn(both), own); assert.deepEqual(both.dropped, [{ file: 'a.md', line: L2 }]); }
+    const twice = mergeMemory([mk(T, '- Last'), src('ci', 'ci.md', `# ci\n\n- CI on push\n${T2}\n`)], [src(undefined, 'a.md', at(L))]);
+    assert.deepEqual([twice.files['x hafıza.md'].includes(`${L}\n- Last\n`), lineIn(twice), twice.dropped.length], [true, [L], 2]);
     // Hand lines: a paragraph, a bullet with only tags, an Index bullet without a link; titles, entries, links and blanks are not.
     assert.equal(parseMemory('# Memory\n\n- Fact\n- [added: 2026-01-01]\nBy hand\n\n## Index\n- [[api]]\n- no link\n').stray, 3); }
 

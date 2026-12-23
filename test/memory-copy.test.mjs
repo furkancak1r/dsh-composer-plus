@@ -69,6 +69,14 @@ try {
   assert.match(await readFile(mainOf(w.dir), 'utf8'), /npm test/, 'the notes stay in the first memory');
   const journal = (await readFile(join(home, 'storages', 'dsh-composer-plus', 'memory', 'journal.jsonl'), 'utf8')).trim().split('\n').map((l) => JSON.parse(l));
   assert.deepEqual(journal.slice(-2).map((r) => r.actor), ['copy', 'copy']);
+  // A note on trial stays on trial in the other project; a lasting copy makes it lasting there.
+  await store.add({ scope: w, text: 'Staging is on port 5200', meta: { source: 'session-abc #9', trial: 'yes' }, actor: 'suggest' });
+  const copyPort = () => call(MEMORY_COPY_PATH, { copy: { from: w.id, notes: [{ text: 'Staging is on port 5200' }], to: 'w-api' } });
+  assert.equal((await copyPort()).body.copied, 1); assert.match(await readFile(mainOf(a.dir), 'utf8'), /port 5200 \[source: session-abc #9; trial: yes; added: /);
+  assert.equal((await copyPort()).body.skipped, 1, 'there already');
+  await store.add({ scope: w, text: 'Staging is on port 5200', meta: { source: 'session-def #1' }, actor: 'agent' });
+  assert.equal((await copyPort()).body.copied, 1);
+  assert.deepEqual((await readFile(mainOf(a.dir), 'utf8')).split('\n').filter((l) => l.includes('5200')).map((l) => /source: session-def #1; added: [\d-]+\]$/.test(l)), [true]);
   // A new project (no memory yet) gets its project.json.
   assert.equal((await call(MEMORY_COPY_PATH, { copy: { from: 'global', notes: [], to: 'w-blog' } })).status, 400);
   await store.add({ scope: store.GLOBAL, text: 'The user writes in Turkish', actor: 'agent' });

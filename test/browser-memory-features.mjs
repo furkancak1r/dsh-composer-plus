@@ -353,7 +353,7 @@ try {
 
       if (part('suggest')) {
         // A new chat in acme-web: after the finished turn, the Host saves the model's notes by itself (the main file, a topic,
-        // the global memory), with this chat and message as the source. A saved note is left out. No window opens.
+        // the global memory), with this chat and message as the source, on trial. A saved note is left out. No window opens.
         answers.suggest = (last) => {
           assert.match(last, /\[L1\] User: Use pnpm in this repo/, 'the request numbers the chat lines');
           return JSON.stringify({ suggestions: [
@@ -367,8 +367,11 @@ try {
         assert.equal(await page.getByRole('switch', { name: 'Automatic memory suggestions', exact: true }).getAttribute('aria-checked'), 'true', 'on by default');
         await back();
         // dsh 0.3.0 opens New Session in its own Default workspace, so the chat is opened from the project's row.
-        await page.getByText('acme-web', { exact: true }).first().hover();
-        await page.getByRole('button', { name: 'New session in acme-web', exact: true }).click(); await pause(800);
+        const chatInWeb = async () => {
+          await page.getByText('acme-web', { exact: true }).first().hover();
+          await page.getByRole('button', { name: 'New session in acme-web', exact: true }).click(); await pause(800);
+        };
+        await chatInWeb();
         const before = seen.length;
         page.on('dialog', (dialog) => { errors.push(`a question came: ${dialog.message()}`); void dialog.dismiss(); });
         await say('Use pnpm in this repo, never npm. Releases go out on Fridays only, and keep commit messages to one line.');
@@ -378,17 +381,58 @@ try {
         const read = (...path) => readFile(join(...path), 'utf8').catch(() => '');
         const files = async () => ({ main: await read(mainOf(join(memDir, 'projects', webId))), topic: await read(memDir, 'projects', webId, 'release.md'), global: await read(mainOf(join(memDir, 'global'))) });
         const saved = await until(async () => { const f = await files(); return /pnpm in acme-web/.test(f.main) && /Fridays/.test(f.topic) && /short commit/.test(f.global) && f; }, 'the three notes are saved');
-        const src = new RegExp(`The user wants pnpm in acme-web, never npm \\[source: ${sid} #(\\d+);`).exec(saved.main);
-        assert.ok(src, `the note keeps its source: ${saved.main}`);
-        for (const [text, line] of [[saved.topic, 'Releases of acme-web go out on Fridays only'], [saved.global, 'The user prefers short commit messages']]) assert.ok(text.includes(`${line} [source: ${sid} #${src[1]};`), line);
+        const src = new RegExp(`The user wants pnpm in acme-web, never npm \\[source: ${sid} #(\\d+); trial: yes;`).exec(saved.main);
+        assert.ok(src, `the note is on trial and keeps its source: ${saved.main}`);
+        for (const [text, line] of [[saved.topic, 'Releases of acme-web go out on Fridays only'], [saved.global, 'The user prefers short commit messages']]) assert.ok(text.includes(`${line} [source: ${sid} #${src[1]}; trial: yes;`), line);
         assert.equal(saved.main.split('Releases need a git tag first').length, 2, 'the saved note is not written again');
         assert.equal(await page.getByRole('dialog').count(), 0, 'no window opens');
         // A second turn with no lasting fact: no second call, and the notes stay as they are.
-        const chats = () => seen.filter((x) => x.kind === 'chat').length; const asked = chats();
-        await say('Thanks'); await until(() => chats() > asked, 'the second answer'); await pause(1500);
-        assert.equal(seen.filter((x) => x.kind === 'suggest').length, 1, 'one suggest call');
+        const chats = () => seen.filter((x) => x.kind === 'chat'); const calls = () => seen.filter((x) => x.kind === 'suggest').length;
+        const answered = async (text) => { const n = chats().length; await say(text); return until(() => chats()[n], `an answer to: ${text}`); };
+        await answered('Thanks'); await pause(1500);
+        assert.equal(calls(), 1, 'one suggest call');
         assert.deepEqual(await files(), saved);
-        note(`suggest: on by default; the finished turn saved 3 notes by itself (main file, topic, global) with [source: ${sid} #${src[1]}]; a saved note was left out; no window and no question`);
+        note(`suggest: on by default; the finished turn saved 3 notes by itself, on trial (main file, topic, global) with [source: ${sid} #${src[1]}]; a saved note was left out; no window and no question`);
+        // Open memory marks the notes on trial, and only them.
+        const marks = async () => {
+          const dialog = await openMemory();
+          await dialog.locator('[data-composer-plus-memory-project="all"]').click();
+          const rows = dialog.locator('li').filter({ has: page.locator('[data-composer-plus-memory-trial]') });
+          await dialog.getByText('The user prefers short commit messages').first().waitFor();
+          const out = await rows.evaluateAll((els) => els.map((li) => ({ text: li.textContent, mark: li.querySelector('[data-composer-plus-memory-trial]').textContent, hint: li.querySelector('[data-composer-plus-memory-trial]').title })));
+          const wide = await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth + 1);
+          await closeMemory(dialog);
+          assert.ok(wide, 'the dialog has no sideways scroll');
+          for (const r of out) { assert.equal(r.mark, 'On trial'); assert.ok(r.hint.length > 20, 'the mark says what it means'); }
+          return out.map((r) => r.text);
+        };
+        const marked = await marks();
+        assert.equal(marked.length, 3, `three notes on trial: ${JSON.stringify(marked)}`);
+        for (const text of ['The user wants pnpm in acme-web, never npm', 'Releases of acme-web go out on Fridays only', 'The user prefers short commit messages']) assert.ok(marked.some((m) => m.includes(text)), text);
+        // Another chat of the project: its prompt has the lasting notes and only the number of notes on trial. The user says
+        // one of them again there, so that note becomes lasting; the next chat's prompt has it.
+        answers.suggest = (last) => {
+          const at = /\[T(\d+)\] \(project\) The user wants pnpm in acme-web, never npm/.exec(last);
+          assert.ok(at, 'the request lists the notes on trial');
+          return JSON.stringify({ suggestions: [], confirmed: [{ note: Number(at[1]), line: 1 }] });
+        };
+        await chatInWeb();
+        const second = await answered('Install the packages with pnpm in this repo, never with npm.');
+        assert.match(second.system, /# Memory \(Composer Plus\)[\s\S]*Releases need a git tag first/, 'the prompt has the lasting notes');
+        assert.doesNotMatch(second.system, /wants pnpm in acme-web|on Fridays only|short commit messages|\[\[release\]\]/, 'no note on trial in the prompt');
+        assert.match(second.system, /Entries on trial that are not shown here: 2\./); assert.match(second.system, /Entries on trial that are not shown here: 1\./);
+        const sid2 = await page.locator('[data-conversation-session]:visible').getAttribute('data-conversation-session');
+        assert.ok(sid2 && sid2 !== sid, 'another chat');
+        const lasting = await until(async () => { const f = await files(); return new RegExp(`The user wants pnpm in acme-web, never npm \\[source: ${sid2} #\\d+; added:`).test(f.main) && f; }, 'the note that the user said again is lasting');
+        assert.equal(lasting.main.split('The user wants pnpm in acme-web').length, 2, 'one line for the note');
+        assert.deepEqual({ topic: lasting.topic, global: lasting.global }, { topic: saved.topic, global: saved.global }, 'the other notes stay on trial');
+        assert.equal(calls(), 2);
+        await chatInWeb();
+        const third = await answered('Hello');
+        assert.match(third.system, /The user wants pnpm in acme-web, never npm/, 'the lasting note is in the prompt of the next chat');
+        assert.doesNotMatch(third.system, /on Fridays only|short commit messages/);
+        assert.equal((await marks()).length, 2, 'Open memory marks the other two');
+        note('suggest: notes on trial stay out of the prompt and Open memory marks them "On trial"; said again in another chat, a note became lasting and came into the next chat\'s prompt');
       }
 
       assert.deepEqual(errors, [], 'no browser exceptions');
