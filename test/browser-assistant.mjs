@@ -23,7 +23,7 @@
 //    off, the tool row shows again. Other chats keep their tool rows. The finished notices of step 8 ("Subtask status
 //    updated") are drawn but hidden while it is on, and show again when it is off.
 // 11. Assistant always free (on by default): the assistant's own bash call is refused with the subagent reason; off: it runs.
-// 12. Assistant news from chats (off by default): switched on, its default scope is Automations only (an ordinary chat's
+// 12. Assistant news from chats (on by default): its default scope is Automations only (an ordinary chat's
 //    long turn gives no news); Tell me about → All chats: a long turn in another chat wakes the assistant chat with
 //    the hidden note (no user bubble) and its reply shows; switched off, nothing comes.
 // 13. Open speed and view cap: the Assistant row opens the known assistant chat at once; with more than 8 turns drawn,
@@ -572,10 +572,11 @@ try {
       await settings(); await viewSw.click(); await freeSw.click(); await back();
       note('10/11: bash refused while Assistant always free was on (and ran when off); tool rows hidden while Assistant messages only was on');
 
-      // 12. Assistant news from chats: off by default; on, a long turn in another chat wakes the assistant chat.
+      // 12. Assistant news from chats: on by default; a long turn in another chat wakes the assistant chat.
       await settings();
       const newsSw = page.getByRole('switch', { name: 'Assistant news from chats', exact: true });
-      assert.equal(await newsSw.getAttribute('aria-checked'), 'false', 'off by default');
+      assert.equal(await newsSw.getAttribute('aria-checked'), 'true', 'on by default');
+      await newsSw.click(); await until(async () => (await api('/api/composer-plus.assistant-notify')).body?.on === false, 'news off');
       await newsSw.click(); await until(async () => (await api('/api/composer-plus.assistant-notify')).body?.on === true, 'news on');
       assert.equal((await api('/api/composer-plus.assistant-notify')).body?.scope, 'automations', 'only automations by default');
       // Automations only: the same long turn of an ordinary chat gives no news (the automation side is test/assistant-bot.test.mjs).

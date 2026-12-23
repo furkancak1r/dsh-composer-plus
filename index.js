@@ -8,15 +8,15 @@
  * - Mobile connect (Tether): runs the iPhone gateway (tether/gateway/server.mjs) in this process while the user switches it
  *   on; the switch is saved under the dsh home and is off by default. While it is on, the Host also keeps Tether's green
  *   dots (chats that finished and that no device opened yet).
- * - Resume after restart: remembers the chats that were running when dsh quit and continues them at the next start; off by
- *   default (it starts model turns without a click).
+ * - Resume after restart: remembers the chats that were running when dsh quit and continues them at the next start; on by
+ *   default (the owner's choice, 2026-12-23: the features that keep work going start by themselves).
  * - Resume after an AIProxy outage: chats whose turn failed because AIProxy restarted get one "continue" message when
  *   AIProxy answers again; on by default (the owner's choice).
  * - Feature ideas: on a click, one model call (the chat's own model) reads a short brief of the chat's project and returns
  *   feature ideas as cards. Read-only: no chat message, nothing written to the project. Ideas saved for later are kept
  *   per project folder under the dsh home.
- * - Project memory: notes per project folder (and global notes) under the dsh home, as DS Bot keeps its memory: tools, a
- *   prompt section and a review after each turn. Off by default.
+ * - Project memory: notes per project folder (and global notes) under the dsh home, as DS Bot keeps its memory: tools
+ *   and a prompt section. On by default.
  * - Worktree chats: the chat's branch status, and "New branch": a git worktree under `<repo>/.worktrees/`, named by the
  *   model, with the shared ignored files that `.worktreeinclude` names, registered as a dsh workspace with a new chat.
  *   It adds a worktree and a branch; it never removes, pushes or merges one.
@@ -39,6 +39,7 @@ import { installAgentProfiles } from './src/agent-profiles.mjs';
 import { installAuditPolicy } from './src/audit-policy.mjs';
 import { installProfileSchedules } from './src/profile-schedules.mjs';
 import { installDiagnostics } from './src/diagnostics.mjs';
+import { desktopRequest, installDesktopRequest } from './src/desktop-request.mjs';
 import { installWatchers } from './src/watchers.mjs';
 import { installPdos } from './src/pdos/routes/host-routes.mjs';
 import { switchStore } from './src/pdos/store/switch-store.mjs';
@@ -125,15 +126,18 @@ const MAX_OUTPUT = 4 * 1024 * 1024;
 const MAX_FILES = 500;
 const TIMEOUT_MS = 15000;
 
-/** The git executable, resolved once per subprocess provider; the macOS Xcode stub counts as absent (it opens an installer). */
+/** The executable of `name`. On macOS, `/usr/bin/git` and `/usr/bin/python3` are Xcode stubs: without the developer tools
+ * they count as absent, because a stub opens an installer. */
+async function toolPath(subprocess, name) {
+  const exe = await subprocess.resolveExecutable(name);
+  if (process.platform !== 'darwin' || exe !== `/usr/bin/${name}`) return exe;
+  const probe = subprocess.spawn({ argv: ['/usr/bin/xcode-select', '-p'], cwd: homedir(), stdio: { stdin: 'ignore', stdout: { maxBytes: 4096 }, stderr: { maxBytes: 4096 } }, graceMs: 1000 });
+  return (await probe.done).exitCode === 0 ? exe : null;
+}
+/** The git executable, resolved once per subprocess provider. */
 const gitPaths = new WeakMap();
 async function gitPath(subprocess) {
-  if (!gitPaths.has(subprocess)) gitPaths.set(subprocess, (async () => {
-    const exe = await subprocess.resolveExecutable('git');
-    if (process.platform !== 'darwin' || exe !== '/usr/bin/git') return exe;
-    const probe = subprocess.spawn({ argv: ['/usr/bin/xcode-select', '-p'], cwd: homedir(), stdio: { stdin: 'ignore', stdout: { maxBytes: 4096 }, stderr: { maxBytes: 4096 } }, graceMs: 1000 });
-    return (await probe.done).exitCode === 0 ? exe : null;
-  })().catch(() => null));
+  if (!gitPaths.has(subprocess)) gitPaths.set(subprocess, toolPath(subprocess, 'git').catch(() => null));
   return gitPaths.get(subprocess);
 }
 
@@ -1214,7 +1218,8 @@ export function computersService({ file, dir, upstreamUrl, macName: ownName, mak
   };
 }
 
-/** Resume after restart: `{ on, sessions: [{ id, at }] }` in one owner-only JSON file. A missing or broken file is off. */
+/** Resume after restart: `{ on, sessions: [{ id, at }] }` in one owner-only JSON file. No file is on. A broken file is off
+ * and stays as it is: the lost choice can be an "off". */
 export function resumeStore(file) {
   let queue = Promise.resolve();
   return {
@@ -1223,7 +1228,7 @@ export function resumeStore(file) {
         const data = JSON.parse(await readFile(file, 'utf8'));
         const sessions = Array.isArray(data?.sessions) ? data.sessions.filter((s) => isText(s?.id) && Number.isFinite(s?.at)) : [];
         return { on: data?.on === true, sessions };
-      } catch { return { on: false, sessions: [] }; }
+      } catch (error) { return { on: error.code === 'ENOENT', sessions: [] }; }
     },
     /** Writes run in order, each replacing the file atomically, so a quit in the middle never leaves a half-written file. */
     write(data) {
@@ -2271,8 +2276,7 @@ export function refuseRealHome(home, main = process.argv[1]) {
 export function apply(ctx, config) {
   const home = process.env.DSH_HOME || join(homedir(), '.dsh');
   refuseRealHome(home);
-  // A new user: the first start of Composer Plus in this dsh home (its storage folder is not there yet).
-  const firstStart = !existsSync(join(home, 'storages', 'dsh-composer-plus'));
+  installDesktopRequest(ctx);
   // The empty wake marker opens the step; it is then replaced by a fresh context message. Only messages
   // claimed from the inbox render as a chat bubble, so the replacement stays out of Chat, but it gives the
   // model a final user turn: providers such as Claude reject a request that ends on an assistant message.
@@ -2673,7 +2677,7 @@ export function apply(ctx, config) {
       });
     },
   });
-  const memory = installMemory(ctx, home, undefined, { firstStart, delegated, isAssistant: (agent) => assistant.isAssistant(agent), profileOf: (agent) => profiles.profileOf(agent) });
+  const memory = installMemory(ctx, home, undefined, { delegated, isAssistant: (agent) => assistant.isAssistant(agent), profileOf: (agent) => profiles.profileOf(agent) });
   installDelegatedGuards(ctx, delegated, (session, rpcId) => assistant.isOn() && rpcOf(assistant.tasks.get(session?.id)).includes(rpcId), () => (assistant.isOn() ? assistant.id() : undefined));
   installImprove(ctx, home, memory);
   installProtectedFiles(ctx, home);
@@ -3612,13 +3616,14 @@ Read the recent conversation. Write the single most likely next message from the
 Answer with the message text only: no quotes, no label, no explanation. If no next message is likely, answer with nothing.`;
 
 /** One owner-only JSON settings file. `read()` answers `parse(saved value)`; no file or a broken file is
- * `parse(undefined)`. `change(mutate)` runs one write at a time (they share a temp file name), merges into the newest
- * state and replaces the file atomically. */
+ * `parse(undefined)`, and only "no file" gives `parse` a second argument `true`. `change(mutate)` runs one write at a time
+ * (they share a temp file name), merges into the newest state and replaces the file atomically. */
 function settingsStore(file, parse) {
   const read = async () => {
     let value;
-    try { value = JSON.parse(await readFile(file, 'utf8')); } catch { value = undefined; }
-    return parse(value);
+    let missing = false;
+    try { value = JSON.parse(await readFile(file, 'utf8')); } catch (error) { missing = error.code === 'ENOENT'; }
+    return parse(value, missing);
   };
   let queue = Promise.resolve();
   const change = (mutate) => {
@@ -4834,9 +4839,9 @@ export const GOAL_CONTINUE_MAX = 500; // chats kept in goal-continue.json, newes
 export const GOAL_CONTINUE_STUCK_MAX = 3; // resumes with no new events before this feature stops trying
 
 /** Saved settings for goal continuation: `{on, sessions: {[sessionId]: {goalId, rounds, lastSeq, stuck, at}}}`.
- * Off unless saved on (the feature starts model turns without a click). */
-export const goalContinueStore = (file) => settingsStore(file, (v) => ({
-  on: v?.on === true,
+ * No file is on (the owner's choice, 2026-12-23); a broken file is off. */
+export const goalContinueStore = (file) => settingsStore(file, (v, missing) => ({
+  on: missing || v?.on === true,
   sessions: plainObject(v?.sessions) ? Object.fromEntries(Object.entries(v.sessions).filter(([id, e]) => isText(id) && plainObject(e))) : {},
 }));
 const trimGoalContinueEntries = (sessions) => {
@@ -8527,7 +8532,7 @@ export function installBranchTree(ctx, home, cleanup) {
 }
 
 /* Project memory. The design follows DS Bot's memory (github.com/Fei2411/DS-Bot, Apache-2.0): Markdown entries in the
- * Agent Memory Repo format, remember / forget / recall tools, a memory review after each turn and a prompt section that is
+ * Agent Memory Repo format, remember / forget / recall tools, a memory review that no turn starts and a prompt section that is
  * frozen per chat. The code here is new. The notes live under the dsh home, never in the project folder:
  *   <dir>/projects/<id>/<name> memory.md, <topic>.md, project.json  one project (id: sha256 of the chat folder's real
  *                                                     path; a git worktree uses its main working tree's path)
@@ -8540,7 +8545,7 @@ export function installBranchTree(ctx, home, cleanup) {
  * Always under the dsh home:
  *   <dir>/journal.jsonl                                       every change, with the line before and after
  *   <dir>/reviewed.json                                       how far the review read each chat (event seq)
- * Off by default: the review makes a model call after each finished turn. The Host keeps the switch (`memory.json`). */
+ * On by default. The Host keeps the switch (`memory.json`). */
 // 2026-11-09 (owner): no size limit for an entry, a file or the topic count; only the prompt has a budget.
 /** Characters of main file entries of one memory (project, global) in each chat's prompt: the newest that fit. */
 export const MEMORY_PROMPT_MAX = 8000;
@@ -9412,7 +9417,7 @@ async function reviewCandidates(subprocess, texts, known = []) {
   try {
     if (texts.length === 0) return { candidates: [], suspects: [] };
     if (subprocess?.resolveExecutable === undefined || subprocess?.spawn === undefined) return undefined;
-    const exe = await subprocess.resolveExecutable('python3').catch(() => undefined);
+    const exe = await toolPath(subprocess, 'python3').catch(() => undefined);
     if (!exe) return undefined;
     const handle = subprocess.spawn({
       argv: [exe, CANDIDATE_SCRIPT], cwd: dirname(CANDIDATE_SCRIPT),
@@ -9852,7 +9857,7 @@ export function memoryHistory(dir, { keepCount = MEMORY_HISTORY_KEEP, now = () =
 }
 
 /** Project memory (Host half): the switch route, and while it is on: the three tools, the prompt section and the review. */
-export function installMemory(ctx, home, dir = join(home, 'storages', 'dsh-composer-plus', 'memory'), { firstStart = false, delegated = () => false, isAssistant = () => false, profileOf = () => undefined } = {}) {
+export function installMemory(ctx, home, dir = join(home, 'storages', 'dsh-composer-plus', 'memory'), { delegated = () => false, isAssistant = () => false, profileOf = () => undefined } = {}) {
   const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
   const log = (text) => ctx.logger?.warn?.(`dsh-composer-plus: memory: ${text}`);
   const history = memoryHistory(dir);
@@ -9929,10 +9934,8 @@ export function installMemory(ctx, home, dir = join(home, 'storages', 'dsh-compo
       importError = `the memory migration stopped, so Project memory is off until dsh starts again: ${error?.message ?? error}`;
       log(importError); return false;
     })));
-  const sw = mobileSwitch(join(home, 'storages', 'dsh-composer-plus', 'memory.json'));
-  // A new user starts with the memory on, because Assistant (on by default) keeps its notes there (owner, 2026-11-12). The
-  // choice is saved at once, so it stays as the user leaves it; a user who had Composer Plus before keeps the setting.
-  const firstOn = firstStart ? sw.write(true).catch((error) => log(`the first memory setting was not saved: ${error?.message ?? error}`)) : Promise.resolve();
+  // No file is on (owner, 2026-12-23): Assistant (on by default) keeps its notes here. A broken file is off.
+  const sw = mobileSwitch(join(home, 'storages', 'dsh-composer-plus', 'memory.json'), true, false);
   const cursors = settingsStore(join(dir, 'reviewed.json'), (v) => (plainObject(v) ? v : {}));
   const frozen = new Map(); // chat id → its section, frozen at its first render (the prompt stays the same, so the provider's cache holds)
   // Do not use the memory in this chat (its own Host switch, on by default): the chats switched off, saved in
@@ -9954,8 +9957,8 @@ export function installMemory(ctx, home, dir = join(home, 'storages', 'dsh-compo
   };
   /** True when the memory is switched off for this chat (or the root chat of this subagent). */
   const offFor = (id) => perChatOn && isText(id) && offChats.has(rootOf(id));
-  const autoSwitch = mobileSwitch(join(home, 'storages', 'dsh-composer-plus', 'memory-suggest-auto.json'), false);
-  let auto = false;
+  const autoSwitch = mobileSwitch(join(home, 'storages', 'dsh-composer-plus', 'memory-suggest-auto.json'), true, false);
+  let auto = false; // until the file is read: a saved "off" never collects a message
   const autoReady = autoSwitch.read().then((value) => { auto = value; }, () => {});
   const fresh = new Map(); // only user events received while opted in
   const active = new Map();
@@ -10261,7 +10264,7 @@ export function installMemory(ctx, home, dir = join(home, 'storages', 'dsh-compo
   const chatsReady = Promise.all([chatSwitch.read().then((v) => { perChatOn = v; }, () => {}),
     chatsFile.read().then((off) => { offChats = new Map(Object.entries(off).filter(([id, at]) => isText(id, 128) && Number.isFinite(at))); }, () => {})]);
   // The saved chat choices are read first, so the memory never starts with a chat's tools or section that it must hide.
-  const ready = Promise.all([chatsReady, imported, firstOn, autoReady]).then(([, copied]) => (copied ? sw.read() : false)).then(apply, () => apply(false));
+  const ready = Promise.all([chatsReady, imported, autoReady]).then(([, copied]) => (copied ? sw.read() : false)).then(apply, () => apply(false));
   // One switch change at a time, in order: the saved file and the live state always end on the newest click.
   let switching = ready;
   /** The memory folder: `folder` the saved one ('' for the default), `folderActive` the one this run uses. */
@@ -11658,11 +11661,11 @@ export function plannedStream(options, next, llm) {
   return (async function* () { yield* chunks; })();
 }
 
-/** Planned steps (Host half): the switch route (off by default), and while it is on: the tool, the prompt section and the
+/** Planned steps (Host half): the switch route (on by default), and while it is on: the tool, the prompt section and the
  * `llm/stream` listener, all in one fiber that switching off disposes. */
 export function installPlannedSteps(ctx, home, file = join(home, 'storages', 'dsh-composer-plus', 'planned-steps.json')) {
   const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
-  const sw = mobileSwitch(file);
+  const sw = mobileSwitch(file, true, false);
   let on = false;
   let fiber;
   const tool = {
@@ -14333,7 +14336,7 @@ export function installReplyImage(ctx) {
  *   only short tools; any other call is denied in `tools/pre-execute`, so the model gives the work to a background subagent
  *   and the chat is free for the next message. Its subagents are not touched. When the assistant's newest request has no
  *   `subagent` tool, the rule does nothing (the chat could not work at all) and the route says so (`active: false`).
- * - Assistant news from chats (`assistant-notify.json`, off by default: it starts model turns without a click): when another
+ * - Assistant news from chats (`assistant-notify.json`, on by default; an explicit off stays off): when another
  *   root chat ends a long turn, fails or waits for you, a hidden note wakes the assistant chat (the One-click Continue path:
  *   an empty marker, swapped for the note in `agent/pre-step`, so no chat bubble), and the assistant says it in a line. */
 export const ASSISTANT_FREE_TOOLS = [...ASSISTANT_TOOLS, ...TODO_TOOLS, 'subagent', 'subagent_fork', 'send_message', 'list_agents', 'interrupt_agent', 'list_subagent_models', 'ask_user_question', 'run_code'];
@@ -14741,8 +14744,8 @@ export function installAssistantBot(ctx, home, assistant, { dir = join(home, 'st
 
   // Assistant news from chats. `{on, scope}` in assistant-notify.json: scope "automations" (also a missing or unknown one,
   // so a file from an older copy gives the quiet choice) tells only the turns that a schedule started; "all" tells every
-  // other root chat (the first behavior).
-  const notifyStore = settingsStore(join(dir, 'assistant-notify.json'), (v) => ({ on: v?.on === true, scope: v?.scope === 'all' ? 'all' : 'automations' }));
+  // other root chat (the first behavior). No file is on; a broken file is off.
+  const notifyStore = settingsStore(join(dir, 'assistant-notify.json'), (v, missing) => ({ on: missing || v?.on === true, scope: v?.scope === 'all' ? 'all' : 'automations' }));
   const notifySwitch = { write: (on) => notifyStore.change((s) => ({ ...s, on })) };
   // Per-chat and per-project opt-outs from Assistant news (`assistant-notify-chats.json`: `{off: {<chat id>: <time>},
   // projects: {<folder>: <time>}}`, like memory-chats.json). A subagent follows its root chat; a project is its folder.
@@ -17248,6 +17251,7 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
   // The log proves admission, not successful execution. Keep the two receipts separate.
   const queueSource = 'composer-plus-assistant-queue';
   const file = join(dir, 'assistant-auto-queue.json');
+  // Off until the file is read (queueReady): saveQueue() before that would replace the saved claims and effects.
   let state = { on: false, backlog: {}, claims: {}, effects: {} };
   let timer, checking, waking, active, closed = false, failures = 0;
   const enabled = () => !closed && state.on && on && assistant.isOn?.() === true;
@@ -17351,8 +17355,9 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
       state = { ...state, ...saved };
     } catch (error) {
       if (error.code !== 'ENOENT') { closed = true; logQueue(error); return; }
+      state.on = true; // no saved choice: on (owner, 2026-12-23)
     }
-    if (state.on && !enabled()) stopQueue();
+    if (state.on && !enabled()) { if (state.pending || Object.keys(state.backlog).length > 0) stopQueue(); }
     else {
       if (state.on) {
         try { if (refreshBacklog()) saveQueue(); } catch (error) { logQueue(error); }
@@ -17897,22 +17902,6 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
       return json({ on: state.on });
     },
   });
-  // The RC HTTP bridge uses http://dsh.internal/ for Request.url. Authenticate
-  // with Connection and compare the original authority, never that synthetic URL.
-  function desktop(request) {
-    try {
-      const h = request.headers;
-      if (h.has('x-composer-plus-via') || h.get('sec-fetch-site') !== 'same-origin') return false;
-      const connection = ctx.connection;
-      const browser = connection.browserPeer ?? connection.operator;
-      if (!browser || connection.admit(request)?.peer !== browser) return false;
-      const protocol = get('webServer')?.protocol ?? 'http:';
-      const origin = new URL(protocol + '//' + h.get('host')).origin;
-      if (!h.has('host') || (h.has('origin') && h.get('origin') !== origin)) return false;
-      return request.method === 'GET' || (h.get('origin') === origin &&
-        /^application\/json(?:;|$)/i.test(h.get('content-type') ?? ''));
-    } catch { return false; }
-  }
   // A grant binds the displayed record. It is not evidence of a physical
   // click. Authenticated same-origin plugins share the browser's authority.
   const signingKey = randomBytes(32);
@@ -17938,7 +17927,7 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
   async function handover(request, body) {
     if (Object.keys(body).sort().join() !== 'action,created,id,projectId,scopeToken,sessionId,text' ||
       !isText(body.sessionId, 128) || !digest(body.scopeToken)) return json({ error: 'Invalid handover' }, 400);
-    if (!desktop(request)) return json({ error: 'Desktop authentication required' }, 403);
+    if (!desktopRequest(ctx, request)) return json({ error: 'Desktop authentication required' }, 403);
     const id = body.sessionId;
     const parent = get('agents')?.get?.(id);
     const item = store.of(id).find(i => i.id === body.id);
@@ -18035,7 +18024,7 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
         const found = await status(asked, request.signal, query.get('refresh') === '1');
         const lang = query.get('lang') ?? '';
         const result = view(asked);
-        if (desktop(request) && assistant.isAssistant(get('agents')?.get?.(asked))) {
+        if (desktopRequest(ctx, request) && assistant.isAssistant(get('agents')?.get?.(asked))) {
           await queueReady;
           result.items = result.items.map(item => {
             const grant = scope(asked, item);
@@ -18202,18 +18191,22 @@ function corvidPageText(event) {
 }
 
 /** Damon virtual memory (Host half): a local CorvidKV archive of the Damon chat, consulted at each of Damon's
- *  turns. Off by default (it spawns Python): the switch is Host-kept like PDOS. While on, a background tick
+ *  turns. On by default: the switch is Host-kept like PDOS. While on, a background tick
  *  ingests new Damon messages (the newest ~6k events first, then increments), and the pre-step hook adds the
  *  few most relevant older passages as one hidden note (a strict character budget; nothing when nothing
  *  matches). One-shot bridge calls through dsh's subprocess service (`corvid-bridge.py`): no persistent
- *  process of ours, and a missing Python/CorvidKV only marks the feature unavailable. */
+ *  process of ours. A missing Python/CorvidKV marks the feature unavailable and stops the calls until the next
+ *  start, switch-on or "index now": a computer without them gets no Python process per minute. */
 export function installCorvidMemory(ctx, home, assistant, { dir = join(home, 'storages', 'dsh-composer-plus'), bridgePath, command, pythonPathOf } = {}) {
-  const sw = switchStore(join(dir, 'corvid-switch.json'), false);
+  const sw = switchStore(join(dir, 'corvid-switch.json'), true, false);
   const storeDir = join(dir, 'corvid');
   const stateFile = join(dir, 'corvid-state.json');
   const bridge = bridgePath ?? fileURLToPath(new URL('./corvid-bridge.py', import.meta.url));
   let on = false;
   let available = false;
+  let missing; // why no call is made: python3 or corvidkv is not on this computer
+  let python; // the path of python3, looked for once
+  let logged = null; // the error that the log has: one line per error, not one per tick
   let pages = 0;
   let lastIngestAt = null;
   let lastError = null;
@@ -18244,12 +18237,21 @@ export function installCorvidMemory(ctx, home, assistant, { dir = join(home, 'st
     bridgeQueue = run.then(() => undefined, () => undefined);
     return run;
   };
+  const failed = (error) => {
+    lastError = String(error?.message ?? error).slice(0, 300);
+    if (lastError === logged) return;
+    logged = lastError;
+    ctx.logger?.warn?.(`dsh-composer-plus: sanal hafıza hatası: ${lastError}`);
+  };
+  const worked = () => { available = true; lastError = logged = null; };
   const runBridgeOnce = async (payload, timeoutMs) => {
-    const exe = command ?? await ctx.subprocess.resolveExecutable('python3').catch(() => undefined);
-    if (!exe) throw new Error('python3 bulunamadı');
+    if (missing) throw new Error(missing);
+    const exe = command ?? (python ??= await toolPath(ctx.subprocess, 'python3').catch(() => undefined));
+    if (!exe) { missing = 'python3 bulunamadı'; throw new Error(missing); }
     const env = {};
     const pp = corvidPythonPath();
     if (pp) env.PYTHONPATH = process.env.PYTHONPATH ? `${pp}:${process.env.PYTHONPATH}` : pp;
+    await mkdir(dir, { recursive: true, mode: 0o700 }); // a new dsh home: the working directory below is not there yet
     const handle = ctx.subprocess.spawn({
       argv: [exe, bridge, storeDir],
       cwd: dir,
@@ -18263,19 +18265,21 @@ export function installCorvidMemory(ctx, home, assistant, { dir = join(home, 'st
     const line = out.trim().split('\n').filter(Boolean).at(-1) ?? '';
     let data;
     try { data = JSON.parse(line); } catch { throw new Error(`sanal hafıza köprüsü yanıtı okunamadı (çıkış ${outcome.exitCode})`); }
-    if (data?.error) throw new Error(String(data.error));
+    if (data?.error) {
+      if (String(data.error).startsWith('corvidkv bulunamadı')) missing = String(data.error);
+      throw new Error(String(data.error));
+    }
     if (outcome.exitCode !== 0) throw new Error(`sanal hafıza köprüsü ${outcome.exitCode} ile çıktı`);
     return data;
   };
   const refreshStats = async () => {
     try {
       const data = await runBridge({ op: 'stats' }, 30000);
-      available = true;
       if (Number.isSafeInteger(data.stats?.l2_pages)) { pages = data.stats.l2_pages; state.pages = pages; }
-      lastError = null;
+      worked();
     } catch (error) {
       available = false;
-      lastError = String(error?.message ?? error).slice(0, 300);
+      failed(error);
     }
   };
   const ingestNow = async () => {
@@ -18283,7 +18287,8 @@ export function installCorvidMemory(ctx, home, assistant, { dir = join(home, 'st
     ingesting = true;
     try {
       const sid = assistant?.id?.();
-      if (!sid || !ctx.sessionQuery?.observeSession) throw new Error('Damon sohbeti bulunamadı');
+      if (!sid) return { started: false }; // no Damon chat yet: nothing to index
+      if (!ctx.sessionQuery?.observeSession) throw new Error('Damon sohbeti okunamadı');
       const observation = await ctx.sessionQuery.observeSession(sid, { projectionMode: 'none' });
       const events = Array.isArray(observation?.events) ? observation.events : [];
       const inherited = Number.isSafeInteger(observation?.inheritedEventCount) && observation.inheritedEventCount > 0 ? observation.inheritedEventCount : 0;
@@ -18311,26 +18316,26 @@ export function installCorvidMemory(ctx, home, assistant, { dir = join(home, 'st
         const added = Number.isSafeInteger(data.to) && Number.isSafeInteger(data.from) ? data.to - data.from : texts.length;
         state.pages += Math.max(0, added);
         pages = state.pages;
-      }
+        worked();
+      } else if (available) worked(); // no bridge call: only an older read error goes
       state.lastSeq = processedSeq;
       lastIngestAt = Date.now();
       state.lastIngestAt = lastIngestAt;
       await saveState();
-      available = true;
-      lastError = null;
       return { started: true, ingested: texts.length };
     } catch (error) {
-      lastError = String(error?.message ?? error).slice(0, 300);
-      ctx.logger?.warn?.(`dsh-composer-plus: sanal hafıza indeksleme hatası: ${lastError}`);
+      failed(error);
       return { started: false, error: lastError };
     } finally {
       ingesting = false;
     }
   };
+  /** A start, a switch-on or "index now": asks for Python and CorvidKV again. */
+  const begin = () => { missing = python = undefined; void refreshStats(); void ingestNow(); };
   const status = () => ({ on, available, pages, lastIngestAt, lastError, ingesting });
   const ready = sw.read().then((value) => {
     on = value;
-    if (on) { void refreshStats(); void ingestNow(); }
+    if (on) begin();
   }, () => {});
   let switching = ready;
   // The turn injection: the newest own user message queries the archive; the best pages ride along as one
@@ -18378,7 +18383,7 @@ export function installCorvidMemory(ctx, home, assistant, { dir = join(home, 'st
     }
   }, true);
   ctx.effect?.(() => {
-    const timer = setInterval(() => { void ingestNow(); }, CORVID_TICK_MS);
+    const timer = setInterval(() => { if (!missing) void ingestNow(); }, CORVID_TICK_MS);
     timer.unref?.();
     return () => clearInterval(timer);
   }, 'dsh-composer-plus: Corvid memory');
@@ -18395,7 +18400,7 @@ export function installCorvidMemory(ctx, home, assistant, { dir = join(home, 'st
             const change = switching.then(async () => {
               await sw.write(body.on);
               on = body.on;
-              if (on) { void refreshStats(); void ingestNow(); }
+              if (on) begin();
             });
             switching = change.catch(() => {});
             await change;
@@ -18406,7 +18411,7 @@ export function installCorvidMemory(ctx, home, assistant, { dir = join(home, 'st
         }
         if (Object.keys(body).join() === 'action' && body.action === 'ingestNow') {
           if (!on) return json({ on: false, error: 'sanal hafıza kapalı' }, 409);
-          void ingestNow();
+          begin();
           return json({ ok: true, ...status() });
         }
         return json({ error: 'bad request' }, 400);

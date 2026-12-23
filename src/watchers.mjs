@@ -156,7 +156,8 @@ export function installWatchers(ctx, home, deps) {
   function pollRoot(r) {
     try { return workspace(r.workspaceId).root; } catch { return null; }
   }
-  let state = { on: false, durableJobs: false, rules: [], notices: [], claims: [] };
+  // Both switches are on unless saved off (the owner's choice, 2026-12-23). Without a rule, nothing runs.
+  let state = { on: true, durableJobs: true, rules: [], notices: [], claims: [] };
   try {
     const saved = JSON.parse(readFileSync(file, 'utf8'));
     if (Object.hasOwn(saved, 'checksum')) {
@@ -177,7 +178,7 @@ export function installWatchers(ctx, home, deps) {
         && /^(?:npm test exited with code [0-9]{1,3}|(?:Workflow [a-z_]{1,32}|Matching issue|PR review comment) #[0-9]{1,16})$/.test(e.text)));
     }
     requireThat(saved.durableJobs === undefined || typeof saved.durableJobs === 'boolean');
-    state = saved;
+    state = { durableJobs: true, ...saved };
   } catch (err) {
     if (err.code !== 'ENOENT') closed = true; // never erase a damaged claim history
   }
@@ -664,7 +665,9 @@ export function installWatchers(ctx, home, deps) {
     if (!on) jobs?.suspend('Durable jobs off');
     wake();
   }
-  if (!closed && (state.durableJobs || existsSync(join(dir, 'jobs', 'events.jsonl')))) {
+  // The job store has one writer (its lock): open it only when there is work for it, so a second dsh without rules
+  // does not lose its watchers to the lock. Adding the first rule opens it too.
+  if (!closed && ((state.durableJobs && state.rules.length > 0) || existsSync(join(dir, 'jobs', 'events.jsonl')))) {
     try { openJobs(); } catch { dispose(); }
   }
   installJobsHost(ctx, { loginRunner: deps.loginRunner, confirm: deps.confirmLogin, isClosed: () => closed,
@@ -745,7 +748,7 @@ export function installWatchers(ctx, home, deps) {
   }
   function pump() {
     if (closed || !state.on) return;
-    if (state.durableJobs) {
+    if (state.durableJobs && jobs) {
       // tick reserves synchronously. Never join one project's pending model turn.
       for (let i = 0; i < 2; i++) jobs.tick().catch(dispose);
     }
@@ -807,6 +810,9 @@ export function installWatchers(ctx, home, deps) {
                 requireThat(await git(['rev-parse', '--show-toplevel']) === root, 'Workspace must be a repository root');
                 repo = (await origin(git)).toLowerCase();
                 requireThat(!closed && state.rules.length < 64 && workspace(b.rule.workspaceId).identity === identity);
+              }
+              if (state.durableJobs) {
+                try { openJobs(); } catch { requireThat(false, 'Job storage unavailable', 503); }
               }
               state.rules.push({ ...b.rule, id: randomUUID(), identity, repo, pending: [], lastCheck: 0, nextCheck: now() + b.rule.intervalMinutes * 60000,
                 reason: '', lastAction: 0, error: '', used: 0 });

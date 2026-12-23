@@ -1,7 +1,8 @@
 // Real-app check of "Project memory" on each dsh given: a fake model, a throwaway DSH_HOME, a made-up project (acme-web).
 // Never the normal DSH_HOME, no real model. Headless.
-// 1. Settings: the switch is off for an earlier user (the storage folder is there); with it off, a turn sends no memory
-//    section and no memory tools.
+// 1. Settings: the switch is on by default, also for an earlier user (the storage folder is there, no memory.json).
+//    The user switches it off in Settings; with it off, a turn sends no memory section and no memory tools. A second
+//    start with the saved off choice keeps it off.
 // 2. Project memory alone never schedules a model review.
 //    The model calls memory_remember once. The files are under DSH_HOME/storages/dsh-composer-plus/memory/, the
 //    project folder has no new file.
@@ -103,6 +104,9 @@ try {
     // Default workspace off: the global New Session opens the project (not the general folder).
     await mkdir(join(home, 'storages', 'dsh-composer-plus'), { recursive: true });
     await writeFile(join(home, 'storages', 'dsh-composer-plus', 'default-workspace.json'), JSON.stringify({ on: false }));
+    // Memory suggestions are on by default and make their own model call (test/memory-suggest.test.mjs): off here, so that
+    // step 2 shows what Project memory alone does.
+    await writeFile(join(home, 'storages', 'dsh-composer-plus', 'memory-suggest-auto.json'), JSON.stringify({ on: false }));
     await writeFile(join(home, 'storages/workspace.json'), JSON.stringify({ unit: { name: 'workspace', version: 2 },
       global: { initialized: true, workspaceIds: [workspaceId], archivedSessionIds: [], pinnedSessionIds: [], defaultWorkspaceId: workspaceId },
       tables: { workspaces: { [workspaceId]: { path: project, title: 'acme-web', sessionIds: [], createdAt: now, updatedAt: now } } } }));
@@ -144,12 +148,18 @@ try {
       const memorySwitch = page.getByRole('switch', { name: 'Project memory', exact: true });
       const editorStyles = () => page.evaluate(() => [...document.querySelectorAll('style')].filter((el) => el.textContent.includes('.cp-mem{')).length);
 
-      // 1. Off for a user who had Composer Plus before (its storage folder is there): no section, no tools. A new user
-      // starts with it on (test/memory-default.test.mjs).
+      // 1. Project memory is on by default, also for a user who had Composer Plus before (its storage folder is there,
+      // no memory.json): the switch shows on and no setting file is written by the default alone. The user switches it
+      // off; then a turn has no section, no tools and no review. (No file -> on and saved off -> off are in
+      // test/memory-default.test.mjs.)
       await settings();
       const predict = page.getByRole('switch', { name: 'Next message prediction' });
       if (await predict.getAttribute('aria-checked') === 'true') await predict.click();
-      assert.equal(await memorySwitch.getAttribute('aria-checked'), 'false', 'off for an earlier user');
+      assert.equal(await memorySwitch.getAttribute('aria-checked'), 'true', 'on by default for an earlier user');
+      assert.equal(await readFile(join(home, 'storages', 'dsh-composer-plus', 'memory.json'), 'utf8').catch(() => undefined), undefined, 'the default alone writes no memory.json');
+      await memorySwitch.click();
+      await until(async () => (await memorySwitch.getAttribute('aria-checked')) === 'false', 'switched off');
+      assert.deepEqual(JSON.parse(await readFile(join(home, 'storages', 'dsh-composer-plus', 'memory.json'), 'utf8')), { on: false }, 'the off choice is saved');
       await back();
       await say('Hello there');
       await until(() => chats().length >= 1, 'first chat request');
@@ -157,7 +167,7 @@ try {
       assert.ok(!chats()[0].tools.some((n) => n?.startsWith('memory_')), 'off: no memory tools');
       await pause(3000);
       assert.equal(seen.filter((s) => s.kind === 'review').length, 0, 'off: no review');
-      note('1: off by default; a turn has no memory section, no memory tools and no review');
+      note('1: on by default, no file written; switched off by the user; a turn has no memory section, no memory tools and no review');
 
       // 2. Only the explicitly requested tool writes.
       await settings(); await memorySwitch.click();

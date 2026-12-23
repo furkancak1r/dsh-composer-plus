@@ -62,10 +62,14 @@ assert.ok(!ids(tree).includes('mobileConnect'), 'and not Off');
 
 // Search and filter both apply; no row gives the empty notice.
 tree.c[1].c[0].p.onChange({ target: { value: 'memory' } }); tree = render();
-assert.deepEqual(ids(tree), ['virtualMemory', 'projectMemory', 'memorySuggest'], 'search "memory" + Off includes automatic suggestions');
-tree = render({ projectMemory: true });
+assert.deepEqual(ids(tree), [], 'search "memory" + Off: every memory feature is on by default');
+assert.notEqual(tree.c[4], null, 'no row: the empty notice shows');
+tree = render({ virtualMemory: false, projectMemory: false, memorySuggest: false });
+assert.deepEqual(ids(tree), ['virtualMemory', 'projectMemory', 'memorySuggest'], 'the memory features that you switched off');
+assert.equal(tree.c[4], null, 'and no empty notice');
+tree = render({ virtualMemory: false, memorySuggest: false });
 assert.deepEqual(ids(tree), ['virtualMemory', 'memorySuggest'], 'enabling project memory leaves automatic suggestions off');
-tree = render({ projectMemory: true, memorySuggest: true });
+tree = render({ virtualMemory: false });
 assert.deepEqual(ids(tree), ['virtualMemory'], 'enabling suggestions removes them from Off');
 tree.c[1].c[0].p.onChange({ target: { value: '' } });
 

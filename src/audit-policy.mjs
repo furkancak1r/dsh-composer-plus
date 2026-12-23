@@ -7,6 +7,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmdirSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
+import { desktopRequest } from './desktop-request.mjs';
 
 export const AUDIT_PATH = '/api/composer-plus.audit-log';
 export const AUDIT_MAX_ACTIVE = 256 * 1024;
@@ -73,16 +74,6 @@ function writePrivate(path, value) {
   const tmp = path + '.' + randomUUID();
   writeFileSync(tmp, JSON.stringify(value), { flag: 'wx', mode: 0o600, flush: true });
   renameSync(tmp, path);
-}
-function desktop(ctx, request) {
-  try {
-    const h = request.headers, peer = ctx.connection.browserPeer ?? ctx.connection.operator;
-    const origin = new URL((ctx.get('webServer')?.protocol ?? 'http:') + '//' + h.get('host')).origin;
-    return peer && ctx.connection.admit(request)?.peer === peer && h.has('host') &&
-      h.get('sec-fetch-site') === 'same-origin' && !h.has('x-composer-plus-via') &&
-      (request.method === 'GET' ? !h.has('origin') || h.get('origin') === origin :
-        h.get('origin') === origin && /^application\/json(?:;|$)/i.test(h.get('content-type') ?? ''));
-  } catch { return false; }
 }
 function rulePattern(pattern) {
   if (!PATTERN.test(pattern)) return null;
@@ -491,7 +482,7 @@ export function installAuditPolicy(ctx, home, { profileOf = () => undefined, sou
     path: AUDIT_PATH, methods: ['GET', 'POST'], requestBody: 'buffered',
     async fetch(request) {
       const reply = (data, status = 200, headers = {}) => Response.json(data, { status, headers: { 'cache-control': 'no-store', ...headers } });
-      if (!desktop(ctx, request)) return reply({ error: 'Desktop authentication required' }, 403);
+      if (!desktopRequest(ctx, request)) return reply({ error: 'Desktop authentication required' }, 403);
       if (closed) return reply({ error: 'Audit storage unavailable' }, 503);
       if (request.method === 'POST') {
         let body;

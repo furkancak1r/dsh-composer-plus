@@ -102,8 +102,12 @@ try {
   const mem = installMemory(ctx, join(root, 'home'));
   await mem.ready;
   const call = async (q) => { const res = await routes.get(MEMORY_STALE_PATH).fetch(new Request(`http://h${MEMORY_STALE_PATH}${q}`)); return { status: res.status, body: await res.json() }; };
+  // Project memory is on by default; the old "off" scenario starts with the user's saved off choice.
+  const switchCall = async (body) => (await (await routes.get(MEMORY_PATH).fetch(new Request(`http://h${MEMORY_PATH}`, body === undefined ? undefined : { method: 'POST', body: JSON.stringify(body) }))).json());
+  assert.equal((await switchCall()).on, true, 'on by default');
+  await switchCall({ on: false });
   assert.equal((await call('?project=x')).status, 409, 'off');
-  await routes.get(MEMORY_PATH).fetch(new Request(`http://h${MEMORY_PATH}`, { method: 'POST', body: JSON.stringify({ on: true }) }));
+  await switchCall({ on: true });
   const s = mem.store.project(web);
   for (const line of files[0].entries) await mem.store.add({ scope: s, text: line.text, actor: 'agent' });
   for (const q of ['', '?project=../x', `?project=${'f'.repeat(32)}`]) assert.equal((await call(q)).status, 404, q);

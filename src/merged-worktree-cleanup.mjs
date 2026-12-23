@@ -6,6 +6,7 @@ import { basename, dirname, isAbsolute, join, sep } from 'node:path';
 import { open, realpath, readdir, lstat } from 'node:fs/promises';
 import { promisify } from 'node:util';
 import { EventLog } from './pdos/store/event-log.mjs';
+import { desktopRequest } from './desktop-request.mjs';
 
 const exec = promisify(execFile);
 const sha = /^[a-f0-9]{40}$/;
@@ -329,16 +330,6 @@ async function inactive(ctx, r, signal, checkExtra, scheduleFence) {
 }
 
 export const CLEANUP_PATH = '/api/composer-plus.merged-worktree-cleanup';
-function desktop(ctx, request) {
-  try {
-    const h = request.headers, peer = ctx.connection.browserPeer ?? ctx.connection.operator;
-    const origin = new URL((ctx.get('webServer')?.protocol ?? 'http:') + '//' + h.get('host')).origin;
-    return peer && ctx.connection.admit(request)?.peer === peer && h.has('host') &&
-      h.get('sec-fetch-site') === 'same-origin' && !h.has('x-composer-plus-via') &&
-      (request.method === 'GET' ? !h.has('origin') || h.get('origin') === origin :
-        h.get('origin') === origin && /^application\/json(?:;|$)/i.test(h.get('content-type') ?? ''));
-  } catch { return false; }
-}
 
 function bounded(signal, operation) {
   signal.throwIfAborted();
@@ -711,7 +702,7 @@ export function installMergedWorktreeCleanup(ctx, home, { checkExtra = () => tru
     path: CLEANUP_PATH, methods: ['GET','POST'], requestBody: 'buffered',
     async fetch(request) {
       const reply = (data, status = 200) => Response.json(data, { status, headers: { 'cache-control': 'no-store' } });
-      if (!desktop(ctx, request)) return reply({ error: 'Desktop authentication required' }, 403);
+      if (!desktopRequest(ctx, request)) return reply({ error: 'Desktop authentication required' }, 403);
       if (closed) return reply({ error: 'Cleanup unavailable' }, 503);
       if (request.method === 'POST') {
         const body = await request.json().catch(() => null);

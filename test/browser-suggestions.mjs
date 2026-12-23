@@ -186,7 +186,9 @@ try {
       // with cards, so a subagent that starts (Sürüyor) takes the panel away from Notlar: pick Notlar, as a user does.
       const showNotes = async (root) => {
         const tab = root.locator('[role="tab"][data-tab="notes"]'); await tab.waitFor({ timeout: 30000 });
-        if ((await tab.getAttribute('aria-selected')) !== 'true') await tab.click();
+        // Click also when it shows as selected: before the cards load, Notlar is only the default, and the panel leaves it
+        // for the first tab with cards. Only a click keeps it.
+        await tab.click();
         await until(async () => (await tab.getAttribute('aria-selected')) === 'true', 'the Notlar tab shows', 5000);
       };
       await showNotes(panel);

@@ -35,6 +35,9 @@ try {
     const r = await routes.get(path).fetch(new Request(`http://h${path}`, body === undefined ? undefined : { method: 'POST', body: typeof body === 'string' ? body : JSON.stringify(body) }));
     return { status: r.status, body: await r.json() };
   };
+  // Project memory is on by default; the old "off" scenario starts with the user's saved off choice.
+  assert.equal((await call(MEMORY_PATH)).body.on, true, 'on by default');
+  await call(MEMORY_PATH, { on: false });
   assert.equal((await call(MEMORY_COPY_PATH)).status, 409, 'off: no copy');
   await call(MEMORY_PATH, { on: true });
   const { store } = mem;

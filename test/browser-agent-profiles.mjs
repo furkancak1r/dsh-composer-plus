@@ -160,7 +160,8 @@ try {
   // Create a profile from the CI doctor template through the real Settings form.
   await page.getByRole('button', { name: 'CI doctor', exact: true }).click();
   await page.locator('[data-agent-profile-form]').waitFor();
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  // Other features that are on by default have their own Save button in Settings.
+  await page.locator('[data-agent-profile-form]').getByRole('button', { name: 'Save', exact: true }).click();
   await page.locator('[data-agent-profile="ci-doctor"]').waitFor();
   assert.equal((await read()).profiles.length, 1);
   await page.reload();

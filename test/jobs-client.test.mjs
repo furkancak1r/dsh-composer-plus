@@ -6,10 +6,11 @@ const tick = () => new Promise((resolve) => setImmediate(resolve));
 const memory = new Map([['dsh-composer-plus.features', JSON.stringify({ durableJobs: true, loginRunner: true })]]);
 globalThis.localStorage = { getItem: (key) => memory.get(key) ?? null, setItem: (key, value) => memory.set(key, value) };
 const visibility = new Set();
+const removedListeners = [];
 globalThis.document = {
   visibilityState: 'visible', querySelector: () => null,
   addEventListener(name, fn) { if (name === 'visibilitychange') visibility.add(fn); },
-  removeEventListener(name, fn) { if (name === 'visibilitychange') visibility.delete(fn); },
+  removeEventListener(name, fn) { removedListeners.push(name); if (name === 'visibilitychange') visibility.delete(fn); },
 };
 const base = '/api/composer-plus.';
 const calls = [];
@@ -100,8 +101,12 @@ const hint = (login) => {
 };
 const toggle = (on) => settings.setFeature('durableJobs', on);
 const setLogin = (on) => settings.setFeature('loginRunner', on);
-assert.equal(tab, undefined, 'stale browser settings cannot install the feature');
+assert.ok(tab, 'before the Host answers, the default installs the tab');
+assert.equal(visibility.size, 0, 'start() with no mounted panel adds no listener');
+assert.deepEqual(removedListeners, [], 'start() with no mounted panel removes no listener');
 await tick();
+assert.equal(tab, undefined, 'the Host answering on:false removes the tab');
+assert.deepEqual(removedListeners, [], 'cleanup with no mounted panel does not call removeEventListener');
 assert.deepEqual(calls.map((r) => r.path).sort(), ['durable-jobs', 'login-runner']);
 assert.equal(sw('durableJobs').checked, false);
 assert.equal(sw('loginRunner').disabled, true);

@@ -997,6 +997,71 @@ try {
     globalThis.document = previousDocument;
   }
 
+  // Vendored Host routes (OpenCode copy): PDOS is on when pdos-switch.json is missing, the default alone
+  // writes no setting file, and a saved {"on": false} stays off with the store closed.
+  {
+    const { installPdos: installVendoredPdos, PDOS_PATH: VENDORED_PATH, PDOS_TASKS_PATH: VENDORED_TASKS, PDOS_ENGINE_PATH: VENDORED_ENGINE } = await import('../opencode/src/pdos/routes/host-routes.mjs');
+    const { switchStore } = await import('../opencode/src/pdos/store/switch-store.mjs');
+    const routesOf = () => {
+      const routes = new Map(); const effects = [];
+      const ctx = { logger: { warn() {} }, effect: (fn) => { effects.push(fn()); return () => {}; }, connection: { fetch: { register: (x) => { routes.set(x.path, x); return () => routes.delete(x.path); } } } };
+      const call = async (path, body) => { const res = await routes.get(path).fetch(new Request(`http://h${path}`, body === undefined ? undefined : { method: 'POST', body: JSON.stringify(body) })); return { status: res.status, body: await res.json() }; };
+      return { ctx, effects, call };
+    };
+    const onHome = join(root, 'vendored-on');
+    const on = routesOf();
+    installVendoredPdos(on.ctx, onHome);
+    assert.deepEqual((await on.call(VENDORED_PATH)).body, { on: true }, 'OpenCode vendored routes: no file means on');
+    assert.equal(existsSync(join(onHome, 'storages', 'dsh-composer-plus', 'pdos-switch.json')), false, 'the default alone writes no switch file');
+    const empty = await on.call(VENDORED_TASKS);
+    assert.equal(empty.status, 200, 'on: the task list answers');
+    assert.deepEqual(empty.body.tasks, []);
+    on.effects.forEach((off) => off?.());
+
+    const offHome = join(root, 'vendored-off');
+    const offDir = join(offHome, 'storages', 'dsh-composer-plus');
+    mkdirSync(offDir, { recursive: true });
+    writeFileSync(join(offDir, 'pdos-switch.json'), JSON.stringify({ on: false }));
+    const off = routesOf();
+    installVendoredPdos(off.ctx, offHome);
+    assert.deepEqual((await off.call(VENDORED_PATH)).body, { on: false }, 'saved off stays off');
+    assert.equal((await off.call(VENDORED_TASKS)).status, 409, 'saved off: the task list is refused');
+    assert.equal((await off.call(VENDORED_ENGINE)).body.available, false, 'saved off: the store stays closed');
+    assert.equal(existsSync(join(offDir, 'pdos')), false, 'saved off: no store folder created');
+    off.effects.forEach((fn) => fn?.());
+
+    // The vendored switch store reads a missing file as the fallback and only an explicit false as off.
+    const sw = switchStore(join(root, 'vendored-store', 'missing.json'), true);
+    assert.equal(await sw.read(), true, 'missing file: on');
+    const file = join(root, 'vendored-store', 'saved.json');
+    mkdirSync(join(root, 'vendored-store'), { recursive: true });
+    writeFileSync(file, JSON.stringify({ on: false }));
+    assert.equal(await switchStore(file, true).read(), false, 'saved false: off');
+
+    // Both copies: the third argument answers for a file that is there but gives no choice. Without it, `fallback` does.
+    const { switchStore: ownSwitchStore } = await import('../src/pdos/store/switch-store.mjs');
+    for (const make of [switchStore, ownSwitchStore]) {
+      for (const damaged of ['{broken', '', 'null', '{}', '{"on":"yes"}']) {
+        writeFileSync(file, damaged);
+        assert.equal(await make(file, true, false).read(), false, `damaged file with broken=false: off (${damaged})`);
+        assert.equal(await make(file, true).read(), true, `damaged file without broken: the fallback (${damaged})`);
+        assert.equal(await make(file).read(), false, `damaged file, off by default (${damaged})`);
+      }
+      assert.equal(await make(join(root, 'vendored-store'), true, false).read(), false, 'a path that is not a file: off');
+      assert.equal(await make(join(root, 'vendored-store', 'missing.json'), true, false).read(), true, 'no file: on');
+      writeFileSync(file, '{"on":true}'); assert.equal(await make(file, true, false).read(), true, 'saved true: on');
+    }
+
+    // A damaged pdos-switch.json keeps the vendored PDOS off and the file as it is.
+    writeFileSync(join(offDir, 'pdos-switch.json'), '{broken');
+    const damagedPdos = routesOf();
+    installVendoredPdos(damagedPdos.ctx, offHome);
+    assert.deepEqual((await damagedPdos.call(VENDORED_PATH)).body, { on: false }, 'damaged switch file: off');
+    assert.equal(existsSync(join(offDir, 'pdos')), false, 'damaged switch file: no store folder created');
+    assert.equal(readFileSync(join(offDir, 'pdos-switch.json'), 'utf8'), '{broken', 'damaged switch file: not replaced');
+    damagedPdos.effects.forEach((fn) => fn?.());
+  }
+
   console.log('opencode-pdos: ok');
 } finally {
   rmSync(root, { recursive: true, force: true });

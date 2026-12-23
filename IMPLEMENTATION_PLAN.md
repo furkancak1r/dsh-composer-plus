@@ -15023,3 +15023,37 @@ Last checkpoint: release 1.51.0 commit; see chat for CI, GitHub release, npm ver
 - **Status**: PARTIAL (unit/docs verified; browser/real-dsh pending).
 
 Last checkpoint: release 1.52.0 commit; see chat for CI, GitHub release, npm verification and live-copy results.
+
+## U30, Otonom varsayılanlar, masaüstü yetkisi ve tuval (1.53.0, 2026-12-23)
+
+### İstek ve onay
+- Furkan: "aç her şeyi amacım çalışsın kendi kendine… default da açık olsun otonom başlatma olayı". Birleştirilen çalışma ağaçlarını temizleme varsayılan olarak açık olmayacak. "bunlar niye açılmıyor" (Desktop authentication required). "tuval çok büyük olmuş içerikler".
+- Furkan'ın onayı (2026-12-23, Damon aktardı): `test/corvid-memory.test.mjs`, `test/memory-export.test.mjs` ve `test/memory-suggest.test.mjs` yeni varsayılanlara göre düzenlenir; bu dosyaya main'deki içerik yeniden yazılır ve 1.53.0 bölümü eklenir.
+
+### Değişmezler
+- Kayıtlı `{"on":false}` korunur. Ayar dosyası yoksa özellik açıktır. Dosya bozuksa özellik kapalıdır, çünkü kaybolan seçim "kapalı" olabilir (`switchStore(file, true, false)`, `src/pdos` ve `opencode` kopyalarında).
+- Canlı deploy onayı, izin kartları ve dosya yolu denetimleri değişmez. Testler geçici `DSH_HOME` kullanır. dsh yeniden başlatılmaz; canlı ayar dosyalarına, `schedule.json` dosyasına ve PDOS kaydına dokunulmaz.
+
+### Kapsam
+- Varsayılan açık (11): `assistantAutoQueue`, `assistantNotify`, `goalContinue`, `resumeAfterRestart`, `pdos`, `watchers`, `durableJobs`, `memorySuggest`, `virtualMemory`, `projectMemory`, `plannedSteps`.
+- Varsayılan kapalı (13, `OFF_BY_DEFAULT`): `mobileConnect`, `remoteComputers`, `loginRunner`, `typingCompletion`, `autoBackup`, `mergedWorktreeCleanup`, `branchTree`, `codexTheme`, `longPaste`, `agentProfiles`, `auditLog`, `diagnostics`, `advisor`.
+- Masaüstü yetkisi: masaüstü kabuğu `origin` ve `sec-fetch-site` başlıklarını siler ve her girişin kendi Peer'ı vardır. Eski denetim bu yüzden masaüstü penceresini reddediyordu. Tek ortak denetim artık `src/desktop-request.mjs` içindedir (AGENTS.md madde 14).
+- Tuval: ada, kart ve merkez yazıları ile boşlukları küçüldü. Ada (280×180) ve merkez (128) ölçüleri aynı kaldı. Kayıtlı görünüm `CANVAS_V = 2` ile sürümlendi: eski yakınlaştırma kullanılmaz, tuval bir kez %100 açılır.
+- Metinler: 13 dilde arayüz, özellik sayfaları, README, sınırlar ve sürüm notları.
+
+### Kontroller
+- Birim testleri: `test/desktop-request.test.mjs` yeni. Varsayılan testleri üç durumu ayırır: dosya yok (açık), kayıtlı kapalı (kapalı kalır), bozuk dosya (kapalı, dosya değişmez). Bozuk `watchers.json` ve `assistant-auto-queue.json` özelliği tümüyle durdurur.
+- `npm test`: 221/221. Tuval için tek review turu: P1, P2, P3 yok; üç P4 düzeltildi (Türkçe sürüm notu, ayrıntı metninin testi, `hr` ile kod bloğu boşluğu).
+- `build-client --check`, `build-locales --check`, `build-docs --check` ve `git diff --check` temiz.
+- Gerçek dsh 0.3.0-rc.2, yeşil: `pdos`, `assistant-renew`, `suggestions`, `watchers`, `durable-jobs`, `resume-restart`, `planned-steps`, `diagnostics`, `audit-log`, `agent-profiles`, `status-canvas`.
+- Gerçek dsh 0.2.2-rc.5, yeşil: `pdos`, `suggestions`, `assistant-renew`, `diagnostics`, `status-canvas`.
+- 1.52.2'de de aynı yerde düşen tarayıcı testleri: `browser-assistant`, `browser-assistant-todos`, `browser-project-memory`, `browser-merged-worktree-cleanup`.
+
+### Riskler ve sınırlar
+- PDOS projelerinin varsayılan özerklik düzeyi 2'dir, yürütücü en az 3 ister: PDOS kendiliğinden iş başlatmaz.
+- Kuyruk işleri en çok 8'erli başlatır, model kullanımı artar.
+- `loginRunner` macOS onay penceresi ister, bu yüzden kapalı kalır.
+- Birleştirilen çalışma ağaçlarını temizleme gerçek tarayıcıda doğrulanmadı (testi 1.52.2'de de kırmızı).
+- Tuvalin %119 görünümünün nasıl kaydedildiği doğrulanmadı.
+
+Last checkpoint: 1.53.0 commit on main; see chat for the full `npm test` result, CI and the live copy.

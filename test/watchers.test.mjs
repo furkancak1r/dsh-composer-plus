@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { open } from 'node:fs/promises';
 import { PdosStore } from '../src/pdos/store/pdos-store.mjs';
 import { createHash } from 'node:crypto';
-import { constants, linkSync, readFileSync, readdirSync, mkdtempSync, mkdirSync, realpathSync, symlinkSync, writeFileSync, rmSync } from 'node:fs';
+import { constants, existsSync, linkSync, readFileSync, readdirSync, mkdtempSync, mkdirSync, realpathSync, symlinkSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { installWatchers, jobErrorKey } from '../src/watchers.mjs';
@@ -12,7 +12,9 @@ import { installWatchers, jobErrorKey } from '../src/watchers.mjs';
 const rule = { workspaceId: 'w', source: 'workflow', condition: 'failure', action: 'notify',
   intervalMinutes: 5, budget: 3, quiet: '', window: '', dedupeKey: '' };
 const ok = stdout => ({ code: 0, stdout });
-function fixture(t) {
+// Old tests expect direct dispatch, so the default fixture saves watchers off with durableJobs false.
+// Pass { save: null } for a fresh home with no saved file.
+function fixture(t, { save = { on: false, durableJobs: false, rules: [], notices: [], claims: [] } } = {}) {
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'watchers-')));
   const root = join(home, 'repo');
   mkdirSync(root);
@@ -52,6 +54,10 @@ function fixture(t) {
     },
   };
   let handle; function restart() { dispose?.(); handle = installWatchers(ctx, home, deps); }
+  if (save !== null) {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(file, JSON.stringify(save));
+  }
   restart();
   t.after(() => { dispose(); rmSync(home, { recursive: true, force: true }); });
   async function request(body, status = 200, route = 'watcher-rules') {
@@ -61,6 +67,8 @@ function fixture(t) {
     return data;
   }
   return { root, dir, file, agent, guards, services, scoped, ctx, events, deps, hooks, commands, workspace, restart, request, dispose: () => dispose(),
+    jobsDir: join(dir, 'jobs'),
+    durableJobs: on => request({ on }, 200, 'durable-jobs'),
     status: () => handle.status(), sourceOf: (agent) => handle.sourceOf(agent),
     advance: (minutes = 6) => { clock += minutes * 60000; },
     toggle: on => request(on === undefined ? undefined : { on }, 200, 'watchers'),
@@ -68,7 +76,7 @@ function fixture(t) {
     check: (id, status) => request({ action: 'check', id }, status) };
 }
 
-test('off by default, strict input, atomic task claim survives restart and re-add', async t => {
+test('a saved off, strict input, atomic task claim survives restart and re-add', async t => {
   const f = fixture(t);
   assert.deepEqual(await f.toggle(), { on: false });
   for (const patch of [{ source: 'test', condition: 'npm test; exit' }, { action: 'push' }, { action: 'merge' }, { action: 'comment' },
@@ -665,4 +673,54 @@ test('profile-bound watcher plan, source ids and diagnostics status', async t =>
   assert.ok(st.jobs && st.jobs.byState && typeof st.jobs.total === 'number');
   assert.equal(JSON.stringify(st).includes(f.root), false, 'status has no paths');
   f.dispose();
+});
+
+test('on by default: no saved file and no rule keeps the job store closed', async t => {
+  const f = fixture(t, { save: null });
+  assert.deepEqual(await f.toggle(), { on: true });
+  assert.equal(f.status().on, true);
+  assert.equal(f.status().durableJobs, true);
+  assert.equal(f.status().jobs.available, false, 'no rule: the job store is not open');
+  assert.equal(existsSync(f.jobsDir), false, 'no rule: no jobs folder and no jobs/events.jsonl');
+  assert.deepEqual(f.events, [], 'nothing runs');
+});
+
+test('a saved off keeps watchers and durable jobs off, and the first rule opens the store', async t => {
+  const f = fixture(t);
+  f.dispose();
+  mkdirSync(f.dir, { recursive: true });
+  writeFileSync(f.file, JSON.stringify({ on: false, durableJobs: false, rules: [], notices: [], claims: [] }));
+  f.restart();
+  assert.deepEqual(await f.toggle(), { on: false }, 'saved off stays off');
+  assert.equal(f.status().durableJobs, false, 'saved durable jobs off stays off');
+  await f.toggle(false);
+  assert.equal(existsSync(f.jobsDir), false, 'saved off starts no job store');
+  await f.toggle(true);
+  assert.equal(existsSync(f.jobsDir), false, 'watchers on with durable jobs off still starts no job store');
+  f.dispose();
+  writeFileSync(f.file, JSON.stringify({ on: false, rules: [], notices: [], claims: [] }));
+  f.restart();
+  assert.deepEqual(await f.toggle(), { on: false }, 'a saved off stays off');
+  assert.equal(f.status().durableJobs, true, 'a file from an older copy reads durable jobs as on');
+  assert.equal(existsSync(f.jobsDir), false, 'watchers off with no rule starts no job store');
+  await f.toggle(true);
+  assert.deepEqual(await f.toggle(), { on: true });
+  assert.equal(existsSync(f.jobsDir), false, 'on with no rule still starts no job store');
+  await f.add({ action: 'notify', source: 'main', condition: '' });
+  assert.equal(existsSync(f.jobsDir), true, 'the first rule opens the job store');
+  assert.equal(f.status().jobs.available, true, 'the job store is open');
+});
+
+test('direct dispatch fixture: durableJobs false keeps dispatch out of the job store', async t => {
+  const f = fixture(t);
+  f.dispose();
+  mkdirSync(f.dir, { recursive: true });
+  writeFileSync(f.file, JSON.stringify({ on: true, durableJobs: false, rules: [], notices: [], claims: [] }));
+  f.restart();
+  assert.equal(f.status().durableJobs, false);
+  assert.equal(existsSync(f.jobsDir), false, 'no job store with durableJobs false');
+  await f.check(await f.add({ action: 'notify', source: 'main', condition: '', dedupeKey: 'direct' }));
+  assert.equal(existsSync(join(f.jobsDir, 'events.jsonl')), false, 'direct dispatch writes no job');
+  assert.equal(f.events.length, 1, 'the direct notice went out');
+  assert.equal(f.status().jobs.available, false);
 });

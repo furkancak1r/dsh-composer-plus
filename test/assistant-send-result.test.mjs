@@ -66,6 +66,8 @@ try {
   let clock = 1_000_000;
   const bot = installAssistantBot(ctx, home, assistant, { timing, now: () => clock });
   await bot.ready;
+  assert.equal(bot.notify(), true, 'Assistant news is on by default');
+  await routes.get(ASSISTANT_NOTIFY_PATH).fetch(new Request(`http://x${ASSISTANT_NOTIFY_PATH}`, { method: 'POST', body: JSON.stringify({ on: false }) }));
   assert.equal(bot.notify(), false, 'Assistant news is off');
   const send = (chat, text) => me.registered.get('chat_send').execute({ chat_id: chat, text }, { agent: me });
   const push = (agent, ...events) => { for (const e of events) agent.events.push({ seq: agent.events.length, ...e }); };

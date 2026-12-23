@@ -130,4 +130,35 @@ assert.doesNotThrow(() => label('Plain name (1)'));
 // The limit counts UTF-8 bytes, not characters (a Hindi letter is 3 bytes).
 assert.doesNotThrow(() => sizeCheck('x.md', 'é'.repeat(RENDER_LIMIT / 2)));
 assert.throws(() => sizeCheck('x.md', `${'é'.repeat(RENDER_LIMIT / 2)}a`), /x\.md: 409601 bytes/);
-console.log(`feature docs: ${ids.length} rows in ${DOC_LANGUAGES.length} feature pages and README lists, ${DOC_LANGUAGES.length} Limits pages, llms.txt; cross-file links and anchors checked in all of them; each file within GitHub's render limit`);
+// The Settings paragraph of each README names every feature of OFF_BY_DEFAULT in bold, with the label of that language:
+// the source of OFF_BY_DEFAULT is src/client/45-feature-registry.js, en and zh labels are in src/client/60-apply.js,
+// the other 11 labels are in locales/<id>.json. A paragraph is the text between blank lines that links docs/features/<lang>.md.
+const registry = read('src/client/45-feature-registry.js');
+const offByDefault = [...registry.match(/const OFF_BY_DEFAULT = \[([^\]]*)\]/)[1].matchAll(/'(\w+)'/g)].map((m) => m[1]);
+assert.ok(offByDefault.length > 0, 'OFF_BY_DEFAULT was read from src/client/45-feature-registry.js');
+const applySource = read('src/client/60-apply.js');
+const dictionaryOf = (lang) => {
+  if (lang !== 'en' && lang !== 'zh') return JSON.parse(read(`locales/${lang}.json`))['dsh-composer-plus'];
+  const start = applySource.indexOf(`\n          ${lang}: {\n`);
+  const end = applySource.indexOf('\n          },\n', start);
+  assert.ok(start >= 0 && end > start, `the ${lang} dictionary was found in src/client/60-apply.js`);
+  return Object.fromEntries([...applySource.slice(start, end).matchAll(/^\s*'([^']+)': (?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'),$/gm)].map((m) => [m[1], (m[2] ?? m[3]).replace(/\\(['"])/g, '$1')]));
+};
+const labelsOf = (lang) => Object.fromEntries(offByDefault.map((id) => [id, dictionaryOf(lang)[`feature.${id}`]]));
+/** The problems of one README copy (`text`): the off-by-default ids whose bold label is not in its Settings paragraph. */
+const offByDefaultProblems = (lang, text) => {
+  const labels = labelsOf(lang);
+  const count = (p) => offByDefault.filter((id) => p.includes(`**${labels[id]}**`)).length;
+  const paragraph = text.split(/\n\s*\n/).filter((p) => p.includes(`docs/features/${lang}.md`)).sort((a, b) => count(b) - count(a))[0] ?? '';
+  return offByDefault.filter((id) => !paragraph.includes(`**${labels[id]}**`)).map((id) => `${readmeOf(lang)}: the Settings paragraph does not name **${labels[id]}** in bold (off by default: ${id})`);
+};
+for (const lang of DOC_LANGUAGES) {
+  const problems = offByDefaultProblems(lang, read(readmeOf(lang)));
+  assert.deepEqual(problems, [], `off-by-default features are missing in bold in the Settings paragraph:\n${problems.join('\n')}`);
+}
+// The matcher is not empty: a test copy without one label reports that label.
+const removed = offByDefault[0]; const enLabels = labelsOf('en'); const enReadme = read(readmeOf('en'));
+const broken = enReadme.replaceAll(enLabels[removed], '');
+assert.notEqual(broken, enReadme, 'the test copy lost the label');
+assert.deepEqual(offByDefaultProblems('en', broken), [`README.md: the Settings paragraph does not name **${enLabels[removed]}** in bold (off by default: ${removed})`]);
+console.log(`feature docs: ${ids.length} rows in ${DOC_LANGUAGES.length} feature pages and README lists, ${DOC_LANGUAGES.length} Limits pages, llms.txt; cross-file links and anchors checked in all of them; each file within GitHub's render limit; ${offByDefault.length} off-by-default features named in bold in each README's Settings paragraph`);

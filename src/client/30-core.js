@@ -5212,7 +5212,7 @@ a.cpi-btn{text-decoration:none;color:var(--dsw-alias-state-business-primary,#3b6
     const OUTAGE_ROUTE = '/api/composer-plus.outage-resume';
     const SEND_FIRST_ROUTE = '/api/composer-plus.send-first';
     const CONTENT_SEARCH_ROUTE = '/api/composer-plus.content-search';
-    /** Project memory: the Host does all of it (tools, prompt section, review after each turn); the client shows its switch. */
+    /** Project memory: the Host does all of it (tools, prompt section); the client shows its switch. */
     const MEMORY_ROUTE = '/api/composer-plus.memory';
     function createMobile(route = MOBILE_ROUTE, parse = (data) => data) {
       let state = {};

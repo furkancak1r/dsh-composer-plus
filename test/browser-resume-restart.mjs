@@ -1,7 +1,7 @@
 // Real-app check of "Resume after restart" on each dsh given: a fake slow model, a throwaway DSH_HOME, a real quit (SIGTERM)
 // and a real start of the same profile. Never the normal DSH_HOME and no real model.
-// 1. Switch on in Settings. Start two chats and a `/goal`; the model answers only after 60 s, so they run. Stop one chat
-//    with dsh's Stop.
+// 1. On by default; switch off and on in Settings. Start two chats and a `/goal`; the model answers only after 60 s, so
+//    they run. Stop one chat with dsh's Stop.
 // 2. Quit dsh. Start dsh again: the running chat continues by itself (the fake model gets the hidden "continue" note), the
 //    goal goes on with round 2, and the stopped chat does not continue.
 // 3. Switch off, quit during a running turn, start again: nothing continues.
@@ -132,8 +132,17 @@ try {
     };
     const saved = async () => JSON.parse(await readFile(join(home, 'storages/dsh-composer-plus/resume.json'), 'utf8').catch(() => '{}'));
     try {
-      // Run 1: switch on (from the default off), two running chats, stop one.
+      // Run 1: on by default, the switch saves off and on; two running chats, stop one.
       let page = await open(await start());
+      await openSettings(page);
+      await page.getByText('Composer Plus', { exact: true }).click();
+      const first = page.locator('[data-composer-plus-settings]').getByRole('switch', { name: 'Resume after restart' });
+      await first.waitFor();
+      assert.equal(await first.getAttribute('aria-checked'), 'true', 'on by default');
+      await page.keyboard.press('Escape'); await pause(400);
+      await setSwitch(page, false);
+      assert.deepEqual(await saved(), { on: false, sessions: [] }, 'off is saved by the Host');
+      await page.keyboard.press('Escape'); await pause(400);
       await setSwitch(page, true);
       assert.deepEqual(await saved(), { on: true, sessions: [] }, 'the switch is saved by the Host');
       await page.keyboard.press('Escape'); await pause(400);

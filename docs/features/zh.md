@@ -248,7 +248,7 @@
 </td>
 <td valign="top">
 
-<a id="feature-resumeafterrestart"></a>默认关闭：请在 **设置 → Composer Plus** 中开启。如果你在对话仍在运行时退出 dsh（或 dsh 被关闭），再次打开 dsh 后，该对话会自动继续，并使用与“一键继续”相同的隐藏提示。如果当时有目标轮次（`/goal`）正在运行，该目标会继续下一轮（dsh 每次启动时都会暂停目标，直到你恢复它们）。你停止的、已完成的或失败的对话不会继续。dsh 本身没有这项设置：它只会把这样的回合标记为已中断。
+<a id="feature-resumeafterrestart"></a>默认开启：请在 **设置 → Composer Plus** 中关闭。如果你在对话仍在运行时退出 dsh（或 dsh 被关闭），再次打开 dsh 后，该对话会自动继续，并使用与“一键继续”相同的隐藏提示。如果当时有目标轮次（`/goal`）正在运行，该目标会继续下一轮（dsh 每次启动时都会暂停目标，直到你恢复它们）。你停止的、已完成的或失败的对话不会继续。dsh 本身没有这项设置：它只会把这样的回合标记为已中断。
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/resumeAfterRestart.webp"><img src="../../assets/features/resumeAfterRestart.webp" width="160" alt="截图：重启后继续"></a></td>
@@ -508,7 +508,7 @@
 </td>
 <td valign="top">
 
-<a id="feature-goalcontinue"></a>在设置 → Composer Plus 中打开 **目标继续**。 当一个目标回合结束且目标仍处于活动状态但未被触发时，立即重新触发该目标，使 dsh 启动下一回合。回合运行期间不会启动任何内容，暂停、清除或完成的目标不会被干扰。没有新事件的回合尝试几次后会停止。默认关闭，开启后生效。
+<a id="feature-goalcontinue"></a>在设置 → Composer Plus 中关闭 **目标继续**。 当一个目标回合结束且目标仍处于活动状态但未被触发时，立即重新触发该目标，使 dsh 启动下一回合。回合运行期间不会启动任何内容，暂停、清除或完成的目标不会被干扰。没有新事件的回合尝试几次后会停止。默认开启。
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/goalContinue.webp"><img src="../../assets/features/goalContinue.webp" width="160" alt="截图：目标继续"></a></td>
@@ -547,7 +547,7 @@
 </td>
 <td valign="top">
 
-<a id="feature-plannedsteps"></a>默认关闭：请在 **设置 → Composer Plus** 中开启。智能体会获得工具 `plan_next_steps`：它可以在发出某条命令的同一条消息中，预先计划接下来的命令及其确切参数和条件，例如“构建通过后运行 `npm test`”。结果满足条件时，Composer Plus 会自行运行下一步，无需再次调用模型，因此长对话消耗的令牌更少。该步骤在对话中显示为一行简短说明“Composer Plus · Planned steps: ran `test` … without a model call”，随后是它的工具调用和结果。仅限 `bash`、`read`、`grep` 和 `glob` 步骤；审批、沙箱和受保护的文件照常作用于每一步。条件不满足、同时有两个步骤就绪、最后一步完成后以及你发送消息时，模型会重新作答。这个想法来自 HarnessMM（arXiv 2610.32813）。 使用 AIProxy 的对话不会获得该工具及其说明，Composer Plus 也不会在其中运行任何步骤（包括之前的计划）：AIProxy 会拒绝含有非它发出的工具调用的对话（409 session_mismatch）。
+<a id="feature-plannedsteps"></a>默认开启：请在 **设置 → Composer Plus** 中关闭。智能体会获得工具 `plan_next_steps`：它可以在发出某条命令的同一条消息中，预先计划接下来的命令及其确切参数和条件，例如“构建通过后运行 `npm test`”。结果满足条件时，Composer Plus 会自行运行下一步，无需再次调用模型，因此长对话消耗的令牌更少。该步骤在对话中显示为一行简短说明“Composer Plus · Planned steps: ran `test` … without a model call”，随后是它的工具调用和结果。仅限 `bash`、`read`、`grep` 和 `glob` 步骤；审批、沙箱和受保护的文件照常作用于每一步。条件不满足、同时有两个步骤就绪、最后一步完成后以及你发送消息时，模型会重新作答。这个想法来自 HarnessMM（arXiv 2610.32813）。 使用 AIProxy 的对话不会获得该工具及其说明，Composer Plus 也不会在其中运行任何步骤（包括之前的计划）：AIProxy 会拒绝含有非它发出的工具调用的对话（409 session_mismatch）。
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/plannedSteps.webp"><img src="../../assets/features/plannedSteps.webp" width="160" alt="截图：计划步骤"></a></td>
@@ -638,7 +638,7 @@
 </td>
 <td valign="top">
 
-<a id="feature-pdos"></a>“今日”跟随看板选择的项目。选择“所有项目”可查看归属不明确的任务。PDOS 将工作树归入主项目。关联对话、工作区 ID 和精确匹配的根路径必须指向同一项目，不按标题推断。先统计筛选后的全部条目，再在“今日”中每组显示最多 8 个任务。在设置 → Composer Plus 中打开“今日与任务”，然后打开任务看板：“今日”栏显示等你处理、就绪和运行中的任务。点击任务可查看状态、验收标准、对话和最近事件。任务由 Host 保存，删除对话不会删除它们。自主级别达到 3 或以上时，PDOS 会立即检查就绪任务，自动跳过受阻项，最多可在两个独立项目目录中并行启动任务。同一目录或嵌套目录中的任务需串行执行。自动启动和通过 API 手动启动都需等依赖任务完成，并在打开对话前预留名额。
+<a id="feature-pdos"></a>“今日”跟随看板选择的项目。选择“所有项目”可查看归属不明确的任务。PDOS 将工作树归入主项目。关联对话、工作区 ID 和精确匹配的根路径必须指向同一项目，不按标题推断。先统计筛选后的全部条目，再在“今日”中每组显示最多 8 个任务。PDOS 默认开启。可在设置 → Composer Plus 中关闭“今日与任务”，然后打开任务看板：“今日”栏显示等你处理、就绪和运行中的任务。点击任务可查看状态、验收标准、对话和最近事件。任务由 Host 保存，删除对话不会删除它们。自主级别达到 3 或以上时，PDOS 会立即检查就绪任务，自动跳过受阻项，最多可在两个独立项目目录中并行启动任务。同一目录或嵌套目录中的任务需串行执行。自动启动和通过 API 手动启动都需等依赖任务完成，并在打开对话前预留名额。
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/pdos.webp"><img src="../../assets/features/pdos.webp" width="160" alt="截图：今日与任务"></a></td>
@@ -651,7 +651,7 @@
 </td>
 <td valign="top">
 
-<a id="feature-watchers"></a>在设置中开启监控规则。在右侧栏选择项目、来源和条件，设置间隔和操作次数上限，再添加规则以发送通知、创建任务或制定计划。 GitHub 规则绑定 `origin` 对应的仓库。仓库变更后请重新添加规则。规划时仅允许通过工具读取经验证的本地项目文件，禁止执行 Shell 命令和写入。
+<a id="feature-watchers"></a>监控规则默认开启，可在设置中关闭。添加规则后才会执行。在右侧栏选择项目、来源和条件，设置间隔和操作次数上限，再添加规则以发送通知、创建任务或制定计划。 GitHub 规则绑定 `origin` 对应的仓库。仓库变更后请重新添加规则。规划时仅允许通过工具读取经验证的本地项目文件，禁止执行 Shell 命令和写入。
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/watchers.webp"><img src="../../assets/features/watchers.webp" width="160" alt="截图：监控规则"></a></td>
@@ -664,7 +664,7 @@
 </td>
 <td valign="top">
 
-<a id="feature-durablejobs"></a>开启监控规则和持久任务。在活动或任务看板中选择项目，查看运行历史，暂停、恢复或取消任务。
+<a id="feature-durablejobs"></a>监控规则和持久任务默认开启，可在设置中关闭。添加规则后才会执行。在活动或任务看板中选择项目，查看运行历史，暂停、恢复或取消任务。
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/durableJobs.webp"><img src="../../assets/features/durableJobs.webp" width="160" alt="截图：持久任务"></a></td>
@@ -690,7 +690,7 @@
 </td>
 <td valign="top">
 
-<a id="feature-virtualmemory"></a>在设置 → Composer Plus（Damon 虚拟记忆）中打开。开启时，Host 会在后台将 Damon 对话索引到本地 CorvidKV 存档（获取建议下方的面板行会显示页数并可立即索引），并且 Damon 的每一轮都会带上最相关的几段旧记录作为隐藏备注（最多约 3,000 字符），聊天保持快速又不遗忘。默认关闭；需要带 corvidkv 包的 Python 3，没有时显示不可用。关闭后索引和注入立即停止；存档保留在磁盘上。
+<a id="feature-virtualmemory"></a>可在设置 → Composer Plus（Damon 虚拟记忆）中关闭。开启时，Host 会在后台将 Damon 对话索引到本地 CorvidKV 存档（获取建议下方的面板行会显示页数并可立即索引），并且 Damon 的每一轮都会带上最相关的几段旧记录作为隐藏备注（最多约 3,000 字符），聊天保持快速又不遗忘。默认开启；需要带 corvidkv 包的 Python 3，没有时显示不可用且不执行任何操作。关闭后索引和注入立即停止；存档保留在磁盘上。
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/virtualMemory.webp"><img src="../../assets/features/virtualMemory.webp" width="160" alt="截图：Damon 虚拟记忆"></a></td>
@@ -768,7 +768,7 @@
 </td>
 <td valign="top">
 
-<a id="feature-assistantnotify"></a>默认关闭：每条播报都是助理对话的一次模型回合，会消耗令牌。可在**设置 → Composer Plus**中开启。**播报范围**用于选择对话：**仅自动化**（默认）在由定时任务启动的回合（也包括你自己开始的对话中的这类回合）结束（包括较短的回合）、失败或等待你时播报；**所有对话**按下文所述播报其他所有对话。开启后，当其他对话完成一个较长的回合（1 分钟或更久）、失败，或等待你处理（审批、提问或计划审阅）达 30 秒时，助理会收到这条动态：它会更新待办清单（状态面板的卡片会显示这些动态；不会为动态写状态摘要），并且只回复 `[quiet]`：只有出现新的审批、线上系统出现新的错误或风险，或某个对话的最后回复中有安全发现（级别 ORTA、YÜKSEK 或 KRİTİK）或自动审查的拒绝时，才在对话中写一句简短的话（每个话题一行）。关闭状态面板时，它会在需要你处理、你交代的任务完成、失败或受阻、线上系统出错或有风险，或动态中有安全发现或自动审查的拒绝时，每个话题写一行简短的话。动态会先收集 15 秒，最多每 2 分钟播报一次；助理工作时，会等这一回合结束再播报。你手动停止的对话、较短的回合以及助理自己的对话不会播报。开启**移动连接（iPhone）**后，Tether 会收到助理常规的“回合已完成”通知。正常结束且回复为空或只有 `[quiet]` 的回合（新闻回合或其他回合）不会发送“回合已完成”通知，Mac 和 Tether 都不会发送；该对话在 Tether 中仍会显示绿点，但如果助理对话这一轮的每条回复都只有 `[quiet]`，则不会显示。失败的回合仍会发送通知。 自动化回合的最后回复以 `[quiet]` 这一行开头时，它结束时不产生新闻（适用于没有发现问题的检查）；它的失败和等待仍会产生新闻。 单个对话可在对话标题栏开关菜单的“向 Damon 汇报”一项关闭；整个项目可在侧边栏的项目行（点击 Damon 圆点）或设置中的项目列表处关闭，关闭后不再向 Damon 发送消息。
+<a id="feature-assistantnotify"></a>默认开启：每条播报都是助理对话的一次模型回合，会消耗令牌。可在**设置 → Composer Plus**中关闭。**播报范围**用于选择对话：**仅自动化**（默认）在由定时任务启动的回合（也包括你自己开始的对话中的这类回合）结束（包括较短的回合）、失败或等待你时播报；**所有对话**按下文所述播报其他所有对话。开启后，当其他对话完成一个较长的回合（1 分钟或更久）、失败，或等待你处理（审批、提问或计划审阅）达 30 秒时，助理会收到这条动态：它会更新待办清单（状态面板的卡片会显示这些动态；不会为动态写状态摘要），并且只回复 `[quiet]`：只有出现新的审批、线上系统出现新的错误或风险，或某个对话的最后回复中有安全发现（级别 ORTA、YÜKSEK 或 KRİTİK）或自动审查的拒绝时，才在对话中写一句简短的话（每个话题一行）。关闭状态面板时，它会在需要你处理、你交代的任务完成、失败或受阻、线上系统出错或有风险，或动态中有安全发现或自动审查的拒绝时，每个话题写一行简短的话。动态会先收集 15 秒，最多每 2 分钟播报一次；助理工作时，会等这一回合结束再播报。你手动停止的对话、较短的回合以及助理自己的对话不会播报。开启**移动连接（iPhone）**后，Tether 会收到助理常规的“回合已完成”通知。正常结束且回复为空或只有 `[quiet]` 的回合（新闻回合或其他回合）不会发送“回合已完成”通知，Mac 和 Tether 都不会发送；该对话在 Tether 中仍会显示绿点，但如果助理对话这一轮的每条回复都只有 `[quiet]`，则不会显示。失败的回合仍会发送通知。 自动化回合的最后回复以 `[quiet]` 这一行开头时，它结束时不产生新闻（适用于没有发现问题的检查）；它的失败和等待仍会产生新闻。 单个对话可在对话标题栏开关菜单的“向 Damon 汇报”一项关闭；整个项目可在侧边栏的项目行（点击 Damon 圆点）或设置中的项目列表处关闭，关闭后不再向 Damon 发送消息。
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/assistantNotify.webp"><img src="../../assets/features/assistantNotify.webp" width="160" alt="截图：助理播报对话动态"></a></td>
@@ -794,7 +794,7 @@
 </td>
 <td valign="top">
 
-<a id="feature-assistantautoqueue"></a>在桌面端开启“自动检查队列”，按项目筛选并清空输入框。在分配给你的符合条件的卡片上选择“交给助理”，在两分钟授权有效期内原样发送草稿。这会直接启动项目对话，无需 Damon 再回复或另行批准启动。手动输入的命令和模型工具权限不变。新对话保留只读限制，审批模式为 ask。默认关闭。请开启助理及其状态面板。重启后会恢复待检查项。项目任务请发送 `Queue: [workspaceId] title`，填入工作区 ID 和完整标题。未分配项目的任务用 `Queue: title`。不同项目有同名任务时请指定工作区。无法唯一匹配的任务会被跳过。最多发送八行，每行以 Queue: 或 Kuyruk: 开头。一轮正常结束后，空闲的 Damon 会跳过等待项、待决事项和已有任务。新请求可替换待处理的检查。每项符合条件的任务最多尝试启动一次，仍需通过 dsh 的原有审批。尝试启动不代表完成。停止检查会清空待处理队列，无法撤销已启动的工作。 `README` · `请你来做： README` · `Queue: README` · `Kuyruk: README` · `Queue: [web-1] README` 开启期间，Damon 的新合格事项无需提醒会自动加入队列；每批最多启动 8 个精确任务（项目事项用带 branch:true 的 chat_new，未分配事项用 subagent），仅对队列授权的精确调用跳过 Composer Plus 自己的询问卡；看起来像线上部署的事项不会自动启动，仍需要明确批准。
+<a id="feature-assistantautoqueue"></a>在桌面端开启“自动检查队列”，按项目筛选并清空输入框。在分配给你的符合条件的卡片上选择“交给助理”，在两分钟授权有效期内原样发送草稿。这会直接启动项目对话，无需 Damon 再回复或另行批准启动。手动输入的命令和模型工具权限不变。新对话保留只读限制，审批模式为 ask。默认开启。请开启助理及其状态面板。重启后会恢复待检查项。项目任务请发送 `Queue: [workspaceId] title`，填入工作区 ID 和完整标题。未分配项目的任务用 `Queue: title`。不同项目有同名任务时请指定工作区。无法唯一匹配的任务会被跳过。最多发送八行，每行以 Queue: 或 Kuyruk: 开头。一轮正常结束后，空闲的 Damon 会跳过等待项、待决事项和已有任务。新请求可替换待处理的检查。每项符合条件的任务最多尝试启动一次，仍需通过 dsh 的原有审批。尝试启动不代表完成。停止检查会清空待处理队列，无法撤销已启动的工作。 `README` · `请你来做： README` · `Queue: README` · `Kuyruk: README` · `Queue: [web-1] README` 开启期间，Damon 的新合格事项无需提醒会自动加入队列；每批最多启动 8 个精确任务（项目事项用带 branch:true 的 chat_new，未分配事项用 subagent），仅对队列授权的精确调用跳过 Composer Plus 自己的询问卡；看起来像线上部署的事项不会自动启动，仍需要明确批准。
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/assistantTodos.webp"><img src="../../assets/features/assistantTodos.webp" width="160" alt="截图：自动检查队列"></a></td>
@@ -820,7 +820,7 @@
 </td>
 <td valign="top">
 
-<a id="feature-projectmemory"></a>新用户默认开启（助理把笔记保存在这里）；更新后保留你原来的设置。可在 **设置 → Composer Plus** 中关闭。每个项目文件夹都有自己的记忆，该项目之后的对话都会读取，就像 DS Bot 为每个 Bot 保存一份记忆。回合结束时不会自动保存笔记。智能体可以搜索笔记，只有在你明确要求时才应保存、更新或删除笔记（`memory_remember`、`memory_forget`、`memory_recall`）。笔记也可以是全局的：所有项目都会读取。新对话会在系统提示词中获得这些笔记；之后保存的笔记从下一个对话开始显示。文件是 dsh 主目录下的 Markdown（`storages/dsh-composer-plus/memory/`），绝不写入项目文件夹。如果想把笔记放在别的文件夹（例如 Obsidian 仓库），在开关下方的 **记忆文件夹** 中填写并重启 dsh：笔记会被复制过去一次，之后只保存在那里（全局笔记在 `Genel/`，每个项目在 `Projeler/<项目>/`；助理设置新建的记忆文件夹使用界面语言的名称，例如 `通用/` 和 `项目/`，已有的子文件夹保留原名），你可以在那个应用中阅读和编辑。分支对话（git worktree）使用其仓库的记忆。每个项目的主文件以项目命名（`<项目> memory.md`，土耳其语界面为 `<项目> hafıza.md`），这样 Obsidian 的关系图会显示项目名。同一行的 **打开记忆** 会按项目（以及全局记忆）分组显示所有已保存的笔记，并可筛选。用你自己的话写下要修改的内容（例如“我从 yarn 换成了 pnpm”），然后点 **预览修改**：由 dsh 的默认模型提出修改，只有点 **应用** 才会保存。在 Tether 中：聊天标题菜单 → Project memory。
+<a id="feature-projectmemory"></a>每位用户默认开启（助理把笔记保存在这里）；保存的关闭状态会保持关闭。可在 **设置 → Composer Plus** 中关闭。每个项目文件夹都有自己的记忆，该项目之后的对话都会读取，就像 DS Bot 为每个 Bot 保存一份记忆。回合结束时不会自动保存笔记。智能体可以搜索笔记，只有在你明确要求时才应保存、更新或删除笔记（`memory_remember`、`memory_forget`、`memory_recall`）。笔记也可以是全局的：所有项目都会读取。新对话会在系统提示词中获得这些笔记；之后保存的笔记从下一个对话开始显示。文件是 dsh 主目录下的 Markdown（`storages/dsh-composer-plus/memory/`），绝不写入项目文件夹。如果想把笔记放在别的文件夹（例如 Obsidian 仓库），在开关下方的 **记忆文件夹** 中填写并重启 dsh：笔记会被复制过去一次，之后只保存在那里（全局笔记在 `Genel/`，每个项目在 `Projeler/<项目>/`；助理设置新建的记忆文件夹使用界面语言的名称，例如 `通用/` 和 `项目/`，已有的子文件夹保留原名），你可以在那个应用中阅读和编辑。分支对话（git worktree）使用其仓库的记忆。每个项目的主文件以项目命名（`<项目> memory.md`，土耳其语界面为 `<项目> hafıza.md`），这样 Obsidian 的关系图会显示项目名。同一行的 **打开记忆** 会按项目（以及全局记忆）分组显示所有已保存的笔记，并可筛选。用你自己的话写下要修改的内容（例如“我从 yarn 换成了 pnpm”），然后点 **预览修改**：由 dsh 的默认模型提出修改，只有点 **应用** 才会保存。在 Tether 中：聊天标题菜单 → Project memory。
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/projectMemory.webp"><img src="../../assets/features/projectMemory.webp" width="160" alt="截图：项目记忆"></a></td>
@@ -911,7 +911,7 @@
 </td>
 <td valign="top">
 
-<a id="feature-memorysuggest"></a>默认关闭。开启项目记忆后，在设置 → Composer Plus 中启用。回合结束后，在当前对话中查看建议。只有接受的笔记才会连同来源链接一起保存。每条建议都会说明原因；**接受** 会连同指向来源对话和消息的链接一起保存，**拒绝** 则丢弃。仅检查主对话中新的用户消息。没有 Python 3 或明确候选内容时不会自动调用模型。否则，对话模型一次读取候选行、项目和全局笔记，不使用工具，也不读取分支继承的历史、撤回的消息或智能体回复。手动“为记忆获取建议”按钮已移除：开启此开关后，建议会在当前对话中自动、主动出现；手机端暂无按钮，也不会获取待处理的自动建议（缺口）。一个小小的 Python 检查（memory-candidates.py）会挑出可能包含长期信息的行——候选行和弱可疑行；其他行不发送，没有 Python 3 时和以前一样发送每一行。
+<a id="feature-memorysuggest"></a>默认开启。开启项目记忆后，可在设置 → Composer Plus 中关闭。回合结束后，在当前对话中查看建议。只有接受的笔记才会连同来源链接一起保存。每条建议都会说明原因；**接受** 会连同指向来源对话和消息的链接一起保存，**拒绝** 则丢弃。仅检查主对话中新的用户消息。没有 Python 3 或明确候选内容时不会自动调用模型。否则，对话模型一次读取候选行、项目和全局笔记，不使用工具，也不读取分支继承的历史、撤回的消息或智能体回复。手动“为记忆获取建议”按钮已移除：开启此开关后，建议会在当前对话中自动、主动出现；手机端暂无按钮，也不会获取待处理的自动建议（缺口）。一个小小的 Python 检查（memory-candidates.py）会挑出可能包含长期信息的行——候选行和弱可疑行；其他行不发送，没有 Python 3 时和以前一样发送每一行。
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/memorySuggest.webp"><img src="../../assets/features/memorySuggest.webp" width="160" alt="截图：自动记忆建议"></a></td>

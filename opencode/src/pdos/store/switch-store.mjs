@@ -3,15 +3,16 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
-/** A missing or unreadable file, or any value other than the opposite of `fallback`, reads as `fallback`. */
-export function switchStore(file, fallback = false) {
+/** No file reads as `fallback`. A file that cannot be read, or that has no boolean `on`, reads as `broken`: a switch that
+ * is on by default and starts work by itself gives `false` there, because the lost choice can be an "off". */
+export function switchStore(file, fallback = false, broken = fallback) {
   return {
     read: async () => {
       try {
         const on = JSON.parse(await readFile(file, 'utf8'))?.on;
-        return fallback ? on !== false : on === true;
-      } catch {
-        return fallback;
+        return typeof on === 'boolean' ? on : broken;
+      } catch (error) {
+        return error.code === 'ENOENT' ? fallback : broken;
       }
     },
     write: async (on) => {

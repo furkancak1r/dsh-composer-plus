@@ -1,8 +1,9 @@
-// Proves the PDOS Host routes: the switch (off by default, owner-only file), the board shadow
-// import (once per chat), typed commands with operation-id dedupe, the task detail, the engine
-// status, the 409 while off and the 503 when another writer holds the store.
+// Proves the PDOS Host routes: the switch (on by default when no file exists, a saved {"on": false}
+// stays off, owner-only file), the board shadow import (once per chat), typed commands with
+// operation-id dedupe, the task detail, the engine status, the 409 while off and the 503 when
+// another writer holds the store.
 import assert from 'node:assert/strict';
-import { realpathSync, symlinkSync, mkdtempSync, rmSync, statSync, writeFileSync, mkdirSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, symlinkSync, mkdtempSync, rmSync, statSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { installPdos, PDOS_PATH, PDOS_TASKS_PATH, PDOS_TASK_PATH, PDOS_ENGINE_PATH } from '../src/pdos/routes/host-routes.mjs';
@@ -39,17 +40,47 @@ const call = async (routes, path, { query = '', body } = {}) => {
 };
 
 try {
-  // A fresh store with no board and no command: reads answer with an empty state (never a 500).
+  // A fresh store with no board and no command: no settings file means PDOS is on, reads answer with an empty
+  // state (never a 500), and the default alone writes no setting, store or lock.
+  const freshHome = join(root, 'fresh-home');
+  const freshDir = join(freshHome, 'storages', 'dsh-composer-plus');
   const fresh = fakeCtx();
-  installPdos(fresh.ctx, join(root, 'fresh-home'));
-  assert.deepEqual((await call(fresh.routes, PDOS_PATH)).body, { on: false });
-  assert.equal((await call(fresh.routes, PDOS_ENGINE_PATH)).body.available, false, 'the store stays closed while the switch is off');
-  await call(fresh.routes, PDOS_PATH, { body: { on: true } });
+  installPdos(fresh.ctx, freshHome);
+  assert.deepEqual((await call(fresh.routes, PDOS_PATH)).body, { on: true }, 'no file: on');
+  const freshEngine = (await call(fresh.routes, PDOS_ENGINE_PATH)).body;
+  assert.equal(freshEngine.on, true, 'no file: the engine reports on');
+  assert.equal(freshEngine.available, true, 'on: the store is open');
+  assert.equal(existsSync(join(freshDir, 'pdos-switch.json')), false, 'the default alone writes no switch file');
   const empty = await call(fresh.routes, PDOS_TASKS_PATH);
   assert.equal(empty.status, 200);
   assert.deepEqual(empty.body.tasks, []);
   assert.equal(empty.body.rev, 0);
   fresh.effects.forEach((off) => off?.());
+  assert.equal(existsSync(join(freshDir, 'pdos-switch.json')), false, 'still no switch file from the default');
+
+  // A saved off choice: everything is off, the data routes refuse and the store is not opened (no store folder, no lock).
+  const offHome = join(root, 'off-home');
+  const offDir = join(offHome, 'storages', 'dsh-composer-plus');
+  mkdirSync(offDir, { recursive: true });
+  writeFileSync(join(offDir, 'pdos-switch.json'), JSON.stringify({ on: false }));
+  const off = fakeCtx();
+  installPdos(off.ctx, offHome);
+  assert.deepEqual((await call(off.routes, PDOS_PATH)).body, { on: false }, 'saved off: off');
+  assert.equal((await call(off.routes, PDOS_TASKS_PATH)).status, 409, 'saved off: tasks refused');
+  assert.equal((await call(off.routes, PDOS_ENGINE_PATH)).body.available, false, 'saved off: the store stays closed');
+  assert.equal(existsSync(join(offDir, 'pdos')), false, 'saved off: no store folder created');
+  assert.equal(existsSync(join(offDir, 'pdos-switch.json')) && JSON.parse(readFileSync(join(offDir, 'pdos-switch.json'), 'utf8')).on, false, 'saved off: the file is unchanged');
+  off.effects.forEach((o) => o?.());
+
+  // A damaged settings file is off (the lost choice can be an off): no store, and the file stays as it is.
+  writeFileSync(join(offDir, 'pdos-switch.json'), '{broken');
+  const damaged = fakeCtx();
+  installPdos(damaged.ctx, offHome);
+  assert.deepEqual((await call(damaged.routes, PDOS_PATH)).body, { on: false }, 'damaged file: off');
+  assert.equal((await call(damaged.routes, PDOS_TASKS_PATH)).status, 409, 'damaged file: tasks refused');
+  assert.equal(existsSync(join(offDir, 'pdos')), false, 'damaged file: no store folder created');
+  assert.equal(readFileSync(join(offDir, 'pdos-switch.json'), 'utf8'), '{broken', 'damaged file: not replaced');
+  damaged.effects.forEach((o) => o?.());
 
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, 'board-chats.json'), JSON.stringify({
@@ -60,12 +91,14 @@ try {
     },
     hidden: { ses_two: 12345 },
   }));
+  // The old "off" scenario starts with the user's saved off choice.
+  writeFileSync(join(dir, 'pdos-switch.json'), JSON.stringify({ on: false }));
 
   const one = fakeCtx();
   installPdos(one.ctx, home);
   const { routes } = one;
 
-  // Off by default: the switch answers, the data routes refuse.
+  // Saved off: the switch answers, the data routes refuse, no board import.
   assert.deepEqual((await call(routes, PDOS_PATH)).body, { on: false });
   assert.equal((await call(routes, PDOS_TASKS_PATH)).status, 409, 'tasks are refused while off');
   assert.equal((await call(routes, PDOS_TASK_PATH, { query: '?id=tsk_x' })).status, 409);
@@ -192,8 +225,12 @@ try {
   // Pattern actions ride the engine route: refused while off, typed commands while on.
   const patCtx = fakeCtx();
   const patHome = join(root, 'pat-home');
+  const patDir = join(patHome, 'storages', 'dsh-composer-plus');
+  mkdirSync(patDir, { recursive: true });
+  writeFileSync(join(patDir, 'pdos-switch.json'), JSON.stringify({ on: false })); // the user's saved off choice
   installPdos(patCtx.ctx, patHome);
   assert.equal((await call(patCtx.routes, PDOS_ENGINE_PATH, { body: { action: 'patternList' } })).status, 409, 'pattern actions are refused while off');
+  assert.equal(existsSync(join(patDir, 'pdos')), false, 'saved off: no store for pattern actions');
   await call(patCtx.routes, PDOS_PATH, { body: { on: true } });
   const patTask = (await call(patCtx.routes, PDOS_TASKS_PATH, { body: { operationId: 'pat-create', type: 'task.create', payload: { title: 'Pattern source' } } })).body.result.taskId;
   await call(patCtx.routes, PDOS_TASKS_PATH, { body: { operationId: 'pat-r', type: 'task.transition', payload: { taskId: patTask, to: 'READY' } } });
@@ -233,9 +270,13 @@ try {
       prompt: async (args) => { prompts.push(args); if (failPrompt) throw new Error('no model'); },
     };
     execCtx.ctx.get = (name) => (name === 'workspaceRegistry' ? { list: () => [{ id: 'ws1', path: execRoot }], archiveSession: async (id) => { archived.push(id); } } : undefined);
+    const execDir = join(execHome, 'storages', 'dsh-composer-plus');
+    mkdirSync(execDir, { recursive: true });
+    writeFileSync(join(execDir, 'pdos-switch.json'), JSON.stringify({ on: false })); // the user's saved off choice
     const execPdos = installPdos(execCtx.ctx, execHome);
     const execRoutes = execCtx.routes;
     assert.equal((await call(execRoutes, PDOS_ENGINE_PATH, { body: { action: 'taskStart', operationId: 'start-x', taskId: 'tsk_missing' } })).status, 409, 'taskStart is refused while off');
+    assert.equal(existsSync(join(execDir, 'pdos')), false, 'saved off: no store and no lock before the switch on');
     await call(execRoutes, PDOS_PATH, { body: { on: true } });
     const otherRoot = join(execHome, 'work-other');
     mkdirSync(otherRoot);

@@ -3,7 +3,7 @@
 // the review after a turn reads only the chat's own messages (a fork's parent copy and rolled-back messages are left out),
 // and the switch removes the tools and the section. A symlink or FIFO put in place of a memory file is not followed and
 // does not block.
-import { readdirSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { mkdtemp, mkdir, readFile, readdir, writeFile, rm, symlink, stat } from 'node:fs/promises';
@@ -111,7 +111,8 @@ try {
   assert.deepEqual(lines.map((l) => l.text), ['keep this one', 'ok', 'compacted but kept', 'final']);
   assert.deepEqual(memoryLines([...parent, ...own], 0).slice(0, 2).map((l) => l.text), ['parent asks', 'parent answer'], 'without the offset the parent copy shows (red check)');
 
-  // installMemory: switch off by default; on → tools + section through dsh's registries; review writes; off → all gone.
+  // installMemory: on by default (no file); the default alone writes no setting file; on → tools + section through dsh's
+  // registries; review writes; off → all gone.
   const routes = new Map(); const on = {}; const effects = [];
   const registered = { tools: new Map(), sections: new Map() };
   let disposed = 0;
@@ -139,8 +140,13 @@ try {
   const mem = installMemory(ctx, hostHome);
   await mem.ready;
   const call = async (body) => { const r = await routes.get(MEMORY_PATH).fetch(new Request(`http://h${MEMORY_PATH}`, body === undefined ? undefined : { method: 'POST', body: JSON.stringify(body) })); return { status: r.status, body: await r.json() }; };
-  assert.deepEqual((await call()).body, { on: false, folder: '', folderActive: '' }, 'off by default, the default folder');
-  assert.equal(registered.tools.size, 0, 'off: no tools');
+  assert.deepEqual((await call()).body, { on: true, folder: '', folderActive: '' }, 'on by default, the default folder');
+  assert.equal(existsSync(join(hostHome, 'storages', 'dsh-composer-plus', 'memory.json')), false, 'the default alone writes no setting file');
+  assert.deepEqual([...registered.tools.keys()].sort(), [...MEMORY_TOOLS].sort(), 'on: the three tools start'); assert.ok(registered.sections.has('composer-plus:memory'), 'on: the section starts');
+  // The old "off" scenario starts with the user's saved off choice: tools and section go, nothing new starts.
+  assert.equal((await call({ on: false })).body.on, false);
+  assert.equal(registered.tools.size, 0, 'off: no tools'); assert.equal(registered.sections.size, 0, 'off: no section');
+  assert.deepEqual(JSON.parse(await readFile(join(hostHome, 'storages', 'dsh-composer-plus', 'memory.json'), 'utf8')), { on: false });
   for (const bad of [{ on: 'yes' }, { on: true, x: 1 }, {}]) assert.equal((await call(bad)).status, 400);
   assert.equal((await call({ on: true })).body.on, true);
   assert.deepEqual(JSON.parse(await readFile(join(hostHome, 'storages', 'dsh-composer-plus', 'memory.json'), 'utf8')), { on: true });
@@ -464,13 +470,13 @@ try {
   assert.deepEqual(JSON.parse(await readFile(join(hostHome, 'storages', 'dsh-composer-plus', 'memory.json'), 'utf8')), { on: true });
   effects.forEach((f) => f?.()); assert.equal(registered.tools.size, 0, 'unload removes everything');
   assert.ok((await stat(join(hostHome, 'storages', 'dsh-composer-plus', 'memory', 'reviewed.json'))).isFile());
-  // Settings (client.js): the row is off by default, the switch goes to the Host (not to browser storage), a missing Host
-  // route puts the switch back and says "restart".
+  // Settings (client.js): the row is on by default when the Host has no saved off choice, the switch goes to the Host
+  // (not to browser storage), a missing Host route puts the switch back and says "restart".
   {
     const { readFileSync } = await import('node:fs');
     const mem = new Map();
     globalThis.localStorage = { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, String(v)) };
-    let hostState = { on: false }; const posts = [];
+    let hostState = { on: true }; const posts = [];
     globalThis.fetch = async (url, init) => {
       if (url !== MEMORY_PATH) return new Response('{}', { status: 404 });
       if (init?.method === 'POST') { const body = JSON.parse(init.body); posts.push(body); if (hostState !== 404 && 'on' in body) hostState = { on: body.on }; }
@@ -490,11 +496,15 @@ try {
     const t = (k, p) => (p?.error ? `${k}:${p.error}` : k);
     const row = () => Settings({ useComposerPlusToggles: (f) => f(section.hooks.composerPlusToggles.getSnapshot()), setFeature: section.setFeature, memory: section.memory, t })
       .c.slice(5).find((r) => r.p.key === 'projectMemory');
-    assert.equal(row().c[2].p.checked, false, 'off by default');
+    assert.equal(row().c[2].p.checked, true, 'on by default');
     assert.equal(row().c[0].p.id, 'projectMemory', 'the row has its screenshot');
-    await section.setFeature('projectMemory', true);
-    assert.deepEqual(posts, [{ on: true }], 'the switch goes to the Host');
+    await section.setFeature('projectMemory', false);
+    assert.deepEqual(posts, [{ on: false }], 'off goes to the Host');
     assert.equal(mem.get('dsh-composer-plus.features') ?? null, null, 'not in browser storage');
+    assert.equal(row().c[2].p.checked, false);
+    await section.setFeature('projectMemory', true);
+    assert.deepEqual(posts, [{ on: false }, { on: true }], 'on goes to the Host');
+    assert.equal(mem.get('dsh-composer-plus.features') ?? null, null, 'still not in browser storage');
     assert.equal(row().c[2].p.checked, true);
     const status = row().c[1].c.find((c) => c?.p?.prefix === 'memory');
     assert.equal(status.t.name, 'MobileStatus');

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setImmediate as yieldTurn } from 'node:timers/promises';
@@ -82,15 +82,19 @@ function fixture(t) {
   const request = () => hooks['agent/request']({ agent, signal }, async () => ({ provider: 'fake', maxTokens: 4000 }));
   const stream = config => hooks['llm/stream']({ sessionId: session.id, signal, ...config }, () => 'streamed');
   return { home, state, log, events, session, prompts, pushes, changes, login, agent, deps, services, ctx, hooks,
-    workspaces, restart, dispose: () => dispose(), owns: id => api.ownsSession(id),
+    workspaces, restart, dispose: () => dispose(), owns: id => api.ownsSession(id), get api() { return api; },
     call, enable, add, check, tick, list, control, rewind, claim, finish, request, stream };
 }
 
 test('settings alone never dispatch, login requires explicit local confirmation and supported profile', async t => {
   const f = fixture(t);
-  assert.deepEqual(await f.call('durable-jobs'), { on: false });
+  assert.deepEqual(await f.call('durable-jobs'), { on: true });
   assert.equal((await f.call('login-runner')).on, false);
-  await f.call('durable-jobs', { on: true });
+  assert.equal((await f.call('watchers')).on, true);
+  assert.deepEqual(await f.list(), [], 'no rule and no job: nothing runs');
+  await f.call('durable-jobs', { on: false });
+  await f.call('watchers', { on: false });
+  assert.deepEqual(await f.call('durable-jobs'), { on: false });
   assert.equal((await f.call('watchers')).on, false);
   await f.call('login-runner', { on: true }, 403);
   await f.call('login-runner', { on: true, command: 'bad' }, 400);
@@ -109,6 +113,8 @@ test('settings alone never dispatch, login requires explicit local confirmation 
 
 test('jobs are watcher-only, filtered before pagination and bound to canonical workspace', async t => {
   const f = fixture(t);
+  await f.call('durable-jobs', { on: false });
+  assert.deepEqual(await f.call('durable-jobs'), { on: false });
   await f.call('watchers', { on: true });
   await f.check(await f.add());
   assert.deepEqual(await f.list(), []);
@@ -128,6 +134,24 @@ test('jobs are watcher-only, filtered before pagination and bound to canonical w
   f.workspaces[0].path = f.workspaces[1].path;
   assert.deepEqual(await f.list(), []);
   await f.control('pause', page1.jobs[0].id, 404);
+});
+
+test('no rule keeps the job store closed, the first rule opens it', async t => {
+  const f = fixture(t);
+  assert.deepEqual(await f.call('durable-jobs'), { on: true });
+  assert.equal((await f.call('watchers')).on, true);
+  assert.equal(existsSync(join(f.log, '..')), false, 'no rule: no jobs folder');
+  assert.equal(f.api.status().jobs.available, false, 'no rule: the job store is not open');
+  assert.deepEqual(await f.list(), [], 'no rule: the job list is empty');
+  const id = await f.add();
+  assert.equal(existsSync(join(f.log, '..')), true, 'the first rule opens the job store folder');
+  assert.equal(f.api.status().jobs.available, true, 'the job store is open');
+  assert.equal(existsSync(f.log), false, 'no job yet: no journal until the first job');
+  await f.check(id);
+  assert.equal(existsSync(f.log), true, 'the first job writes jobs/events.jsonl');
+  f.restart();
+  assert.equal(f.api.status().jobs.available, true, 'a saved rule opens the store at start');
+  assert.equal((await f.list()).length, 1, 'the saved job survives the restart');
 });
 
 test('crash between fsync and watcher projection repairs a single claim, paused/cancelled jobs survive restart', async t => {

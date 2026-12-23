@@ -3,9 +3,10 @@
 // PLAYWRIGHT=/path/to/playwright [SHOT=1] node test/browser-diagnostics.mjs /path/to/dsh/lib/bin.js
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { createServer } from 'node:http';
+import { createServer, request as httpRequest } from 'node:http';
 import { spawn, execFileSync } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { mkdtemp, mkdir, writeFile, symlink, rm, realpath, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -28,6 +29,8 @@ const fake = createServer((req, res) => {
 await new Promise((resolve) => fake.once('listening', resolve));
 const fakePort = fake.address().port;
 const bin = process.argv[2];
+// dsh 0.2.3 and later have separate sign-in providers.
+const modern = existsSync(join(bin, '../../../dsh-host-authentication-token'));
 const home = await realpath(await mkdtemp(join(tmpdir(), 'dsh-diagnostics-')));
 const profileDir = join(home, 'profiles/web');
 const project = join(home, 'projects', 'acme-web');
@@ -35,7 +38,20 @@ const env = { ...process.env, HOME: home, DSH_HOME: home, DEMO_KEY: 'demo', npm_
   npm_config_update_notifier: 'false', npm_config_fund: 'false', npm_config_audit: 'false' };
 for (const key of Object.keys(env)) if (key.startsWith('GIT_') || key === 'DSH_PDOS_DIR') delete env[key];
 const png = join(home, 'shot.png');
-let browser, child, context, page;
+// dsh's own desktop sign-in (dsh-host-authentication-desktop 0.3.0-rc.4) is only in the desktop app. This
+// plugin accepts the same cookie in the same way, so the check can send what the desktop shell sends.
+const desktopCookie = 'dsh-desktop-session=' + randomBytes(32).toString('base64url');
+const desktopPlugin = `export const name = 'test-authentication-desktop';
+export const inject = ['connection', 'connection.authentication'];
+export function apply(ctx) {
+  const peer = ctx.connection.createPeer({ principal: { kind: 'owner' } });
+  ctx.connection.authentication.register({ authenticate(request) {
+    const cookie = request.headers instanceof Headers ? request.headers.get('cookie') : request.headers.cookie;
+    return cookie === ${JSON.stringify(desktopCookie)} ? peer : undefined;
+  } });
+}
+`;
+let browser, child, context, page, port;
 async function stop() {
   if (child && child.exitCode === null && !child.signalCode) {
     const exited = new Promise((resolve) => child.once('exit', resolve));
@@ -53,7 +69,11 @@ async function start() {
   const bundles = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-composer-plus'];
   await writeFile(join(profileDir, 'package.json'), JSON.stringify({ name: 'diagnostics-test', private: true, dsh: { profile: { bundles } } }));
   await writeFile(join(profileDir, 'cordis.yml'), '[]\n');
-  await writeFile(join(profileDir, 'cordis.patch.yml'), `- id: ui-settings-general
+  await writeFile(join(home, 'desktop-auth.mjs'), desktopPlugin);
+  await writeFile(join(profileDir, 'cordis.patch.yml'), `${modern ? `- insert:
+    - id: test-authentication-desktop
+      name: ${join(home, 'desktop-auth.mjs')}
+` : ''}- id: ui-settings-general
   name: "@deepseek-ai/dsh-client-ui-settings-general"
   config:
     welcomeNoticeVersion: 2026-09-28.1
@@ -89,6 +109,7 @@ async function start() {
     if (!url) await pause(250);
   }
   assert.ok(url, 'test server URL available');
+  port = new URL(url).port;
   context = await browser.newContext({ locale: 'en-US', viewport: { width: 1440, height: 950 }, deviceScaleFactor: 2, colorScheme: 'light' });
   await context.addInitScript(() => localStorage.setItem('dsh-composer-plus.features', JSON.stringify({ autoUpdate: false, nextPrediction: false })));
   page = await context.newPage(); page.setDefaultTimeout(10000);
@@ -121,6 +142,13 @@ const read = (query = '') => page.evaluate(async ({ route, query }) => {
   if (!response.ok) throw Error('Diagnostics status HTTP ' + response.status);
   return response.json();
 }, { route: api, query });
+// The desktop shell takes `origin` and `sec-fetch-site` away and sends its own cookie only.
+const shell = (path, body, headers = { cookie: desktopCookie }) => new Promise((resolve, reject) => {
+  const req = httpRequest({ host: '127.0.0.1', port, path, method: body ? 'POST' : 'GET', headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...headers } }, (res) => {
+    let text = ''; res.on('data', (d) => { text += d; }); res.on('end', () => resolve({ status: res.statusCode, text }));
+  });
+  req.on('error', reject); req.end(body && JSON.stringify(body));
+});
 try {
   await start();
   await settings();
@@ -180,6 +208,15 @@ try {
   await toggle(false);
   assert.equal((await read()).on, false);
   assert.deepEqual(errors, []);
+  if (modern) for (const path of [api, '/api/composer-plus.audit-log', '/api/composer-plus.agent-profiles', '/api/composer-plus.merged-worktree-cleanup']) {
+    for (const on of [true, false]) {
+      const saved = await shell(path, { on });
+      assert.equal(saved.status, 200, path + ' ' + saved.text); assert.equal(JSON.parse(saved.text).on, on, path);
+      assert.equal(JSON.parse((await shell(path)).text).on, on, path);
+    }
+    assert.equal((await shell(path, { on: true }, { cookie: desktopCookie, 'x-composer-plus-via': 'computer' })).status, 403, path);
+    assert.equal((await shell(path, { on: true }, { cookie: 'dsh-desktop-session=' + 'x'.repeat(43) })).status, 401, path);
+  }
   if (shot) {
     const out = join(repo, 'assets/features/diagnostics.webp');
     execFileSync('cwebp', ['-quiet', '-q', '72', '-resize', '900', '0', png, '-o', out]);

@@ -20,7 +20,7 @@ function boot(locale={register:()=>()=>{},bind:()=>(k)=>k}){
   return {ids,scopes,settings,Settings,live,unload:()=>effects.forEach(f=>typeof f==='function'&&f())};
 }
 let app=boot();
-const all=['approve-button','assistant-apart','assistant-callouts','assistant-chat-view','assistant-replies','assistant-reply-seat','assistant-status','assistant-todos','assistant-welcome','branch-chip','branch-status','card-choices','chat-tool-grants','collapse-projects','composer-continue','composer-history','composer-keep-focus','composer-plan-toggle','composer-plus','composer-plus-assistant','composer-plus-assistant','composer-plus-board','composer-plus-board','copy-deeplink','delete-chat','delete-chat-dialog','export-markdown','export-markdown-dialog','find-in-chat','goal-check','handoff-chat','handoff-dialog','issue-report','issue-report-dialog','memory-chat','memory-chat-chip','message-links','next-prediction','onay-code-blocks','option-picks','preview-quote','project-name','project-path-menu','project-picker-search','project-pins','project-search','project-search-menu','project-status','prompt-improve','queue-edit','queue-reorder','quote-reply','recent-projects','reject-note','request_secret','session-branch','session-context-menu','side-chat','side-chat-bar','status-order','subagent-catalog','turn-duration','turn-redo','turn-rollback','whats-new'];
+const all=['approve-button','assistant-apart','assistant-callouts','assistant-chat-view','assistant-notify-chat','assistant-notify-projects','assistant-replies','assistant-reply-seat','assistant-status','assistant-todos','assistant-welcome','branch-chip','branch-status','card-choices','chat-tool-grants','collapse-projects','composer-continue','composer-history','composer-keep-focus','composer-plan-toggle','composer-plus','composer-plus-assistant','composer-plus-assistant','composer-plus-board','composer-plus-board','copy-deeplink','delete-chat','delete-chat-dialog','export-markdown','export-markdown-dialog','find-in-chat','goal-check','handoff-chat','handoff-dialog','issue-report','issue-report-dialog','memory-chat','memory-chat-chip','memory-suggest-dialog','memory-suggest-watch','message-links','next-prediction','onay-code-blocks','option-picks','preview-quote','project-name','project-path-menu','project-picker-search','project-pins','project-search','project-search-menu','project-status','prompt-improve','queue-edit','queue-reorder','quote-reply','recent-projects','reject-note','request_secret','session-branch','session-context-menu','side-chat','side-chat-bar','status-order','subagent-catalog','turn-duration','turn-redo','turn-rollback','whats-new'];
 assert.deepEqual(app.ids(),all,'every feature on by default, plus the settings section');
 assert.ok(app.scopes.has('workspaces,uiSession,sessions')&&app.scopes.has('uiSession,uiWorkspace,sessions')&&app.scopes.has('sidebarRight,sidebarRightTabs')&&app.scopes.has('uiWorkspace,workspaces'));
 assert.equal(app.settings.name,'settings.section');
@@ -35,6 +35,8 @@ setFeature('copyDeeplink',true);assert.ok(app.ids().includes('copy-deeplink')&&a
 // saves one change at a time (rule 7: the Assistant switch ignores a click while a save runs), so the next click waits.
 { const realFetch=globalThis.fetch;
   globalThis.fetch=async(url,init)=>({ok:true,status:200,json:async()=>(init?.method==='POST'?JSON.parse(init.body):{})});
+  await setFeature('memorySuggest',false);
+  assert.ok(!app.ids().includes('memory-suggest-watch')&&!app.ids().includes('memory-suggest-dialog'),'memorySuggest starts off for the approval check');
   for (const [id, slots] of [['assistant',['assistant-welcome','composer-plus-assistant','composer-plus-assistant']],['taskBoard',['composer-plus-board','composer-plus-board']],['assistantApart',['assistant-apart']],['assistantChatView',['assistant-chat-view']],['assistantReplyCards',['assistant-replies','assistant-reply-seat']],['handoffChat',['handoff-chat','handoff-dialog']],['issueReport',['issue-report','issue-report-dialog']],['queueEdit',['queue-edit']],['copyMessageLink',['message-links']],['findInChat',['find-in-chat']],['goalCheck',['goal-check']],['memoryPerChat',['memory-chat','memory-chat-chip']],['quoteReply',['quote','quote-reply']]]) {
     const before=app.ids(); const off=setFeature(id,false); assert.deepEqual(app.ids(),before.filter((x)=>!slots.includes(x)),`${id} removes only its slots`);
     await off; assert.deepEqual(app.ids(),before.filter((x)=>!slots.includes(x)),`${id} stays off after the Host answer`);
@@ -87,8 +89,11 @@ let renders=[];const row=app.settings;const C=(() => { let comp; const slots={in
   plugin.apply({slots,effect:()=>{},locale:{register:()=>()=>{},bind:()=>k=>k}});return comp; })();
 const calls=[];const tree=C({useComposerPlusToggles:f=>f({planToggle:false}),setFeature:(id,on)=>calls.push([id,on]),t:k=>k});
 assert.equal(tree.c[1].p['data-composer-plus-search'],'');assert.equal(tree.c[3],null,'no update row without an updater');assert.equal(tree.c[4],null,'no empty notice');const switches=tree.c.slice(5).map(r=>r.c[2]);assert.equal(tree.c.slice(5).filter(r=>r.c[0].p.id!==undefined).length,103,'every feature row has a screenshot (the auto-update switch shows the update row\'s)');assert.equal(switches.length,103);
-assert.equal(switches.find(s=>s.p.label==='feature.watchers').p.checked,false,'Watchers requires Host opt-in');
-for (const id of ['durableJobs', 'loginRunner', 'mergedWorktreeCleanup', 'diagnostics']) {
+assert.equal(switches.find(s=>s.p.label==='feature.watchers').p.checked,true,'Watchers is on by default');
+for (const id of ['durableJobs', 'watchers']) {
+  assert.equal(switches.find(s => s.p.label === 'feature.' + id).p.checked, true, id + ' is on by default');
+}
+for (const id of ['loginRunner', 'mergedWorktreeCleanup', 'diagnostics']) {
   assert.equal(switches.find(s => s.p.label === 'feature.' + id).p.checked, false, id + ' requires separate Host opt-in');
 }
 {
@@ -130,20 +135,22 @@ for (const id of ['durableJobs', 'loginRunner', 'mergedWorktreeCleanup', 'diagno
     if (saved === undefined) mem.delete(key); else mem.set(key, saved);
   }
 }
-const plan=switches.find(s=>s.p.label==='feature.planToggle');assert.equal(plan.p.checked,false);assert.equal(switches.filter(s=>s.p.checked).length,78,'plan mode is off here; Light running spinners is on; Assistant callouts is on; Assistant reply cards is on; Resume after an AIProxy outage is on; Running subagents in the chat header is on; Approve button is on; Assistant apart from chats, Assistant messages only, Assistant always free and Assistant to-do list are on, Assistant news from chats and Automatic queue review are off; Report an issue is on (a model call and gh only on a click); On/off filter and Category filter are on; Reject with note, Secret input, Quote in reply, Quote from file preview, Side chat, Diff notes, Memory version history, Export memory to AGENTS.md, Memory note source link, Copy memory to another project, Find stale memory notes, Do not use memory in this chat and Suggest memory notes from a chat are on; Task board, Assistant, Continue in a new chat, Next waiting chat, Option buttons, Context breakdown, Protected files and Blocked commands are on; Mobile connect, Resume after restart, Complete while typing, Branches in the workspace tree, Automatic backup, Project memory and Planned steps are off by default; Next message prediction, Improve prompt, Goal check and Open waiting chat when idle are on; Content search, Turn rollback, Delete chat, Project name, Mark all as read, Edit queued message in place, Remember window size, Send after Stop goes first, Copy message link, Branch per chat, Default workspace, Backup, Session log check, Rescue console and Pin projects are on');
+const plan=switches.find(s=>s.p.label==='feature.planToggle');assert.equal(plan.p.checked,false);assert.equal(switches.filter(s=>s.p.checked).length,89,'plan mode is off here; Light running spinners is on; Assistant callouts is on; Assistant reply cards is on; Resume after an AIProxy outage is on; Running subagents in the chat header is on; Approve button is on; Assistant apart from chats, Assistant messages only, Assistant always free and Assistant to-do list are on, Assistant news from chats and Automatic queue review are on; Report an issue is on (a model call and gh only on a click); On/off filter and Category filter are on; Reject with note, Secret input, Quote in reply, Quote from file preview, Side chat, Diff notes, Memory version history, Export memory to AGENTS.md, Memory note source link, Copy memory to another project, Find stale memory notes, Do not use memory in this chat and Suggest memory notes from a chat are on; Task board, Assistant, Continue in a new chat, Next waiting chat, Option buttons, Context breakdown, Protected files and Blocked commands are on; Mobile connect, Complete while typing, Branches in the workspace tree, Automatic backup, Advisor model and Codex dark theme are off by default; Resume after restart, Goal continue, Watchers, Durable jobs, Project memory, Damon virtual memory, Today and tasks, Automatic memory suggestions and Planned steps are on by default; Next message prediction, Improve prompt, Goal check and Open waiting chat when idle are on; Content search, Turn rollback, Delete chat, Project name, Mark all as read, Edit queued message in place, Remember window size, Send after Stop goes first, Copy message link, Branch per chat, Default workspace, Backup, Session log check, Rescue console and Pin projects are on');
 for (const id of ['issueReport','handoffChat','contextBreakdown','protectedFiles','blockedCommands','taskBoard','nextWaiting','optionPicks','approveButton','untangleCodebase']) assert.equal(switches.find(s=>s.p.label===`feature.${id}`).p.checked,true,`${id}: on by default (no port, no model call without a click)`);
 assert.equal(switches.find(s=>s.p.label==='feature.goalCheck').p.checked,true,'Goal check: on by default (the owner\'s choice)');
 assert.equal(switches.find(s=>s.p.label==='feature.contentSearch').p.checked,true);
-assert.equal(switches.find(s=>s.p.label==='feature.mobileConnect').p.checked,false);assert.equal(switches.find(s=>s.p.label==='feature.remoteComputers').p.checked,false,'Remote computers: off by default (it opens ports)');assert.equal(switches.find(s=>s.p.label==='feature.resumeAfterRestart').p.checked,false);assert.equal(switches.find(s=>s.p.label==='feature.outageResume').p.checked,true,'Resume after an AIProxy outage: on by default (the owner\'s choice)');assert.equal(switches.find(s=>s.p.label==='feature.nextPrediction').p.checked,true,'on by default');assert.equal(switches.find(s=>s.p.label==='feature.typingCompletion').p.checked,false,'Complete while typing: off by default');assert.equal(switches.find(s=>s.p.label==='feature.projectMemory').p.checked,false,'Project memory: off until the Host answers (a new user gets on from the Host, an earlier user keeps the setting)');assert.equal(switches.find(s=>s.p.label==='feature.plannedSteps').p.checked,false,'Planned steps: off by default (it runs commands without a new model call)');assert.equal(switches.find(s=>s.p.label==='feature.advisor').p.checked,false,'Advisor model: off by default (each use is a paid call of another model)');assert.equal(switches.find(s=>s.p.label==='feature.assistant').p.checked,true,'Assistant: on by default (each change to another chat waits for an approval)');
-for (const id of ['assistantApart','assistantChatView','assistantFree','assistantTodos','assistantReplyCards']) assert.equal(switches.find(s=>s.p.label===`feature.${id}`).p.checked,true,`${id}: on by default`);assert.equal(switches.find(s=>s.p.label==='feature.assistantNotify').p.checked,false,'Assistant news from chats: off by default (it starts model turns)');
-assert.equal(switches.find(s=>s.p.label==='feature.assistantAutoQueue').p.checked,false,'Automatic queue review: off by default (it starts model turns)');
+assert.equal(switches.find(s=>s.p.label==='feature.mobileConnect').p.checked,false);assert.equal(switches.find(s=>s.p.label==='feature.remoteComputers').p.checked,false,'Remote computers: off by default (it opens ports)');assert.equal(switches.find(s=>s.p.label==='feature.resumeAfterRestart').p.checked,true,'Resume after restart: on by default');assert.equal(switches.find(s=>s.p.label==='feature.outageResume').p.checked,true,'Resume after an AIProxy outage: on by default (the owner\'s choice)');assert.equal(switches.find(s=>s.p.label==='feature.nextPrediction').p.checked,true,'on by default');assert.equal(switches.find(s=>s.p.label==='feature.typingCompletion').p.checked,false,'Complete while typing: off by default');assert.equal(switches.find(s=>s.p.label==='feature.projectMemory').p.checked,true,'Project memory: on by default');assert.equal(switches.find(s=>s.p.label==='feature.plannedSteps').p.checked,true,'Planned steps: on by default');assert.equal(switches.find(s=>s.p.label==='feature.advisor').p.checked,false,'Advisor model: off by default (each use is a paid call of another model)');assert.equal(switches.find(s=>s.p.label==='feature.assistant').p.checked,true,'Assistant: on by default (each change to another chat waits for an approval)');
+for (const id of ['assistantApart','assistantChatView','assistantFree','assistantTodos','assistantReplyCards']) assert.equal(switches.find(s=>s.p.label===`feature.${id}`).p.checked,true,`${id}: on by default`);assert.equal(switches.find(s=>s.p.label==='feature.assistantNotify').p.checked,true,'Assistant news from chats: on by default');
+assert.equal(switches.find(s=>s.p.label==='feature.assistantAutoQueue').p.checked,true,'Automatic queue review: on by default');
 const auto=switches.find(s=>s.p.label==='feature.memorySuggest');
-assert.equal(auto.p.checked,false);
+assert.equal(auto.p.checked,true,'Automatic memory suggestions: on by default');
+const autoOff=C({useComposerPlusToggles:f=>f({planToggle:false,memorySuggest:false}),setFeature:(id,on)=>calls.push([id,on]),t:k=>k}).c.slice(5).find(r=>r.p.key==='memorySuggest').c[2].p;
+assert.equal(autoOff.checked,false,'Automatic memory suggestions off before the approval check');
 window.confirm=()=>false;
-auto.p.onChange(true);
+autoOff.onChange(true);
 assert.deepEqual(calls,[]);
 window.confirm=()=>true;
-auto.p.onChange(true);
+autoOff.onChange(true);
 assert.deepEqual(calls.pop(),['memorySuggest',true]);
 delete window.confirm;
 plan.p.onChange(true);assert.deepEqual(calls,[['planToggle',true]]);
@@ -280,22 +287,21 @@ plan.p.onChange(true);assert.deepEqual(calls,[['planToggle',true]]);
 // name is in package.json dsh.client.inject. An older dsh skips a name that it does not have.
 assert.ok(JSON.parse(readFileSync(new URL('../package.json',import.meta.url),'utf8')).dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-session-status'),'package.json: the session status package is in dsh.client.inject');
 // 2026-12-10 regression: virtualMemory and goalContinue were missing from the setFeature chain, so a click only
-// updated the local choice, createToggles deleted that host-kept OFF_BY_DEFAULT key again, and the Host state
-// (off) won: the switch snapped back and nothing was sent.
+// updated the local choice, createToggles merged the Host state over it again, and that state won: the switch
+// snapped back and nothing was sent. These switches are on by default now, so turn each off and on again.
 { const fetches=[];
-  globalThis.fetch=async(url,init)=>{fetches.push([String(url),init]);return{ok:true,status:200,json:async()=>({on:true})};};
+  globalThis.fetch=async(url,init)=>{fetches.push([String(url),init]);return{ok:true,status:200,json:async()=>init?.method==='POST'?JSON.parse(init.body):{on:true}};};
   mem.delete('dsh-composer-plus.features');
-  const a=boot();const st=a.settings.inject().hooks.composerPlusToggles;
-  await a.settings.inject().setFeature('virtualMemory',true);
-  assert.ok(fetches.some(([u,i])=>u==='/api/composer-plus.corvid-memory'&&i?.method==='POST'&&JSON.parse(i.body).on===true),'virtualMemory: click posts {on:true} to the Host route');
-  assert.equal(st.getSnapshot().virtualMemory,true,'virtualMemory: switch stays on');
-  fetches.length=0;
-  await a.settings.inject().setFeature('goalContinue',true);
-  assert.ok(fetches.some(([u,i])=>u==='/api/composer-plus.goal-continue'&&i?.method==='POST'&&JSON.parse(i.body).on===true),'goalContinue: click posts {on:true} to the Host route');
-  assert.equal(st.getSnapshot().goalContinue,true,'goalContinue: switch stays on');
-  fetches.length=0;
-  await a.settings.inject().setFeature('assistantAutoQueue',true);
-  assert.ok(fetches.some(([u,i])=>u==='/api/composer-plus.assistant-auto-queue'&&i?.method==='POST'&&JSON.parse(i.body).on===true),'assistantAutoQueue: click posts {on:true} to the Host route');
-  assert.equal(st.getSnapshot().assistantAutoQueue,true,'assistantAutoQueue: switch stays on');
+  const a=boot();const settings=a.settings.inject();const st=settings.hooks.composerPlusToggles;
+  for (const [id, route] of [['virtualMemory','/api/composer-plus.corvid-memory'],['goalContinue','/api/composer-plus.goal-continue'],['assistantAutoQueue','/api/composer-plus.assistant-auto-queue']]) {
+    await settings.setFeature(id,false);
+    assert.ok(fetches.some(([u,i])=>u===route&&i?.method==='POST'&&JSON.parse(i.body).on===false),`${id}: click posts {on:false} to the Host route`);
+    assert.equal(st.getSnapshot()[id],false,`${id}: switch stays off`);
+    fetches.length=0;
+    await settings.setFeature(id,true);
+    assert.ok(fetches.some(([u,i])=>u===route&&i?.method==='POST'&&JSON.parse(i.body).on===true),`${id}: click posts {on:true} to the Host route`);
+    assert.equal(st.getSnapshot()[id],true,`${id}: switch stays on`);
+    fetches.length=0;
+  }
   a.unload(); }
 console.log('toggle checks passed');

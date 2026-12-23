@@ -130,6 +130,7 @@ try {
   let clock = 1_000_000;
   const bot = installAssistantBot(ctx, home, assistant, { timing, now: () => clock });
   await bot.ready;
+  await routes.get('/api/composer-plus.assistant-notify').fetch(new Request('http://x', { method: 'POST', body: JSON.stringify({ on: false }) }));
   assert.equal(bot.notify(), false, 'Assistant news is off');
   const chatNew = me.registered.get('chat_new');
   const as = { agent: me };

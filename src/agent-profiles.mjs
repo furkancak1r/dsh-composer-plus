@@ -5,6 +5,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { desktopRequest } from './desktop-request.mjs';
 
 export const AGENT_PROFILES_PATH = '/api/composer-plus.agent-profiles';
 export const AGENT_PROFILE_SOURCE = 'composer-plus-agent-profile';
@@ -78,16 +79,6 @@ function writePrivate(path, value) {
   const tmp = path + '.' + randomUUID();
   writeFileSync(tmp, JSON.stringify(value), { flag: 'wx', mode: 0o600, flush: true });
   renameSync(tmp, path);
-}
-function desktop(ctx, request) {
-  try {
-    const h = request.headers, peer = ctx.connection.browserPeer ?? ctx.connection.operator;
-    const origin = new URL((ctx.get('webServer')?.protocol ?? 'http:') + '//' + h.get('host')).origin;
-    return peer && ctx.connection.admit(request)?.peer === peer && h.has('host') &&
-      h.get('sec-fetch-site') === 'same-origin' && !h.has('x-composer-plus-via') &&
-      (request.method === 'GET' ? !h.has('origin') || h.get('origin') === origin :
-        h.get('origin') === origin && /^application\/json(?:;|$)/i.test(h.get('content-type') ?? ''));
-  } catch { return false; }
 }
 function messageText(message) {
   if (message?.role !== 'user') return '';
@@ -341,7 +332,7 @@ export function installAgentProfiles(ctx, home, { applyModel, audit: emit } = {}
     path: AGENT_PROFILES_PATH, methods: ['GET', 'POST'], requestBody: 'buffered',
     async fetch(request) {
       const reply = (data, status = 200) => Response.json(data, { status, headers: { 'cache-control': 'no-store' } });
-      if (!desktop(ctx, request)) return reply({ error: 'Desktop authentication required' }, 403);
+      if (!desktopRequest(ctx, request)) return reply({ error: 'Desktop authentication required' }, 403);
       if (closed) return reply({ error: 'Profile storage unavailable' }, 503);
       if (request.method === 'POST') {
         let body;

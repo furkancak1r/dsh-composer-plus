@@ -70,6 +70,9 @@ try {
   const preStep = listeners.get('agent/pre-step').length; // the bot's news hook comes after the outage feature's hook
   const bot = installAssistantBot(ctx, home, assistant, { timing, outage });
   await bot.ready;
+  assert.equal(bot.notify(), true, 'Assistant news is on by default');
+  const switchedOff = await routes.get('/api/composer-plus.assistant-notify').fetch(new Request('http://x/api/composer-plus.assistant-notify', { method: 'POST', body: JSON.stringify({ on: false }) }));
+  assert.equal((await switchedOff.json()).on, false);
   assert.equal(bot.notify(), false, 'Assistant news is off');
   const push = (agent, ...events) => { for (const e of events) agent.events.push({ seq: agent.events.length, ...e }); };
   const said = (text, rpcId) => ({ type: 'user/message', data: { id: randomUUID(), role: 'user', content: [{ type: 'text', text }], source: { kind: 'user', ...(rpcId === undefined ? {} : { rpcId }) } } });

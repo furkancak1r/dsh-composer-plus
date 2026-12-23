@@ -80,14 +80,15 @@ assert.equal(shippedNotes(text({ version: '1.2.3', notes: { en: '  ', tr: 7 } })
 const odd = shippedNotes('{"version":"1.2.3","notes":{"__proto__":"P.","EN_us":"B.","x":"C.","pt-BR":"Ok."}}', '1.2.3');
 assert.deepEqual(Object.keys(odd), ['pt-BR'], 'only language ids'); assert.equal(Object.getPrototypeOf(odd), Object.prototype);
 assert.equal(shippedNotes(text({ version: '1.2.3', notes: { en: 'a'.repeat(NOTES_MAX + 9) } }), '1.2.3').en.length, NOTES_MAX);
-// The 1.52.2 release: the English notes name the PowerShell assignment and Windows path false removal warning, the
-// rule in an unreadable refusal and the Windows default workspace setting; every language has a translated copy.
-// Behavior is tested elsewhere: test/removal-guard.test.mjs, test/default-workspace.test.mjs.
+// The 1.53.0 release: the English notes name each feature that is on by default now, the one that stays off and the
+// desktop sign-in fix; every language has a translated copy.
+// Behavior is tested elsewhere: test/toggles.test.mjs, test/desktop-request.test.mjs.
 const en = file.notes.en;
-assert.match(en, /\*\*Default workspace for New session\*\*/, 'the English notes name Default workspace for New session');
-assert.ok(en.includes("`$env:NAME='value'`"), 'the English notes name the PowerShell assignment');
-assert.ok(en.includes("`C:\\Users\\Demo`"), 'the English notes name the Windows path');
-assert.match(en, /names the rule that triggered it/, 'the English notes name the rule in an unreadable refusal');
-assert.match(en, /does not apply on Windows/, 'the English notes name the Windows permission check');
+for (const name of ['Automatic queue review', 'Assistant news from chats', 'Goal continue', 'Resume after restart', 'Today and tasks', 'Watchers', 'Durable jobs', 'Automatic memory suggestions', 'Damon virtual memory', 'Project memory', 'Planned steps']) {
+  assert.ok(en.includes(`**${name}**`), `the English notes name ${name}`);
+}
+assert.match(en, /A switch that you switched off stays off/, 'the English notes say that a saved off stays off');
+assert.match(en, /\*\*Clean up merged worktrees\*\* stays off by default/, 'the English notes name the feature that stays off');
+assert.ok(en.includes('`Desktop authentication required`'), 'the English notes name the error that is fixed');
 for (const id of NOTES_LANGUAGES) assert.ok(file.notes[id].length > 80, `${id}: the release notes are translated`);
 console.log(`release notes checks passed (${NOTES_LANGUAGES.length} languages)`);

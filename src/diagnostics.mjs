@@ -4,6 +4,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { desktopRequest } from './desktop-request.mjs';
 
 export const DIAGNOSTICS_PATH = '/api/composer-plus.diagnostics';
 const sha256 = (value) => createHash('sha256').update(value).digest('hex');
@@ -12,16 +13,6 @@ const plain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 function fail(message, status = 400) {
   throw Object.assign(new Error(message), { diagnosticsStatus: status });
-}
-function desktop(ctx, request) {
-  try {
-    const h = request.headers, peer = ctx.connection.browserPeer ?? ctx.connection.operator;
-    const origin = new URL((ctx.get('webServer')?.protocol ?? 'http:') + '//' + h.get('host')).origin;
-    return peer && ctx.connection.admit(request)?.peer === peer && h.has('host') &&
-      h.get('sec-fetch-site') === 'same-origin' && !h.has('x-composer-plus-via') &&
-      (request.method === 'GET' ? !h.has('origin') || h.get('origin') === origin :
-        h.get('origin') === origin && /^application\/json(?:;|$)/i.test(h.get('content-type') ?? ''));
-  } catch { return false; }
 }
 function readPrivateJson(path, max = 1024 * 1024) {
   const stat = lstatSync(path, { throwIfNoEntry: false });
@@ -135,7 +126,7 @@ export function installDiagnostics(ctx, home, { version = '', handles = {}, dir 
     path: DIAGNOSTICS_PATH, methods: ['GET', 'POST'], requestBody: 'buffered',
     async fetch(request) {
       const reply = (data, status = 200, headers = {}) => Response.json(data, { status, headers: { 'cache-control': 'no-store', ...headers } });
-      if (!desktop(ctx, request)) return reply({ error: 'Desktop authentication required' }, 403);
+      if (!desktopRequest(ctx, request)) return reply({ error: 'Desktop authentication required' }, 403);
       if (closed) return reply({ error: 'Diagnostics storage unavailable' }, 503);
       if (request.method === 'POST') {
         let body;

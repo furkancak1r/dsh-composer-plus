@@ -1,10 +1,10 @@
 // Planned steps (Host half): the plan is checked; exactly one ready step answers the agent's next model request without
 // the model (reasoning only when the plan message had it, text, the step's tool call); a failed guard, two ready steps,
 // the last step, a user message, steer, Continue, /compact, a rollback marker, a foreign or reused step id, a request
-// without the tool or with a purpose all go to the model. The switch is off by default and removes the tool, the section
-// and the listener.
+// without the tool or with a purpose all go to the model. The switch is on by default (a broken settings file is off), and
+// off removes the tool, the section and the listener.
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PLANNED_PATH, PLANNED_TOOL, installPlannedSteps, nextPlannedStep, parsePlan, plannedStepChunks, plannedStream } from '../index.js';
@@ -143,7 +143,7 @@ await collect(plannedStream(opts(planned(), { provider: 'aiproxy' }), counted, l
 await collect(plannedStream(opts(planned(), { provider: 'cc' }), counted, llm)); assert.equal(nexts, 7, 'AIProxy display name: the model');
 assert.equal((await collect(plannedStream(opts(planned()), counted, llm))).filter((c) => c.type === 'tool-call-delta').length, 1); assert.equal(nexts, 7, 'another provider: the step runs');
 
-// The switch: off by default; on registers the tool, the section and the listener; off removes all three.
+// The switch: on by default, a saved off stays off; on registers the tool, the section and the listener; off removes all three.
 const root = await mkdtemp(join(tmpdir(), 'cp-planned-'));
 try {
   const routes = new Map(); const live = { tools: new Map(), when: new Map(), sections: new Map(), on: new Map() }; const effects = [];
@@ -165,8 +165,17 @@ try {
   const host = installPlannedSteps(ctx, home);
   await host.ready;
   const req = async (body) => { const r = await routes.get(PLANNED_PATH).fetch(new Request(`http://h${PLANNED_PATH}`, body === undefined ? undefined : { method: 'POST', body: JSON.stringify(body) })); return { status: r.status, body: await r.json() }; };
-  assert.deepEqual((await req()).body, { on: false }, 'off by default');
+  assert.deepEqual((await req()).body, { on: true }, 'on by default');
+  assert.ok(live.tools.has(PLANNED_TOOL) && live.sections.size === 1 && live.on.size === 1, 'on by default: all three are registered');
+  assert.deepEqual((await req({ on: false })).body, { on: false });
   assert.equal(live.tools.size + live.sections.size + live.on.size, 0, 'off: nothing registered');
+  await installPlannedSteps({ ...ctx, connection: { fetch: { register: () => {} } } }, home).ready;
+  assert.equal(live.tools.size + live.sections.size + live.on.size, 0, 'the saved "off" stays off after a restart');
+  const settings = join(home, 'storages', 'dsh-composer-plus', 'planned-steps.json');
+  await writeFile(settings, '{broken');
+  await installPlannedSteps({ ...ctx, connection: { fetch: { register: () => {} } } }, home).ready;
+  assert.equal(live.tools.size + live.sections.size + live.on.size, 0, 'a broken settings file is off');
+  assert.equal(await readFile(settings, 'utf8'), '{broken', 'a broken settings file stays as it is');
   for (const bad of [{ on: 'yes' }, { on: true, x: 1 }, {}, []]) assert.equal((await req(bad)).status, 400, JSON.stringify(bad));
   assert.deepEqual((await req({ on: true })).body, { on: true });
   assert.deepEqual(JSON.parse(await readFile(join(home, 'storages', 'dsh-composer-plus', 'planned-steps.json'), 'utf8')), { on: true });

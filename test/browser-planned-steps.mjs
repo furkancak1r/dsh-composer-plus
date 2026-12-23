@@ -1,6 +1,6 @@
 // Real-app check of "Planned steps" on each dsh given: a fake model, a throwaway DSH_HOME, a made-up project (demo-app).
 // Never the normal DSH_HOME, no real model. Headless.
-// 1. Settings: Planned steps is off by default; the model's request has no plan_next_steps tool. Switch it on.
+// 1. Settings: Planned steps is on by default (the switch and the route), without a click.
 // 2. Chat A "Build and test": the model calls bash `node build.js` and plan_next_steps (test after root when ok). The
 //    build passes → Composer Plus runs `node test.js` without a model call. Model chat calls in the turn: 2 (plan,
 //    final), not 3; the turn's steps show "Composer Plus · Planned steps: ran `test` … without a model call".
@@ -167,18 +167,16 @@ try {
       };
       const chatCalls = (task) => chats.filter((c) => c.task === task);
 
-      // 1. Off by default; switch on. Prediction off (fewer model calls).
+      // 1. On by default, without a click. Prediction off (fewer model calls).
       await settings();
       const predict = page.getByRole('switch', { name: 'Next message prediction' });
       if (await predict.getAttribute('aria-checked') === 'true') await predict.click();
       const sw = page.getByRole('switch', { name: 'Planned steps', exact: true });
       await sw.waitFor({ timeout: 10000 });
-      assert.equal(await sw.getAttribute('aria-checked'), 'false', 'Planned steps is off by default');
-      assert.deepEqual(await route(), { on: false });
-      await sw.click();
-      await until(async () => (await sw.getAttribute('aria-checked')) === 'true' && (await route()).on === true, 'switched on');
+      await until(async () => (await sw.getAttribute('aria-checked')) === 'true', 'Planned steps is on by default');
+      assert.deepEqual(await route(), { on: true });
       await back();
-      note('1: off by default (switch and route), switched on');
+      note('1: on by default (switch and route)');
 
       // 2. Chat A: build passes → the planned test step runs without a model call (after the approval card).
       await send(TASK.A);

@@ -24,18 +24,25 @@ for (const end of [{ kind: 'aborted', reason: { kind: 'user' } }, { kind: 'compl
   assert.equal(stoppedByDsh(end), false, JSON.stringify(end));
 }
 
-// Store: a missing or broken file is off; writes are owner-only and in order.
+// Store: no file is on, a broken file is off and stays as it is, a saved off stays off; writes are owner-only and in order.
 {
   const file = join(root, 's', 'resume.json');
   const store = resumeStore(file);
-  assert.deepEqual(await store.read(), { on: false, sessions: [] });
+  assert.deepEqual(await store.read(), { on: true, sessions: [] }, 'no file: on');
   await store.write({ on: true, sessions: [{ id: 'a', at: 1 }] });
   assert.equal(statSync(file).mode & 0o777, 0o600);
   store.write({ on: true, sessions: [] }); await store.write({ on: true, sessions: [{ id: 'b', at: 2 }] });
   assert.deepEqual(await store.read(), { on: true, sessions: [{ id: 'b', at: 2 }] }, 'last write wins');
   writeFileSync(file, '{"on":true,"sessions":[{"id":"ok","at":3},{"id":7},{"at":1},"x"]}');
   assert.deepEqual(await store.read(), { on: true, sessions: [{ id: 'ok', at: 3 }] }, 'bad rows are dropped');
-  writeFileSync(file, '{broken'); assert.deepEqual(await store.read(), { on: false, sessions: [] });
+  for (const broken of ['{broken', '', 'null', '{"sessions":[{"id":"a","at":1}]}']) {
+    writeFileSync(file, broken); assert.equal((await store.read()).on, false, `a broken file is off: ${broken}`);
+    // The tracker of a broken file starts nothing and does not replace the file.
+    const woken = []; const t = resumeTracker({ store, isRoot: () => true, wakeOne: async (id) => { woken.push(id); } }); await t.ready;
+    t.status({ id: 'x' }, 'running'); await t.wake(); await store.flush();
+    assert.deepEqual(woken, [], 'a broken file wakes no chat'); assert.equal(readFileSync(file, 'utf8'), broken, 'a broken file stays as it is');
+  }
+  writeFileSync(file, '{"on":false}'); assert.deepEqual(await store.read(), { on: false, sessions: [] }, 'a saved off stays off');
 }
 
 // Tracker: which chats a quit leaves in the list.
@@ -268,13 +275,14 @@ const liveAgents = (ids, rc2 = false) => {
 };
 for (const rc2 of [false, true]) {
   const home = mkdtempSync(join(root, 'home-'));
-  // Run 1: switch on, two chats run, one finishes, dsh quits (the other one's turn ends as aborted/disposed).
+  // Run 1: on by default, two chats run, one finishes, dsh quits (the other one's turn ends as aborted/disposed).
   let agents = liveAgents(['one', 'two', 'kid'], rc2);
   agents.byId.get('kid').session.header.origin = 'subagent';
   let app = await boot(home, { agents });
-  assert.deepEqual((await app.call()).json, { on: false }, 'off by default');
+  assert.deepEqual((await app.call()).json, { on: true }, 'on by default');
   assert.equal((await app.call('{x')).status, 400); assert.equal((await app.call({ on: 1 })).status, 400);
-  assert.deepEqual((await app.call({ on: true })).json, { on: true });
+  // The second round never touches the switch: the default alone tracks and continues the chats.
+  if (!rc2) for (const on of [false, true]) assert.deepEqual((await app.call({ on })).json, { on });
   const [one, two, kid] = ['one', 'two', 'kid'].map((id) => agents.byId.get(id));
   for (const a of [one, two, kid]) { a.status = 'running'; app.emit('agent/status', { agent: a, status: 'running' }); }
   app.emit('session/event', { id: 'kid' }, { type: 'turn/end', data: { reason: quit } }); // a subagent is never saved
@@ -312,7 +320,7 @@ for (const rc2 of [false, true]) {
   const routes = new Map();
   apply({ on() {}, connection: { fetch: { register: (r) => routes.set(r.path, r) } }, sessionController: {}, sessionQuery: {}, subprocess: {} });
   const r = await routes.get(RESUME_PATH).fetch(new Request(`http://h${RESUME_PATH}`));
-  assert.deepEqual(await r.json(), { on: false });
+  assert.deepEqual(await r.json(), { on: true });
 }
 // Client: the Settings row reads and moves the Host switch; an older Host half (no route yet) asks for a restart.
 {
@@ -339,7 +347,7 @@ for (const rc2 of [false, true]) {
   const t = (k, p) => (p?.error ? `${k}:${p.error}` : k);
   const row = () => Settings({ useComposerPlusToggles: (f) => f(section.hooks.composerPlusToggles.getSnapshot()), setFeature: section.setFeature, mobile: section.mobile, resume: section.resume, t })
     .c.slice(5).find((r) => r.p.key === 'resumeAfterRestart');
-  assert.equal(row().c[2].p.checked, false, 'off by default');
+  assert.equal(row().c[2].p.checked, false, 'the row shows the Host switch (off)');
   assert.equal(row().c[0].p.id, 'resumeAfterRestart', 'the row has its screenshot');
   await section.setFeature('resumeAfterRestart', true);
   assert.deepEqual(posts, [{ on: true }], 'the switch goes to the Host');

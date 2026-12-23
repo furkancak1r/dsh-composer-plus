@@ -87,3 +87,8 @@
 
 - Decision: U26 used three read-only reviewers (security, correctness/edge cases, docs/tests/compat) instead of a full seven-role board; all P1/P2 findings and applicable P3 fixed with tests.
 - Consequence: Phase 19 remains PARTIAL (full seven-role board not run); findings/fixes recorded in `PROGRESS.md`.
+
+## D27.1 — Work-continuing features on by default (2026-12-23)
+
+- Decision: the owner asked that the features that keep work going start by themselves. `assistantAutoQueue`, `assistantNotify`, `goalContinue`, `resumeAfterRestart`, `pdos`, `watchers`, `durableJobs`, `memorySuggest`, `virtualMemory`, `projectMemory` and `plannedSteps` are on by default. A missing settings file means on, and a saved off stays off. `mergedWorktreeCleanup` stays off by default by the owner's explicit choice.
+- Consequence: `OFF_BY_DEFAULT` has 13 ids; the other 11 features start without a click, and a user can still switch each one off in Settings.

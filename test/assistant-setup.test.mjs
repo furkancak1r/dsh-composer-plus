@@ -179,10 +179,12 @@ try {
   { const home4 = join(root, 'dsh4'); const mem4 = installMemory({ ...ctx, inject: undefined, connection: { fetch: { register: () => {} } } }, home4); await mem4.ready;
     const f4 = join(root, 'f4'); await mkdir(f4);
     const s4 = installAssistantSetup({ ...ctx, connection: { fetch: { register: () => {} } } }, { ...assistant, folder: f4 }, mem4, { home, dir: join(root, 'setup-dsh'), apps: [], configs: [] });
+    assert.equal(mem4.state().on, true, 'no memory file: on by default');
+    const before4 = mem4.state();
     // AGENTS.md is the user's link to a missing file: Set up says why, changes nothing and keeps the link.
     await symlink(join(root, 'missing-dir', 'x'), join(f4, 'AGENTS.md'));
     await assert.rejects(s4.fix('Memory'), /AGENTS\.md is a link to a missing or empty file/);
-    assert.equal(mem4.state().on, false, 'nothing saved'); assert.ok((await lstat(join(f4, 'AGENTS.md'))).isSymbolicLink(), 'the link stays');
+    assert.deepEqual(mem4.state(), before4, 'nothing saved'); assert.ok((await lstat(join(f4, 'AGENTS.md'))).isSymbolicLink(), 'the link stays');
     await rm(join(f4, 'AGENTS.md'));
     // A link to an empty file is the user's too: it is not removed.
     await writeFile(join(root, 'empty.md'), ''); await symlink(join(root, 'empty.md'), join(f4, 'AGENTS.md'));
@@ -195,8 +197,8 @@ try {
     const failing = { ...mem5, setup: (plan) => mem5.setup(async (m) => ({ ...(await plan(m)), rules: { path: join(root, 'no-such-dir', 'AGENTS.md'), text: 'x' } })) };
     const s5 = installAssistantSetup({ ...ctx, connection: { fetch: { register: () => {} } } }, { ...assistant, folder: f5 }, failing, { home, dir: join(root, 'setup-dsh'), apps: [], configs: [] });
     await assert.rejects(s5.fix('Memory'));
-    assert.deepEqual(mem5.state(), { on: false, folder: '', folderActive: '' }, 'the folder setting and the switch went back');
-    assert.equal(await readFile(join(home5, 'storages/dsh-composer-plus/memory.json'), 'utf8').then((t) => JSON.parse(t).on, () => false), false);
+    assert.deepEqual(mem5.state(), { on: true, folder: '', folderActive: '' }, 'the folder setting and the switch went back');
+    assert.equal(await readFile(join(home5, 'storages/dsh-composer-plus/memory.json'), 'utf8').then((t) => JSON.parse(t).on, () => undefined), undefined, 'no switch file was needed');
     assert.equal(await readFile(join(home5, 'storages/dsh-composer-plus/memory-folder.json'), 'utf8').then((t) => JSON.parse(t).folder, () => undefined), undefined);
     // An empty AGENTS.md and a Set up that the memory refuses (review 2026-11-12): the empty file stays, nothing is lost.
     const f6 = join(root, 'f6'); await mkdir(f6); await writeFile(join(f6, 'AGENTS.md'), '');

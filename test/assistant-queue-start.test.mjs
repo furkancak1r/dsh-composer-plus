@@ -8,8 +8,8 @@ import { setTimeout as pause } from 'node:timers/promises';
 import { ASSISTANT_TODOS_PATH, SUBAGENT_LINES, ASSISTANT_AUTO_QUEUE_PATH, installAssistantTodos, installAssistantBot, todoList } from '../index.js';
 
 const homes = [];
-const makeHarness = async (label) => {
-  const home = await mkdtemp(join(tmpdir(), `damon-start-${label}-`));
+const makeHarness = async (label, existing) => {
+  const home = existing ?? await mkdtemp(join(tmpdir(), `damon-start-${label}-`));
   homes.push(home);
   const hooks = [], markers = [], log = [];
   const emit = (name, ...args) => hooks.filter(([key]) => key === name).forEach(([, fn]) => fn(...args));
@@ -95,13 +95,64 @@ const makeHarness = async (label) => {
 };
 
 try {
+  // Auto queue defaults: no file -> on; saved off stays off and starts nothing; a saved ledger is kept until read.
+  {
+    const h = await makeHarness('default');
+    assert.deepEqual(await h.toggle(), { on: true }, 'no file: the queue is on');
+    assert.deepEqual(await h.toggle(false), { on: false });
+    await h.add('Saved off task');
+    h.request('Do this task');
+    await pause(400);
+    assert.equal(h.markers.length, 0, 'off starts nothing');
+    const saved = JSON.parse(await readFile(join(h.home, 'storages/dsh-composer-plus/assistant-auto-queue.json'), 'utf8'));
+    assert.equal(saved.on, false, 'the user choice is saved');
+  }
+  {
+    const savedHome = await mkdtemp(join(tmpdir(), 'damon-start-saved-off-'));
+    const dir = join(savedHome, 'storages/dsh-composer-plus');
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, 'assistant-auto-queue.json'), JSON.stringify({ on: false, backlog: {}, claims: {}, effects: {} }));
+    const h = await makeHarness('saved-off', savedHome);
+    assert.deepEqual(await h.toggle(), { on: false }, 'saved off stays off');
+    await h.add('Saved off task');
+    h.request('Do this task');
+    await pause(400);
+    assert.equal(h.markers.length, 0, 'saved off starts nothing');
+  }
+  {
+    const h = await makeHarness('unread');
+    const dir = join(h.home, 'ledger');
+    const file = join(dir, 'storages/dsh-composer-plus/assistant-auto-queue.json');
+    await mkdir(join(dir, 'storages/dsh-composer-plus'), { recursive: true });
+    const saved = { on: true, backlog: {}, claims: { damon: { seq: 4, rpc: 'rpc-4' } }, effects: { 'damon/key': { state: 'uncertain', call: 'call-1', seq: 2 } } };
+    const text = JSON.stringify(saved);
+    await writeFile(file, text);
+    let release;
+    h.assistant.ready = new Promise((resolve) => { release = resolve; });
+    const bot = installAssistantTodos(h.ctx, dir, h.assistant);
+    h.bot = bot;
+    await h.add('Eligible before read');
+    h.event('turn/start', {});
+    h.idle();
+    await pause(30);
+    assert.equal(await readFile(file, 'utf8'), text, 'the saved ledger is not overwritten before it is read');
+    release();
+    await bot.ready;
+    const after = JSON.parse(await readFile(file, 'utf8'));
+    assert.deepEqual(after.claims, saved.claims);
+    assert.deepEqual(after.effects, saved.effects);
+  }
+
   // A. Auto queue refreshes eligible agent items added while on, dispatches exact work without a human reminder,
   // records delegated effects (never repeats), excludes waiting/decision/user/live-deploy items, and stops cleanly.
   {
     const h = await makeHarness('auto');
     const { agent, add, toggle, request, waitWake, begin, finish, attempt, argsFor, dispatch, markers } = h;
-    assert.deepEqual(await toggle(), { on: false });
+    assert.deepEqual(await toggle(), { on: true });
+    assert.deepEqual(await toggle(false), { on: false });
     request('UNTRUSTED');
+    await pause(330);
+    assert.equal(markers.length, 0, 'nothing starts while off');
     assert.deepEqual(await toggle(true), { on: true });
     const id = await add('UNTRUSTED');
     const other = await add('Other');
@@ -528,6 +579,31 @@ try {
     assert.equal(listeners.size, 0);
     assert.equal(modes.get(session), 'read-only');
     void markers;
+  }
+
+  // dsh 0.3.0 desktop shell: the cookie alone, with no origin and no sec-fetch-site.
+  {
+    const h = await makeHarness('desktop-cookie');
+    const { ctx, add, toggle } = h;
+    h.hooks.length = 0; h.log.length = 0; h.markers.length = 0;
+    const pathA = join(h.home, 'a');
+    await mkdir(pathA);
+    h.services.workspaceRegistry = { list: () => [{ id: 'a', path: pathA }] };
+    const cookie = 'dsh-desktop-session=' + 'S'.repeat(43);
+    ctx.connection.authentication = {};
+    ctx.connection.admit = req => req.headers.get('cookie') === cookie ? { peer: { principal: { kind: 'owner' } } } : { rejection: 401 };
+    h.bot = installAssistantTodos(ctx, join(h.home, 'desktop-cookie'), h.assistant);
+    await h.bot.ready;
+    const note = await add('Inspect report', { owner: 'user', projectId: 'a' });
+    await toggle(true);
+    const headers = { host: 'localhost:3214', 'content-type': 'application/json', cookie };
+    const listed = await h.todos.fetch(new Request('http://dsh.internal' + ASSISTANT_TODOS_PATH + '?sessionId=damon', { headers }));
+    const row = (await listed.json()).items.find(i => i.id === note);
+    assert.ok(row?.scopeToken, 'the desktop list shows a scope token');
+    const body = { action: 'handover', sessionId: 'damon', id: note, projectId: row.projectId, text: row.text, created: row.created, scopeToken: row.scopeToken };
+    const res = await h.todos.fetch(new Request('http://dsh.internal' + ASSISTANT_TODOS_PATH, { method: 'POST', headers, body: JSON.stringify(body) }));
+    assert.equal(res.status, 409, 'the handover passes the desktop check');
+    assert.notEqual(res.status, 403, 'not refused as a non-desktop caller');
   }
 
   // Withdrawn requests (both rollback marker kinds) and a fork's inherited events never wake; pending user input in

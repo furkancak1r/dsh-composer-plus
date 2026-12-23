@@ -102,6 +102,9 @@ try {
     global: { initialized: true, workspaceIds: [workspaceId], archivedSessionIds: [], pinnedSessionIds: [], defaultWorkspaceId: workspaceId },
     tables: { workspaces: { [workspaceId]: { path: project, title: 'acme-web', sessionIds: [], createdAt: now, updatedAt: now } } } }));
   await writeFile(join(home, 'storages/dsh-composer-plus/pdos-switch.json'), JSON.stringify({ on: true }));
+  // Watchers and durable jobs are on by default (test/watchers.test.mjs). This check covers the switch and the direct
+  // path without durable jobs; test/browser-durable-jobs.mjs covers the path with them.
+  await writeFile(join(home, 'storages/dsh-composer-plus/watchers.json'), JSON.stringify({ on: false, durableJobs: false, rules: [], notices: [], claims: [] }));
 
   let child; let log = '';
   const childEnv = { ...process.env, HOME: home, DSH_HOME: home, DEMO_KEY: 'demo', npm_config_cache: join(tmpdir(), 'npm-cache'), npm_config_update_notifier: 'false', npm_config_fund: 'false', npm_config_audit: 'false' };

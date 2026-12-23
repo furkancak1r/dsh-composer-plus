@@ -2949,7 +2949,9 @@ ${row} [data-composer-plus-grants] { flex: none; white-space: nowrap; }`;
       const stop = () => {
         reset();
         panels.clear();
+        if (timer === undefined) return;
         clearInterval(timer);
+        timer = undefined;
         document.removeEventListener('visibilitychange', visible);
       };
       return {
@@ -4483,9 +4485,11 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
     const readDismissed = () => { try { const v = JSON.parse(localStorage.getItem(TASKS_DISMISSED_KEY) ?? '[]'); return new Set(Array.isArray(v) ? v.filter((k) => typeof k === 'string') : []); } catch { return new Set(); } };
     /** Canvas view (tuval; Furkan 2026-11-24; made like the "Sonsuz tuval" HTML mockup of 2026-11-19 on 2026-11-25): the
      * panel's groups as islands around a Damon hub, in place of the chat. The islands have fixed places (canvasLayout); this
-     * browser keeps only the view (x, y, zoom) in CANVAS_KEY (an old saved `pos` is ignored). CANVAS_ATTR marks dsh's chat
-     * body while the canvas covers it. */
+     * browser keeps only the view (x, y, zoom) in CANVAS_KEY (an old saved `pos` is ignored). CANVAS_V is the version of the
+     * island design: a view that was saved for another design (for example a zoom chosen for the bigger islands before
+     * 1.52.0) is ignored, so the canvas opens at 100%. CANVAS_ATTR marks dsh's chat body while the canvas covers it. */
     const CANVAS_KEY = 'dsh-composer-plus.status-canvas';
+    const CANVAS_V = 2;
     const CANVAS_ATTR = 'data-composer-plus-canvas';
     const CANVAS_ZOOM = [0.25, 1.6];
     const canvasOpen = new Set(); // the chats whose canvas is open: it stays while you visit another chat (this page only)
@@ -4676,14 +4680,24 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       + `[${TODOS_ATTR}] .cp-cv-lines{position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;pointer-events:none}[${TODOS_ATTR}] .cp-cv-lines path{fill:none;stroke:var(--dsw-alias-border-l3,rgba(127,127,127,.45));stroke-width:2}[${TODOS_ATTR}] .cp-cv-lines circle{fill:var(--dsw-alias-bg-base);stroke:var(--dsw-alias-border-l3,rgba(127,127,127,.45));stroke-width:2}`
       + `[${TODOS_ATTR}] .cp-cv-lines path.run{stroke:var(--dsw-alias-state-business-primary,#3b6cf6);stroke-width:3;stroke-dasharray:12 10}[${TODOS_ATTR}] .cp-cv-lines circle.run{fill:var(--dsw-alias-state-business-primary,#3b6cf6);stroke:var(--dsw-alias-state-business-primary,#3b6cf6)}`
       + `[${TODOS_ATTR}] .cp-cv-hub{position:absolute;left:-64px;top:-64px;box-sizing:border-box;width:128px;height:128px;display:grid;place-content:center;gap:2px;border:.5px solid var(--dsw-alias-border-l3,rgba(127,127,127,.45));border-radius:50%;corner-shape:round;background:var(--dsw-alias-bg-base);text-align:center}`
-      + `[${TODOS_ATTR}] .cp-cv-hub b{font-size:24px;line-height:28px;font-weight:600}[${TODOS_ATTR}] .cp-cv-hub span{font-size:12px;line-height:16px;color:var(--dsw-alias-label-secondary)}`
-      + `[${TODOS_ATTR}] .cp-cv-isl{position:absolute;max-height:180px;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;cursor:auto;box-sizing:border-box;width:280px;padding:12px;border:.5px solid var(--dsw-alias-border-l1);border-radius:14px;background:var(--dsw-alias-bg-base);box-shadow:0 1px 2px rgba(0,0,0,.05)}`
-      + `[${TODOS_ATTR}] .cp-cv-ih{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;width:100%;margin:0 0 8px;padding:2px;border:0;border-radius:8px;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}`
-      + `[${TODOS_ATTR}] .cp-cv-ih b{font-size:18px;line-height:24px;font-weight:600}[${TODOS_ATTR}] .cp-cv-ih span{font-size:13px;color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums}`
-      + `[${TODOS_ATTR}] .cp-cv-cards{display:grid;gap:8px}[${TODOS_ATTR}] .cp-cv-isl section{padding-top:0}[${TODOS_ATTR}] .cp-cv-isl .cp-cs-chips{padding:0 0 6px}[${TODOS_ATTR}] .cp-cv-quiet{margin:0;padding:0 2px;font-size:13px;color:var(--dsw-alias-label-tertiary)}`
+      + `[${TODOS_ATTR}] .cp-cv-hub b{font-size:18px;line-height:24px;font-weight:600}[${TODOS_ATTR}] .cp-cv-hub span{font-size:11px;line-height:14px;color:var(--dsw-alias-label-secondary)}`
+      + `[${TODOS_ATTR}] .cp-cv-isl{position:absolute;max-height:180px;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;cursor:auto;box-sizing:border-box;width:280px;padding:8px;border:.5px solid var(--dsw-alias-border-l1);border-radius:14px;background:var(--dsw-alias-bg-base);box-shadow:0 1px 2px rgba(0,0,0,.05)}`
+      + `[${TODOS_ATTR}] .cp-cv-ih{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 6px;width:100%;margin:0 0 4px;padding:2px;border:0;border-radius:8px;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}`
+      + `[${TODOS_ATTR}] .cp-cv-ih b{font-size:14px;line-height:20px;font-weight:600}[${TODOS_ATTR}] .cp-cv-ih span{font-size:12px;color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums}`
+      + `[${TODOS_ATTR}] .cp-cv-cards{display:grid;gap:6px}[${TODOS_ATTR}] .cp-cv-isl section{padding-top:0}[${TODOS_ATTR}] .cp-cv-isl .cp-cs-chips{padding:0 0 6px}[${TODOS_ATTR}] .cp-cv-quiet{margin:0;padding:0 2px;font-size:12px;color:var(--dsw-alias-label-tertiary)}`
       // A card on the canvas: the panel's own element, compact enough that all islands fit the chat body.
       + `[${TODOS_ATTR}] :is(.cp-cv-isl,.cp-cv-side) .cp-cs-card{margin:0;padding:8px 10px;border:.5px solid var(--dsw-alias-border-l1);border-left:4px solid var(--cp-co);border-radius:10px;font-size:13px;line-height:18px;cursor:pointer}`
       + `[${TODOS_ATTR}] :is(.cp-cv-isl,.cp-cv-side) .cp-cs-title{font-size:15px;line-height:20px;font-weight:500}[${TODOS_ATTR}] :is(.cp-cv-isl,.cp-cv-side) .cp-st-sub{font-size:12px;line-height:16px}[${TODOS_ATTR}] :is(.cp-cv-isl,.cp-cv-side) .cp-cs-sym{width:16px;font-size:14px;line-height:20px}`
+      // An island is only 280 × 180 px (1.52.0), so its cards are smaller than in the side panel, which shows a card at the
+      // full size after a click (Furkan, 2026-12-23: "tuval çok büyük olmuş içerikler": one card title filled an island).
+      + `[${TODOS_ATTR}] .cp-cv-isl .cp-cs-card{padding:5px 8px;border-left-width:3px;border-radius:8px;font-size:12px;line-height:16px}[${TODOS_ATTR}] .cp-cv-isl .cp-cs-title{font-size:13px;line-height:18px}[${TODOS_ATTR}] .cp-cv-isl .cp-st-sub{font-size:11px;line-height:14px}[${TODOS_ATTR}] .cp-cv-isl .cp-cs-sym{width:14px;font-size:12px;line-height:18px}`
+      + `[${TODOS_ATTR}] .cp-cv-isl .cp-rc{gap:4px;padding:6px 8px;border-left-width:3px;border-radius:8px;font-size:12px;line-height:16px}[${TODOS_ATTR}] .cp-cv-isl .cp-rc-top{font-size:11px;line-height:14px}[${TODOS_ATTR}] .cp-cv-isl .cp-rc-new{padding:0 6px;font-size:10px}[${TODOS_ATTR}] .cp-cv-isl .cp-rc-q{font-size:13px;line-height:18px}`
+      + `[${TODOS_ATTR}] .cp-cv-isl .cp-rc-for{padding:4px 8px;border-radius:6px}[${TODOS_ATTR}] .cp-cv-isl .cp-rc-ok{gap:6px;padding:6px 8px;border-radius:8px}[${TODOS_ATTR}] .cp-cv-isl .cp-rc-opts{gap:4px}`
+      // The body of a reply is dsh's MarkdownText, which sets its own 16px gaps and text size on its root and its blocks.
+      + `[${TODOS_ATTR}] .cp-cv-isl :is(.cp-rc-body,.cp-rc-details>div)>*{font-size:12px;line-height:16px}[${TODOS_ATTR}] .cp-cv-isl :is(.cp-rc-body,.cp-rc-details) :is(p,ul,ol,pre,blockquote){margin-block:4px}`
+      // A line and a code block: dsh gives them 32px and 16px (`fenceSeat` is the box of a fenced block, a hashed class).
+      + `[${TODOS_ATTR}] .cp-cv-isl :is(.cp-rc-body,.cp-rc-details) :is(hr,.md-code-block,[class*="fenceSeat"]){margin-block:4px}`
+      + `[${TODOS_ATTR}] .cp-cv-isl :is(.cp-rc-body,.cp-rc-details) :is(h1,h2,h3,h4,h5,h6){margin-block:6px 2px;font-size:13px;line-height:18px}[${TODOS_ATTR}] .cp-cv-isl :is(.cp-rc-body,.cp-rc-details) :is(th,td){font-size:12px;line-height:16px}[${TODOS_ATTR}] .cp-cv-isl :is(.cp-rc-body,.cp-rc-details) li::marker{line-height:inherit}`
       + `[${TODOS_ATTR}] .cp-cv-isl [data-cv-key][data-sel]{outline:3px solid var(--dsw-alias-label-primary);outline-offset:2px}`
       + `[${TODOS_ATTR}] .cp-cv-world[data-zoom="far"] :is(.cp-cv-body,.cp-cv-quiet){display:none}[${TODOS_ATTR}] .cp-cv-world[data-zoom="far"] .cp-cv-ih{margin:0}[${TODOS_ATTR}] .cp-cv-world[data-zoom="far"] .cp-cv-ih b{font-size:40px;line-height:50px}[${TODOS_ATTR}] .cp-cv-world[data-zoom="far"] .cp-cv-ih span{font-size:34px;line-height:44px;font-weight:600;color:var(--dsw-alias-label-primary)}[${TODOS_ATTR}] .cp-cv-world[data-zoom="far"] .cp-cv-hub b{font-size:44px;line-height:52px}`
       + `[${TODOS_ATTR}] .cp-cv-world[data-zoom="near"] :is(.cp-cs-main>.cp-st-sub~.cp-st-sub,.cp-rc-body,.cp-rc-details){display:none}`
@@ -4697,14 +4711,14 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       + `@media (hover:hover){[${TODOS_ATTR}] .cp-cv-ih:hover,[${TODOS_ATTR}] .cp-cv-back:hover:not([aria-pressed="true"]){background:var(--dsw-alias-interactive-bg-hover)}}`
       + `@media (max-width:600px){[${TODOS_ATTR}] .cp-cv-side{top:auto;width:100%;height:82%;border-left:0;border-top:.5px solid var(--dsw-alias-border-l1);border-radius:16px 16px 0 0}[${TODOS_ATTR}] .cp-cv-mm{width:112px;height:80px}[${TODOS_ATTR}] .cp-cv-hint{display:none}}`;
     const finite = (n) => typeof n === 'number' && Number.isFinite(n);
-    /** The canvas view that this browser keeps: { view: {x, y, k} | null }; junk reads as empty, and the card places that an
-     * older version saved (`pos`) are left out: the islands have fixed places now. */
+    /** The canvas view that this browser keeps: { view: {x, y, k} | null }; junk and a view of another island design
+     * (CANVAS_V) read as empty, and the card places that an older version saved (`pos`) are left out. */
     function readCanvas() {
       let raw; try { raw = JSON.parse(localStorage.getItem(CANVAS_KEY) ?? 'null'); } catch { raw = null; }
-      const v = raw?.view;
+      const v = raw?.v === CANVAS_V ? raw.view : null;
       return { view: finite(v?.x) && finite(v?.y) && finite(v?.k) && v.k >= CANVAS_ZOOM[0] && v.k <= CANVAS_ZOOM[1] ? { x: v.x, y: v.y, k: v.k } : null };
     }
-    function writeCanvas(view) { try { localStorage.setItem(CANVAS_KEY, JSON.stringify({ view })); } catch { /* storage blocked or full: this page only */ } }
+    function writeCanvas(view) { try { localStorage.setItem(CANVAS_KEY, JSON.stringify({ v: CANVAS_V, view })); } catch { /* storage blocked or full: this page only */ } }
     /** The islands of the canvas, in the mockup's layout around the Damon hub at (0, 0): your groups in the left column, the
      * work in the right one, the reply cards above the hub, the summary below it. */
     const CANVAS_LEFT = ['onay', 'senden', 'sorun']; const CANVAS_RIGHT = ['suruyor', 'bitti', 'kararlar'];
@@ -7869,4 +7883,3 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
 
     /** Dictionary namespace for this plugin's menu copy; dsh ships `en` and `zh`. */
     const LOCALE_NS = 'dsh-composer-plus';
-

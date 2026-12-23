@@ -13,18 +13,17 @@
       memory: ['projectMemory', 'memoryHistory', 'memoryExport', 'memorySource', 'memoryCopy', 'memoryStale', 'memoryPerChat', 'memorySuggest'],
       app: ['loginRunner', 'windowSize', 'codexTheme', 'lightSpinners', 'uiMotion', 'mobileConnect', 'remoteComputers', 'autoUpdate', 'issueReport', 'featureFilter', 'categoryFilter', 'backup', 'autoBackup', 'sessionDoctor', 'rescueConsole'],
     };
-    /** These wait for the user's choice: Mobile connect opens a network port on this Mac; Resume after restart starts model
-     * turns without a click; Complete while typing makes a model call at each pause while you type (many tokens); Project memory
-     * makes a model call after each finished turn. Their
+    /** These wait for the user's choice: Mobile connect opens a network port on this Mac; Complete while typing makes a model
+     * call at each pause while you type (many tokens). Their
      * Host half does the work, so the Host keeps their switches. (Next message prediction also has a Host switch, but it is
      * on by default: it only makes one short model call per finished turn.) Automatic backup writes a copy of the dsh home
-     * (about a gigabyte) on a schedule without a click. Planned steps runs commands that the model planned earlier without a
-     * new model call, and adds a tool and a prompt section to every chat. Remote computers opens a relay port per computer
+     * (about a gigabyte) on a schedule without a click. Remote computers opens a relay port per computer
      * and, when the user lets other computers in, a Tailscale port on this Mac. (Assistant is on by default: its tools start
-     * a turn in another chat only after the user allows it on the approval card.) Assistant news from chats starts a model turn of
-     * the assistant chat when another chat finishes or waits. Codex dark theme changes all of dsh's dark colors, so the user
-     * picks it (kept in this browser, like the other client-only switches). */
-    const OFF_BY_DEFAULT = ['memorySuggest', 'virtualMemory', 'mobileConnect', 'remoteComputers', 'resumeAfterRestart', 'typingCompletion', 'branchTree', 'autoBackup', 'projectMemory', 'plannedSteps', 'assistantNotify', 'assistantAutoQueue', 'advisor', 'codexTheme', 'longPaste', 'pdos', 'watchers', 'durableJobs', 'loginRunner', 'mergedWorktreeCleanup', 'agentProfiles', 'auditLog', 'diagnostics', 'goalContinue'];
+     * a turn in another chat only after the user allows it on the approval card.) Codex dark theme changes all of dsh's dark
+     * colors, so the user picks it (kept in this browser, like the other client-only switches).
+     * The features that keep work going without a click (the to-do queue, news from chats, goal and restart continuation,
+     * PDOS, watchers, durable jobs, the memories and planned steps) are on by default: the owner's choice, 2026-12-23. */
+    const OFF_BY_DEFAULT = ['mobileConnect', 'remoteComputers', 'typingCompletion', 'branchTree', 'autoBackup', 'advisor', 'codexTheme', 'longPaste', 'loginRunner', 'mergedWorktreeCleanup', 'agentProfiles', 'auditLog', 'diagnostics'];
     /** Features that a dsh version does itself (`native`) or shows in its Session panel (`sessionPanel`): `detect(locale)`
      * is a fast check without side effects. When it is true, the feature is off until the user switches it on, and its
      * Settings row shows `settings.<reason>Note` (each reason needs that key in en, zh and locales/*.json). */

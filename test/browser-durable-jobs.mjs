@@ -226,8 +226,12 @@ try {
     await page.screenshot({ path: png, animations: 'disabled',
       clip: { x, y: box.y, width: box.x + box.width - x, height: box.height } });
   }
-  assert.equal((await get('durable-jobs')).on, false);
-  assert.equal((await get('watchers')).on, false);
+  // Both are on by default. Each switch changes only its own state.
+  assert.equal((await get('durable-jobs')).on, true);
+  assert.equal((await get('watchers')).on, true);
+  await toggle('Durable jobs', 'durable-jobs', false);
+  assert.equal((await get('watchers')).on, true);
+  await toggle('Watchers', 'watchers', false);
   await toggle('Durable jobs', 'durable-jobs', true);
   assert.equal((await get('watchers')).on, false);
   assert.deepEqual(await jobs(), []);

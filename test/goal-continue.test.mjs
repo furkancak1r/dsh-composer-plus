@@ -1,9 +1,9 @@
 // Goal continue (Host half). At each idle edge of a top-level chat whose goal is active but not armed, the
-// goal is re-armed (dsh's goal driver starts the next round). Off by default; an armed goal, a paused/cleared
-// goal and a subagent chat are left alone; resumes that produce no new events stop after the stuck limit.
+// goal is re-armed (dsh's goal driver starts the next round). On by default, a saved off stays off; an armed goal, a
+// paused/cleared goal and a subagent chat are left alone; resumes that produce no new events stop after the stuck limit.
 import './temp-home.mjs';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import os, { tmpdir } from 'node:os';
 import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
@@ -45,12 +45,22 @@ try {
   assert.equal(typeof listeners['agent/status'], 'function', 'idle listener registered');
   assert.ok(routes.has(GOAL_CONTINUE_PATH), 'route registered');
 
-  // Off by default: no file -> no resume.
+  // A saved off stays off.
+  await writeFile(file, '{"on":false}');
   await idle();
-  assert.equal(resumes.length, 0, 'off by default: no resume');
+  assert.equal(resumes.length, 0, 'saved off: no resume');
 
-  // Turn it on through the store (same change the route makes).
-  await goalContinueStore(file).change((s) => ({ ...s, on: true }));
+  // A broken file is off (the lost choice can be an off) and stays as it is.
+  for (const broken of ['{broken', '', '{"sessions":{}}']) {
+    await writeFile(file, broken);
+    await idle();
+    assert.equal(resumes.length, 0, `broken file: no resume (${broken})`);
+    assert.equal(await readFile(file, 'utf8'), broken, 'broken file: not replaced');
+  }
+
+  // On by default: no file -> the first idle edge resumes.
+  await rm(file);
+  assert.equal((await goalContinueStore(file).read()).on, true, 'no file: on');
   await idle();
   assert.equal(resumes.length, 1, 'first idle edge resumes once');
   assert.deepEqual(resumes[0].ref, { id: 'goal-1', revision: 2 });

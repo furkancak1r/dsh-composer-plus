@@ -4,7 +4,7 @@
 //   any other call is denied with a reason that says to use a background subagent. Its subagents and other chats are not
 //   touched; a denial stays a denial; without a subagent tool in its newest request the rule does nothing (active: false).
 //   dsh 0.2.0's subagent must run in the background. The prompt section goes only to the assistant chat while on.
-// - Assistant news from chats (off by default): a long finished turn, a failed turn or a wait of 30 s in another root chat
+// - Assistant news from chats (on by default; a saved off stays off): a long finished turn, a failed turn or a wait of 30 s in another root chat
 //   become one hidden note in the assistant chat (a marker swapped in agent/pre-step), collected for the batch time, at
 //   most one news turn per gap, held while the assistant runs. Short turns, user stops, subagents, archived chats and the
 //   assistant itself give no news. A chat archived or deleted after its news was queued gives none either (a delegated
@@ -173,9 +173,10 @@ assert.equal(await restart('{broken'), true, 'a broken file: on');
 assert.deepEqual((await call(ASSISTANT_FREE_PATH, 'POST', { on: true })).body, { on: true, active: true });
 assert.equal((await pre('bash', assistantAgent)).kind, 'deny');
 
-// Assistant news: off by default, only automations by default.
-assert.deepEqual((await call(ASSISTANT_NOTIFY_PATH)).body, { on: false, scope: 'automations' });
+// Assistant news: on by default, only automations by default. A saved off stays off.
+assert.deepEqual((await call(ASSISTANT_NOTIFY_PATH)).body, { on: true, scope: 'automations' });
 for (const bad of [{ scope: 'some' }, { scope: 'all', on: true }, { on: 1 }]) assert.equal((await call(ASSISTANT_NOTIFY_PATH, 'POST', bad)).status, 400, JSON.stringify(bad));
+assert.deepEqual((await call(ASSISTANT_NOTIFY_PATH, 'POST', { on: false })).body, { on: false, scope: 'automations' });
 // The checks below use the first behavior (every chat).
 assert.deepEqual((await call(ASSISTANT_NOTIFY_PATH, 'POST', { scope: 'all' })).body, { on: false, scope: 'all' });
 const turn = (session, kind, ms, extra = {}) => {
@@ -497,7 +498,9 @@ const startWith = async (text) => {
 };
 assert.deepEqual(await startWith('{"on":true}'), { on: true, scope: 'automations' });
 assert.deepEqual(await startWith('{"on":true,"scope":"all"}'), { on: true, scope: 'all' });
-assert.deepEqual(await startWith('{broken'), { on: false, scope: 'automations' });
+assert.deepEqual(await startWith('{"on":false}'), { on: false, scope: 'automations' }, 'saved off stays off');
+assert.deepEqual(await startWith('{broken'), { on: false, scope: 'automations' }, 'a broken file reads as off: the lost choice can be an off');
+assert.deepEqual(await startWith('{"scope":"all"}'), { on: false, scope: 'all' }, 'a file without the choice reads as off');
 
 // Error review 2026-12-14 (Hata 1): a scheduled round that dsh delivered SCHEDULE_LATE_MS or more after its time is one
 // news line for Damon (also while Assistant news is off), with the task name, the scheduled time and the start time. The
@@ -523,6 +526,8 @@ assert.deepEqual(await startWith('{broken'), { on: false, scope: 'automations' }
     await b.ready; await b.checkLate();
     return { b, emitLate: async () => { for (const fn of map.get('schedule/changed') ?? []) fn(); await b.checkLate(); }, preStep: map.get('agent/pre-step')[0] };
   };
+  await mkdir(join(lateHome, 'storages/dsh-composer-plus'), { recursive: true });
+  await writeFile(join(lateHome, 'storages/dsh-composer-plus/assistant-notify.json'), JSON.stringify({ on: false }));
   const first = await lateBot();
   assert.ok(catalogReads > 0, 'the catalog is read at the start');
   assert.deepEqual(first.b.pending().map((n) => n.taskId), ['t-promes'], 'only the round at least 15 minutes late and in the last 24 h');

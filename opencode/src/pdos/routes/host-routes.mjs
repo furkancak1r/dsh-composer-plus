@@ -38,7 +38,7 @@ const json = (value, status = 200) => new Response(JSON.stringify(value), {
 const plainObject = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 
 /**
- * Register the PDOS routes. Off by default: while the switch is off the data routes answer 409
+ * Register the PDOS routes. On by default: while the switch is off the data routes answer 409
  * and nothing is written. A store that another process locked (or a corrupt one) leaves the
  * routes answering 503 with the reason instead of crashing the Host.
  */
@@ -46,7 +46,7 @@ export function installPdos(ctx, home, dir = join(home, 'storages', 'dsh-compose
   let store = null;
   let storeProblem = null;
   // Lazy: the store (its directory and writer lock) is only opened once the switch is on,
-  // so a home that never enables PDOS gains no storage and holds no lock.
+  // so a home with PDOS off gains no storage and holds no lock.
   const openStore = () => {
     if (store !== null) return store;
     try {
@@ -61,7 +61,7 @@ export function installPdos(ctx, home, dir = join(home, 'storages', 'dsh-compose
     return store;
   };
 
-  const sw = switchStore(join(dir, 'pdos-switch.json'), false);
+  const sw = switchStore(join(dir, 'pdos-switch.json'), true, false);
   let on = false;
 
   /** Shadow read and dual write of the board: each board chat becomes one task, once (operation id per

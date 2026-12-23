@@ -5,7 +5,8 @@
 // suggestion keeps the seq of its chat line. Nothing is saved until {accept: {id, index}}: then the note is saved with
 // `[source: <chat id> #<seq>]` and the journal actor `suggest`, once. One call per chat at a time (409); not in a subagent
 // chat or a chat with the memory off; one memory action at a time for accept (409 busy). Client (real client.js, fake React):
-// Confirmation enables polling. Reject stays local and switching off closes the dialog.
+// Polling is on by default. Switching off needs no confirmation, switching on again does. Reject stays local and switching
+// off closes the dialog.
 import { readdirSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -61,6 +62,9 @@ try {
   const mem = installMemory(ctx, home);
   await mem.ready;
   const call = async (path, body) => { const r = await routes.get(path.split("?")[0]).fetch(new Request(`http://h${path}`, body === undefined ? undefined : { method: 'POST', body: JSON.stringify(body) })); return { status: r.status, body: await r.json() }; };
+  // Project memory is on by default; the old "off" scenario starts with the user's saved off choice.
+  assert.equal((await call(MEMORY_PATH)).body.on, true, 'memory on by default');
+  await call(MEMORY_PATH, { on: false });
   assert.equal((await call(MEMORY_SUGGEST_PATH, { sessionId: 'session-fork' })).status, 409, 'off: no suggestions');
   await call(MEMORY_PATH, { on: true });
   const scope = mem.store.project(project);
@@ -136,9 +140,17 @@ try {
     const end = (kind = 'completed') => emit(ev('turn/end', { reason: { kind } }));
     const tick = () => new Promise((resolve) => setTimeout(resolve, 10));
     const before = calls.length;
-    assert.deepEqual((await toggle()).body, { on: false });
+    // Automatic suggestions are on by default; the old "off" scenario starts with a saved off choice.
+    assert.deepEqual((await toggle()).body, { on: true });
+    assert.deepEqual((await toggle(false)).body, { on: false });
+    assert.deepEqual(JSON.parse(await readFile(join(home, 'storages', 'dsh-composer-plus', 'memory-suggest-auto.json'), 'utf8')), { on: false });
+    const callsOff = calls.length;
+    emit(user('Staging portu 5250')); end();
+    await tick();
+    assert.equal(calls.length, callsOff, 'saved off: no automatic suggestion');
     assert.equal((await toggle('true')).status, 400);
     emit(user('Staging portu 5300')); end();
+    assert.equal(calls.length, callsOff, 'still off: no automatic suggestion');
     assert.deepEqual((await toggle(true)).body, { on: true });
     assert.deepEqual(JSON.parse(await readFile(join(home, 'storages', 'dsh-composer-plus', 'memory-suggest-auto.json'), 'utf8')), { on: true });
     emit(user('Staging portu 5400')); end('error');
@@ -203,7 +215,7 @@ try {
   {
     const memStore = new Map();
     globalThis.localStorage = { getItem: (k) => (memStore.has(k) ? memStore.get(k) : null), setItem: (k, v) => memStore.set(k, String(v)) };
-    let enabled = false; let batch = 's1';
+    let enabled = true; let batch = 's1';
     const posts = []; let gate; let acceptError;
     globalThis.fetch = async (url, init) => {
       if (url === '/api/composer-plus.memory') return new Response(JSON.stringify({ on: true }), { status: 200 });
@@ -247,10 +259,19 @@ try {
     const settingsInst = { state: [] };
     const rows = () => { cur = settingsInst; settingsInst.si = 0; return Settings({ useComposerPlusToggles: (f) => f(section.hooks.composerPlusToggles.getSnapshot()), setFeature: section.setFeature, memory: section.memory, t }).c; };
     const row = rows().find((r) => r?.p?.key === 'memorySuggest');
-    assert.equal(row.c[2].p.checked, false);
     const slotOf = (id) => [...live.values()].find(([o]) => o.id === id);
-    window.confirm = () => false;
+    assert.equal(row.c[2].p.checked, true, 'on by default');
+    assert.notEqual(slotOf('memory-suggest-watch'), undefined, 'on by default: the watcher is installed');
+    let confirms = 0;
+    window.confirm = () => { confirms++; return false; };
+    row.c[2].p.onChange(false);
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(enabled, false);
+    assert.equal(confirms, 0, 'switching off asks nothing');
+    assert.equal(slotOf('memory-suggest-watch'), undefined);
     row.c[2].p.onChange(true);
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(confirms, 1, 'switching on asks first');
     assert.equal(enabled, false);
     assert.equal(slotOf('memory-suggest-watch'), undefined);
     window.confirm = () => true;

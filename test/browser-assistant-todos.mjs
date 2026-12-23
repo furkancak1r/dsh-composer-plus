@@ -187,6 +187,9 @@ try {
     await mkdir(otherDir);
     const wid = randomUUID(); const now = new Date().toISOString();
     await mkdir(join(dshHome, 'storages'), { recursive: true });
+    // Automatic queue is on by default (test/assistant-queue-start.test.mjs). These steps switch it on where they need it.
+    await mkdir(join(dshHome, 'storages/dsh-composer-plus'), { recursive: true });
+    await writeFile(join(dshHome, 'storages/dsh-composer-plus/assistant-auto-queue.json'), JSON.stringify({ on: false, backlog: {}, claims: {}, effects: {} }));
     await writeFile(join(dshHome, 'storages/workspace.json'), JSON.stringify({ unit: { name: 'workspace', version: 2 },
       global: { initialized: true, workspaceIds: [wid, otherWid], archivedSessionIds: [], pinnedSessionIds: [], defaultWorkspaceId: wid }, tables: { workspaces: {
         [otherWid]: { path: otherDir, title: 'weather-cli', sessionIds: [], createdAt: now, updatedAt: now },

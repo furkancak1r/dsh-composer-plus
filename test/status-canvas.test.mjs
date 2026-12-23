@@ -5,8 +5,9 @@
 // - canvasZoom: the point under the pointer stays; the zoom stays in 25%–160% (the mockup's range).
 // - canvasHome / canvasCenter: "Damon'a dön" puts the hub in the middle at 100% at every width.
 // - canvasMode: far (<50%: counts only), near, close (>=95%: every line of a card).
-// - readCanvas / writeCanvas: localStorage `dsh-composer-plus.status-canvas`, only the view; junk and an old `pos` read as
-//   nothing.
+// - readCanvas / writeCanvas: localStorage `dsh-composer-plus.status-canvas`, only the view and the version of the island
+//   design; junk, an old `pos` and a view of another design read as nothing.
+// - The cards in an island are smaller than in the side panel: an island is only 280 × 180 px.
 import assert from 'node:assert/strict'; import { readFileSync } from 'node:fs';
 
 const mem = new Map();
@@ -22,6 +23,15 @@ const { TODOS_CSS, canvasLayout, canvasEdge, canvasBounds, canvasZoom, canvasCen
 const islandCss = TODOS_CSS.match(/\.cp-cv-isl\{([^}]+)\}/)[1];
 for (const rule of ['max-height:180px', 'overflow-y:auto', 'overscroll-behavior:contain', 'box-sizing:border-box']) assert.ok(islandCss.includes(rule), rule);
 assert.equal(CANVAS_KEY, 'dsh-composer-plus.status-canvas');
+// Text sizes (Furkan, 2026-12-23: one card title filled an island): the island's rules come after the rules that it shares
+// with the side panel, and the side panel and the chat keep their size.
+{
+  const size = (sel) => { const all = [...TODOS_CSS.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => m[1].endsWith(sel) && !m[1].includes('data-zoom')); return Number(/font-size:(\d+)px/.exec(all.at(-1)?.[2] ?? '')?.[1]); };
+  assert.deepEqual(['.cp-cv-ih b', '.cp-cv-isl .cp-cs-title', '.cp-cv-isl .cp-cs-card', '.cp-cv-isl .cp-rc', '.cp-cv-isl .cp-rc-q', '.cp-cv-isl :is(.cp-rc-body,.cp-rc-details>div)>*', '.cp-cv-hub b'].map(size), [14, 13, 12, 12, 13, 12, 18], 'compact text in the islands and the hub');
+  assert.equal(size(':is(.cp-cv-isl,.cp-cv-side) .cp-cs-title'), 15, 'the side panel keeps its size');
+  assert.ok(TODOS_CSS.indexOf('.cp-cv-isl .cp-cs-title{') > TODOS_CSS.indexOf(':is(.cp-cv-isl,.cp-cv-side) .cp-cs-title{'), 'the island rule wins over the shared rule');
+  assert.doesNotMatch(TODOS_CSS, /\.cp-cv-side[^{}]*\.cp-rc[^{}]*\{[^}]*font-size/, 'a reply card in the side panel keeps its size');
+}
 
 {
   const calls = [];
@@ -98,14 +108,19 @@ assert.deepEqual([0.25, 0.49, 0.5, 0.94, 0.95, 1.6].map(canvasMode), ['far', 'fa
 // readCanvas / writeCanvas: only the view.
 {
   assert.deepEqual(readCanvas(), { view: null }, 'nothing saved');
-  for (const junk of ['{', '42', 'null', '[]', '{"view":{"x":1,"y":2,"k":9}}', '{"view":{"x":1,"y":null,"k":1}}', '{"view":{"x":1,"y":2,"k":0.1}}']) {
+  for (const junk of ['{', '42', 'null', '[]', '{"v":2,"view":null}', '{"v":2,"view":{"x":1,"y":2,"k":9}}', '{"v":2,"view":{"x":1,"y":null,"k":1}}', '{"v":2,"view":{"x":1,"y":2,"k":0.1}}']) {
     mem.set(CANVAS_KEY, junk);
     assert.deepEqual(readCanvas(), { view: null }, `junk reads as empty: ${junk}`);
   }
-  mem.set(CANVAS_KEY, '{"view":{"x":1,"y":2,"k":0.5},"pos":{"a":{"x":3,"y":4}}}');
-  assert.deepEqual(readCanvas(), { view: { x: 1, y: 2, k: 0.5 } }, 'an old saved view stays; its card places are left out');
+  for (const old of ['{"view":{"x":1,"y":2,"k":1.19}}', '{"v":1,"view":{"x":1,"y":2,"k":1.19}}', '{"v":"2","view":{"x":1,"y":2,"k":1.19}}']) {
+    mem.set(CANVAS_KEY, old);
+    assert.deepEqual(readCanvas(), { view: null }, `a zoom of an older island design is not used again: ${old}`);
+  }
+  mem.set(CANVAS_KEY, '{"v":2,"view":{"x":1,"y":2,"k":0.5},"pos":{"a":{"x":3,"y":4}}}');
+  assert.deepEqual(readCanvas(), { view: { x: 1, y: 2, k: 0.5 } }, 'the saved view stays; card places are left out');
   writeCanvas({ x: 5, y: 6, k: 1.2 });
-  assert.deepEqual(JSON.parse(mem.get(CANVAS_KEY)), { view: { x: 5, y: 6, k: 1.2 } }, 'only the view is written');
+  assert.deepEqual(JSON.parse(mem.get(CANVAS_KEY)), { v: 2, view: { x: 5, y: 6, k: 1.2 } }, 'only the view is written');
+  assert.deepEqual(readCanvas(), { view: { x: 5, y: 6, k: 1.2 } }, 'and read again');
   const blocked = globalThis.localStorage.setItem; globalThis.localStorage.setItem = () => { throw Error('quota'); };
   writeCanvas({ x: 1, y: 1, k: 1 }); globalThis.localStorage.setItem = blocked; // no throw
 }

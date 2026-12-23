@@ -221,9 +221,24 @@ try {
       assert.equal(await canvas.locator('[data-cv-minimap]').count(), 1, 'the minimap');
       assert.equal(await canvas.locator('[data-cv-key]').evaluateAll((els) => els.every((e) => e.tabIndex === 0 && e.getAttribute('aria-label'))), true, 'cards are focusable and named');
       assert.equal(await canvas.locator('[data-cv-key="onay"] [data-composer-plus-approve="card"]').count(), 1, 'the Onay card with Onayla');
-      // A reply card on the canvas keeps its own title (18 px, primary color), not the panel's small gray h3 (review 4).
+      // A reply card on the canvas keeps its own title (primary color), not the panel's small gray h3 (review 4), in the
+      // compact size of the 280 × 180 px islands (Furkan, 2026-12-23: one title filled an island); dsh's Markdown in its
+      // body has the compact size too.
       const rcTitle = await canvas.locator('[data-cv-island="updates"] .cp-rc h3').first().evaluate((el) => ({ size: getComputedStyle(el).fontSize, color: getComputedStyle(el).color, primary: getComputedStyle(el.closest('.cp-rc')).color }));
-      assert.deepEqual([rcTitle.size, rcTitle.color], ['18px', rcTitle.primary], `the reply card title on the canvas: ${JSON.stringify(rcTitle)}`);
+      assert.deepEqual([rcTitle.size, rcTitle.color], ['13px', rcTitle.primary], `the reply card title on the canvas: ${JSON.stringify(rcTitle)}`);
+      const compact = await canvas.locator('[data-cv-island]').evaluateAll((els) => {
+        const px = (el) => parseFloat(getComputedStyle(el).fontSize); const all = (q) => els.flatMap((el) => [...el.querySelectorAll(q)]).map(px);
+        return { head: all('.cp-cv-ih b'), card: all('.cp-cs-title'), body: all('.cp-rc-body p, .cp-rc-body li'), details: all('.cp-rc-details > div p, .cp-rc-details > div li') };
+      });
+      for (const [part, size] of [['head', 14], ['card', 13], ['body', 12], ['details', 12]]) assert.ok(compact[part].length > 0 && compact[part].every((n) => n === size), `compact text in the islands (${part}): ${JSON.stringify(compact)}`);
+      // A line and a fenced code block in a reply body have the compact space too (dsh's own: 32px and 16px).
+      const gaps = await canvas.locator('[data-cv-island="updates"] .cp-rc-body > *').first().evaluate((root) => {
+        const parts = ['<hr>', '<div class="X_fenceSeat"><div class="md-code-block"><pre><code>kod</code></pre></div></div>', '<p>son</p>'].map((html) => { const box = document.createElement('template'); box.innerHTML = html; return box.content.firstChild; });
+        root.append(...parts);
+        const out = parts.slice(0, 2).map((el) => [getComputedStyle(el).marginTop, getComputedStyle(el).marginBottom]);
+        for (const el of parts) el.remove(); return out;
+      });
+      assert.deepEqual(gaps, [['4px', '4px'], ['4px', '4px']], 'a line and a code block in a reply card on the canvas');
       // The panel's element rules (li, ul, h3, code) leave the Markdown of a reply card alone (review 5): a list, a heading
       // and a code block put into a card on the canvas for a moment keep dsh's look.
       const md = await canvas.locator('[data-cv-island="updates"] .cp-rc').first().evaluate((card) => {
