@@ -192,3 +192,16 @@ No P0 findings. Remaining limits documented in `KNOWN_LIMITATIONS.md`.
 - **Tests**: `test/assistant-todos-client.test.mjs`; `test/browser-process-flow-tab.mjs` measures the box in both tabs and is red on the code before this change. Its step for a choice waited for a button that 1.46.0 removed; it now uses the decision center.
 - **Tether**: no change. The phone has no status panel beside the chat.
 - **Status**: COMPLETED. The release, the live copy and npm need a separate approval.
+
+## U39 — The Damon chat opens with its cards (2026-12-23)
+
+- **Request**: the owner reported that the chat shows for a moment before the reply cards when he opens Damon.
+- **Cause**: the cards wait for the Host's answer about withdrawn messages. Until that answer, no card area was there and dsh's chat showed. With an answer that took 1.5 s, the chat showed for 2.8 s. After a page reload, the client also had to ask the Host which chat is Damon's.
+- **Client**: while the answer is on its way, an empty card area hides the chat. When the request fails, the chat shows at once. When no answer comes in 8 seconds, the chat shows, and a late answer still gives the cards. The second time on a page, the cards are in the first paint.
+- **After a failed request**: the next view of Damon asks again. An open view does not ask again for the same state.
+- **Saved id**: the browser keeps the id of the last Damon chat. Only the places of the cards and of the status panel use it before the Host answers. Another answer corrects it, and an empty answer removes it.
+- **Known limits**: the first reload in a browser without a saved id can still show the chat for a moment. A message that was rolled back in another window can show as a card for one request.
+- **Tests**: `test/reply-cards.test.mjs`; the new `test/browser-reply-open.mjs` reads each frame and passed on dsh 0.3.0-rc.2, 0.2.2-rc.5, 0.2.1-rc.2 and 0.2.0-rc.2. It is red on the code before this change.
+- **Older red tests**: `test/browser-reply-order.mjs` and `test/browser-reply-pages.mjs` were red before this change too. They expected buttons in the card (the status panel holds them since 2026-12-18) and a fixed number of demo replies. Both now follow the current behavior and passed on dsh 0.3.0-rc.2 and 0.2.2-rc.5.
+- **Tether**: no change. The phone draws the cards in the chat list itself, so it has no hidden chat behind them (read in `ios/Sources/UI.swift`, not tested on a phone).
+- **Status**: COMPLETED. The release, the live copy and npm need a separate approval.

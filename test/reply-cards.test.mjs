@@ -11,6 +11,7 @@
 // - ReplyCard: Onayla only on the card that holds the chat's newest approval offer, option buttons only on the card of
 //   the choice offer, both through Option picks' store (one send per chat); an older card shows them as text.
 // - The feature: its own switch (dock seat + overlay entry, removed when off), the chat toggle in the status panel.
+// - Open (Furkan, 2026-12-23): the chat never shows before the cards; it shows when the Host's answer fails or stays out.
 import assert from 'node:assert/strict'; import { readFileSync } from 'node:fs';
 
 const mem = new Map();
@@ -21,7 +22,7 @@ globalThis.document = { body: { tag: 'body' }, querySelector: () => null, addEve
 const ANCHOR = '/** Feature switches, in Settings order.';
 const src = read('client.js');
 assert.ok(src.includes(ANCHOR));
-eval(src.replace(ANCHOR, `globalThis.__rc = { replyImageUrl, pathImagesOf, mdLabelsOf, failureTextOf, replyCardsOf, replyParts, readReplyMarks, markReplies, replyUnread, replyOrder, createReplyRead, replySig, chatStateKey, ReplyCard, ReplyFeed, replySections, sideReadId, replyPage, REPLY_PAGE, REPLY_READ_KEY, REPLY_SHOWN_KEY, REPLY_CSS, REPLY_MAX, HISTORY_PAGES };\n    ${ANCHOR}`));
+eval(src.replace(ANCHOR, `globalThis.__rc = { replyImageUrl, pathImagesOf, mdLabelsOf, failureTextOf, replyCardsOf, replyParts, readReplyMarks, markReplies, replyUnread, replyOrder, createReplyRead, replySig, replyChat, chatStateKey, ReplyCard, ReplyFeed, replySections, sideReadId, replyPage, REPLY_PAGE, REPLY_READ_KEY, REPLY_SHOWN_KEY, REPLY_CSS, REPLY_MAX, HISTORY_PAGES, REPLY_WAIT_MS, createRollbackCheck, createAssistantStatus, ASSISTANT_ID_KEY };\n    ${ANCHOR}`));
 const h = (t, p, ...c) => ({ t, p: p ?? {}, c });
 // A small hook runtime (by call order) for ReplyFeed: state, refs and effects with deps (run after each draw).
 let hooks = []; let hi = 0; let pending = [];
@@ -210,6 +211,15 @@ const chatOf = (nodes) => ({ nodes: new Map(nodes.map((n) => [n.key, n])) });
   const live = (text, status) => chatOf([step(1, 0, 42, [txt(text)], status)]);
   assert.equal(replySig(live('Yazı', 'running')), replySig(live('Yazıyor, uzun', 'running')), 'a chunk: the same state');
   assert.notEqual(replySig(live('Yazı', 'running')), replySig(live('Yazı', 'settled')), 'it settles: a new state');
+  // The store that the cards read: the first read has the chat, a chunk gives the same object (React draws nothing), a
+  // settled step a new one. A chat that dsh closes gives null, and no chat store or a dsh error gives no store.
+  const { replyChat } = globalThis.__rc; let now = live('Yazı', 'running'); let off = 0;
+  const cardChat = replyChat('x', { chatOf: () => ({ getSnapshot: () => now, subscribe: () => () => { off++; } }) });
+  const start = cardChat.getSnapshot(); assert.equal(start, now, 'the first read has the chat');
+  now = live('Yazıyor, uzun', 'running'); assert.equal(cardChat.getSnapshot(), start, 'a chunk: the same object');
+  now = live('Yazıyor, uzun', 'settled'); assert.equal(cardChat.getSnapshot(), now, 'it settles: the new chat'); assert.equal(cardChat.getSnapshot(), now, 'stable between two reads');
+  now = undefined; assert.equal(cardChat.getSnapshot(), null, 'dsh closed the chat'); cardChat.subscribe(() => {})(); assert.equal(off, 1, 'the listener goes');
+  assert.deepEqual([replyChat('x', undefined), replyChat('x', { chatOf: () => undefined }), replyChat('x', { chatOf: () => { throw Error('inactive session'); } })], [undefined, undefined, undefined], 'no store');
 }
 
 // ReplyCard: buttons only on the card of the offer, through picks.pick.
@@ -349,12 +359,13 @@ const chatOf = (nodes) => ({ nodes: new Map(nodes.map((n) => [n.key, n])) });
   const many = Array.from({ length: REPLY_MAX + 3 }, (_, i) => step(i + 1, 0, (i + 1) * 10, [txt(`Yanıt ${i + 1}.`)]));
   const chat = chatOf(many);
   const replies = { chatOf: () => ({ subscribe: () => () => {}, getSnapshot: () => chat }), rollback: { subscribe: () => () => {}, of: () => undefined },
-    check: { ask() {}, subscribe: () => () => {}, ready: () => true }, read: { subscribe: () => () => {}, of: () => ({ floor: 395, read: [410, 430] }), start() {}, mark() {}, all() {} } };
+    check: { ask() {}, subscribe: () => () => {}, ready: () => true, failures: () => 0 }, read: { subscribe: () => () => {}, of: () => ({ floor: 395, read: [410, 430] }), start() {}, mark() {}, all() {} } };
   const host = { querySelector: () => null, getBoundingClientRect: () => ({ left: 0, top: 0, width: 800, height: 600, bottom: 600 }), setAttribute() {}, removeAttribute() {} };
-  // useReplyCards' chat and ready, then the feed's box and its Load earlier floor (the order of the hook calls): floor 0
-  // is the feed after every Load earlier click (test the first page in the Load earlier block below).
+  // useReplyCards' failed reads before this view, `answered` and `late`, then the feed's box and its Load earlier floor (the
+  // order of the useState calls): floor 0 is the feed after every Load earlier click (test the first page in the Load
+  // earlier block below).
   hooks = []; hi = 0;
-  const states = [chat, true, { left: 0, top: 0, width: 800, height: 500 }, 0];
+  const states = [0, true, false, { left: 0, top: 0, width: 800, height: 500 }, 0];
   const React0 = React.useState; React.useState = (v) => [states.length > 0 ? states.shift() : typeof v === 'function' ? v() : v, () => {}];
   const tree = ReplyFeed({ sessionId: 's', host, replies, shown: store(false), statusSeats: { subscribe: () => () => {}, getSnapshot: () => new Map() }, offers: { subscribe: () => () => {}, of: () => undefined, choiceOf: () => undefined }, picks: {}, locale: () => 'tr', t });
   React.useState = React0;
@@ -366,7 +377,7 @@ const chatOf = (nodes) => ({ nodes: new Map(nodes.map((n) => [n.key, n])) });
   // A split reply at the limit shows whole: the limit counts replies (seqs), not cards.
   {
     const split = chatOf([...many.slice(-REPLY_MAX), step(99, 0, 990, [txt('Bir.\n---\nİki.')])]);
-    hooks = []; hi = 0; const st = [split, true, { left: 0, top: 0, width: 800, height: 500 }, 0]; const R0 = React.useState;
+    hooks = []; hi = 0; const st = [0, true, false, { left: 0, top: 0, width: 800, height: 500 }, 0]; const R0 = React.useState;
     React.useState = (v) => [st.length > 0 ? st.shift() : typeof v === 'function' ? v() : v, () => {}];
     const r2 = { ...replies, chatOf: () => ({ subscribe: () => () => {}, getSnapshot: () => split }) };
     const t2 = ReplyFeed({ sessionId: 's', host, replies: r2, shown: store(false), statusSeats: { subscribe: () => () => {}, getSnapshot: () => new Map() }, offers: { subscribe: () => () => {}, of: () => undefined, choiceOf: () => undefined }, picks: {}, locale: () => 'tr', t });
@@ -498,7 +509,7 @@ const chatOf = (nodes) => ({ nodes: new Map(nodes.map((n) => [n.key, n])) });
   const chat = chatOf(nodes); let snap = chat; const subs = new Set();
   const source = { getSnapshot: () => snap, subscribe: (fn) => { subs.add(fn); return () => subs.delete(fn); } };
   const store = createReplyRead(); store.start('feed', 150); store.mark('feed', [170], [160, 170, 180, 190, 200].map((seq) => ({ seq, id: seq })));
-  const replies = { chatOf: () => source, rollback: { subscribe: () => () => {}, of: () => ({ withdrawn: [], inherited: 0 }) }, check: { ask() {}, subscribe: () => () => {}, ready: () => true }, read: store };
+  const replies = { chatOf: () => source, rollback: { subscribe: () => () => {}, of: () => ({ withdrawn: [], inherited: 0 }) }, check: { ask() {}, subscribe: () => () => {}, ready: () => true, failures: () => 0 }, read: store };
   const scroll = { getBoundingClientRect: () => ({ left: 0, top: 0, width: 800, bottom: 600 }), querySelector: () => null };
   const host = { querySelector: (q) => (q === '[data-conversation-scroll]' ? scroll : null), getBoundingClientRect: () => ({ left: 0, top: 0 }), setAttribute() {}, removeAttribute() {} };
   const flag = (v) => ({ subscribe: () => () => {}, getSnapshot: () => v, set() {} });
@@ -583,7 +594,7 @@ const chatOf = (nodes) => ({ nodes: new Map(nodes.map((n) => [n.key, n])) });
   let nodes = replyNodes(30, 30); const subs = new Set();
   const source = { getSnapshot: () => chatOf(nodes), subscribe: (fn) => { subs.add(fn); return () => subs.delete(fn); } };
   const store = createReplyRead(); store.start('dsh', 1000);
-  const replies = { chatOf: () => source, rollback: { subscribe: () => () => {}, of: () => ({ withdrawn: [], inherited: 0 }) }, check: { ask() {}, subscribe: () => () => {}, ready: () => true }, read: store };
+  const replies = { chatOf: () => source, rollback: { subscribe: () => () => {}, of: () => ({ withdrawn: [], inherited: 0 }) }, check: { ask() {}, subscribe: () => () => {}, ready: () => true, failures: () => 0 }, read: store };
   const scroll = { getBoundingClientRect: () => ({ left: 0, top: 0, width: 800, bottom: 600 }), querySelector: () => null };
   const host = { querySelector: (q) => (q === '[data-conversation-scroll]' ? scroll : null), getBoundingClientRect: () => ({ left: 0, top: 0 }), setAttribute() {}, removeAttribute() {} };
   // dsh's session: its snapshot (hasMore, loadingOlder, historyLoadStatus) and loadOlder, which starts one page.
@@ -691,7 +702,7 @@ const chatOf = (nodes) => ({ nodes: new Map(nodes.map((n) => [n.key, n])) });
   const nodes = [step(1, 0, 10, [txt('**Rapor hazır.** Gövde.')]), tail(1, 10)];
   const source = { getSnapshot: () => chatOf(nodes), subscribe: () => () => {} };
   const store = createReplyRead(); store.start('tab', 5);
-  const replies = { chatOf: () => source, rollback: { subscribe: () => () => {}, of: () => ({ withdrawn: [], inherited: 0 }) }, check: { ask() {}, subscribe: () => () => {}, ready: () => true }, read: store };
+  const replies = { chatOf: () => source, rollback: { subscribe: () => () => {}, of: () => ({ withdrawn: [], inherited: 0 }) }, check: { ask() {}, subscribe: () => () => {}, ready: () => true, failures: () => 0 }, read: store };
   const scroll = { getBoundingClientRect: () => ({ left: 0, top: 0, width: 800, bottom: 600 }), querySelector: () => null };
   // dsh's markup: the selected view in [data-slot="conversation.view"] of the scroll body; only Sohbet has [data-chat-flow].
   const slot = { querySelector: (q) => (q === '[data-chat-flow]' && view === 'chat' ? {} : null) };
@@ -721,6 +732,115 @@ const chatOf = (nodes) => ({ nodes: new Map(nodes.map((n) => [n.key, n])) });
   // the body watcher, which runs at dsh's view switch (test/browser-process-flow-tab.mjs measures it).
   assert.equal(src.match(/React\.useSyncExternalStore\(watchBody, \(\) => otherView\(host\)\)/g)?.length, 2, 'structure: the feed and the status panel watch the view');
   assert.match(src, /React\.useEffect\(\(\) => \{ if \(other\) setCanvas\(false\); \}, \[other\]\);/, 'structure: İşlem akışı closes the canvas');
+}
+
+// The Damon chat opens with its cards (Furkan, 2026-12-23: "damona geçince önce sohbet geliyor sonra kartlar yapısı
+// geliyor"): the cards wait for the Host's withdrawn spans (rule 9), and the chat showed until then. Now an empty card area
+// shows, before the first paint (only layout effects run in `paint`); the chat shows when the answer fails or takes too long.
+{
+  const { REPLY_WAIT_MS, createRollbackCheck, createAssistantStatus, ASSISTANT_ID_KEY } = globalThis.__rc;
+  const nodes = [step(1, 0, 10, [txt('**Rapor hazır.** Gövde.')]), tail(1, 10)]; let snap; const subs = new Set(); const attrs = new Map();
+  const source = { getSnapshot: () => snap, subscribe: (fn) => { subs.add(fn); return () => subs.delete(fn); } };
+  const scroll = { getBoundingClientRect: () => ({ left: 0, top: 0, width: 800, bottom: 600 }), querySelector: () => null };
+  const host = { querySelector: (q) => (q === '[data-conversation-scroll]' ? scroll : null), getBoundingClientRect: () => ({ left: 0, top: 0 }), setAttribute: (k, v) => attrs.set(k, v), removeAttribute: (k) => attrs.delete(k) };
+  let loads = []; let older = 0; let open; let timers = []; let passive = []; let props; let check;
+  const flag = (v) => ({ subscribe: () => () => {}, getSnapshot: () => v, set() {} });
+  const session = { subscribe: () => () => {}, getSnapshot: () => open, loadOlder: () => { older++; open = { ...open, loadingOlder: true }; return Promise.resolve(); } }; // dsh loads from the call on
+  const layout = React.useLayoutEffect; const timer = [globalThis.setTimeout, globalThis.clearTimeout];
+  React.useEffect = (f, deps) => { const all = pending; pending = []; layout(f, deps); passive.push(...pending); pending = all; };
+  globalThis.setTimeout = (fn, ms) => { timers.push({ fn, ms, on: true }); return timers.length; }; globalThis.clearTimeout = (n) => { if (timers[n - 1]) timers[n - 1].on = false; };
+  /** A new feed (the chat opens). `paint`: the draws and layout effects up to the first paint. `settle`: the passive ones too. */
+  const mount = () => { hooks = []; pending = []; passive = []; timers = []; attrs.clear(); };
+  const paint = () => { for (let n = 0; n < 8; n++) { hi = 0; passive = []; const out = ReplyFeed(props); const run = pending; pending = []; for (const f of run) f(); if (run.length === 0) return out; } throw Error('no stable draw'); };
+  const settle = () => { let out = paint(); for (let n = 0; n < 8 && passive.length > 0; n++) { const run = passive; passive = []; for (const f of run) f(); out = paint(); } return out; };
+  const fresh = () => { // a page that has no answer of the Host yet
+    snap = chatOf(nodes); open = { hasMore: false, loadingOlder: false, openState: 'open' }; loads = []; older = 0;
+    check = createRollbackCheck(() => new Promise((resolve) => loads.push(resolve))); const store = createReplyRead(); store.start('open', 5);
+    props = { sessionId: 'open', host, replies: { chatOf: () => source, rollback: { subscribe: () => () => {}, of: () => ({ withdrawn: [], inherited: 0 }) }, check, read: store }, shown: flag(false),
+      statusSeats: { subscribe: () => () => {}, getSnapshot: () => new Map() }, offers: { subscribe: () => () => {}, of: () => undefined, choiceOf: () => undefined }, picks: {}, locale: () => 'tr', t: (k) => k, historyOf: () => session };
+    mount();
+  };
+  const state = (out) => { const s = find(out, (n) => n.t === 'section'); return [s.length === 0 ? 'chat' : s[0].p['aria-busy'] ? 'waits' : 'open', find(out, (n) => n.t === ReplyCard).length, find(out, (n) => n.p?.className === 'cp-rf-note').length, attrs.get('data-composer-plus-replies') ?? null]; };
+  const olderButtons = (out) => find(out, (n) => n.p?.['data-reply-older'] !== undefined).length;
+  const answer = async (ok) => { for (const f of loads.splice(0)) f(ok); for (let n = 0; n < 5; n++) await Promise.resolve(); };
+  const more = () => chatOf([...nodes, step(2, 0, 20, [txt('**Yeni.**')]), tail(2, 20)]);
+  try {
+    // The first view: the area without cards (no "no updates" note) hides the chat before the first paint; then the cards.
+    fresh(); open.hasMore = true;
+    assert.deepEqual(state(paint()), ['waits', 0, 0, 'hidden'], 'before the first paint: the empty card area, the chat is hidden');
+    let out = settle(); assert.deepEqual([state(out), loads.length, older], [['waits', 0, 0, 'hidden'], 1, 0], 'one GET; dsh gets no history request before the answer');
+    assert.equal(olderButtons(out), 0, 'no Load earlier while it waits');
+    assert.equal(find(out, (n) => n.p?.['data-composer-plus-chat-toggle'] === 'show').length, 1, 'Sohbeti göster is there while it waits');
+    await answer(true); out = settle(); assert.deepEqual([state(out), older > 0], [['open', 1, 0, 'hidden'], true], 'the answer: the cards, and the history request');
+    // The second view on the same page: the cards are in the first paint, also when the chat changed since that answer.
+    snap = more(); mount();
+    assert.deepEqual(state(paint()), ['open', 2, 0, 'hidden'], 'the second view: the cards before the first paint');
+    settle(); assert.equal(loads.length, 1, 'the new state asks again'); await answer(false);
+    assert.deepEqual(state(settle()), ['open', 2, 0, 'hidden'], 'a later GET that fails takes no card away');
+    // The GET fails: the chat shows at once. A later good answer gives the cards.
+    fresh(); settle(); await answer(false); assert.deepEqual(state(settle()), ['chat', 0, 0, null], 'the GET failed: the chat shows');
+    assert.ok(!timers.some((x) => x.on), 'no timer stays');
+    snap = more(); assert.deepEqual([state(settle()), loads.length], [['chat', 0, 0, null], 1], 'the next GET runs: the chat stays');
+    await answer(true); assert.deepEqual(state(settle()), ['open', 2, 0, 'hidden'], 'then it answers: the cards');
+    // Review A: the GET failed and Damon opens again with nothing new in the chat: one new GET, the empty card area, the
+    // cards. When it fails too, the chat shows, and the open view sends no more GETs for that state.
+    fresh(); settle(); await answer(false); settle(); mount();
+    assert.deepEqual([state(paint()), loads.length], [['waits', 0, 0, 'hidden'], 0], 'opened again after a failed GET: the empty card area, not the chat'); settle(); settle();
+    assert.equal(loads.length, 1, 'one new GET'); await answer(false); assert.deepEqual([state(settle()), loads.length], [['chat', 0, 0, null], 0], 'it fails again: the chat, no GET loop');
+    mount(); settle(); assert.equal(loads.length, 1, 'the next view asks again'); await answer(true); assert.deepEqual(state(settle()), ['open', 1, 0, 'hidden'], 'it answers: the cards');
+    snap = more(); settle(); await answer(false); settle(); mount(); assert.deepEqual(state(paint()), ['waits', 0, 0, 'hidden'], 'a later GET failed, then a new view: it waits (the old spans can miss a rollback)');
+    settle(); await answer(true); assert.deepEqual(state(settle()), ['open', 2, 0, 'hidden'], 'and the cards come');
+    // Only a view that opens reads a failed state again; the callers that ask at each draw do not, and a running read is shared.
+    fresh(); check.ask('open', 'k'); await answer(false); check.ask('open', 'k'); assert.equal(loads.length, 0, 'no retry without `retry`');
+    check.ask('open', 'k', true); check.ask('open', 'k', true); assert.equal(loads.length, 1, 'one read at a time'); await answer(true); check.ask('open', 'k', true); assert.equal(loads.length, 0, 'an answered state is not read again');
+    // The GET never answers: the chat shows after REPLY_WAIT_MS; a late answer still gives the cards.
+    fresh(); settle(); const wait = timers.filter((x) => x.on); assert.deepEqual(wait.map((x) => x.ms), [REPLY_WAIT_MS], 'one timer'); assert.ok(REPLY_WAIT_MS >= 3000 && REPLY_WAIT_MS <= 10000);
+    wait[0].fn(); assert.deepEqual(state(settle()), ['chat', 0, 0, null], 'no answer: the chat shows'); await answer(true); assert.deepEqual(state(settle()), ['open', 1, 0, 'hidden'], 'a late answer: the cards');
+    // Damon works at the first view: one GET at once (not at the end of the turn), none for its next steps.
+    fresh(); const works = (n) => { snap = chatOf([...nodes, ...Array.from({ length: n }, (_, i) => step(2, i, 20 + i, [tool])), step(2, n, 20 + n, [txt('Yazıyor…')], 'running')]); };
+    works(1); settle(); works(2); settle(); assert.equal(loads.length, 1, 'one GET while Damon works'); await answer(true);
+    assert.deepEqual(state(settle()), ['open', 1, 0, 'hidden'], 'the cards come before the turn ends'); works(3); settle(); assert.equal(loads.length, 0, 'no GET for a step');
+    // Review B: a second view while Damon works: the cards at once and one GET (another window can have withdrawn a reply).
+    works(4); mount(); assert.deepEqual(state(paint()), ['open', 1, 0, 'hidden'], 'the second view while Damon works: the cards'); settle(); works(5); settle();
+    assert.equal(loads.length, 1, 'and one GET, not one per step'); await answer(true);
+    // dsh still opens the chat: no "no updates" note and no Load earlier; a chat with no reply shows the note when it is open.
+    for (const openState of ['cold', 'loading']) {
+      fresh(); snap = chatOf([]); open = { hasMore: false, loadingOlder: false, openState }; settle(); await answer(true); out = settle();
+      assert.deepEqual([state(out), olderButtons(out)], [['waits', 0, 0, 'hidden'], 0], `dsh opens the chat (${openState}): busy, no note, no Load earlier`);
+      open = { ...open, openState: 'open' }; assert.deepEqual(state(settle()), ['open', 0, 1, 'hidden'], 'open and empty: the note');
+    }
+    // Review C: the newest page holds only [quiet] news: the feed asks dsh for older pages, one after the other. The note does
+    // not go on and off between them; it comes when the feed asks no more.
+    fresh(); snap = chatOf([step(1, 0, 10, [txt('[quiet]')]), tail(1, 10)]); open.hasMore = true; settle(); await answer(true); const seen = [];
+    settle(); // the first page is asked
+    while (older < HISTORY_PAGES) { seen.push(state(paint())); open = { ...open, loadingOlder: false }; seen.push(state(paint())); settle(); } // dsh loads, the page has no reply, the next ask
+    assert.ok(seen.length === 2 * (HISTORY_PAGES - 1) && seen.every((s) => s[0] === 'waits' && s[2] === 0), `no note while pages come: ${JSON.stringify(seen)}`);
+    open = { ...open, loadingOlder: false }; assert.deepEqual([state(settle()), older], [['open', 0, 1, 'hidden'], HISTORY_PAGES], 'no more asks: the note');
+    // No chat to read (an older or closed dsh binding): the chat stays, also after a while.
+    fresh(); props.replies = { ...props.replies, chatOf: () => { throw Error('unknown session'); } }; assert.deepEqual([state(settle()), timers.length], [['chat', 0, 0, null], 0], 'no chat store: the chat shows, no timer');
+  } finally { React.useEffect = layout; [globalThis.setTimeout, globalThis.clearTimeout] = timer; hooks = []; pending = []; }
+
+  // A page reload with Damon open: the seats of the cards and of the status panel use the id of the last page until the Host
+  // answers; every other reader waits. Another answer corrects the saved id, and none removes it.
+  const oldFetch = globalThis.fetch; let reply = () => Response.json({ sessionId: 'damon' });
+  globalThis.fetch = async () => reply();
+  try {
+    mem.delete(ASSISTANT_ID_KEY); let s = createAssistantStatus(); assert.deepEqual([s.getSnapshot(), s.seat.getSnapshot()], [null, null], 'a new browser: no id');
+    await s.refresh(); assert.deepEqual([s.getSnapshot(), s.seat.getSnapshot(), mem.get(ASSISTANT_ID_KEY)], ['damon', 'damon', 'damon'], 'the answer is saved');
+    s = createAssistantStatus(); let told = 0; s.seat.subscribe(() => { told++; });
+    assert.deepEqual([s.getSnapshot(), s.seat.getSnapshot()], [null, 'damon'], 'the next page: only the seats have the id');
+    reply = () => { throw Error('offline'); }; await s.refresh(); assert.deepEqual([s.getSnapshot(), s.seat.getSnapshot(), told], [null, 'damon', 0], 'no answer: as before');
+    reply = () => Response.json({ sessionId: 'damon' }); await s.refresh(); assert.deepEqual([s.getSnapshot(), s.seat.getSnapshot(), told], ['damon', 'damon', 1], 'the same id: every reader has it');
+    s = createAssistantStatus(); reply = () => Response.json({ sessionId: 'damon-2' }); await s.refresh(); assert.deepEqual([s.seat.getSnapshot(), mem.get(ASSISTANT_ID_KEY)], ['damon-2', 'damon-2'], 'another Damon chat: corrected');
+    // An error answer (HTTP 503) turns the features off on this page, as before, and keeps the saved id for the next page.
+    s = createAssistantStatus(); reply = () => new Response('', { status: 503 }); await s.refresh(); assert.deepEqual([s.getSnapshot(), s.seat.getSnapshot(), mem.get(ASSISTANT_ID_KEY)], [null, null, 'damon-2'], 'an error answer: the saved id stays');
+    reply = () => Response.json({ sessionId: null }); await s.refresh(); assert.equal(mem.has(ASSISTANT_ID_KEY), false, 'then the Host says off: the saved id goes'); mem.set(ASSISTANT_ID_KEY, 'damon-2');
+    s = createAssistantStatus(); reply = () => Response.json({ sessionId: null }); await s.refresh(); assert.deepEqual([s.seat.getSnapshot(), mem.has(ASSISTANT_ID_KEY)], [null, false], 'Assistant is off: the saved id goes');
+    s.set('damon-3'); assert.equal(mem.get(ASSISTANT_ID_KEY), 'damon-3', 'New Damon chat saves its id');
+    const storage = globalThis.localStorage; const blocked = () => { throw Error('blocked'); }; globalThis.localStorage = { getItem: blocked, setItem: blocked, removeItem: blocked };
+    try { s = createAssistantStatus(); s.set('x'); s.set(null); assert.equal(s.seat.getSnapshot(), null, 'blocked storage: no throw'); } finally { globalThis.localStorage = storage; }
+  } finally { globalThis.fetch = oldFetch; mem.delete(ASSISTANT_ID_KEY); }
+  assert.equal(src.match(/status: assistantStatus\.seat,/g)?.length, 2, 'structure: only the seats of the cards and of the status panel read the saved id');
 }
 
 // Images in a card (Furkan, 2026-11-26: "kartlara görüntüler gelmiyor düzelt"): dsh's Markdown asks `pathImages` for a

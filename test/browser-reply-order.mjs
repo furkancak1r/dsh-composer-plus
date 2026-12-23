@@ -4,8 +4,9 @@
 // and HOME, a fake model on 127.0.0.1, made-up data), headless Chrome with its sandbox, a 1440×900 window.
 // 1. Order: the cards go from the oldest (top) to the newest (bottom), as in a chat.
 // 2. The newest card is in view when the chat opens (a reload) and when a new card comes (also after you scrolled up).
-// 3. Pointer: text in a card has the text cursor; buttons, the details summary and links have the hand; the card frame
-//    has the arrow. A mouse drag selects text of a card and does not mark the card read; a click does.
+// 3. Pointer: text in a card has the text cursor (the options too: since 2026-12-18 the status panel holds the approval
+//    sentence and the buttons of the newest offer, so the card shows none); the details summary has the hand; the card
+//    frame has the arrow. A mouse drag selects text of a card and does not mark the card read; a click does.
 // 4. The chat toggle is a row of the panel header's "…" menu (since 2026-12-15), with an icon, in the column of the other
 //    rows (same size and color), named "Sohbeti göster" (text, aria-label and title); a click shows the chat (its label
 //    is then "Sohbeti gizle"), a second click hides it again.
@@ -84,13 +85,12 @@ try {
       await feed.waitFor({ timeout: 20000 }); await until(async () => (await cardCount()) >= 5, 'the cards after the reload'); await pause(800);
       m.opened = await feedState(page);
       await shot('kart-sirasi');
-      // 3. Pointer and text selection, on the newest card (the DEMO-REPLY-CARD answer: its Onayla and
-      // option buttons show while it is the newest answer).
-      const rich = feed.locator('article.cp-rc').filter({ has: page.locator('.cp-rc-opt') }).last();
+      // 3. Pointer and text selection, on the newest card (the DEMO-REPLY-CARD answer, with its options as text).
+      const rich = feed.locator('article.cp-rc').filter({ has: page.locator('.cp-rc-opts') }).last();
       m.cursor = await rich.evaluate((card) => {
         const c = (q) => { const el = card.querySelector(q); return el === null ? null : getComputedStyle(el).cursor; };
-        return { card: getComputedStyle(card).cursor, title: c('h3'), time: c('.cp-rc-top'), forYou: c('[data-reply-for]'), body: c('.cp-rc-body'), approvalText: c('.cp-rc-ok>p'),
-          option: c('.cp-rc-opt'), approve: c('[data-composer-plus-approve="reply"]'), summary: c('summary'), userSelect: getComputedStyle(card.querySelector('h3')).userSelect };
+        return { card: getComputedStyle(card).cursor, title: c('h3'), time: c('.cp-rc-top'), forYou: c('[data-reply-for]'), body: c('.cp-rc-body'), approval: card.querySelector('.cp-rc-ok') !== null,
+          options: c('ol.cp-rc-opts'), summary: c('summary'), buttons: card.querySelectorAll('button').length, userSelect: getComputedStyle(card.querySelector('h3')).userSelect };
       });
       const unreadBefore = (await rich.getAttribute('data-unread')) === '';
       const h3 = await rich.locator('h3').boundingBox();
@@ -158,8 +158,9 @@ try {
       assert.ok(m.opened.scrolls, 'the feed scrolls (enough cards for the check)');
       assert.ok(m.opened.atEnd && m.opened.newestBottomShown, `the chat opens at the newest card: ${JSON.stringify(m.opened)}`);
       assert.ok(m.newCard.atEnd && m.newCard.newestBottomShown, `a new card comes into view: ${JSON.stringify(m.newCard)}`);
-      for (const k of ['title', 'time', 'forYou', 'body', 'approvalText']) assert.equal(m.cursor[k], 'text', `the text cursor over ${k}`);
-      for (const k of ['option', 'approve', 'summary']) assert.equal(m.cursor[k], 'pointer', `the hand over ${k}`);
+      for (const k of ['title', 'time', 'forYou', 'body', 'options']) assert.equal(m.cursor[k], 'text', `the text cursor over ${k}`);
+      assert.equal(m.cursor.summary, 'pointer', 'the hand over the details summary');
+      assert.deepEqual([m.cursor.approval, m.cursor.buttons], [false, 0], 'the status panel holds the approval and the buttons of the offer, not the card');
       assert.equal(m.cursor.card, 'default', 'the arrow over the card frame');
       assert.ok(m.selection.unreadBefore, 'the card is unread before the drag');
       assert.ok(m.selection.text.length >= 5, `a drag selects the text (${JSON.stringify(m.selection.text)})`);

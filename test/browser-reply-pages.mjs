@@ -128,7 +128,8 @@ try {
       // (just above the cards that showed), and that card is in view.
       const oldest = Math.min(...(await cards.evaluateAll((els) => els.map((el) => Number(el.dataset.reply)))));
       await older.focus(); await page.keyboard.press('Enter');
-      await until(async () => (await cards.count()) === total + 1, 'every reply shows', 5000); await pause(400);
+      // The demo chat can hold more replies than the seed's and the updates (Damon's own turns): every update shows.
+      await until(async () => { const shown = (await state()).map((c) => c.title); return titles(1, MORE + 1).every((title) => shown.includes(title)); }, 'every reply shows', 5000); await pause(400);
       assert.equal(await older.count(), 0, 'no button when all show');
       const focus = await feed.evaluate((f, below) => {
         const a = document.activeElement; const b = f.getBoundingClientRect(); const r = a.getBoundingClientRect();

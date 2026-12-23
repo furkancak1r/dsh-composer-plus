@@ -15260,3 +15260,34 @@ Last checkpoint: 1.53.0 commit on main; see chat for the full `npm test` result,
 
 ### Last checkpoint
 - 2026-12-23: kod, testler ve belgeler bitti; iş main'e tek commit olarak girer. Sürüm hazırlığı, canlı kopya, GitHub release ve npm ayrı onay ister.
+
+## U39, Damon doğrudan kartlarla açılır (2026-12-23)
+
+### İstek ve kapsam
+- Furkan (2026-12-23): "damona geçince önce sohbet geliyor sonra kartlar yapısı geliyor direkt kartlar olarak gelsin kartlar açıkken düzelt o aradaki sohbet görüntüsü gelmesin". Bu mesaj işin yetkisidir. Sürüm hazırlığı, canlı kopya, GitHub release ve npm ayrı onay ister.
+- `src/client/10-core.js` (yanıt kartları ve Damon kimliği), `src/client/30-core.js` (geri alma sorgusu), `src/client/60-apply.js` (iki koltuk), testler ve `docs/engineering/`.
+
+### Neden
+- Kartlar, geri alınan mesajları göstermemek için önce Host'a sorar (kural 9). Yanıt gelene kadar kart alanı çizilmiyordu ve dsh'nin sohbeti görünüyordu. Ölçüm (dsh 0.3.0-rc.2, yanıt 1,5 s geciktirildi): sohbet 2,8 s göründü.
+- Damon açıkken sayfa yenilenince, hangi sohbetin Damon olduğu da Host'tan gelir. Bu yanıta kadar da sohbet görünüyordu.
+- Furkan'ın kendi sohbetinde bu yanıtların ne kadar sürdüğü ölçülmedi.
+
+### Kararlar
+- Yanıt beklenirken sohbetin yerinde boş kart alanı durur. Yanıt hata verirse sohbet hemen, 8 saniye içinde gelmezse o zaman görünür. Geç gelen yanıt kartları yine getirir.
+- Aynı sayfada ikinci açılışta kartlar ilk çizimde gelir: önceki yanıt yeterlidir. Damon çalışırken ilk kez açılan sohbet, turun bitmesini beklemeden bir kez sorar.
+- Sorgu daha önce hata verdiyse Damon'ın sonraki açılışı yeniden sorar. Açık duran ekran aynı durum için tekrar sormaz.
+- Tarayıcı son Damon sohbetinin kimliğini saklar. Yalnız kartların ve durum panelinin yeri bu kimliği hemen kullanır; diğer özellikler Host'un yanıtını bekler. Farklı yanıt kimliği düzeltir, boş yanıt siler.
+- "Sohbeti göster" seçiliyse ve özellik kapalıysa davranış değişmez.
+- Bilinen sınırlar: kimlik daha hiç saklanmadıysa Damon açıkken yapılan ilk yenilemede sohbet kısa süre görünebilir. Başka pencerede geri alınan bir mesaj, bir sorgu süresince kart olarak görünebilir.
+
+### Denetimler
+- `npm test`; yeni `test/browser-reply-open.mjs` her kareyi okur. dsh 0.3.0-rc.2, 0.2.2-rc.5, 0.2.1-rc.2 ve 0.2.0-rc.2'de geçti, düzeltmeden önceki kodda kırmızı.
+- `browser-reply-order.mjs` ve `browser-reply-pages.mjs` bu işten önceki kodda da kırmızıydı. İlki, onay ve seçenek düğmelerini kartta arıyordu; düğmeler 2026-12-18'den beri durum panelinde. İkincisi, demo sohbetindeki yanıt sayısını sabit varsayıyordu. İkisi de bugünkü davranışa göre düzeltildi ve dsh 0.3.0-rc.2 ile 0.2.2-rc.5'te geçti.
+
+### Sonuç (tek review turu: P0 ve P1 yok, 1 P2, 1 P3, 4 P4; hepsi düzeltildi, her birinin testi var)
+- P2: sorgu bir kez hata verince Damon'ın sonraki açılışında da sohbet görünüyor, yeni sorgu gitmiyordu.
+- P3: Damon çalışırken ikinci açılışta sorgu turun sonuna kalıyordu. Başka pencerede geri alınan yanıt o süre boyunca kart olarak görünebilirdi.
+- P4: eski sayfalar yüklenirken "güncelleme yok" notu yanıp sönüyordu. Boş kart alanı, dsh sohbeti açarken ekran okuyucuya "meşgul" demiyordu. Kartların okuduğu sohbet deposunun testi yoktu. Host'un hata yanıtı (HTTP 5xx) saklanan kimliği siliyordu.
+
+### Last checkpoint
+- 2026-12-23: kod, testler ve belgeler bitti; iş main'e tek commit olarak girer. Sürüm hazırlığı, canlı kopya, GitHub release ve npm ayrı onay ister.

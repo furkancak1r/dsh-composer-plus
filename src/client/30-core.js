@@ -3446,6 +3446,8 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
       const answered = new Map();
       const loaded = new Set(); // chats that the Host answered at least once (the rollback store holds its newest spans)
       const failed = new Set(); // chats whose newest read failed: `stale` waits for a good answer again (review 2)
+      const failures = new Map(); // chat → how many of its reads failed
+      const reading = new Set(); // chats whose newest read runs
       const listeners = new Set();
       const notify = () => { for (const fn of [...listeners]) fn(); };
       return {
@@ -3456,15 +3458,20 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
          * rollback that this window did not run (another window, dsh-rewind), the old spans show for one GET round trip;
          * upgrade when the browser can read the withdrawn spans. */
         ready: (id, key, stale = false) => key !== null && (answered.get(id) === key || (stale && loaded.has(id) && !failed.has(id))),
-        ask(id, key) {
-          if (key === null || asked.get(id) === key) return;
+        /** How many reads of the chat failed (Damon reply cards: a view shows the chat when a read fails during that view). */
+        failures: (id) => failures.get(id) ?? 0,
+        /** `retry` (Damon reply cards, when a view opens): a state whose read failed is read again. Not for the callers that
+         * ask at each draw or row change: a Host that fails would get a request each time. */
+        ask(id, key, retry = false) {
+          if (key === null || (asked.get(id) === key && !(retry && failed.has(id) && !reading.has(id)))) return;
           asked.set(id, key);
           answered.delete(id);
-          const fail = () => { if (asked.get(id) === key && !failed.has(id)) { failed.add(id); notify(); } };
+          reading.add(id);
+          const fail = () => { if (asked.get(id) !== key) return; reading.delete(id); failed.add(id); failures.set(id, (failures.get(id) ?? 0) + 1); notify(); };
           Promise.resolve(load(id)).then((ok) => {
             if (ok !== true) { fail(); return; }
             const first = !loaded.has(id); loaded.add(id);
-            if (asked.get(id) === key) { answered.set(id, key); failed.delete(id); } else if (!first) return;
+            if (asked.get(id) === key) { reading.delete(id); answered.set(id, key); failed.delete(id); } else if (!first) return;
             notify();
           }, fail);
         },

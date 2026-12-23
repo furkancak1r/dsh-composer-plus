@@ -4389,7 +4389,7 @@
           name: 'conversation.input.dock',
           id: 'assistant-reply-seat',
           order: 3, // an empty seat in the dock; the cards are drawn from shell.overlay
-          inject: () => ({ status: assistantStatus, seats: replySeats }),
+          inject: () => ({ status: assistantStatus.seat, seats: replySeats }), // with the last page's id until the Host answers
         }, StatusSeat)), ctx.slots.inject('shell.overlay', () => ctx.slots.register({
           name: 'shell.overlay',
           id: 'assistant-replies',
@@ -4411,7 +4411,7 @@
             id: 'assistant-todos',
             order: 2, // an empty seat in the dock; the panel is drawn from shell.overlay (typing does not draw it again)
             locale: LOCALE_NS,
-            inject: () => ({ status: assistantStatus, seats: statusSeats }),
+            inject: () => ({ status: assistantStatus.seat, seats: statusSeats }), // at once with the cards: they do not move when it comes
           }, StatusSeat)), ctx.slots.inject('shell.overlay', () => ctx.slots.register({
             name: 'shell.overlay',
             id: 'assistant-status',

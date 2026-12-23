@@ -176,6 +176,12 @@ export async function fakeModel(calls = [], lang = 'tr', { onRequest } = {}) {
       // Damon reply cards (test/browser-status-canvas.mjs): "DEMO-REPLY-CARD" gets one answer with a bold title, a Senden
       // line, a closed details section, an `onay` block and an option list (one card with Onayla and option buttons).
       if (damonStep && newest.trim() === 'DEMO-REPLY-CARD') return say(S.card);
+      // test/browser-reply-open.mjs: "DEMO-WAIT" starts to answer and keeps the turn running for `server.state.wait` ms.
+      if (damonStep && newest.trim() === 'DEMO-WAIT') {
+        send({ role: 'assistant', content: lang === 'en' ? '**The sample task runs.** ' : '**Örnek iş sürüyor.** ' });
+        const t = setTimeout(() => { send({ content: lang === 'en' ? 'It is done now.' : 'Şimdi bitti.' }); send({}, 'stop'); res.end('data: [DONE]\n\n'); }, state.wait ?? 20000);
+        res.on('close', () => clearTimeout(t)); return undefined;
+      }
       // test/browser-approval-card.mjs: "DEMO-LONG-APPROVAL" gets an `onay` block with a sentence of almost 500 characters.
       if (damonStep && newest.trim() === 'DEMO-LONG-APPROVAL') return say(`${S.ready}\n\n\`\`\`onay\n${LONG_APPROVAL}\n\`\`\`\n`);
       // test/browser-privacy-off.mjs: "DEMO-TOOLS <folder> <root>" reads notes-demo.md of the folder with dsh's read and

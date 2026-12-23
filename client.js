@@ -3745,21 +3745,36 @@ ${row} [data-composer-plus-grants] { flex: none; white-space: nowrap; }`;
     const CALLOUTS_ROUTE = '/api/composer-plus.assistant-callouts';
     const ASSISTANT_NOTIFY_ROUTE = '/api/composer-plus.assistant-notify';
     const ASSISTANT_NOTIFY_CHAT_ROUTE = '/api/composer-plus.assistant-notify-chat';
+    /** The Damon chat's id from the last page, in this browser. `seat` gives it until the first answer of this page: a page
+     * reload with Damon open draws the reply cards and the status panel at once, not the chat first (Furkan, 2026-12-23).
+     * Only the seats of these two read `seat`; every other feature waits for the Host's answer (`getSnapshot`). Another
+     * answer corrects it. */
+    const ASSISTANT_ID_KEY = 'dsh-composer-plus.assistant-chat-id';
     function createAssistantStatus() {
-      let id = null; let seq = 0;
+      let id = null; let seq = 0; let hint = null;
+      try { hint = localStorage.getItem(ASSISTANT_ID_KEY) || null; } catch { /* storage blocked: no hint */ }
+      let saved = hint;
       const listeners = new Set();
+      const subscribe = (fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; };
+      const take = (next, save = true) => {
+        if (save && next !== saved) { saved = next; try { if (next === null) localStorage.removeItem(ASSISTANT_ID_KEY); else localStorage.setItem(ASSISTANT_ID_KEY, next); } catch { /* storage blocked: this page only */ } }
+        if (next === id && hint === null) return;
+        id = next; hint = null;
+        for (const fn of [...listeners]) fn();
+      };
       const pending = new Map(); // the read of this run: five features start (and see a switch change) together
       return {
         getSnapshot: () => id,
-        subscribe: (fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; },
-        set(next) { seq += 1; if (next !== id) { id = next; for (const fn of [...listeners]) fn(); } },
+        subscribe,
+        seat: { subscribe, getSnapshot: () => id ?? hint },
+        set(next) { seq += 1; take(next); },
         refresh: () => freshRead(pending, '', async () => {
           const mine = ++seq;
           try {
             const response = await fetch(ASSISTANT_STATUS_ROUTE);
             const data = response.ok ? await response.json() : { sessionId: null };
             const next = typeof data?.sessionId === 'string' ? data.sessionId : null;
-            if (mine === seq && next !== id) { id = next; for (const fn of [...listeners]) fn(); }
+            if (mine === seq) take(next, response.ok); // an error answer (HTTP 5xx) is no answer: the saved id stays
           } catch { /* keep the last answer */ }
           return id;
         }),
@@ -6466,36 +6481,62 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       for (const n of chat?.nodes?.values?.() ?? []) { if (n?.data?.status === 'settled') settled++; else if (n?.data?.status === 'running') running++; }
       return `${chatStateKey(chat)}|${settled}|${running}`;
     };
+    /** The chat snapshot that the reply cards read, as a store (undefined: no chat to read). dsh gives a new snapshot for
+     * each streamed chunk (each frame): this one changes only when a card can change (a node comes or goes, a step settles or
+     * starts), so that the panel and the canvas do not draw while Damon writes. A store, not a state that an effect fills: the
+     * first draw has the chat. */
+    function replyChat(sessionId, replies) {
+      let source; try { source = replies?.chatOf(sessionId); } catch { source = undefined; }
+      if (typeof source?.subscribe !== 'function') return undefined;
+      let raw; let sig; let chat = null;
+      return { subscribe: (fn) => source.subscribe(fn), getSnapshot() {
+        const next = source.getSnapshot() ?? null;
+        if (next !== raw) { raw = next; const now = replySig(next); if (now !== sig) { sig = now; chat = next; } }
+        return chat;
+      } };
+    }
+    // How long the empty card area stands for the chat while the Host's first answer is not here. A Host that answers later
+    // (or never) shows the chat meanwhile. ponytail: one fixed limit; a big chat's first read after a dsh start is the slow case.
+    const REPLY_WAIT_MS = 8000;
     /** The reply cards of chat `sessionId` (`replies`: { chatOf, rollback, check, read }, undefined while the feature is
-     * off): the cards, the read mark, `read(seqs)` and `readAll()`. */
+     * off): the cards, the read mark, `read(seqs)` and `readAll()`. `waiting`: no answer of the Host yet, so there is no
+     * card, and the chat must not show in their place (Furkan, 2026-12-23: "aradaki sohbet görüntüsü gelmesin"). */
     function useReplyCards(sessionId, replies) {
-      const [chat, setChat] = React.useState(null);
-      React.useEffect(() => {
-        let source; try { source = replies === undefined ? undefined : replies.chatOf(sessionId); } catch { source = undefined; }
-        if (typeof source?.subscribe !== 'function') { setChat(null); return undefined; }
-        // dsh gives a new snapshot for each streamed chunk (each frame): take one only when a card can change (a node
-        // comes or goes, a step settles or starts), so that the panel and the canvas do not draw while Damon writes.
-        let last = null;
-        const read = () => { const next = source.getSnapshot(); const sig = replySig(next); if (sig !== last) { last = sig; setChat(next); } };
-        read(); return source.subscribe(read);
-      }, [sessionId, replies]);
+      const store = React.useMemo(() => replyChat(sessionId, replies), [sessionId, replies]);
+      const chat = React.useSyncExternalStore(store?.subscribe ?? noSubscribe, () => store?.getSnapshot() ?? null);
       const rb = React.useSyncExternalStore(replies?.rollback.subscribe ?? noSubscribe, () => replies?.rollback.of(sessionId));
       const mark = React.useSyncExternalStore(replies?.read.subscribe ?? noSubscribe, () => replies?.read.of(sessionId));
       const key = chat === null ? null : chatStateKey(chat);
       const running = chat !== null && [...(chat.nodes?.values?.() ?? [])].some((n) => n?.kind === 'assistant-step' && n.data?.status === 'running');
       // The withdrawn spans (Turn rollback's GET, rules 9 and 10), asked once per state of the idle chat, as Option picks
-      // asks. No card before the Host's first answer (an older Host that never answers: the chat stays as it is); after
-      // it, a rollback in this window changes the spans at once and the next idle state asks again.
-      React.useEffect(() => { if (replies !== undefined && key !== null && !running) replies.check.ask(sessionId, key); }, [sessionId, key, running]);
-      const answered = React.useSyncExternalStore(replies?.check.subscribe ?? noSubscribe, () => replies?.check.ready(sessionId, key) === true);
-      const [ready, setReady] = React.useState(false);
-      React.useEffect(() => { if (answered) setReady(true); }, [answered]);
+      // asks. No card before the Host's first answer for the chat; after it, a rollback in this window changes the spans at
+      // once and the next idle state asks again. An earlier answer is enough (`stale`, as for the Approve button, with its
+      // limit: a rollback in another window can show for one GET), so the chat opens with its cards the second time. A view
+      // that opens while Damon works asks once at once, not at the end of the turn. A read that failed before this view
+      // opened does not count (`failuresBefore`): the view asks again and waits.
+      const [failuresBefore] = React.useState(() => replies?.check.failures(sessionId) ?? 0);
+      const answer = React.useSyncExternalStore(replies?.check.subscribe ?? noSubscribe, () => (replies === undefined ? 'off' : replies.check.ready(sessionId, key, true) ? 'ready' : replies.check.failures(sessionId) > failuresBefore ? 'failed' : 'wait'));
+      const [answered, setAnswered] = React.useState(false); // a later failed GET takes no card away
+      const ready = answered || answer === 'ready';
+      React.useEffect(() => { if (ready) setAnswered(true); }, [ready]);
+      const askedRunning = React.useRef(null); // null: this view did not ask yet; else whether Damon worked at its last ask
+      React.useEffect(() => {
+        if (replies === undefined || key === null || (running && askedRunning.current !== null && (ready || askedRunning.current))) return;
+        askedRunning.current = running; replies.check.ask(sessionId, key, true);
+      }, [sessionId, key, running]);
+      const wait = key !== null && !ready && answer === 'wait'; // no snapshot of the chat: nothing to wait for
+      const [late, setLate] = React.useState(false);
+      React.useEffect(() => {
+        if (!wait) return undefined;
+        const timer = setTimeout(() => setLate(true), REPLY_WAIT_MS);
+        return () => clearTimeout(timer);
+      }, [wait]);
       const top = key === null ? -1 : Number(key.split(':')[1]);
       React.useEffect(() => { if (replies !== undefined && ready && mark === undefined && top >= 0) replies.read.start(sessionId, top); }, [sessionId, ready, mark === undefined, top >= 0]);
       const cards = chat === null || replies === undefined || !ready ? [] : replyCardsOf(chat, rb?.withdrawn ?? NO_SPANS, rb?.inherited ?? 0);
       // Mark all as read reads the cards that show (review 2): up to the newest card, not the chat's newest seq, so a text
       // that becomes a card when its running turn ends with `[quiet]` (deniedQuietTurns: an Auto review denial) is still New.
-      return { ready: replies !== undefined && ready, cards, mark, read: (ids) => replies?.read.mark(sessionId, ids, cards), readAll: () => replies?.read.all(sessionId, cards.at(-1)?.seq ?? top) };
+      return { ready: replies !== undefined && ready, waiting: wait && !late, cards, mark, read: (ids) => replies?.read.mark(sessionId, ids, cards), readAll: () => replies?.read.all(sessionId, cards.at(-1)?.seq ?? top) };
     }
     const REPLY_CSS = `.cp-rc{box-sizing:border-box;display:flex;flex-direction:column;gap:10px;padding:16px 18px;border:.5px solid var(--dsw-alias-border-l1,rgba(127,127,127,.3));border-left:4px solid transparent;border-radius:var(--dsw-radius-xl,16px);background:var(--dsw-alias-bg-base,#fff);color:var(--dsw-alias-label-primary,#111);font-size:14px;line-height:20px;text-align:left;overflow-wrap:anywhere;cursor:default}`
       // The pointer (Furkan, 2026-11-26: "text alanları ... I ya benzeyen şeyin çıkması lazım"): in the chat's feed and the
@@ -6601,8 +6642,9 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
     /** The cards over dsh's scroll body of the Damon chat, from its top to the top of dsh's message box (measured: the
      * message box, a sticky part of the scroll body, stays as it is), while the chat is hidden (`shown`: the "Sohbeti
      * göster" flag). The chat under the cards is hidden, not removed (dsh's history
-     * loader reads its rows' boxes; its scroll stays). When the chat shows and no status panel has the toggle, a pill
-     * "Sohbeti gizle" hides it again. */
+     * loader reads its rows' boxes; its scroll stays). While the Host's first answer is not here (`waiting`), the same area
+     * shows without cards, so the chat never shows before them. When the chat shows and no status panel has the toggle, a
+     * pill "Sohbeti gizle" hides it again. */
     function ReplyFeed({ sessionId, host, replies, shown, statusSeats, offers, picks, locale, t, failure, loadOlder, useSessions, historyOf }) {
       const chatShown = React.useSyncExternalStore(shown.subscribe, shown.getSnapshot);
       // The cards replace only the Sohbet view (Furkan, 2026-12-01: "işlem akışına geçemiyorum"): dsh draws the selected tab
@@ -6613,11 +6655,12 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       const stacked = React.useSyncExternalStore(offers.subscribe, () => offers.hasStack?.(sessionId) === true);
       const offerNow = React.useSyncExternalStore(offers.subscribe, () => offers.of(sessionId));
       const choiceNow = React.useSyncExternalStore(offers.subscribe, () => offers.choiceOf(sessionId));
-      const { ready, cards, mark, read, readAll } = useReplyCards(sessionId, replies);
+      const { ready, waiting, cards, mark, read, readAll } = useReplyCards(sessionId, replies);
+      const open = ready || waiting;
       const [box, setBox] = React.useState(null);
       const feedRef = React.useRef(null);
       React.useLayoutEffect(() => {
-        const scroll = chatShown || !ready || other ? null : host.querySelector?.('[data-conversation-scroll]');
+        const scroll = chatShown || !open || other ? null : host.querySelector?.('[data-conversation-scroll]');
         if (scroll == null) { setBox(null); return undefined; }
         const seat = scroll.querySelector?.(':scope > [data-composer-seat]');
         const measure = () => {
@@ -6631,7 +6674,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
         const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null; ro?.observe(host); ro?.observe(scroll); if (seat != null) ro?.observe(seat);
         globalThis.addEventListener?.('resize', measure);
         return () => { ro?.disconnect(); globalThis.removeEventListener?.('resize', measure); };
-      }, [host, chatShown, ready, other]);
+      }, [host, chatShown, open, other]);
       React.useLayoutEffect(() => { if (box === null) return undefined; host.setAttribute?.(REPLIES_ATTR, 'hidden'); return () => host.removeAttribute?.(REPLIES_ATTR); }, [host, box === null]);
       // Time order, as in a chat (Furkan, 2026-11-26: "yeni gelen kart en altta gözüksün"): the oldest card on top, the
       // newest at the bottom. Load earlier (Furkan, 2026-11-26): the cards of the newest REPLY_PAGE replies show first,
@@ -6644,10 +6687,12 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       // dsh opens a chat with its newest page only (50 messages, two turns; dsh 0.3 also trims back to it when the chat
       // closes). In a Damon chat of [quiet] news that page can hold one reply: the feed had nothing to scroll and no Load
       // earlier (Furkan, 2026-12-15: "kaymıyor ... donuyor"). The feed asks dsh for older pages until it holds one page of
-      // replies more than it shows, so Load earlier shows them at once. `history`: 'more', 'busy' (dsh loads) or 'none'.
+      // replies more than it shows, so Load earlier shows them at once. `history`: 'more', 'busy' (dsh loads), 'opening' (dsh
+      // opens the chat and its first page is not here: no Load earlier and no "no updates") or 'none'.
       const session = typeof historyOf === 'function' ? historyOf(sessionId) : undefined;
       const history = React.useSyncExternalStore(React.useCallback((fn) => session?.subscribe?.(fn) ?? (() => {}), [session]), () => {
         const s = session?.getSnapshot?.(); if (s?.loadingOlder === true) return 'busy';
+        if (s !== undefined && s.hasMore !== true && (s.openState === 'loading' || s.openState === 'cold')) return 'opening';
         if (s?.hasMore !== true || s.historyLoadStatus === 'error') return 'none';
         // dsh sets hasMore before its window is open, and its loadOlder does nothing until then (openState 'open'): 'busy'
         // while it opens, so the feed asks when the window is open (else the request is lost and the feed shows one card).
@@ -6668,12 +6713,12 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
         const a = asked.current;
         if (loaded < a.loaded) a.left = HISTORY_PAGES; // dsh trimmed its window (or a rollback took replies)
         a.loaded = loaded;
-        if (box === null || history === 'busy' || loaded >= need) return;
+        if (!ready || box === null || history === 'busy' || loaded >= need) return;
         if (history === 'more' && a.left > 0) { a.left -= 1; Promise.resolve(session?.loadOlder?.()).catch(() => {}); return; }
         // The ask of a click ended and no older card came: a later change (a live reply, a trim) must not use the click's place.
         if (grow.current !== null && oldest >= grow.current) { grow.current = null; kept.current = null; }
-      }, [box === null, session, history, loaded, need, ask]);
-      const fetchOlder = !page.older && history !== 'none' && showing < REPLY_MAX; // Load earlier asks dsh (its cards come later)
+      }, [ready, box === null, session, history, loaded, need, ask]);
+      const fetchOlder = !page.older && (history === 'more' || history === 'busy') && showing < REPLY_MAX; // Load earlier asks dsh (its cards come later)
       React.useLayoutEffect(() => {
         if (grow.current === null || oldest >= grow.current) return;
         if (page.cut >= grow.current) setFloor(page.next); // a floor holds the page: one more
@@ -6731,7 +6776,9 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       if (other) return null; // no Sohbeti gizle pill over the other view either
       if (chatShown) return panel ? null : React.createElement(React.Fragment, null, React.createElement('style', null, REPLY_CSS), toggle(false));
       if (box === null) return null;
-      return React.createElement('section', { ref: feedRef, [REPLY_FEED_ATTR]: '', 'aria-label': t('replies.title'), style: box },
+      // No card yet, and one can still come: the Host's answer, dsh's first page or an older page is on its way.
+      const loading = !ready || (cards.length === 0 && (history === 'opening' || history === 'busy' || (history === 'more' && asked.current.left > 0)));
+      return React.createElement('section', { ref: feedRef, [REPLY_FEED_ATTR]: '', 'aria-label': t('replies.title'), 'aria-busy': loading ? true : undefined, style: box },
         React.createElement('style', null, REPLY_CSS),
         React.createElement('div', { className: 'cp-rf-in' },
           React.createElement('div', { className: 'cp-rf-head' }, React.createElement('h2', null, t('replies.title')),
@@ -6742,8 +6789,8 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
           // At the older end of the list (the top: the newest card is at the bottom), with the label of dsh's own button
           // (`loadOlder`: its `chat.loadOlder` text now); replies.loadEarlier, our packs' copy of it, only when dsh has none.
           !page.older && page.more > 0 ? React.createElement('p', { className: 'cp-rf-note' }, t('replies.more', { count: page.more })) : null,
-          cards.length === 0 ? React.createElement('p', { className: 'cp-rf-note' }, t('replies.none')) : null,
-          page.older || fetchOlder ? React.createElement('div', { className: 'cp-rf-older' }, React.createElement('button', { type: 'button', 'data-reply-older': String(shownCards.length), onClick: loadEarlier },
+          !loading && cards.length === 0 ? React.createElement('p', { className: 'cp-rf-note' }, t('replies.none')) : null,
+          ready && (page.older || fetchOlder) ? React.createElement('div', { className: 'cp-rf-older' }, React.createElement('button', { type: 'button', 'data-reply-older': String(shownCards.length), onClick: loadEarlier },
             loadOlder?.() || t('replies.loadEarlier'))) : null,
           shownCards.map((card) => React.createElement(ReplyCard, { key: card.key, card, sessionId, cwd, unread: replyUnread(mark, card), newest: card.key === lastUnread,
             stacked, offerNow, choiceNow, picks, t, lang, failure, onRead: (id) => read([id]) }))));
@@ -11500,6 +11547,8 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
       const answered = new Map();
       const loaded = new Set(); // chats that the Host answered at least once (the rollback store holds its newest spans)
       const failed = new Set(); // chats whose newest read failed: `stale` waits for a good answer again (review 2)
+      const failures = new Map(); // chat → how many of its reads failed
+      const reading = new Set(); // chats whose newest read runs
       const listeners = new Set();
       const notify = () => { for (const fn of [...listeners]) fn(); };
       return {
@@ -11510,15 +11559,20 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
          * rollback that this window did not run (another window, dsh-rewind), the old spans show for one GET round trip;
          * upgrade when the browser can read the withdrawn spans. */
         ready: (id, key, stale = false) => key !== null && (answered.get(id) === key || (stale && loaded.has(id) && !failed.has(id))),
-        ask(id, key) {
-          if (key === null || asked.get(id) === key) return;
+        /** How many reads of the chat failed (Damon reply cards: a view shows the chat when a read fails during that view). */
+        failures: (id) => failures.get(id) ?? 0,
+        /** `retry` (Damon reply cards, when a view opens): a state whose read failed is read again. Not for the callers that
+         * ask at each draw or row change: a Host that fails would get a request each time. */
+        ask(id, key, retry = false) {
+          if (key === null || (asked.get(id) === key && !(retry && failed.has(id) && !reading.has(id)))) return;
           asked.set(id, key);
           answered.delete(id);
-          const fail = () => { if (asked.get(id) === key && !failed.has(id)) { failed.add(id); notify(); } };
+          reading.add(id);
+          const fail = () => { if (asked.get(id) !== key) return; reading.delete(id); failed.add(id); failures.set(id, (failures.get(id) ?? 0) + 1); notify(); };
           Promise.resolve(load(id)).then((ok) => {
             if (ok !== true) { fail(); return; }
             const first = !loaded.has(id); loaded.add(id);
-            if (asked.get(id) === key) { answered.set(id, key); failed.delete(id); } else if (!first) return;
+            if (asked.get(id) === key) { reading.delete(id); answered.set(id, key); failed.delete(id); } else if (!first) return;
             notify();
           }, fail);
         },
@@ -20886,7 +20940,7 @@ a.cpi-btn{text-decoration:none;color:var(--dsw-alias-state-business-primary,#3b6
           name: 'conversation.input.dock',
           id: 'assistant-reply-seat',
           order: 3, // an empty seat in the dock; the cards are drawn from shell.overlay
-          inject: () => ({ status: assistantStatus, seats: replySeats }),
+          inject: () => ({ status: assistantStatus.seat, seats: replySeats }), // with the last page's id until the Host answers
         }, StatusSeat)), ctx.slots.inject('shell.overlay', () => ctx.slots.register({
           name: 'shell.overlay',
           id: 'assistant-replies',
@@ -20908,7 +20962,7 @@ a.cpi-btn{text-decoration:none;color:var(--dsw-alias-state-business-primary,#3b6
             id: 'assistant-todos',
             order: 2, // an empty seat in the dock; the panel is drawn from shell.overlay (typing does not draw it again)
             locale: LOCALE_NS,
-            inject: () => ({ status: assistantStatus, seats: statusSeats }),
+            inject: () => ({ status: assistantStatus.seat, seats: statusSeats }), // at once with the cards: they do not move when it comes
           }, StatusSeat)), ctx.slots.inject('shell.overlay', () => ctx.slots.register({
             name: 'shell.overlay',
             id: 'assistant-status',
