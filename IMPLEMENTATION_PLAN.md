@@ -15128,3 +15128,22 @@ Last checkpoint: 1.53.0 commit on main; see chat for the full `npm test` result,
 
 ### Last checkpoint
 - 2026-12-23: kod, belge ve testler bitti; iş main'e tek commit olarak girer. Canlı kopya güncellemesi, GitHub release v1.53.0 ve npm yayını ayrı onay ister.
+
+## U34, README güncellemesi (1.53.0, 2026-12-23)
+
+### İstek ve kapsam
+- Furkan (2026-12-23): "readme'yi güncelle". Yalnız belge değişir, kod değişmez. 13 README, `docs/features.json`, üretilen özellik sayfaları ve `llms.txt`.
+- Dil paketi sayısı 6,854. Tanıtım cümleleri Damon sohbetini, görev panosunu ve proje hafızasını anar. Giriş, tıklama olmadan model çağıran varsayılan açık özellikleri sayar.
+- Gizlilik bölümüne Damon sanal hafızası, İzleyiciler ve Kalıcı işler, Tanılama maddeleri eklendi. Asistan maddesi onay kartının iki istisnasını yazar.
+
+### Uyumluluk ölçümü (2026-12-23)
+- `browser-dismiss-task`: 0.2.2-rc.5, 0.2.3-alpha.2, 0.2.3-alpha.3 ve 0.3.0-rc.2'de geçti.
+- `browser-remote-copy` ve `browser-six-features` (228. satır): 0.2.2-rc.5'te geçti, diğer üç sürümde düştü.
+- Tam koşu sayıları eski kayıtlardandır: 0.2.3-alpha.3 (2026-12-01) 70/87, 0.3.0-rc.2 (2026-12-14) 60/91.
+
+### Sonuç
+- Tek review turu: P0, P1 ve P2 yok; 2 P3, 4 P4. Hepsi düzeltildi.
+- Açık konu (kod, bu işte düzeltilmedi): Damon sanal hafızası, kopyalandıktan sonra geri alınan bir mesajı arşivden çıkarmaz ve modele yine gönderebilir (`installCorvidMemory`, AGENTS.md madde 9). README bu sınırı yazar.
+
+### Last checkpoint
+- 2026-12-23: belge ve testler bitti; iş main'e tek commit olarak girer. Canlı kopya güncellemesi, GitHub release v1.53.0 ve npm yayını ayrı onay ister.
