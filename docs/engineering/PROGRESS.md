@@ -156,3 +156,11 @@ No P0 findings. Remaining limits documented in `KNOWN_LIMITATIONS.md`.
 - **Request**: the owner asked that the features that keep work going start by themselves. The 11 ids are `assistantAutoQueue`, `assistantNotify`, `goalContinue`, `resumeAfterRestart`, `pdos`, `watchers`, `durableJobs`, `memorySuggest`, `virtualMemory`, `projectMemory` and `plannedSteps`. `mergedWorktreeCleanup` stays off by default by the owner's explicit choice.
 - **Docs and release**: `package.json` version 1.53.0, the 13 READMEs and `docs/limits/<lang>.md` say these features are on by default (a saved off stays off), `docs/engineering/ACCEPTANCE.md` and `AUDIT.md` record the new default, `release-notes.json` has the 13-language notes for 1.53.0, and `DECISIONS.md` records D27.1. The fix for the desktop switches and the to-do handover on dsh 0.2.3 and later is in `src/desktop-request.mjs` and the Host routes.
 - **Status**: COMPLETED for the docs and release notes; code and builds are in the lead agent's commit.
+
+## U35 — Automatic memory notes without a question (1.53.0, 2026-12-23)
+
+- **Request**: the owner asked that the suggested notes are saved by themselves and that no window opens (D27.2).
+- **Host**: `installMemory` saves the notes of the automatic call in one `store.batch` with the source `<chat> #<seq>` and the actor `suggest`. The list of waiting suggestions and the GET method are gone.
+- **Client**: the dialog, the watcher and the confirmation are gone. Only the Settings switch stays.
+- **Tests**: `test/memory-suggest.test.mjs`, `test/toggles.test.mjs`; `test/browser-memory-features.mjs` with `ONLY=suggest` passed on dsh 0.3.0-rc.2 and 0.2.2-rc.5. dsh 0.2.0-rc.2 and 0.2.1-rc.2 are not verified, because they are not installed on this Mac.
+- **Status**: COMPLETED. The live copy, the GitHub release and npm need a separate approval.

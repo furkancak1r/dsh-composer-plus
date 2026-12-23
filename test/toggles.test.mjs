@@ -20,7 +20,7 @@ function boot(locale={register:()=>()=>{},bind:()=>(k)=>k}){
   return {ids,scopes,settings,Settings,live,unload:()=>effects.forEach(f=>typeof f==='function'&&f())};
 }
 let app=boot();
-const all=['approve-button','assistant-apart','assistant-callouts','assistant-chat-view','assistant-notify-chat','assistant-notify-projects','assistant-replies','assistant-reply-seat','assistant-status','assistant-todos','assistant-welcome','branch-chip','branch-status','card-choices','chat-tool-grants','collapse-projects','composer-continue','composer-history','composer-keep-focus','composer-plan-toggle','composer-plus','composer-plus-assistant','composer-plus-assistant','composer-plus-board','composer-plus-board','copy-deeplink','delete-chat','delete-chat-dialog','export-markdown','export-markdown-dialog','find-in-chat','goal-check','handoff-chat','handoff-dialog','issue-report','issue-report-dialog','memory-chat','memory-chat-chip','memory-suggest-dialog','memory-suggest-watch','message-links','next-prediction','onay-code-blocks','option-picks','preview-quote','project-name','project-path-menu','project-picker-search','project-pins','project-search','project-search-menu','project-status','prompt-improve','queue-edit','queue-reorder','quote-reply','recent-projects','reject-note','request_secret','session-branch','session-context-menu','side-chat','side-chat-bar','status-order','subagent-catalog','turn-duration','turn-redo','turn-rollback','whats-new'];
+const all=['approve-button','assistant-apart','assistant-callouts','assistant-chat-view','assistant-notify-chat','assistant-notify-projects','assistant-replies','assistant-reply-seat','assistant-status','assistant-todos','assistant-welcome','branch-chip','branch-status','card-choices','chat-tool-grants','collapse-projects','composer-continue','composer-history','composer-keep-focus','composer-plan-toggle','composer-plus','composer-plus-assistant','composer-plus-assistant','composer-plus-board','composer-plus-board','copy-deeplink','delete-chat','delete-chat-dialog','export-markdown','export-markdown-dialog','find-in-chat','goal-check','handoff-chat','handoff-dialog','issue-report','issue-report-dialog','memory-chat','memory-chat-chip','message-links','next-prediction','onay-code-blocks','option-picks','preview-quote','project-name','project-path-menu','project-picker-search','project-pins','project-search','project-search-menu','project-status','prompt-improve','queue-edit','queue-reorder','quote-reply','recent-projects','reject-note','request_secret','session-branch','session-context-menu','side-chat','side-chat-bar','status-order','subagent-catalog','turn-duration','turn-redo','turn-rollback','whats-new'];
 assert.deepEqual(app.ids(),all,'every feature on by default, plus the settings section');
 assert.ok(app.scopes.has('workspaces,uiSession,sessions')&&app.scopes.has('uiSession,uiWorkspace,sessions')&&app.scopes.has('sidebarRight,sidebarRightTabs')&&app.scopes.has('uiWorkspace,workspaces'));
 assert.equal(app.settings.name,'settings.section');
@@ -35,8 +35,6 @@ setFeature('copyDeeplink',true);assert.ok(app.ids().includes('copy-deeplink')&&a
 // saves one change at a time (rule 7: the Assistant switch ignores a click while a save runs), so the next click waits.
 { const realFetch=globalThis.fetch;
   globalThis.fetch=async(url,init)=>({ok:true,status:200,json:async()=>(init?.method==='POST'?JSON.parse(init.body):{})});
-  await setFeature('memorySuggest',false);
-  assert.ok(!app.ids().includes('memory-suggest-watch')&&!app.ids().includes('memory-suggest-dialog'),'memorySuggest starts off for the approval check');
   for (const [id, slots] of [['assistant',['assistant-welcome','composer-plus-assistant','composer-plus-assistant']],['taskBoard',['composer-plus-board','composer-plus-board']],['assistantApart',['assistant-apart']],['assistantChatView',['assistant-chat-view']],['assistantReplyCards',['assistant-replies','assistant-reply-seat']],['handoffChat',['handoff-chat','handoff-dialog']],['issueReport',['issue-report','issue-report-dialog']],['queueEdit',['queue-edit']],['copyMessageLink',['message-links']],['findInChat',['find-in-chat']],['goalCheck',['goal-check']],['memoryPerChat',['memory-chat','memory-chat-chip']],['quoteReply',['quote','quote-reply']]]) {
     const before=app.ids(); const off=setFeature(id,false); assert.deepEqual(app.ids(),before.filter((x)=>!slots.includes(x)),`${id} removes only its slots`);
     await off; assert.deepEqual(app.ids(),before.filter((x)=>!slots.includes(x)),`${id} stays off after the Host answer`);
@@ -49,36 +47,9 @@ setFeature('copyDeeplink',true);assert.ok(app.ids().includes('copy-deeplink')&&a
     return {ok:true,status:200,json:async()=>JSON.parse(init.body)};
   };
   const before=app.ids();
-  await setFeature('memorySuggest',true);
-  assert.deepEqual(app.ids(),[...before,'memory-suggest-watch','memory-suggest-dialog'].sort());
-  const {suggest}=[...app.live.values()].find(o=>o.id==='memory-suggest-dialog').inject();
-  const switchFetch=globalThis.fetch;
-  const requests=[];
-  let release;
-  globalThis.fetch=async(url,init)=>{
-    requests.push([url,init.method??'GET']);
-    if(requests.length===1 || init.method==='POST') await new Promise(resolve=>{release=resolve;});
-    return {ok:true,status:200,json:async()=>({id:url,suggestions:[{text:'note'}]})};
-  };
-  const stale=suggest.pending('old','Old');
-  suggest.close();
-  await suggest.pending('a/b','Current');
-  release(); await stale;
-  assert.equal(suggest.getSnapshot().request.title,'Current');
-  assert.deepEqual(requests[1],['/api/composer-plus.memory-suggest?sessionId=a%2Fb','GET']);
-  const saving=suggest.accept(0);
-  await suggest.pending('a/b','Current');
-  assert.equal(await suggest.accept(0),false);
-  assert.equal(requests.length,3);
-  release(); await saving;
-  assert.equal(suggest.getSnapshot().items[0].state,'saved');
-  suggest.close();
-  await suggest.pending('a/b','Current');
-  assert.equal(suggest.getSnapshot().request,null,'same batch stays closed');
-  globalThis.fetch=switchFetch;
-  await setFeature('memorySuggest',false);
-  assert.deepEqual(app.ids(),before);
-  assert.deepEqual(changes,[true,false].map(on=>['/api/composer-plus.memory-suggest-auto',{on}]));
+  // Automatic memory suggestions work on the Host only: the switch is saved there, and no slot comes or goes.
+  for (const on of [false,true]) { await setFeature('memorySuggest',on); assert.deepEqual(app.ids(),before); }
+  assert.deepEqual(changes,[false,true].map(on=>['/api/composer-plus.memory-suggest-auto',{on}]));
   globalThis.fetch=realFetch; }
 { const stored=JSON.parse(mem.get('dsh-composer-plus.features'));assert.equal(stored.activeProjectsFirst,false);assert.equal(stored.notifications,false);
   assert.equal(stored.copyDeeplink,true,'an on choice is stored too (a NATIVE_FEATURES default can change)');assert.ok(Object.values(stored).every(v=>typeof v==='boolean'),'only explicit choices'); }
@@ -186,14 +157,8 @@ for (const id of ['assistantApart','assistantChatView','assistantFree','assistan
 assert.equal(switches.find(s=>s.p.label==='feature.assistantAutoQueue').p.checked,true,'Automatic queue review: on by default');
 const auto=switches.find(s=>s.p.label==='feature.memorySuggest');
 assert.equal(auto.p.checked,true,'Automatic memory suggestions: on by default');
-const autoOff=C({useComposerPlusToggles:f=>f({planToggle:false,memorySuggest:false}),setFeature:(id,on)=>calls.push([id,on]),t:k=>k}).c.slice(5).find(r=>r.p.key==='memorySuggest').c[2].p;
-assert.equal(autoOff.checked,false,'Automatic memory suggestions off before the approval check');
-window.confirm=()=>false;
-autoOff.onChange(true);
-assert.deepEqual(calls,[]);
-window.confirm=()=>true;
-autoOff.onChange(true);
-assert.deepEqual(calls.pop(),['memorySuggest',true]);
+window.confirm=()=>{throw Error('no question');};
+for (const on of [false,true]) { auto.p.onChange(on); assert.deepEqual(calls.pop(),['memorySuggest',on],'the switch asks nothing'); }
 delete window.confirm;
 plan.p.onChange(true);assert.deepEqual(calls,[['planToggle',true]]);
 // Settings search: filters by title, description or id; accent/case/Turkish-ı insensitive; Esc clears; empty notice.

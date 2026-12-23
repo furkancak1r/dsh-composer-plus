@@ -820,7 +820,7 @@
 </td>
 <td valign="top">
 
-<a id="feature-projectmemory"></a>每位用户默认开启（助理把笔记保存在这里）；保存的关闭状态会保持关闭。可在 **设置 → Composer Plus** 中关闭。每个项目文件夹都有自己的记忆，该项目之后的对话都会读取，就像 DS Bot 为每个 Bot 保存一份记忆。回合结束时不会自动保存笔记。智能体可以搜索笔记，只有在你明确要求时才应保存、更新或删除笔记（`memory_remember`、`memory_forget`、`memory_recall`）。笔记也可以是全局的：所有项目都会读取。新对话会在系统提示词中获得这些笔记；之后保存的笔记从下一个对话开始显示。文件是 dsh 主目录下的 Markdown（`storages/dsh-composer-plus/memory/`），绝不写入项目文件夹。如果想把笔记放在别的文件夹（例如 Obsidian 仓库），在开关下方的 **记忆文件夹** 中填写并重启 dsh：笔记会被复制过去一次，之后只保存在那里（全局笔记在 `Genel/`，每个项目在 `Projeler/<项目>/`；助理设置新建的记忆文件夹使用界面语言的名称，例如 `通用/` 和 `项目/`，已有的子文件夹保留原名），你可以在那个应用中阅读和编辑。分支对话（git worktree）使用其仓库的记忆。每个项目的主文件以项目命名（`<项目> memory.md`，土耳其语界面为 `<项目> hafıza.md`），这样 Obsidian 的关系图会显示项目名。同一行的 **打开记忆** 会按项目（以及全局记忆）分组显示所有已保存的笔记，并可筛选。用你自己的话写下要修改的内容（例如“我从 yarn 换成了 pnpm”），然后点 **预览修改**：由 dsh 的默认模型提出修改，只有点 **应用** 才会保存。在 Tether 中：聊天标题菜单 → Project memory。
+<a id="feature-projectmemory"></a>每位用户默认开启（助理把笔记保存在这里）；保存的关闭状态会保持关闭。可在 **设置 → Composer Plus** 中关闭。每个项目文件夹都有自己的记忆，该项目之后的对话都会读取，就像 DS Bot 为每个 Bot 保存一份记忆。**自动记忆建议** 可在回合结束后保存笔记。智能体可以搜索笔记，只有在你明确要求时才应保存、更新或删除笔记（`memory_remember`、`memory_forget`、`memory_recall`）。笔记也可以是全局的：所有项目都会读取。新对话会在系统提示词中获得这些笔记；之后保存的笔记从下一个对话开始显示。文件是 dsh 主目录下的 Markdown（`storages/dsh-composer-plus/memory/`），绝不写入项目文件夹。如果想把笔记放在别的文件夹（例如 Obsidian 仓库），在开关下方的 **记忆文件夹** 中填写并重启 dsh：笔记会被复制过去一次，之后只保存在那里（全局笔记在 `Genel/`，每个项目在 `Projeler/<项目>/`；助理设置新建的记忆文件夹使用界面语言的名称，例如 `通用/` 和 `项目/`，已有的子文件夹保留原名），你可以在那个应用中阅读和编辑。分支对话（git worktree）使用其仓库的记忆。每个项目的主文件以项目命名（`<项目> memory.md`，土耳其语界面为 `<项目> hafıza.md`），这样 Obsidian 的关系图会显示项目名。同一行的 **打开记忆** 会按项目（以及全局记忆）分组显示所有已保存的笔记，并可筛选。用你自己的话写下要修改的内容（例如“我从 yarn 换成了 pnpm”），然后点 **预览修改**：由 dsh 的默认模型提出修改，只有点 **应用** 才会保存。在 Tether 中：聊天标题菜单 → Project memory。
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/projectMemory.webp"><img src="../../assets/features/projectMemory.webp" width="160" alt="截图：项目记忆"></a></td>
@@ -859,7 +859,7 @@
 </td>
 <td valign="top">
 
-<a id="feature-memorysource"></a>在 **打开记忆** 中，来自对话的笔记（智能体保存的、旧版本中由回合结束后的回顾保留的，或你接受的建议）旁边有 **来源**：点击即可在该消息处打开那个对话，这样在修改或删除笔记之前，可以先查看它为什么会在记忆里。较早版本保存的笔记只打开它的对话。在 Tether 中：对话标题菜单 → Project memory → Source。
+<a id="feature-memorysource"></a>在 **打开记忆** 中，来自对话的笔记（智能体保存的、旧版本中由回合结束后的回顾保留的，或 Composer Plus 在回合结束后自动保存的）旁边有 **来源**：点击即可在该消息处打开那个对话，这样在修改或删除笔记之前，可以先查看它为什么会在记忆里。较早版本保存的笔记只打开它的对话。在 Tether 中：对话标题菜单 → Project memory → Source。
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/memorySource.webp"><img src="../../assets/features/memorySource.webp" width="160" alt="截图：记忆笔记来源链接"></a></td>
@@ -911,10 +911,10 @@
 </td>
 <td valign="top">
 
-<a id="feature-memorysuggest"></a>默认开启。开启项目记忆后，可在设置 → Composer Plus 中关闭。回合结束后，在当前对话中查看建议。只有接受的笔记才会连同来源链接一起保存。每条建议都会说明原因；**接受** 会连同指向来源对话和消息的链接一起保存，**拒绝** 则丢弃。仅检查主对话中新的用户消息。没有 Python 3 或明确候选内容时不会自动调用模型。否则，对话模型一次读取候选行、项目和全局笔记，不使用工具，也不读取分支继承的历史、撤回的消息或智能体回复。手动“为记忆获取建议”按钮已移除：开启此开关后，建议会在当前对话中自动、主动出现；手机端暂无按钮，也不会获取待处理的自动建议（缺口）。一个小小的 Python 检查（memory-candidates.py）会挑出可能包含长期信息的行——候选行和弱可疑行；其他行不发送，没有 Python 3 时和以前一样发送每一行。
+<a id="feature-memorysuggest"></a>默认开启。它需要开启项目记忆。每轮结束后，对话自己的模型会读取你输入的新消息，并自动保存最多 10 条值得长期保留的笔记。不会弹出窗口，也不会询问。每条笔记都附有来源对话和消息的链接。可用 **打开记忆** 查看、更正或删除笔记。可在设置 → Composer Plus 中关闭此功能。只读取你在主对话中输入的新消息。一个小的 Python 检查（`memory-candidates.py`）会挑出可能包含长期信息的消息。没有 Python 3 或没有这样的消息时，不会调用模型。模型通过一次不带工具的调用读取这些消息以及项目和全局笔记。看起来包含密钥或密码的消息、分支复制的历史、撤回的消息、智能体回复以及 Damon 交办的任务都不会发送。
 
 </td>
-<td align="center" valign="top"><a href="../../assets/features/memorySuggest.webp"><img src="../../assets/features/memorySuggest.webp" width="160" alt="截图：自动记忆建议"></a></td>
+<td align="center" valign="top"><a href="../../assets/features/memorySource.webp"><img src="../../assets/features/memorySource.webp" width="160" alt="截图：自动记忆建议"></a></td>
 </tr>
 <tr>
 <td align="center" valign="top">

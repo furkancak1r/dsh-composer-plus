@@ -15147,3 +15147,31 @@ Last checkpoint: 1.53.0 commit on main; see chat for the full `npm test` result,
 
 ### Last checkpoint
 - 2026-12-23: belge ve testler bitti; iş main'e tek commit olarak girer. Canlı kopya güncellemesi, GitHub release v1.53.0 ve npm yayını ayrı onay ister.
+
+## U35, Hafıza notları sormadan kaydedilir (1.53.0, 2026-12-23)
+
+### İstek ve onay
+- Furkan (2026-12-23): "hafıza önerisini bana sormadan kaydetsin kendisi pop up çıkmasın yani". Bu mesaj işin yetkisidir ve 18 Aralık'taki "kabul etmeden kaydetme" kararının (`f253aceb`) yerine geçer. Canlı kopya, GitHub release ve npm ayrı onay ister.
+
+### Kapsam
+- `index.js` (`installMemory`): tamamlanan turdan sonraki otomatik çağrı, notları tek kayıtta yazar. Yazma hatasında hiçbir not kalmaz. Bekleyen öneri listesi ve `memory-suggest` GET yöntemi kalktı. Elle POST duruyor.
+- İstemci: öneri penceresi, izleyici ve anahtarın onay sorusu kalktı. Ayarlar'daki anahtar duruyor.
+- Metinler (13 dil), README'ler, Sınırlar sayfaları, `docs/features.json`, sürüm notları, `tether/FEATURES.md` ve `docs/engineering/`.
+
+### Kararlar
+- Notları kimse denetlemediği için yalnız kullanıcının yazdığı mesajlar okunur (`humanPrompt`). Damon'ın görevi, devir notu ve kesinti notu okunmaz.
+- Yeni tur süren çağrıyı durdurmaz, mesajları o çağrı bitince okunur. Geri alınan mesaj, özellik anahtarı ve "bu sohbette hafıza kapalı" durdurur. Geri almadan sonra kalan mesajlar hemen yeniden okunur.
+- Hata olursa yalnız hata türü günlüğe yazılır ve çağrı yinelenmez.
+- Bilinen sınır: Composer Plus'ın kendi başlattığı sohbetin (ör. New worktree) ilk mesajı okunmaz.
+- `assets/features/memorySuggest.webp` artık kullanılmıyor, satır `memorySource` görselini gösterir. Dosya silinmedi, çünkü silme komutu korumaya takıldı.
+
+### Denetimler
+- `npm test`; `ONLY=suggest` ile `browser-memory-features`, dsh 0.3.0-rc.2 ve 0.2.2-rc.5. dsh 0.2.0-rc.2 ve 0.2.1-rc.2 bu Mac'te kurulu değil, doğrulanmadı.
+
+### Sonuç
+- Tek review turu: P0 ve P1 yok; 2 P2, 1 P3, 5 P4. Hepsi düzeltildi.
+- P2: bağlantı dizesi, `API_TOKEN=…` ve `sshpass -p …` içeren mesajlar da modele gitmez ve not olmaz (`secretLine`). P2: istem, yapıştırılan ya da alıntılanan metinden not çıkarmayı yasaklar.
+- P3: kayıt sürerken gelen geri alma ya da kapatma bütün dosyaları eski hâline getirir.
+
+### Last checkpoint
+- 2026-12-23: kod, belge ve testler bitti; iş main'e tek commit olarak girer. Canlı kopya güncellemesi, GitHub release v1.53.0 ve npm yayını ayrı onay ister.

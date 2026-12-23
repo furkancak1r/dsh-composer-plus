@@ -143,7 +143,7 @@
             nativeNow.has(id) ? React.createElement('div', { role: 'note', 'data-composer-plus-native': NATIVE_FEATURES[id].reason, style: { color: 'var(--dsw-alias-state-warn-label, #b25000)', marginTop: 4, fontSize: 12, lineHeight: '18px' } }, t(`settings.${NATIVE_FEATURES[id].reason}Note`)) : null),
           React.createElement(primitives.Switch, { checked: isOn(enabled, id), label: t(`feature.${id}`),
             disabled: id === 'auditLog' ? !auditLog?.available() : id === 'diagnostics' ? !diagnostics?.available() : id === 'agentProfiles' ? !agentProfiles?.available() : id === 'mergedWorktreeCleanup' ? !mergedWorktreeCleanup?.available() : id === 'loginRunner' ? !loginRunner?.available() : id === 'durableJobs' ? !durableJobs?.available() : undefined,
-            onChange: (on) => { if (id === 'memorySuggest' && on && !window.confirm(t('memorySuggest.confirm'))) return; if (filter !== 'all') setKept((ids) => (ids.includes(id) ? ids : [...ids, id])); setFeature(id, on); } }))));
+            onChange: (on) => { if (filter !== 'all') setKept((ids) => (ids.includes(id) ? ids : [...ids, id])); setFeature(id, on); } }))));
     }
 
     return {

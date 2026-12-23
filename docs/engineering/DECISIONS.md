@@ -92,3 +92,9 @@
 
 - Decision: the owner asked that the features that keep work going start by themselves. `assistantAutoQueue`, `assistantNotify`, `goalContinue`, `resumeAfterRestart`, `pdos`, `watchers`, `durableJobs`, `memorySuggest`, `virtualMemory`, `projectMemory` and `plannedSteps` are on by default. A missing settings file means on, and a saved off stays off. `mergedWorktreeCleanup` stays off by default by the owner's explicit choice.
 - Consequence: `OFF_BY_DEFAULT` has 12 ids (`diagnostics` left the list on the same day, see D24.1); the other 11 features start without a click, and a user can still switch each one off in Settings.
+
+## D27.2 — Automatic memory notes are saved without a question (2026-12-23)
+
+- Decision: the owner asked that Composer Plus saves the suggested notes by itself, without a window. This replaces the decision of `f253aceb` (2026-12-18), which saved a note only after **Accept**.
+- Rules: the Host reads only messages that the user typed (`humanPrompt`), because nobody checks the notes. All notes of a turn are saved, or none. A withdrawn message, the feature switch and "memory off for this chat" stop a running call. A new turn does not stop it: its messages are read when that call ends.
+- Consequence: the dialog, the watcher, the confirmation of the switch and the GET method of `memory-suggest` are gone. The manual POST of `memory-suggest` stays for clients. The user corrects or removes a note in **Open memory**. Each note keeps its chat and message as the source, and the journal actor is `suggest`.

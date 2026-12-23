@@ -47,5 +47,6 @@
 - Noncritical decisions with options are refused by todo_list_add with guidance to mark critical or apply the recommended option; existing noncritical decisions/notes stay on the Host list but are hidden by the panel.
 - Routine removal allows only plain non-force git branch -d/--delete (not main/master/current) and git worktree remove (not force); all other branch/worktree removals still need a typed approval.
 - Native selection Quote pill and composer quote chip exist on dsh 0.2.2+; older dsh and file previews use the plugin's floating button and 2,000-character cap. Tether has no selection pill/native chip yet (gap in tether/FEATURES.md).
-- The phone has no manual Suggest for memory button and does not fetch pending automatic suggestions yet (gap).
+- The phone has no manual Suggest for memory button. Since 1.53.0 it needs none: the Host saves the automatic notes by itself, and the phone shows them in Project memory.
+- Automatic memory notes (1.53.0) are saved without a check by the user, so a note can be wrong. The first message of a chat that Composer Plus itself starts (for example New worktree) is not read. A call that fails, or that dsh's quit cuts, is not repeated.
 - Local U29 browser tests and real dsh 0.2.0-rc.2/0.2.1-rc.2 runs were blocked in the authoring session by a broken macOS Directory Services lookup (os.userInfo ENOENT, Chromium bootstrap_check_in); CI browser smoke covers 0.2.1-rc.2.

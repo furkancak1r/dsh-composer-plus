@@ -1,7 +1,7 @@
 // Real-app check of the Project memory features on each dsh given: a fake model, a throwaway DSH_HOME, made-up projects
 // (acme-web, acme-blog). Never the normal DSH_HOME, no real model. Headless.
 // History: Open memory → acme-web → an Apply makes a version → History lists it → its diff → Restore brings the old note back.
-// Suggest: a opt in → new chat → the model's notes → Accept saves one with its source, Reject saves nothing.
+// Suggest: on by default → new chat → the finished turn saves the model's notes by itself, each with its source; no window.
 // PLAYWRIGHT=/path/to/playwright node test/browser-memory-features.mjs /path/to/dsh/lib/bin.js [...]
 // SHOT=1 also writes assets/features/<feature>.webp (English UI, made-up projects). ONLY=history,export,… runs those parts.
 import assert from 'node:assert/strict';
@@ -352,8 +352,8 @@ try {
       }
 
       if (part('suggest')) {
-        // A new chat in acme-web: automatic suggestions after opt-in; the dialog lists the model's notes (a saved one left out);
-        // Accept saves one with this chat and message as its source; Reject sends nothing; a global one goes to the global memory.
+        // A new chat in acme-web: after the finished turn, the Host saves the model's notes by itself (the main file, a topic,
+        // the global memory), with this chat and message as the source. A saved note is left out. No window opens.
         answers.suggest = (last) => {
           assert.match(last, /\[L1\] User: Use pnpm in this repo/, 'the request numbers the chat lines');
           return JSON.stringify({ suggestions: [
@@ -364,48 +364,31 @@ try {
           ] });
         };
         await settings();
-        const label = page.getByRole('switch', { name: 'Automatic memory suggestions', exact: true });
-        page.once('dialog', (dialog) => dialog.accept());
-        const enabled = page.waitForResponse((r) => r.url().endsWith('/api/composer-plus.memory-suggest-auto') && r.request().method() === 'POST');
-        await label.click();
-        assert.equal((await (await enabled).json()).on, true);
+        assert.equal(await page.getByRole('switch', { name: 'Automatic memory suggestions', exact: true }).getAttribute('aria-checked'), 'true', 'on by default');
         await back();
-        await newChat();
+        // dsh 0.3.0 opens New Session in its own Default workspace, so the chat is opened from the project's row.
+        await page.getByText('acme-web', { exact: true }).first().hover();
+        await page.getByRole('button', { name: 'New session in acme-web', exact: true }).click(); await pause(800);
         const before = seen.length;
+        page.on('dialog', (dialog) => { errors.push(`a question came: ${dialog.message()}`); void dialog.dismiss(); });
         await say('Use pnpm in this repo, never npm. Releases go out on Fridays only, and keep commit messages to one line.');
         await until(() => seen.slice(before).some((x) => x.kind === 'chat'), 'the chat answered');
         const sid = await page.locator('[data-conversation-session]:visible').getAttribute('data-conversation-session');
         assert.ok(sid);
-        assert.equal(await page.locator('[data-composer-plus-memory-suggest]').count(), 0);
-        const list = page.locator('[data-composer-plus-memory-suggest-dialog]');
-        await list.locator('[data-composer-plus-memory-suggestion-accept="0"]').waitFor();
+        const read = (...path) => readFile(join(...path), 'utf8').catch(() => '');
+        const files = async () => ({ main: await read(mainOf(join(memDir, 'projects', webId))), topic: await read(memDir, 'projects', webId, 'release.md'), global: await read(mainOf(join(memDir, 'global'))) });
+        const saved = await until(async () => { const f = await files(); return /pnpm in acme-web/.test(f.main) && /Fridays/.test(f.topic) && /short commit/.test(f.global) && f; }, 'the three notes are saved');
+        const src = new RegExp(`The user wants pnpm in acme-web, never npm \\[source: ${sid} #(\\d+);`).exec(saved.main);
+        assert.ok(src, `the note keeps its source: ${saved.main}`);
+        for (const [text, line] of [[saved.topic, 'Releases of acme-web go out on Fridays only'], [saved.global, 'The user prefers short commit messages']]) assert.ok(text.includes(`${line} [source: ${sid} #${src[1]};`), line);
+        assert.equal(saved.main.split('Releases need a git tag first').length, 2, 'the saved note is not written again');
+        assert.equal(await page.getByRole('dialog').count(), 0, 'no window opens');
+        // A second turn with no lasting fact: no second call, and the notes stay as they are.
+        const chats = () => seen.filter((x) => x.kind === 'chat').length; const asked = chats();
+        await say('Thanks'); await until(() => chats() > asked, 'the second answer'); await pause(1500);
         assert.equal(seen.filter((x) => x.kind === 'suggest').length, 1, 'one suggest call');
-        assert.equal(await list.locator('[data-composer-plus-memory-suggestion]').count(), 3, 'the saved note is left out');
-        await list.getByText(/1 suggestion\(s\) were left out/).waitFor();
-        await list.locator('[data-composer-plus-memory-suggestion-accept="0"]').click();
-        await list.locator('[data-composer-plus-memory-suggestion="saved"]').waitFor();
-        const main = await readFile(mainOf(join(memDir, 'projects', webId)), 'utf8');
-        const src = new RegExp(`The user wants pnpm in acme-web, never npm \\[source: ${sid} #(\\d+);`).exec(main);
-        assert.ok(src, `the note keeps its source: ${main}`);
-        const modal = page.getByRole('dialog').filter({ has: list });
-        const wide = (await modal.boundingBox()).width;
-        assert.ok(wide >= 700, `the dialog is wide enough for a note and its buttons (${wide} px)`);
-        await shot(modal, 'memorySuggest');
-        // The background review of a finished turn can run at any time; Accept and Reject must add no suggest or edit call.
-        const asks = () => seen.filter((x) => x.kind === 'suggest' || x.kind === 'edit').length;
-        const calls = asks();
-        await list.locator('[data-composer-plus-memory-suggestion-reject="1"]').click();
-        await list.locator('[data-composer-plus-memory-suggestion="rejected"]').waitFor();
-        await list.locator('[data-composer-plus-memory-suggestion-accept="2"]').click();
-        await until(async () => (await list.locator('[data-composer-plus-memory-suggestion="saved"]').count()) === 2, 'the global note saved');
-        assert.match(await readFile(mainOf(join(memDir, 'global')), 'utf8'), /The user prefers short commit messages \[source: /);
-        assert.doesNotMatch(await readFile(mainOf(join(memDir, 'projects', webId)), 'utf8'), /Fridays/, 'a rejected note is not saved');
-        assert.equal(asks(), calls, 'Reject and Accept call no model');
-        await page.locator('[data-composer-plus-memory-suggest-close]').click();
-        await until(async () => (await list.count()) === 0, 'the dialog closes');
-        await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await pause(500);
-        assert.equal(await list.count(), 0, 'closed suggestions stay closed after visibility change');
-        note(`suggest: automatic after opt-in; 3 of 4 suggestions shown (a saved one left out); Accept saved one with [source: ${sid} #${src[1]}], Reject saved nothing, a global one went to the global memory`);
+        assert.deepEqual(await files(), saved);
+        note(`suggest: on by default; the finished turn saved 3 notes by itself (main file, topic, global) with [source: ${sid} #${src[1]}]; a saved note was left out; no window and no question`);
       }
 
       assert.deepEqual(errors, [], 'no browser exceptions');
