@@ -15,6 +15,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { LANGUAGES } from './build-locales.mjs';
+import { stripHtmlTags } from '../src/markup.mjs';
 
 const url = (p) => new URL(`../${p}`, import.meta.url);
 export const DOC_LANGUAGES = ['en', 'zh', ...LANGUAGES.map(([id]) => id)];
@@ -138,11 +139,11 @@ function featurePage(data, texts, lang, title) {
     '<table>', `<tr>${head}</tr>`, ...rows, '</table>', ''].join('\n');
 }
 
-function featureList(data, texts, lang) {
+export function featureList(data, texts, lang) {
   return data.features.map((f) => {
     const { name } = featureTexts(f, texts, lang);
     // The README keeps each anchor: the Settings "?" link of an older Composer Plus opens README.<id>.md#feature-<id>.
-    return `- <a id="${anchorOf(f.id)}"></a>[${name.replace(/[[\]]/g, '\\$&')}](${REPO_BLOB}${featuresOf(lang)}#${anchorOf(f.id)})`;
+    return `- <a id="${anchorOf(f.id)}"></a>[${name.replace(/[\\[\]]/g, '\\$&')}](${REPO_BLOB}${featuresOf(lang)}#${anchorOf(f.id)})`;
   }).join('\n');
 }
 
@@ -150,10 +151,9 @@ function featureList(data, texts, lang) {
  *  (docs.github.com, "Section links"; checked against GitHub's Markdown API in test/readme-contents.test.mjs).
  *  A repeated anchor gets a `-1`, `-2`, ... suffix (contentsBlock). */
 export function headingAnchor(text) {
-  return text
+  return stripHtmlTags(text)
     .replace(/[*`~]/g, '')
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/<[^>]+>/g, '')
     .replace(/(?<![\p{L}\p{N}])_+|_+(?![\p{L}\p{N}])/gu, '')
     .trim().toLowerCase()
     .replace(/[^\p{L}\p{M}\p{Nd}\p{Nl}\p{Pc} -]/gu, '')

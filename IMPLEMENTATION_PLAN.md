@@ -15397,3 +15397,22 @@ Last checkpoint: 1.53.0 commit on main; see chat for the full `npm test` result,
 - Sonuç (2026-12-24): commit `721d42cd`, CI yeşil (üç iş). Canlı kopya `MATCH 721d42cd`, yedeği `dsh-composer-history.backup-before-v1.54.0-20261224`. GitHub release v1.54.0 ve npm 1.54.0 (provenance'lı) aynı commit'ten yayında.
 - `gh release create` iş akışını iki kez başlattı (release ve etiket push'u). Release koşusu yayımladı. Etiket koşusu `test/chat-changes.test.mjs` içindeki `write EPIPE` hatasıyla durdu: testin sahte `subprocess` nesnesi, girdisini okumadan biten sürecin hatasını dinlemiyordu. dsh'nin kendisi bu hatayı dinler, yani ürün etkilenmez. Yedi testteki sahte nesneye aynı dinleyici eklendi.
 - Bu düzeltmenin CI'ında (`13f7b4a7`) `test-node22` işi `test/memory-suggest.test.mjs` içinde düştü ("the manual call"). Neden: test, notu dosyada görünce sonraki adıma geçiyordu, ama otomatik çağrı o anda bitmemiş olabiliyordu ve istemcinin çağrısı 409 alıyordu. Ürün davranışı doğru, testin beklemesi eksikti. Test artık kaydın ve çağrının bitmesini bekler (`noted`). Kayıt 100, 300 ve 1000 ms geciktirildiğinde yeni test geçer, eski test düşer. Tek review turu: bir P4 (`noted`, geri alınan kaydı fark etmiyordu), düzeltildi.
+
+## CodeQL taraması: 7 açık uyarı (2026-12-24)
+
+- Dal: `feat/role-worker-agent-preset-damon`, başlangıç `f99ec306`. Yerel commit atılır; main'e merge, push, issue yorumu, release ve canlı kopya bu görevin dışında.
+- Kapsam: `furkancak1r/dsh-composer-plus` açık CodeQL uyarıları #15–#21. Yeni özellik yok; `docs/features.json`, dil metinleri ve sürüm değişmez. Üretilen `docs/` elle düzenlenmez.
+- Kararlar:
+  - #15 disabling-certificate-validation: bilinçli karar. Relay istemcisi `rejectUnauthorized: false` ile bağlanır, ama `secureConnect` içinde `fingerprint256` pin karşılaştırması veri gönderilmeden önce yapılır; yanlış pin `EPIN`/502 verir. Kanıt testleri: `test/computers-host.test.mjs:147-161`, `test/computers.test.mjs:214-241`, `test/tether-gateway.test.mjs:313-323`. Kod değişmez.
+  - #16 polynomial-redos ve #20 redos: gerçek hatalar. Geri izlemeli ifadeler doğrusal taramalara çevrildi: `<think>` blokları (`stripThink`), kesinti durum ayrıştırması (`hasOutageStatus`), hafıza meta verisi (`memoryMetaStart`), `lastWord`, `includeMatcher`/`staleCandidates`/`readReplyImage`/`withExportSection`/`quoteFold`/`dshVersion`/`boardTags`/`secretImage`/`damonTodoItemId`. Kalıp aynı sonucu verir; 200 bin rastgele örnekte eski ve yeni sonuç karşılaştırıldı.
+  - #17 incomplete-sanitization: test ve belge betiği kaçışları düzeltildi (`assistant-welcome`, `browser-mobile-connect`, `live-copy-check`, `update`, `whats-new-current`, `build-docs` `featureList`).
+  - #18 incomplete-multi-character-sanitization: `readmeOutline` ve `headingAnchor` artık `src/markup.mjs` `stripHtmlTags` kullanır. İç içe ve kapanmamış etiket kalmaz; `a < b` korunur.
+  - #19 incomplete-url-substring-sanitization: yalnız testler (`update`, `whats-new-current`) URL'nin makine adını `hostname` ile karşılaştırır.
+  - #21 reflected-xss: yalnız test (`computers` sahte sunucusu HTML kaçışı).
+- Komşu kopyalar (bu görevde değiştirilmedi, rapora yazılır): `index.js` eski 5051/8032/11494/11973 `<think>` regexleri (`handoffNote`, `branchName`, `boardSummaryFor`, advisor akışı); `scripts/build-docs.mjs:197` `title.replaceAll(']', '\\]')` ve `test/update.test.mjs:15,17` `u.includes('github')`.
+- Dosyalar: `index.js`, `src/markup.mjs` (yeni), `scripts/build-docs.mjs`, `package.json` (`test:all` listesine yeni test), `test/codeql-redos.test.mjs` (yeni), yukarıdaki test dosyaları.
+- Threat model notu: #18'in veri kaynağı README/başlık metni; etiket silme sonrası biçimlendirme ve bağlantı metni üretilir. Çıktı HTML olarak tarayıcıya verilmez, Markdown belgeye yazılır.
+- Denetimler: `node test/codeql-redos.test.mjs` geçer; hedefli testler (`--test` ile 22 dosya) 44/44 geçer. `node scripts/build-docs.mjs --check` → docs check passed (28 files). `npm test` → 223/223 passed in 117s (4 jobs).
+- Tek review turu (`review-guard-codeql`, yalnız okuma): doğrulanmış bulgu yok. İkinci tur yok.
+- Yerel commit atıldı (12 dosya, açık liste); dal `feat/role-worker-agent-preset-damon`. Push, merge, issue yorumu, release ve canlı kopya yapılmadı.
+- Sıradaki: Türkçe rapor. Geçici test klasörü `~/Library/Caches/cp-codeql-test` sonra temizlenir.

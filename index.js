@@ -40,6 +40,7 @@ import { installAuditPolicy } from './src/audit-policy.mjs';
 import { installProfileSchedules } from './src/profile-schedules.mjs';
 import { installDiagnostics } from './src/diagnostics.mjs';
 import { desktopRequest, installDesktopRequest } from './src/desktop-request.mjs';
+import { stripHtmlTags } from './src/markup.mjs';
 import { installWatchers } from './src/watchers.mjs';
 import { installPdos } from './src/pdos/routes/host-routes.mjs';
 import { switchStore } from './src/pdos/store/switch-store.mjs';
@@ -1457,7 +1458,7 @@ const firstLines = (lines, max) => {
 /** The skeleton of Markdown text: headings, the first cell of table rows, list items and bold-led lines (a bold lead
  * alone), without code blocks, HTML tags or link targets. A long README lists its features this way, past its head. */
 function readmeOutline(text) {
-  const plain = (s) => s.replace(/<[^>]*>/g, '').replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\s+/g, ' ').trim();
+  const plain = (s) => stripHtmlTags(s).replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\s+/g, ' ').trim();
   const lines = [];
   let fence = false;
   for (const line of text.split('\n')) {
@@ -3385,6 +3386,63 @@ export const OUTAGE_PATH = '/api/composer-plus.outage-resume';
 // bursts of 1-2 min. Two tries per hour (perHour) cover about 6 min of refusals, then the chat stays stopped.
 export const OUTAGE = { window: 60000, poll: 1000, settle: 10000, giveUp: 30 * 60000, hour: 3600000, perHour: 2, max: 20, children: 200, retry: 180000 };
 export const OUTAGE_HEALTH_URL = 'http://127.0.0.1:21028/health';
+const SPACE = /\s/;
+const LINE_TERMINATOR = /[\n\r\u2028\u2029]/;
+/** `text` without the characters of `chars` at its end: one backward pass, no regular expression. */
+const stripEnd = (text, chars) => {
+  let end = text.length;
+  while (end > 0 && chars.includes(text[end - 1])) end -= 1;
+  return text.slice(0, end);
+};
+/** The index after `STATUS\)?: {` at `at`; -1 when that text is not there. The status is ASCII digits. */
+function outagePrefixEnd(line, at, status, paren) {
+  let i = at + (paren ? 1 : 0);
+  if (!line.startsWith(status, i)) return -1;
+  i += status.length;
+  if (line[i] === ')') i += 1;
+  return line.startsWith(': {', i) ? i + 3 : -1;
+}
+/** Whether the message has a status prefix followed on that line by `"code"`, optional white space, a colon and the
+ * quoted code: the same result as `(^|\(\)STATUS\)?: \{.*"code"\s*:\s*"CODE"`, in one pass. */
+function hasOutagePair(message, status, code) {
+  const quoted = `"${code}"`;
+  let lineStart = 0;
+  for (;;) {
+    let lineEnd = lineStart;
+    while (lineEnd < message.length && !LINE_TERMINATOR.test(message[lineEnd])) lineEnd += 1;
+    const line = message.slice(lineStart, lineEnd);
+    // The first status prefix decides: any code after a later prefix is also after this one.
+    let after = lineStart === 0 ? outagePrefixEnd(line, 0, status, false) : -1;
+    if (after < 0) {
+      for (let from = 0; ; ) {
+        const at = line.indexOf('(', from);
+        if (at < 0) break;
+        const end = outagePrefixEnd(line, at, status, true);
+        if (end >= 0) { after = end; break; }
+        from = at + 1;
+      }
+    }
+    if (after >= 0) {
+      // Search this line only: white space after the code may cross a line end, as `\s*` does.
+      for (let from = after; ; ) {
+        const at = line.indexOf('"code"', from);
+        if (at < 0) break;
+        let i = lineStart + at + 6;
+        while (i < message.length && SPACE.test(message[i])) i += 1;
+        if (message[i] === ':') {
+          i += 1;
+          while (i < message.length && SPACE.test(message[i])) i += 1;
+          if (message.startsWith(quoted, i)) return true;
+        }
+        from = at + 1;
+      }
+    }
+    if (lineEnd >= message.length) return false;
+    lineStart = lineEnd + 1;
+    if (message[lineEnd] === '\r' && message[lineStart] === '\n') lineStart += 1;
+  }
+}
+const hasOutageStatus = (message, pairs) => pairs.some(([status, code]) => hasOutagePair(message, status, code));
 /** The message that continues a chat, per UI language (en when the language has none). */
 export const OUTAGE_NOTES = {
   en: 'The turn stopped because of an AIProxy outage. Continue from where you stopped; do not repeat the steps that you completed.',
@@ -3411,11 +3469,12 @@ export function outageError(reason) {
   // Before the answer starts: `aiproxy API error (499): {…}` (dsh's openai-responses route) or `499: {…}`
   // (openai-completions). While it streams, AIProxy writes the error into the stream: `request_cancelled: İstek iptal
   // edildi.` (responses, `response.failed`) or its bare message (completions).
-  if (/(^|\()499\)?: \{.*"code"\s*:\s*"request_cancelled"/.test(message) || /^request_cancelled: /.test(message) || message.trim() === 'İstek iptal edildi.') return 'cancelled';
+  if (hasOutageStatus(message, [['499', 'request_cancelled']]) || /^request_cancelled: /.test(message) || message.trim() === 'İstek iptal edildi.') return 'cancelled';
   // ponytail: only the form before the answer starts (all 60 refusals in the logs of 2026-11-13; the 500 and 504 of
   // 2026-11-26 have the same form; the 409 session_busy of 2026-12-04 too). A refusal after the first streamed byte ends the answer and is not tried again here.
   // Only these code and status pairs: no 400, no other code.
-  if (/(^|\()((429|500|503)\)?: \{.*"code"\s*:\s*"upstream_rejected"|504\)?: \{.*"code"\s*:\s*"upstream_timeout"|409\)?: \{.*"code"\s*:\s*"session_busy")/.test(message)) return 'rejected';
+  if (hasOutageStatus(message, [['429', 'upstream_rejected'], ['500', 'upstream_rejected'], ['503', 'upstream_rejected'],
+    ['504', 'upstream_timeout'], ['409', 'session_busy']])) return 'rejected';
   return message.trim() === 'Connection error.' ? 'connection' : undefined;
 }
 /** The line that a parent agent gets after dsh's notice of a subagent that failed in an outage. */
@@ -3706,9 +3765,23 @@ export function predictTranscript(events) {
   }
   return out.length === 0 ? undefined : out.join('\n\n');
 }
+/** `text` without its `<think>…</think>` blocks: one left-to-right pass, the same result as a lazy global replace,
+ * without its backtracking on an unclosed `<think>`. */
+function stripThink(text) {
+  const s = String(text ?? '');
+  let out = ''; let at = 0;
+  for (;;) {
+    const open = s.indexOf('<think>', at);
+    if (open < 0) return out + s.slice(at);
+    const close = s.indexOf('</think>', open + 7);
+    if (close < 0) return out + s.slice(at);
+    out += s.slice(at, open);
+    at = close + 8;
+  }
+}
 /** The model's answer as one clean line: no quotes or label; empty when it has nothing useful. */
 export function cleanPrediction(text) {
-  let line = String(text ?? '').replace(/<think>[\s\S]*?<\/think>/g, '').trim().split(/\r?\n/).find((l) => l.trim() !== '') ?? '';
+  let line = stripThink(text).trim().split(/\r?\n/).find((l) => l.trim() !== '') ?? '';
   line = line.trim().replace(/^(user|next message|message)\s*:\s*/i, '').replace(/^["'“”‘’`]+|["'“”‘’`]+$/g, '').trim();
   return line.length > PREDICT_MAX ? `${line.slice(0, PREDICT_MAX - 1).trimEnd()}…` : line;
 }
@@ -3859,7 +3932,12 @@ You get the recent conversation (it can be empty), the text that the user typed 
 7. Answer with one line of plain text: no quotes, labels, dashes or explanations.
 Examples: typed "Fix the login bug and", answer "and add a test for it." Typed "testler geçmiyor", answer "geçmiyor, nedenini bulur musun?" Typed "veritabanı bağlantısını kontro", answer "kontrol eder misin?" Typed "bu hatayı veriyor, deco içinde de düzeltelim", answer "NONE".`;
 /** The last word of the typed text (before a trailing space): the model starts its answer with it (rule 3). */
-const lastWord = (typed) => typed.trimEnd().match(/\S+$/)?.[0] ?? '';
+const lastWord = (typed) => {
+  const s = typed.trimEnd();
+  let at = s.length;
+  while (at > 0 && !SPACE.test(s[at - 1])) at -= 1;
+  return s.slice(at);
+};
 
 /** Saved settings: `{on, model?: {provider, model}}`. No file or a broken file reads as off with no own model; only a saved
  * `on: true` (the user's switch) turns it on. No `model`: the prediction's model is used. */
@@ -3931,7 +4009,7 @@ export function completeContext(events) {
  * An answer without that start (NONE, a reply to the user, a remark) and one that goes on after a dash give no text.
  * NONE and not an empty answer: a model gateway (AIProxy) can count an empty answer as a failed call. */
 export function cleanCompletion(typed, raw) {
-  let line = String(raw ?? '').replace(/<think>[\s\S]*?<\/think>/g, '').split(/\r?\n/).find((l) => l.trim() !== '') ?? '';
+  let line = stripThink(raw).split(/\r?\n/).find((l) => l.trim() !== '') ?? '';
   line = line.replace(/^\s*(completion|continuation|next words?|answer)\s*:\s*/i, '').trim();
   // Quotes around the whole answer go; a single leading apostrophe stays (Turkish "dsh" + "'yi").
   if (line.length >= 2 && /^["“`]/.test(line) && /["”`]$/.test(line)) line = line.slice(1, -1).trimStart();
@@ -4163,7 +4241,7 @@ const data = (text) => text.replace(/<(\/?)(memory|conversation|project|changed-
 /** The model's answer as the prompt text: no thinking, label, wrapping quotes or code fence; at most IMPROVE_MAX characters.
  * Throws when nothing is left. */
 export function cleanImproved(raw) {
-  let text = String(raw ?? '').replace(/<think>[\s\S]*?<\/think>/g, '').trim();
+  let text = stripThink(raw).trim();
   text = text.replace(/^\**improved prompt\**\s*:\s*\**\s*/i, '').trim(); // "Improved prompt:", "**Improved prompt**:", "**Improved prompt:**"
   // A fence or quotes around all of it go; a fence or quote inside the prompt keeps its pair.
   const fence = /^```[\w-]*\n([\s\S]*?)\n```$/.exec(text);
@@ -4420,7 +4498,7 @@ const cleanText = (v, max) => (typeof v === 'string' ? cutEnd(v.trim(), max) : '
  * an unknown verdict counts as unresolved, and `missing` lists each open part. `verified` and `total` count the whole
  * table (`items` keeps 20 rows). An answer without a table is the older `{pass, missing}` form. */
 export function parseVerdict(text) {
-  const raw = String(text ?? '').replace(/<think>[\s\S]*?<\/think>/g, '');
+  const raw = stripThink(text);
   const a = raw.indexOf('{'); const b = raw.lastIndexOf('}');
   if (a < 0 || b < a) return undefined;
   let v;
@@ -7912,12 +7990,12 @@ export function includeMatcher(text) {
     return hit;
   };
   const match = (relPath, isDir) => {
-    const parts = String(relPath).replace(/\/+$/, '').split('/');
+    const parts = stripEnd(String(relPath), '/').split('/');
     return parts.some((_, k) => test(parts.slice(0, k + 1).join('/'), k < parts.length - 1 || isDir) === true);
   };
   // Stricter than git (which cannot re-exclude below an included folder): a `!` rule that names a path inside a copied
   // folder keeps that path out, so `config/` + `!config/.env.production` never copies the production file.
-  match.excluded = (relPath, isDir) => test(String(relPath).replace(/\/+$/, ''), isDir) === false;
+  match.excluded = (relPath, isDir) => test(stripEnd(String(relPath), '/'), isDir) === false;
   // Only a pattern with a slash can start with `dir/`; a basename pattern never makes a big ignored folder be read.
   match.reaches = (dir) => rules.some((r) => !r.negate && r.source.startsWith(`${dir}/`));
   return match;
@@ -8601,7 +8679,37 @@ const isMainName = (name) => name === MEMORY_OLD_MAIN || /^.+ (?:memory|hafıza)
 const MEMORY_EMPTY = '# Memory\n\n## Index\n';
 const MEMORY_INDEX = /^##\s+index\s*$/i;
 const MEMORY_HEADING = /^#{1,6}\s/;
-const MEMORY_META = /\s*\[((?:[a-z][\w-]*:[^\];]*;?\s*)+)\]\s*$/i;
+/** The index of the `[` that starts the metadata at the end of `body`, or -1: the same match as
+ * `/\s*\[((?:[a-z][\w-]*:[^\];]*;?\s*)+)\]\s*$/i`, found in one backward scan. A pair is `key: value` with a key of
+ * `[a-z][\w-]*`, no `]` or `;` in the value, and an optional `;` before the next pair; white space can stand around it. */
+function memoryMetaStart(body) {
+  let close = body.length - 1;
+  while (close >= 0 && SPACE.test(body[close])) close -= 1;
+  if (close < 0 || body[close] !== ']') return -1;
+  const KEY = /[a-z][\w-]*:/iy;
+  const keyAt = (at) => { KEY.lastIndex = at; return KEY.test(body); };
+  const prevClose = body.lastIndexOf(']', close - 1);
+  // After each `;`, either the next pair starts or only white space runs up to the closing `]`.
+  let lastBad = prevClose;
+  let q = body.indexOf(';', prevClose + 1);
+  while (q >= 0 && q < close) {
+    const next = body.indexOf(';', q + 1);
+    const end = next >= 0 && next < close ? next : close;
+    let i = q + 1;
+    while (i < end && SPACE.test(body[i])) i += 1;
+    const ok = i === end ? end === close : keyAt(i);
+    if (!ok) lastBad = q;
+    if (next < 0 || next >= close) break;
+    q = next;
+  }
+  // A `[` later than the last bad `;` can start the metadata if a key starts right after it.
+  let p = body.indexOf('[', lastBad + 1);
+  while (p >= 0 && p < close) {
+    if (keyAt(p + 1)) return p;
+    p = body.indexOf('[', p + 1);
+  }
+  return -1;
+}
 const MEMORY_REVIEW_TIMEOUT_MS = 120000;
 const MEMORY_REVIEW_MAX_TOKENS = 8000; // room for a reasoning model's thinking; never above the model's own default
 const MEMORY_REVIEW_CHANGES = 8;
@@ -8615,14 +8723,15 @@ export const squash = (text) => String(text ?? '').replace(/\s+/g, ' ').trim().r
 
 /** `{text, meta}` of one entry line body: the trailing `[key: value; …]` is its metadata. */
 function splitMeta(body) {
-  const found = MEMORY_META.exec(body);
-  if (found === null) return { text: body.trim(), meta: {} };
+  const start = memoryMetaStart(body);
+  if (start < 0) return { text: body.trim(), meta: {} };
+  const close = body.lastIndexOf(']');
   const meta = {};
-  for (const pair of found[1].split(';')) {
+  for (const pair of body.slice(start + 1, close).split(';')) {
     const at = pair.indexOf(':');
     if (at > 0) meta[pair.slice(0, at).trim().toLowerCase()] = pair.slice(at + 1).trim();
   }
-  return { text: body.slice(0, found.index).trim(), meta };
+  return { text: body.slice(0, start).trim(), meta };
 }
 const metaValue = (v) => String(v ?? '').replace(/[;[\]\n]/g, ' ').replace(/\s+/g, ' ').trim();
 export function formatEntry(text, meta = {}) {
@@ -9368,7 +9477,7 @@ function cardAnswers(questions, message) {
 }
 /** The JSON object in a model's answer (a code fence or a <think> block around it is fine), or undefined. */
 function answerObject(text) {
-  const raw = String(text ?? '').replace(/<think>[\s\S]*?<\/think>/g, '');
+  const raw = stripThink(text);
   const a = raw.indexOf('{'); const b = raw.lastIndexOf('}');
   if (a < 0 || b < a) return undefined;
   try { return JSON.parse(raw.slice(a, b + 1)); } catch { return undefined; }
@@ -9636,10 +9745,10 @@ export function staleCandidates(text) {
     if (/^[\w./-]+$/.test(b) && !b.includes('..') && !b.startsWith('-')) { add(out.branches, b); branchSpans.add(b); }
   }
   for (const m of String(text).matchAll(STALE_PATH)) {
-    const p = m[1].replace(/^\.\//, '').replace(/[.,:;)]+$/, '');
+    const p = stripEnd(m[1].startsWith('./') ? m[1].slice(2) : m[1], '.,:;)');
     if (branchSpans.has(m[1]) || /^[a-z]+:\/\//i.test(p) || p.startsWith('/') || p.startsWith('~') || p.includes('..') || /[*?{}<>$|"'\\=]/.test(p)) continue;
     if (!(p.includes('/') || /^[\w.-]+\.[A-Za-z][A-Za-z0-9]{0,7}$/.test(p)) || /^v?\d+(\.\d+)+$/.test(p)) continue;
-    add(out.paths, p.replace(/\/+$/, ''));
+    add(out.paths, stripEnd(p, '/'));
   }
   // `npm run X`, `npm X` (not npm's own commands), and npm's short forms `npm test` / `npm start`.
   for (const m of String(text).matchAll(STALE_SCRIPT)) if (m[1] !== undefined || !NPM_OWN.has(m[2])) add(out.scripts, m[2]);
@@ -9716,7 +9825,7 @@ export function withExportSection(text, section) {
   const a = old.indexOf(MEMORY_EXPORT_BEGIN); const b = old.indexOf(MEMORY_EXPORT_END);
   if (count(MEMORY_EXPORT_BEGIN) === 0 && count(MEMORY_EXPORT_END) === 0) {
     if (old === '') return `${section}\n`;
-    return `${old.replace(/\n*$/, '')}\n\n${section}\n`;
+    return `${stripEnd(old, '\n')}\n\n${section}\n`;
   }
   if (count(MEMORY_EXPORT_BEGIN) !== 1 || count(MEMORY_EXPORT_END) !== 1 || b < a) {
     throw refused(`the Composer Plus markers in ${MEMORY_EXPORT_FILE} are broken (each must be there once, BEGIN first); fix them by hand, then export again`);
@@ -11034,8 +11143,21 @@ export const AUTO_BACKUP_RETRY_MS = 30 * 60000;
 export const backupFolder = (home = process.env.DSH_HOME || join(homedir(), '.dsh')) => process.env.COMPOSER_PLUS_BACKUP_DIR || join(home, 'backups');
 export const oldBackupFolder = () => join(homedir(), 'Desktop', 'dsh-backups');
 /** The running dsh's version: the desktop app sets DSH_CLIENT_VERSION; the dsh CLI runs from its own package folder. */
+/** `x.y.z` followed by non-white-space characters only: no white space anywhere after the first digit. */
+function isDottedVersion(text) {
+  if (typeof text !== 'string') return false;
+  let i = 0;
+  for (let part = 0; part < 3; part += 1) {
+    const start = i;
+    while (i < text.length && text[i] >= '0' && text[i] <= '9') i += 1;
+    if (i === start) return false;
+    if (part < 2) { if (text[i] !== '.') return false; i += 1; }
+  }
+  for (; i < text.length; i += 1) if (SPACE.test(text[i])) return false;
+  return true;
+}
 export function dshVersion(env = process.env, entry = process.argv[1]) {
-  if (/^\d+\.\d+\.\d+\S*$/.test(env.DSH_CLIENT_VERSION ?? '')) return env.DSH_CLIENT_VERSION;
+  if (isDottedVersion(env.DSH_CLIENT_VERSION ?? '')) return env.DSH_CLIENT_VERSION;
   try {
     let dir = dirname(realpathSync(entry));
     for (let i = 0; i < 8 && dir !== dirname(dir); i += 1, dir = dirname(dir)) {
@@ -11333,9 +11455,11 @@ const boardLine = (raw) => String(raw ?? '').replace(/\s+/g, ' ').trim();
 /** The model's tags: the first JSON array of strings, each one line, lower case, at most BOARD_LIMITS.tag characters, no
  * repeats, at most BOARD_LIMITS.tags. Any other answer gives []. */
 export function boardTags(text) {
-  const m = /\[[\s\S]*?\]/.exec(String(text ?? '').replace(/<think>[\s\S]*?<\/think>/g, ''));
+  const plain = stripThink(text);
+  const open = plain.indexOf('[');
+  const close = open < 0 ? -1 : plain.indexOf(']', open + 1);
   let list;
-  try { list = m === null ? [] : JSON.parse(m[0]); } catch { list = []; }
+  try { list = close < 0 ? [] : JSON.parse(plain.slice(open, close + 1)); } catch { list = []; }
   if (!Array.isArray(list)) return [];
   const out = [];
   for (const item of list) {
@@ -14393,9 +14517,26 @@ export const REPLY_IMAGE_MAX = 20 * 1024 * 1024;
 const REPLY_IMAGE = /!\[([^[\]\n]*)\]\([ \t]*(?:<([^<>\n]*)>|([^\x00-\x20\x7f()<>]+))(?:[ \t]+"[^"\n]*")?[ \t]*\)/g;
 export const replyImages = (text) => [...String(text ?? '').matchAll(REPLY_IMAGE)].map((m) => ({ alt: m[1], dest: m[2] ?? m[3] }));
 const IMAGE_NAME = /\.(?:png|jpe?g|webp|gif)$/i;
+/** `name` without its image extensions at the end, in any order and case: one backward pass, no regex. Every extension
+ * comes off (`id_rsa.png.png`, security review 3). */
+export function stripImageExtensions(name) {
+  let end = name.length;
+  for (;;) {
+    const ext = ['.png', '.jpg', '.jpeg', '.webp', '.gif'].find((e) => {
+      if (end < e.length) return false;
+      for (let i = 0; i < e.length; i += 1) {
+        const c = name.charCodeAt(end - e.length + i);
+        const lower = c >= 65 && c <= 90 ? c + 32 : c;
+        if (lower !== e.charCodeAt(i)) return false;
+      }
+      return true;
+    });
+    if (ext === undefined) return name.slice(0, end);
+    end -= ext.length;
+  }
+}
 /** A secret by its name, also behind an image extension (`.env.png`, `id_rsa.png`, `server.key.jpg`, `AuthKey_X.p8.png`). */
-// Every image extension at the end comes off (`id_rsa.png.png`, security review 3).
-const secretImage = (name) => [name, name.replace(/(?:\.(?:png|jpe?g|webp|gif))+$/i, '')].some((n) => secretFile(n) || /\.(?:p8|ppk|gpg|kdbx)$|^authkey_/i.test(n));
+const secretImage = (name) => [name, stripImageExtensions(name)].some((n) => secretFile(n) || /\.(?:p8|ppk|gpg|kdbx)$|^authkey_/i.test(n));
 /** At most `n` tasks at a time; the next one waits for a free place (a slot passes on directly, so `n` holds). */
 export function slots(n) {
   let busy = 0; const waiting = [];
@@ -14440,9 +14581,9 @@ export async function readReplyImage(path, cwd, max = REPLY_IMAGE_MAX) {
   const gone = no(404, 'not found');
   const names = (p, root) => (p.startsWith(`${root}/`) ? p.slice(root.length + 1) : p).split('/');
   const bad = (p, root) => p.split('/').some(isGizli) || names(p, root).some((s) => s.startsWith('.'));
-  const base = String(cwd ?? '').replace(/\/+$/, '');
-  // APFS takes at most 255 UTF-16 units in a name (no such file exists), and a longer one would make secretImage's
-  // extension regex slow (security review 4: an 80 kB name held the Host's event loop for 458 ms).
+  const base = stripEnd(String(cwd ?? ''), '/');
+  // APFS takes at most 255 UTF-16 units in a name, so no such file exists. A longer name is refused before any file
+  // system call.
   if (basename(path).length > 255) return gone;
   if (bad(path, base) || path.split('/').some((s) => s === '..' || s === '.') || secretImage(basename(path))) return gone;
   let root; let real;
@@ -15392,8 +15533,8 @@ const SELF_QUOTE = [
 ];
 /** The comparison form of a quote: without the Markdown marks * _ and `, ’ and ‘ as ', white space folded, without the end
  * marks . , ; : ! ?, lower case. */
-const quoteFold = (s) => String(s ?? '').normalize('NFC').replace(/[*_`]/g, '').replace(/[‘’]/g, "'").replace(/\s+/g, ' ').trim()
-  .replace(/[.,;:!?]+$/, '').trimEnd().toLocaleLowerCase('tr');
+export const quoteFold = (s) => stripEnd(String(s ?? '').normalize('NFC').replace(/[*_`]/g, '').replace(/[‘’]/g, "'").replace(/\s+/g, ' ').trim(), '.,;:!?')
+  .trimEnd().toLocaleLowerCase('tr');
 /** `text` with each line of a fenced code block (``` or ~~~, its fence lines too) as spaces: the same length, so a match
  * keeps its place. An open fence runs to the end. `fenceAt`: the opening fence line (CommonMark: 0-3 spaces). The closing
  * fence has at most 3 more spaces than the opening one (CommonMark §4.5), so an indented ``` line in the block is text.
@@ -16630,7 +16771,20 @@ const isRestartTodo = (i) => i.projectId === undefined && i.owner === 'user' && 
 /** Assistant to-do list (Host half). `assistant` is the handle of installAssistant. `changed`: codeChanged (for tests). */
 /** Assistant to-do list (Host half). `assistant` is the handle of installAssistant. */
 const DAMON_TODO_MARKER = (itemId) => `[damon-todo:${itemId}]`;
-const damonTodoItemId = (task) => /\[damon-todo:([^\]]+)\]/.exec(task?.description ?? '')?.[1];
+/** The first `[damon-todo:<id>]` marker of a task description (one character or more before its `]`), or undefined. */
+export function damonTodoItemId(task) {
+  const text = String(task?.description ?? '');
+  let from = 0;
+  for (;;) {
+    const open = text.indexOf('[damon-todo:', from);
+    if (open < 0) return undefined;
+    const start = open + 12;
+    const close = text.indexOf(']', start);
+    if (close > start) return text.slice(start, close);
+    if (close < 0) return undefined;
+    from = open + 1;
+  }
+}
 
 /** Walk a linked PDOS task along the state machine to `target` (each step its own operation). */
 function walkPdosTask(store, taskId, target, markerId, mode = target === 'COMPLETED' ? 'complete' : 'cancel') {
@@ -18975,7 +19129,7 @@ const languageName = (lang) => { try { return new Intl.DisplayNames(['en'], { ty
 const statusTranslateSystem = (lang) => `Translate each line of the JSON array into ${languageName(lang)}. Keep code, file names, paths, commands, numbers and product names as they are. Answer with only a JSON array of strings: one translated line for each input line, in the same order.`;
 /** The translated lines of a statusTranslateSystem answer, or undefined when it is not an array of `count` strings. */
 export function parseStatusLines(answer, count) {
-  const text = String(answer ?? '').replace(/<think>[\s\S]*?<\/think>/g, '');
+  const text = stripThink(answer);
   try {
     const lines = JSON.parse(text.slice(text.indexOf('['), text.lastIndexOf(']') + 1));
     return Array.isArray(lines) && lines.length === count && lines.every((l) => typeof l === 'string' && l.trim() !== '') ? lines.map((l) => headLine(l, STATUS_LIMITS.result)) : undefined;

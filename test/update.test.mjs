@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'; import { readFileSync } from 'node:fs';
 import { checkUpdate, parseVersion, newer, releaseNotes, shippedNotes, NOTES_MAX, apply, UPDATE_PATH } from '../index.js';
 assert.deepEqual(parseVersion('v1.2.3'), [1, 2, 3]); assert.equal(parseVersion('1.2.0-beta.1'), undefined); assert.equal(parseVersion('latest'), undefined);
 assert.ok(newer([1, 10, 0], [1, 9, 9]) && !newer([1, 1, 1], [1, 1, 1]) && !newer([1, 0, 9], [1, 1, 0]));
-const fake = (tag, npmOk = true, gh = 200) => async (url) => url.includes('api.github.com')
+const isGithub = (url) => new URL(String(url)).hostname === 'api.github.com';
+const fake = (tag, npmOk = true, gh = 200) => async (url) => isGithub(url)
   ? new Response(JSON.stringify({ tag_name: tag, html_url: `https://github.com/x/releases/tag/${tag}` }), { status: gh })
   : new Response('{}', { status: npmOk ? 200 : 404 });
 const pkg = { name: 'dsh-composer-plus', version: '1.1.1' };

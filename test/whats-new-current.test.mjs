@@ -25,7 +25,7 @@ import { installedUpdate, shippedNotes, apply, UPDATE_PATH } from '../index.js';
 
 // Host route: the plain check has no `installed` in this repo; `?current=1` gives the notes that ship with this copy.
 { const routes = new Map(); const realFetch = globalThis.fetch;
-  globalThis.fetch = async (url) => (String(url).includes('api.github.com')
+  globalThis.fetch = async (url) => (new URL(String(url)).hostname === 'api.github.com'
     ? new Response(JSON.stringify({ tag_name: 'v99.0.0', html_url: 'https://github.com/x/releases/tag/v99.0.0' })) : new Response('{}'));
   const home = mkdtempSync(join(tmpdir(), 'cp-installed-home-')); process.env.DSH_HOME = home;
   apply({ on() {}, effect() {}, connection: { fetch: { register: (r) => routes.set(r.path, r) } }, sessionController: {}, sessionQuery: {}, subprocess: {} });

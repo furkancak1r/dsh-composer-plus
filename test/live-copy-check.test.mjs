@@ -151,7 +151,7 @@ try {
     unlinkSync(join(live, f));
     r = run('--commits', '10');
     assert.equal(r.status, 1, `no live ${f}: MIXED`);
-    assert.match(r.stdout, new RegExp(`^${f.replace(/[./]/g, '\\$&')} none \\(missing in the live folder\\)$`, 'm'));
+    assert.match(r.stdout, new RegExp(`^${f.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} none \\(missing in the live folder\\)$`, 'm'));
   }
 
   // 5. A file missing only in the live folder (present in the commits): none (missing).

@@ -164,7 +164,7 @@ try {
       // Access log: the pairing and the phone's connection (from this Mac's Wi-Fi address) show with the device name.
       await frame.locator('#log summary').click();
       await until(async () => /Allowed · Wi‑Fi/.test(await frame.locator('#log-table').innerText()), 10000, 'allowed Wi-Fi entry in the log');
-      assert.match(await frame.locator('#log-table').innerText(), new RegExp(`${pairing.host.replace(/\./g, '\\.')} · Test iPhone`));
+      assert.match(await frame.locator('#log-table').innerText(), new RegExp(`${pairing.host.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} · Test iPhone`));
 
       // Tailscale only: the LAN phone is refused at once and the log says why; off lets it in again.
       const tailnetOnly = frame.getByRole('checkbox', { name: /Tailscale only/ });

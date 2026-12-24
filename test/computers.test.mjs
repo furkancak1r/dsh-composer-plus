@@ -28,7 +28,7 @@ async function mockDsh() {
       if (req.url === '/redirect') { res.writeHead(303, { location: `http://127.0.0.1:${http.address().port}/next?a=1`, 'set-cookie': 'leak=1' }); return res.end() }
       if (req.url === '/big') { res.writeHead(200, { 'content-type': 'application/octet-stream' }); return res.end(body) }
       res.writeHead(200, { 'content-type': 'text/html', 'set-cookie': 'dsh-auth-x=2' })
-      res.end(`<html>dsh ${req.url}</html>`)
+      res.end(`<html>dsh ${req.url.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])}</html>`)
     })
   })
   http.on('upgrade', (req, sock, head) => {

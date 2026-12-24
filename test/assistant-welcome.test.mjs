@@ -53,7 +53,7 @@ const card = view('s-assistant', fresh);
 assert.ok(card, 'the first open of the assistant chat shows the card');
 assert.equal(card.t, 'section'); assert.equal(card.p['data-composer-plus-assistant-welcome'], '');
 assert.equal(card.p['aria-label'], 'assistant.welcome.title');
-for (const key of ['assistant.welcome.title', 'assistant.welcome.intro', 'assistant.welcome.remind', 'assistant.welcome.research', 'assistant.welcome.chats']) assert.match(text(card), new RegExp(key.replace(/\./g, '\\.')));
+for (const key of ['assistant.welcome.title', 'assistant.welcome.intro', 'assistant.welcome.remind', 'assistant.welcome.research', 'assistant.welcome.chats']) assert.match(text(card), new RegExp(key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
 const style = card.c.find((c) => c?.t === 'style');
 assert.ok(style && /\[data-composer-plus-assistant-welcome\]/.test(style.c[0]), 'the style is inside the card: it goes with the card');
 
