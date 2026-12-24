@@ -410,6 +410,7 @@ try {
         const child = spawn(argv[0], argv.slice(1), { stdio: ['pipe', 'pipe', 'pipe'] });
         let out = '';
         child.stdout.on('data', (d) => { out += d; });
+        child.stdin.on('error', () => {}); // like dsh: a child that ends before it reads its input (EPIPE) is no crash
         child.stdin.end(stdio?.stdin?.data ?? '');
         return { done: new Promise((res) => child.on('close', (code) => res({ exitCode: code }))), collected: { stdout: { readFrom: () => ({ text: out }) } } };
       },

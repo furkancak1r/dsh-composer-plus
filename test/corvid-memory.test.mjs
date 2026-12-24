@@ -72,6 +72,7 @@ const fakeSubprocess = {
       if (signal) signal.addEventListener('abort', () => { try { child.kill(); } catch { /* already gone */ } }, { once: true });
       child.on('error', () => { chunks.push({ stdout: out, stderr: err }); resolve({ exitCode: 1 }); });
       child.on('close', (code) => { chunks.push({ stdout: out, stderr: err }); resolve({ exitCode: code ?? 1 }); });
+      child.stdin.on('error', () => {}); // like dsh: a child that ends before it reads its input (EPIPE) is no crash
       child.stdin.end(stdio?.stdin?.data ?? '');
     });
     return {

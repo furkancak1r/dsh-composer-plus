@@ -145,6 +145,7 @@ try {
         checks += 1; child.on('close', () => { checks -= 1; });
         let out = '';
         child.stdout.on('data', (d) => { out += d; });
+        child.stdin.on('error', () => {}); // like dsh: a child that ends before it reads its input (EPIPE) is no crash
         child.stdin.end(stdio?.stdin?.data ?? '');
         return { done: new Promise((res) => child.on('close', (code) => res({ exitCode: code }))), collected: { stdout: { readFrom: () => ({ text: out }) } } };
       },

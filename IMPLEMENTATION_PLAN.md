@@ -15394,3 +15394,5 @@ Last checkpoint: 1.53.0 commit on main; see chat for the full `npm test` result,
   - P2: notlar, kayıtlı proje notlarının ve genel notların da modele gittiğini ve Python 3 gerektiğini söylemiyordu.
   - P2: **Clean up merged worktrees** maddesi yerel dalın da silindiğini ve yalnız özellik açıkken oluşturulan ağaçların silindiğini söylemiyordu.
   - P3: masaüstü uygulamasında denenmediği yazmıyordu; sürüm notu testi bazı maddeleri denetlemiyordu.
+- Sonuç (2026-12-24): commit `721d42cd`, CI yeşil (üç iş). Canlı kopya `MATCH 721d42cd`, yedeği `dsh-composer-history.backup-before-v1.54.0-20261224`. GitHub release v1.54.0 ve npm 1.54.0 (provenance'lı) aynı commit'ten yayında.
+- `gh release create` iş akışını iki kez başlattı (release ve etiket push'u). Release koşusu yayımladı. Etiket koşusu `test/chat-changes.test.mjs` içindeki `write EPIPE` hatasıyla durdu: testin sahte `subprocess` nesnesi, girdisini okumadan biten sürecin hatasını dinlemiyordu. dsh'nin kendisi bu hatayı dinler, yani ürün etkilenmez. Yedi testteki sahte nesneye aynı dinleyici eklendi.

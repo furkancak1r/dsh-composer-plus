@@ -231,4 +231,5 @@ No P0 findings. Remaining limits documented in `KNOWN_LIMITATIONS.md`.
 
 - **Request**: the owner approved the release, the live copy, the GitHub release and npm.
 - **Contents**: U35 to U41. The notes are in `release-notes.json` in 13 languages.
-- **Status**: see the GitHub release `v1.54.0` and the npm version for the result.
+- **Status**: COMPLETED. The GitHub release `v1.54.0`, npm 1.54.0 and the live copy are all from commit `721d42cd`.
+- **After the release**: the second release run (tag push) stopped on `write EPIPE` in `test/chat-changes.test.mjs`. The test's fake `subprocess` had no `error` listener on the child's stdin. dsh has one. Seven tests now have the same listener.

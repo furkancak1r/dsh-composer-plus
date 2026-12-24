@@ -20,6 +20,7 @@ const subprocess = {
     signal?.addEventListener('abort', () => child.kill('SIGKILL'), { once: true });
     let out = ''; let err = '';
     child.stdout.on('data', (d) => { out += d; }); child.stderr.on('data', (d) => { err += d; });
+    child.stdin.on('error', () => {}); // like dsh: a child that ends before it reads its input (EPIPE) is no crash
     if (stdio?.stdin?.data !== undefined) child.stdin.end(stdio.stdin.data); else child.stdin.end();
     return { done: new Promise((resolve) => child.on('close', (code) => resolve({ exitCode: code, signal: null }))),
       collected: { stdout: { readFrom: () => ({ text: out, lossy: false }) }, stderr: { readFrom: () => ({ text: err }) } } };
