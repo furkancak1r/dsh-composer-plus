@@ -80,15 +80,18 @@ assert.equal(shippedNotes(text({ version: '1.2.3', notes: { en: '  ', tr: 7 } })
 const odd = shippedNotes('{"version":"1.2.3","notes":{"__proto__":"P.","EN_us":"B.","x":"C.","pt-BR":"Ok."}}', '1.2.3');
 assert.deepEqual(Object.keys(odd), ['pt-BR'], 'only language ids'); assert.equal(Object.getPrototypeOf(odd), Object.prototype);
 assert.equal(shippedNotes(text({ version: '1.2.3', notes: { en: 'a'.repeat(NOTES_MAX + 9) } }), '1.2.3').en.length, NOTES_MAX);
-// The 1.53.0 release: the English notes name each feature that is on by default now, the one that stays off and the
-// desktop sign-in fix; every language has a translated copy.
-// Behavior is tested elsewhere: test/toggles.test.mjs, test/desktop-request.test.mjs.
+// The 1.54.0 release: the English notes name each changed feature, say what the automatic notes send to the model and how to
+// switch them off, say what Clean up merged worktrees removes, and warn that dsh 0.4 converts its files.
+// Behavior is tested elsewhere: test/memory-suggest, services, tether-gateway, message-link, mark-read, merged-worktree-cleanup,
+// quote-reply, reply-cards, preview-quote, corvid-memory and assistant-todos-client (.test.mjs).
 const en = file.notes.en;
-for (const name of ['Automatic queue review', 'Assistant news from chats', 'Goal continue', 'Resume after restart', 'Today and tasks', 'Watchers', 'Durable jobs', 'Automatic memory suggestions', 'Damon virtual memory', 'Project memory', 'Planned steps']) {
-  assert.ok(en.includes(`**${name}**`), `the English notes name ${name}`);
+for (const name of ['Automatic memory suggestions**', 'Open memory**', 'On trial**', "Quote from Damon's reply cards:**", 'Quote**', 'Damon opens with the cards:**', 'New dsh versions:**', 'Copy message link:**', 'Mark all as read**', 'Clean up merged worktrees**', 'Models on the phone:**', 'Quote from file preview**', 'Damon virtual memory:**', 'Trajectory**', 'Right-click menu:**']) {
+  assert.ok(en.includes(`**${name}`), `the English notes name ${name.replace(/:?\*\*$/, '')}`);
 }
-assert.match(en, /A switch that you switched off stays off/, 'the English notes say that a saved off stays off');
-assert.match(en, /\*\*Clean up merged worktrees\*\* stays off by default/, 'the English notes name the feature that stays off');
-assert.ok(en.includes('`Desktop authentication required`'), 'the English notes name the error that is fixed');
+assert.match(en, /model gets the new messages that you typed, together with your saved project and global notes\./, 'the English notes say what goes to the model');
+assert.match(en, /You can switch it off in \*\*Settings → Composer Plus\*\*/, 'the English notes say how to switch the automatic notes off');
+assert.match(en, /\*\*Clean up merged worktrees\*\*[^\n]*removes a merged worktree and its local branch[^\n]*It stays off by default/, 'the English notes say that the cleanup removes the branch too and stays off');
+assert.match(en, /`dsh 0\.3\.0-rc\.5`[^\n]*`dsh 0\.4\.0-alpha\.1`[^\n]*not in the desktop app[^\n]*older dsh cannot open them\. Make a backup/, 'the English notes warn before the update to dsh 0.4');
+for (const id of NOTES_LANGUAGES) assert.ok(file.notes[id].includes('Python 3'), `${id}: the notes say that the automatic notes need Python 3`);
 for (const id of NOTES_LANGUAGES) assert.ok(file.notes[id].length > 80, `${id}: the release notes are translated`);
 console.log(`release notes checks passed (${NOTES_LANGUAGES.length} languages)`);

@@ -157,7 +157,7 @@ No P0 findings. Remaining limits documented in `KNOWN_LIMITATIONS.md`.
 - **Docs and release**: `package.json` version 1.53.0, the 13 READMEs and `docs/limits/<lang>.md` say these features are on by default (a saved off stays off), `docs/engineering/ACCEPTANCE.md` and `AUDIT.md` record the new default, `release-notes.json` has the 13-language notes for 1.53.0, and `DECISIONS.md` records D27.1. The fix for the desktop switches and the to-do handover on dsh 0.2.3 and later is in `src/desktop-request.mjs` and the Host routes.
 - **Status**: COMPLETED for the docs and release notes; code and builds are in the lead agent's commit.
 
-## U35 — Automatic memory notes without a question (1.53.0, 2026-12-23)
+## U35 — Automatic memory notes without a question (1.54.0, 2026-12-23)
 
 - **Request**: the owner asked that the suggested notes are saved by themselves and that no window opens (D27.2).
 - **Host**: `installMemory` saves the notes of the automatic call in one `store.batch` with the source `<chat> #<seq>` and the actor `suggest`. The list of waiting suggestions and the GET method are gone.
@@ -226,3 +226,9 @@ No P0 findings. Remaining limits documented in `KNOWN_LIMITATIONS.md`.
 - **Known limits**: U41 in `KNOWN_LIMITATIONS.md`.
 - **Tests**: the new `test/services.test.mjs` with `test/fixtures/registry-04.mjs`; the changed unit tests are in `TEST_MATRIX.md`. The browser tests ran on both versions; U41 of `IMPLEMENTATION_PLAN.md` has the list.
 - **Status**: COMPLETED. The release, the live copy and npm need a separate approval.
+
+## Release 1.54.0 (2026-12-24)
+
+- **Request**: the owner approved the release, the live copy, the GitHub release and npm.
+- **Contents**: U35 to U41. The notes are in `release-notes.json` in 13 languages.
+- **Status**: see the GitHub release `v1.54.0` and the npm version for the result.

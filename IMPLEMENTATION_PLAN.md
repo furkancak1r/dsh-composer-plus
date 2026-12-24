@@ -15148,7 +15148,7 @@ Last checkpoint: 1.53.0 commit on main; see chat for the full `npm test` result,
 ### Last checkpoint
 - 2026-12-23: belge ve testler bitti; iş main'e tek commit olarak girer. Canlı kopya güncellemesi, GitHub release v1.53.0 ve npm yayını ayrı onay ister.
 
-## U35, Hafıza notları sormadan kaydedilir (1.53.0, 2026-12-23)
+## U35, Hafıza notları sormadan kaydedilir (1.54.0, 2026-12-23)
 
 ### İstek ve onay
 - Furkan (2026-12-23): "hafıza önerisini bana sormadan kaydetsin kendisi pop up çıkmasın yani". Bu mesaj işin yetkisidir ve 18 Aralık'taki "kabul etmeden kaydetme" kararının (`f253aceb`) yerine geçer. Canlı kopya, GitHub release ve npm ayrı onay ister.
@@ -15174,7 +15174,7 @@ Last checkpoint: 1.53.0 commit on main; see chat for the full `npm test` result,
 - P3: kayıt sürerken gelen geri alma ya da kapatma bütün dosyaları eski hâline getirir.
 
 ### Last checkpoint
-- 2026-12-23: kod, belge ve testler bitti; iş main'e tek commit olarak girer. Canlı kopya güncellemesi, GitHub release v1.53.0 ve npm yayını ayrı onay ister.
+- 2026-12-23: kod, belge ve testler bitti; iş main'e tek commit olarak girer. Canlı kopya güncellemesi, GitHub release v1.54.0 ve npm yayını ayrı onay ister.
 
 ## U36, Geri alınan mesaj sanal hafızadan çıkar (2026-12-23)
 
@@ -15383,3 +15383,14 @@ Last checkpoint: 1.53.0 commit on main; see chat for the full `npm test` result,
 
 ### Last checkpoint
 - 2026-12-24: kod, testler ve belgeler bitti; iş main'e tek commit olarak girer. Sürüm hazırlığı, canlı kopya, GitHub release ve npm ayrı onay ister.
+
+## Sürüm 1.54.0 (2026-12-24)
+
+- Furkan'ın onayı (2026-12-24): 1.54.0 hazırlanır, main'e gönderilir, CI yeşil olunca canlı kopya yedeklenip bu commit'e güncellenir, aynı commit'ten GitHub release v1.54.0 oluşturulur ve npm'e yayımlanır.
+- Kapsam: U35 ile U41 arası. Yeni özellik kimliği yok; not biçimi ve varsayılan davranış değiştiği için sürüm küçük numarayla (minor) artar.
+- Otomatik notlar 1.53.0 etiketinden sonra yazıldı, bu yüzden belgelerdeki sürümü 1.54.0'dır. 1.53.0'da öneriler hâlâ onay soruyordu.
+- Canlı kopya dsh'nin sonraki açılışında yüklenir; dsh yeniden başlatılmaz.
+- Tek review turu (sürüm notları ve sürüm numaraları): P0 ve P1 yok, 2 P2, 2 P3 ve küçük çeviri bulguları (P4); hepsi düzeltildi.
+  - P2: notlar, kayıtlı proje notlarının ve genel notların da modele gittiğini ve Python 3 gerektiğini söylemiyordu.
+  - P2: **Clean up merged worktrees** maddesi yerel dalın da silindiğini ve yalnız özellik açıkken oluşturulan ağaçların silindiğini söylemiyordu.
+  - P3: masaüstü uygulamasında denenmediği yazmıyordu; sürüm notu testi bazı maddeleri denetlemiyordu.
