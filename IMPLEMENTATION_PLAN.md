@@ -15416,3 +15416,11 @@ Last checkpoint: 1.53.0 commit on main; see chat for the full `npm test` result,
 - Tek review turu (`review-guard-codeql`, yalnız okuma): doğrulanmış bulgu yok. İkinci tur yok.
 - Yerel commit atıldı (12 dosya, açık liste); dal `feat/role-worker-agent-preset-damon`. Push, merge, issue yorumu, release ve canlı kopya yapılmadı.
 - Sıradaki: Türkçe rapor. Geçici test klasörü `~/Library/Caches/cp-codeql-test` sonra temizlenir.
+
+## Onay: dal push, main ve issue'lar (2026-12-24, onay-124)
+
+- Furkan'ın onayı (2026-12-24): `feat/role-worker-agent-preset-damon` GitHub'a push edilir, main'e alınır, main push edilir, main CI sonucu okunur, sonra #15–#21 issue'larına birer Türkçe yorum yazılır ve 7 issue kapatılır (#15 "not planned").
+- Sınırlar: release, tag, npm publish, canlı kopya, dsh restart, CodeQL uyarılarını değiştirme, dalı ve worktree'yi silme yok. Başka bulgu düzeltilmez.
+- Review: tek tur bitti (`review-guard-codeql`, bulgu yok); ikinci tur yok. Merge sonrası dala commit yok.
+- Açılış denetimi: dal temiz, HEAD `3888f5fa`; `origin/main` `f99ec306` (taşınmadı), merge gerekmez.
+- Sıradaki: bu kaydı dala commit'le, dalı push et, dal CI'ını bekle, main'e no-force FF merge + push, main CI'ını oku, issue'ları oku/yorumla/kapat, 7 issue durumunu tek okumayla doğrula.
