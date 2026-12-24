@@ -15301,19 +15301,31 @@ export function installAssistantBot(ctx, home, assistant, { dir = join(home, 'st
           if (Array.isArray(task.rpc)) assistant.tasks.add(session.id, withRpc(task, [ANY_TURN, ...left]));
           return;
         }
+        // A blocked turn can have no reply. Never credit it with an older turn's answer.
+        const own = eventsOf(agent).slice(inherited);
+        const startIndex = own.findLastIndex((e) => e.type === 'turn/start');
+        const taskStopped = startIndex >= 0 && own.slice(startIndex).some((e) => e.type === 'tool/result' &&
+          e.data?.message?.isError && (e.data.error?.code === 'TASK_STOPPED' ||
+            (e.data.error?.code === 'AUTO_REVIEW_DENIED' && e.data.error.taskStopped === true)));
+        const failure = reason?.kind === 'error' ? String(reason.error?.message ?? '').trim()
+          : reason?.kind === 'aborted' ? undefined
+          : taskStopped ? 'Stopped after a rejected action. Do not resume automatically.'
+          : reason?.kind === 'blocked' ? 'The turn was blocked.'
+          : reason?.kind === 'max-tokens' ? 'Output limit reached. Completion is unverified.' : undefined;
         if (left.length > 0) assistant.tasks.add(session.id, withRpc(task, left));
         else {
           assistant.tasks.drop(session.id);
-          ended(session.id, task, reason?.kind === 'error' ? 'failed' : reason?.kind === 'aborted' ? 'stopped' : 'done', reason?.kind === 'error' ? reason.error?.message : lastReply(eventsOf(agent).slice(inherited)));
+          ended(session.id, task, failure !== undefined ? 'failed' : reason?.kind === 'aborted' ? 'stopped' : 'done', failure ?? lastReply(own));
         }
         // Direct handovers report via the task panel and the child chat.
         // Starting another Damon turn here would repeat the user's handover.
         if (task.desktopHandover) return;
         const info = taskInfo(task);
-        if (reason?.kind === 'error') add(session, { kind: 'failed', reply: cutEnd(String(reason.error?.message ?? '').trim(), timing.taskReply ?? ASSISTANT_NEWS.taskReply), ...info });
+        if (failure !== undefined) add(session, { kind: 'failed', reply: cutEnd(failure, timing.taskReply ?? ASSISTANT_NEWS.taskReply),
+          ...(reason?.kind !== 'error' ? askNow(agent, inherited) : {}), ...info });
         else if (reason?.kind === 'aborted') { if (pending.get(session.id)?.kind === 'waiting') pending.delete(session.id); } // the user stopped it
         else {
-          const full = lastReply(eventsOf(agent).slice(inherited)); const reply = cutEnd(full, timing.taskReply ?? ASSISTANT_NEWS.taskReply);
+          const full = lastReply(own); const reply = cutEnd(full, timing.taskReply ?? ASSISTANT_NEWS.taskReply);
           add(session, { kind: 'finished', reply, ...askNow(agent, inherited, reply), ...(newsFinding(full) ? { finding: true } : {}), ...info });
         }
         return;

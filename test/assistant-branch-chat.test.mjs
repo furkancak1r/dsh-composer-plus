@@ -274,6 +274,24 @@ try {
   for (const named of note.match(/\b[a-z]+_[a-z_]+\b/g) ?? []) assert.ok(assistantFreeTool(named), `the note names ${named}, which the assistant cannot call`);
   assert.doesNotMatch(note, /task list/);
 
+  // A rejected step may end with a report. A blocked or truncated task never counts as finished.
+  for (const [id, kind, error] of [['blocked-step','blocked'], ['partial','max-tokens'],
+      ['denied','completed',{code:'AUTO_REVIEW_DENIED',taskStopped:true}], ['refused','blocked',{code:'TASK_STOPPED'}]]) {
+    const otherTask = newAgent(id, { cwd: P });
+    otherTask.events = [am(0,'Old success'), { seq: 1, type: 'turn/start' },
+      ...(error ? [{seq:2,type:'tool/result',data:{message:{isError:true},error}}] : []),
+      {seq:3,type:'tool/call',data:{name:'ask_user_question',callId:'q',arguments:JSON.stringify({questions:[{question:'Pending decision?'}]})}}];
+    await assistant.tasks.add(id, {project:'acme-web',branch:'feat/error'});
+    emit('session/event',otherTask.session,{type:'turn/end',data:{reason:{kind}}});
+    assert.equal(assistant.endedTasks.get(id)?.state,'failed',id);
+    assert.doesNotMatch(assistant.endedTasks.get(id).result,/Old success/);
+  }
+  await until(() => steers.length > 1, 'failed task notification');
+  const failure = await listeners.get('agent/pre-step')[0]({agent:me},async()=>({kind:'enter',messages:[me.queued,steers[1][1]]}));
+  assert.match(failure.messages[0].content[0].text,/failed[.] Error:/);
+  assert.match(failure.messages[0].content[0].text,/Pending decision/);
+  assert.doesNotMatch(failure.messages[0].content[0].text,/finished[.]|Old success/);
+  steers.splice(1);
   // A second task right after: no gap wait (the user started it). An error is news; a stop by the user is not; dsh's quit keeps it.
   for (const [id, branch] of [['t-err', 'feat/a'], ['t-stop', 'feat/b'], ['t-quit', 'feat/c'], ['t-wait', 'feat/d']]) { newAgent(id, { cwd: P }); await assistant.tasks.add(id, { project: 'acme-web', branch }); }
   emit('session/event', agents.get('t-err').session, { type: 'turn/end', data: { reason: { kind: 'error', error: { message: 'HTTP 500' } } } });
