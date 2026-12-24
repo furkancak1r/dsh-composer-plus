@@ -177,6 +177,13 @@ try {
     const quiet = async (count, why) => { await settled(); assert.equal(calls.length, count, why); };
     const asked2 = () => calls.at(-1).messages[0].content[0].text;
     const memoryText = async () => (await Promise.all([mainOf(scope.dir), join(scope.dir, 'deploy.md'), mainOf(mem.store.GLOBAL.dir)].map((f) => readFile(f, 'utf8').catch(() => '')))).join('\n');
+    // A note is in its file before its save and its call end (the journal row comes later, and a client's call gets 409 until
+    // then). The saves run in order: after an empty one, that save and its call have ended. A save that failed took it back.
+    const noted = async (port, what) => {
+      const note = new RegExp(`Port ${port}`);
+      await until(async () => note.test(await memoryText()), what); await mem.store.batch([scope], async () => {}); await tick();
+      assert.match(await memoryText(), note, what);
+    };
     const rows = async () => (await readFile(join(home, 'storages', 'dsh-composer-plus', 'memory', 'journal.jsonl'), 'utf8')).trim().split('\n').map((l) => JSON.parse(l));
     // The model suggests one note for each "portu N" line that it gets.
     const byPort = (extra = {}) => (req) => JSON.stringify({ suggestions: [...req.matchAll(/^\[L(\d+)\] User: .*portu (\d+)/gm)].map((m) => ({ text: `Port ${m[2]} is in use`, line: Number(m[1]), ...(extra[m[2]] ?? {}) })) });
@@ -241,7 +248,7 @@ try {
       post(ev('turn/start', {})); type('Sonraki portu 5820'); end(); post(ev('turn/start', {})); type('Suren portu 5830');
       assert.equal(run.signal.aborted, false, 'a new turn does not stop the call');
       const count = calls.length; run.release();
-      await until(async () => /Port 5820/.test(await memoryText()), 'the message that waited, without another turn');
+      await noted(5820, 'the message that waited, without another turn');
       assert.match(await memoryText(), /Port 5810/); assert.doesNotMatch(asked2(), /User: .*5810/);
       end('cancelled'); await quiet(count + 1, 'one more call'); assert.doesNotMatch(await memoryText(), /Port 5830/);
     }
@@ -251,7 +258,7 @@ try {
       post(marker(kind, [run.sent[1].seq]));
       assert.equal(run.signal.aborted, true, `${kind} stops the call`);
       run.release();
-      await until(async () => new RegExp(`Port ${kept}`).test(await memoryText()), `${kind}: the message that stays`);
+      await noted(kept, `${kind}: the message that stays`);
       assert.doesNotMatch(asked2(), new RegExp(String(gone)), `${kind}: the withdrawn message is not read again`);
       assert.doesNotMatch(await memoryText(), new RegExp(`Port ${gone}`), `${kind}: and it makes no note`);
     }
@@ -270,14 +277,14 @@ try {
       mem.store.batch = (scopes, job) => { mem.store.batch = batch; return batch(scopes, (now) => { let n = 0;
         return job({ ...now, add: async (a) => { const r = await now.add(a); if (n++ === 0) post(marker(ROLLBACK_SOURCE, [run.sent[1].seq])); return r; } }); }); };
       const count = calls.length; run.release();
-      await until(async () => calls.length === count + 1 && /Port 5935/.test(await memoryText()), 'the message that stays'); await settled();
+      await until(() => calls.length === count + 1, 'one more call'); await noted(5935, 'the message that stays'); await settled();
       assert.doesNotMatch(await memoryText(), /Port 5936/); assert.equal((await memoryText()).split('Port 5935').length, 2, 'once');
     }
     // A closed chat (dsh drops its agent) keeps its note: the call reads the saved chat.
     {
       const run = await start('Kapatilan portu 5937');
       hooks['agent/disposed']({ agent: { id: 'session-gate', session: { header: sessions['session-gate'].header } } });
-      run.release(); await until(async () => /Port 5937/.test(await memoryText()), 'the note of the closed chat');
+      run.release(); await noted(5937, 'the note of the closed chat');
     }
     // A turn that ends while a client's own call runs is read when that call ends.
     {
@@ -285,14 +292,14 @@ try {
       const count = calls.length; const manual = call(MEMORY_SUGGEST_PATH, { sessionId: 'session-gate' });
       await until(() => calls.length === count + 1, 'the manual call');
       type('Elle portu 5938'); end(); release(); assert.equal((await manual).status, 200);
-      await until(async () => /Port 5938/.test(await memoryText()), 'the turn that waited for it');
+      await noted(5938, 'the turn that waited for it');
     }
     // A fork: its copy of the parent's messages makes no note.
     {
       sessions['session-gate-fork'] = { events: [], header: { cwd: project } };
       type('Ebeveyn portu 5939', undefined, 'session-gate-fork'); sessions['session-gate-fork'].inheritedEventCount = 1;
       type('Dal portu 5941', undefined, 'session-gate-fork'); end('completed', 'session-gate-fork');
-      await until(async () => /Port 5941/.test(await memoryText()), 'the note of the fork'); assert.doesNotMatch(asked2(), /5939/);
+      await noted(5941, 'the note of the fork'); assert.doesNotMatch(asked2(), /5939/);
     }
     // The switch and "memory off for this chat" stop it too.
     for (const [port, off, back] of [[5940, () => toggle(false), () => toggle(true)],
