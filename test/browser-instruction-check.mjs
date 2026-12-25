@@ -216,7 +216,7 @@ try {
   assert.deepEqual(errors, []);
   if (shot) {
     const out = join(repo, 'assets/features/instructionCheck.webp');
-    execFileSync('cwebp', ['-quiet', '-q', '72', '-resize', '900', '0', png, '-o', out]);
+    execFileSync('cwebp', ['-quiet', '-q', '60', '-resize', '900', '0', png, '-o', out]);
     assert.ok((await stat(out)).size <= 61440);
   }
   console.log('browser instruction check: off → on → report → reload → off: ok');

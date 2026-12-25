@@ -1,6 +1,6 @@
 // Review lock: a review counts only when the reviewer changed no file and gave a clear verdict. The Host records tree ids
-// before and after a reviewer subagent run, blocks a merge/push into main and stops the chat with the reason otherwise,
-// and never starts a review round. Exercises the real snapshot store on a temporary repository and a fake Host context.
+// before and after a reviewer subagent run, denies a merge/push into main with the reason otherwise (without cancelling
+// the agent, so the model reads the reason and ends its turn), and never starts a review round.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -71,7 +71,8 @@ try {
     assert.equal((await h.pre('bash', 'git merge feat/x')).kind, 'allow', 'clean pass allows merge');
     assert.equal(h.lock.isOn(), true);
   }
-  // 2. Changed file: the reviewer edits a file during its run; merge is denied and the chat stops with the reason.
+  // 2. Changed file: the reviewer edits a file during its run; merge is denied with the reason; the agent is not
+  // cancelled (a cancel aborts the turn before dsh sends the deny reason to the model).
   {
     const h = setup({ chatId: 'chat-edit' });
     h.start('run-edit', 'child-edit'); await wait(80);
@@ -79,7 +80,8 @@ try {
     await h.end('run-edit', REVIEW_CLEAN);
     const changed = await h.pre('bash', 'git merge feat/x');
     assert.equal(changed.kind, 'deny'); assert.match(changed.reason, /changed files/);
-    const cancel = h.cancelled.at(-1); assert.equal(cancel.kind, 'hook'); assert.match(cancel.reason, /changed files/);
+    assert.match(changed.reason, /does not start a second review round/);
+    assert.equal(h.cancelled.length, 0, 'the agent is not cancelled, so the deny reason reaches the model');
     writeFileSync(join(repo, 'file.txt'), 'one\n');
   }
   // 3. No verdict: files unchanged, reviewer output empty.

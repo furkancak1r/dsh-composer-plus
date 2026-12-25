@@ -145,6 +145,7 @@ try {
   await picker.waitFor();
   await picker.selectOption(workspaceId);
   await page.locator('[data-lost-rule-count]').waitFor({ timeout: 10000 });
+  assert.equal(await page.locator('[data-lost-rule-report]').count(), 1, 'the report box is in the real panel DOM');
   const text = await panel.innerText();
   assert.match(text, /Instruction file is gone: CLAUDE\.md/, 'a removed instruction file is reported');
   assert.ok(!/Instruction file is gone: AGENTS\.md/.test(text), 'a present instruction file is not reported');
@@ -163,6 +164,7 @@ try {
   await picker.waitFor();
   await picker.selectOption(workspaceId);
   await page.locator('[data-lost-rule-count]').waitFor({ timeout: 10000 });
+  assert.equal(await page.locator('[data-lost-rule-report]').count(), 1, 'the report box is back after reload');
   assert.match(await panel.innerText(), /Instruction file is gone: CLAUDE\.md/);
   if (shot) {
     const row = sw.locator('xpath=ancestor::div[.//div[text()="Lost rule warning"]][1]');

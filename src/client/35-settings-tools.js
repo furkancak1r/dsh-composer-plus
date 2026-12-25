@@ -299,7 +299,7 @@
           React.createElement('option', { value: '' }, t('instructionCheck.pickProject')),
           ...projects.map((p) => React.createElement('option', { key: p.id, value: p.id }, p.title))),
         !state.project ? null : !report ? React.createElement('div', { role: 'status' }, t('instructionCheck.loading'))
-          : React.createElement('div', { style: { padding: 10, border: '.5px solid var(--dsw-alias-border-l1)', borderRadius: 8, display: 'flex', flexDirection: 'column', gap: 4, 'data-lost-rule-report': '' } },
+          : React.createElement('div', { style: { padding: 10, border: '.5px solid var(--dsw-alias-border-l1)', borderRadius: 8, display: 'flex', flexDirection: 'column', gap: 4 }, 'data-lost-rule-report': '' },
             report.git === false ? React.createElement('div', { style: { color: 'var(--dsw-alias-label-tertiary)' } }, t('lostRuleWarning.noGit'))
             : lost.length === 0 ? React.createElement('div', { 'data-lost-rule-none': '' }, t('lostRuleWarning.none'))
             : React.createElement('div', { 'data-lost-rule-count': String(lost.length) }, t('lostRuleWarning.summary', { count: String(lost.length) })),

@@ -1,8 +1,9 @@
 // Review lock: an after_review chat passes the merge gate only when its reviewer subagent changed no file and gave a
 // clear verdict. The Host records tree ids before and after the reviewer run (through the Turn rollback snapshot store),
-// classifies the final message, and blocks a merge/push into main with a reason and a hook cancel when the review does not
-// count. It never starts a review round. Another agent's write-capable tool call in the same folder marks the run as
-// cannot-verify, so a changed tree is not attributed to the reviewer. Desktop-only switch, off by default.
+// classifies the final message, and denies a merge/push into main with the reason when the review does not count, so
+// the model reads the reason and ends the turn. It never starts a review round. Another agent's write-capable tool call
+// in the same folder marks the run as cannot-verify, so a changed tree is not attributed to the reviewer. Desktop-only
+// switch, off by default.
 import { mkdir, readFile, realpath, rename, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 
@@ -280,7 +281,9 @@ export function installReviewLock(ctx, home, { snapshots, get, mergeKept, quietT
     return found;
   };
 
-  const stop = (agent, reason) => { try { agent.cancel?.({ kind: 'hook', reason }, { keepInbox: true }); } catch { /* the gate still denies */ } return { kind: 'deny', reason }; };
+  // The deny reason must reach the model. Cancelling the agent here aborts the turn before dsh sends the tool result,
+  // so the model never reads the reason. The model receives the deny, tells the user the reason and ends its turn.
+  const stop = (reason) => ({ kind: 'deny', reason });
 
   ctx.on?.('tools/pre-execute', async (exec, next) => {
     const decision = await next();
@@ -303,13 +306,13 @@ export function installReviewLock(ctx, home, { snapshots, get, mergeKept, quietT
     const what = targets[0].sub === 'push' ? 'push into main' : 'merge into main';
     const head = `Composer Plus review lock: the ${what} was stopped before it ran. `;
     const tail = ' The lock does not start a second review round. Tell the user this reason and end the turn.';
-    if ((pending.get(rootId) ?? 0) > 0) return stop(agent, `${head}The reviewer subagent is still running or its result is not recorded yet.${tail}`);
+    if ((pending.get(rootId) ?? 0) > 0) return stop(`${head}The reviewer subagent is still running or its result is not recorded yet.${tail}`);
     const rec = reviews.get(rootId);
     if (rec && rec.pass === true) return decision;
-    if (!rec) return stop(agent, `${head}No reviewer subagent run is recorded for this chat.${tail}`);
-    if (rec.status === 'pending') return stop(agent, `${head}The reviewer subagent is still running or its result is not recorded yet.${tail}`);
+    if (!rec) return stop(`${head}No reviewer subagent run is recorded for this chat.${tail}`);
+    if (rec.status === 'pending') return stop(`${head}The reviewer subagent is still running or its result is not recorded yet.${tail}`);
     const earlier = rec.blockedBy ? ` (${rec.blockedBy})` : '';
-    return stop(agent, `${head}${rec.reason ?? rec.status}${earlier}.${tail}`);
+    return stop(`${head}${rec.reason ?? rec.status}${earlier}.${tail}`);
   });
 
   ctx.connection?.fetch?.register({
