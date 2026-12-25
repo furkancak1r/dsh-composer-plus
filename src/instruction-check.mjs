@@ -3,7 +3,7 @@
 // Lost rules: compares instruction files and .claude permission rules of the last commit with the files now.
 import { constants } from 'node:fs';
 import { lstat, open, realpath, stat } from 'node:fs/promises';
-import { join, sep } from 'node:path';
+import { basename, join, sep } from 'node:path';
 import { desktopRequest } from './desktop-request.mjs';
 import { serviceGetter } from './host/services.mjs';
 import { json, isText } from './host/tools.mjs';
@@ -238,9 +238,9 @@ function workspaceDir(ctx, id) {
 
 /** Host half: desktop-only GET/POST switches and read-only project checks. Two features share the scan code. */
 export function installInstructionCheck(ctx, home, { runGit, dir = join(home, 'storages', 'dsh-composer-plus') } = {}) {
-  const on = switchStore(join(dir, 'instruction-check.json'), true, false);
+  const on = switchStore(join(dir, 'instruction-check.json'), false, false);
   const lostOn = switchStore(join(dir, 'lost-rule-warning.json'), true, false);
-  let enabled = true; let lostEnabled = true;
+  let enabled = false; let lostEnabled = true;
   const ready = Promise.all([on.read(), lostOn.read()]).then(([a, b]) => { enabled = a; lostEnabled = b; });
   let queue = Promise.resolve();
   const change = (store, body) => { const done = queue.then(async () => { await store.write(body); if (store === on) enabled = body; else lostEnabled = body; }); queue = done.catch(() => {}); return done; };
