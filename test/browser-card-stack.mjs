@@ -75,8 +75,9 @@ const flatFaults = (page) => page.locator('[data-composer-plus-todos]').evaluate
   for (const el of root.querySelectorAll('*')) {
     const b = r(el); if (b.width === 0 || el.closest('.cp-st-sr, [hidden], details:not([open]) > :not(summary)')) continue;
     if (b.left < box.left - 1 || b.right > box.right + 1) faults.push(`${name(el)} leaves the stack (${Math.round(b.left)}–${Math.round(b.right)} / ${Math.round(box.left)}–${Math.round(box.right)})`);
-    // .cp-cs-label: a title's "(…)" as a small tag (2026-12-15).
-    if (el.closest('button, summary, .cp-cs-tag, .cp-cs-label, .cp-st-skel, .cp-st-spin')) continue;
+    // .cp-cs-label: a title's "(…)" as a small tag (2026-12-15). The tab strip is an opaque control row since 2026-12-23
+    // (it sticks to the end of the fixed part in a low panel, so the scrolling cards must not show through it).
+    if (el.closest('button, summary, .cp-cs-tag, .cp-cs-label, .cp-st-skel, .cp-st-spin, .cp-st-tabs')) continue;
     const s = getComputedStyle(el); const sides = ['Top', 'Right', 'Bottom', 'Left'].filter((d) => parseFloat(s[`border${d}Width`]) > 0 && s[`border${d}Style`] !== 'none');
     const bg = s.backgroundColor.match(/[\d.]+/g)?.map(Number) ?? [0, 0, 0, 0];
     if ((bg.length === 4 ? bg[3] : 1) > 0) faults.push(`${name(el)} has a background (${s.backgroundColor})`);
@@ -236,7 +237,8 @@ try {
         if (process.env.SENDEN_SHOTS) { const path = join(process.env.SENDEN_SHOTS, `${version}-panel.png`); await ws.screenshot({ path }); note(`SENDEN_SHOTS: ${path}`); }
         assert.deepEqual(await ws.evaluate((el) => ['wait-a', 'wait-b'].map((k) => el.querySelector(`[data-key="${k}"]`)?.dataset.card ?? null)), ['suruyor', 'suruyor'], 'a waiting task: a Sürüyor card, no Senden card');
         for (const k of ['wait-a', 'wait-b']) assert.match(await ws.locator(`[data-key="${k}"]`).innerText(), /Sizi bekliyor/, `${k}: the wait mark`);
-        const waitWant = background ? { sorun: '1', senden: '1', suruyor: '5', bitti: '2', notes: '0' } : { sorun: '1', senden: '1', suruyor: '3', bitti: '4', notes: '0' };
+        // The two waiting tasks are Sürüyor cards: only the Sürüyor count grows (by 2); Senden keeps the seed's two critical cards.
+        const waitWant = { ...want, suruyor: String(Number(want.suruyor) + 2) };
         await until(async () => JSON.stringify(await tabCountsOf(ws)) === JSON.stringify(waitWant), `the tab counts with two waiting tasks (${JSON.stringify(await tabCountsOf(ws))})`, 10000);
         assert.equal(await ws.locator('[data-card="onay"][role="region"]').count(), 1, 'one Onay card');
         assert.equal((await ws.locator('.cp-st-runline').innerText()).trim(), background ? '4 çalışıyor · sırada 1' : '2 çalışıyor · sırada 1', 'the waiting tasks count as running');
@@ -398,6 +400,8 @@ try {
       note('3: Onayla sent the exact sentence once as the user\'s message; the model got it; the button went');
       // Live choices use the decision center and the original Option picks send path.
       const liveDialog = page.locator('dialog[data-composer-plus-decide]');
+      // The Kararlar button lives in the Notlar tab (one decision center, 1.52.0).
+      await openTab(stack, 'notes');
       await decide.locator('[data-decide-count]').waitFor({ timeout: 20000 });
       assert.equal(await onay.count(), 0);
       assert.equal(await stack.locator('[data-card="karar"]').count(), 0);
@@ -557,7 +561,8 @@ try {
       await until(async () => (await card.innerText()).includes(DECISIONS[3][0]), 'the decision without options');
       assert.equal(await dlg.locator('button[data-option]').count(), 0); assert.match(await card.innerText(), /Damon seçenek eklemedi/);
       for (let n = 0; n < 3; n++) { await pause(500); await dlg.locator('[data-dc="skip"]').click(); }
-      assert.equal(await dlg.locator('[data-note]').count(), 0, 'skipping decisions never opens notes');
+      // One decision center (1.52.0): after the last decision the same dialog shows the critical notes; Atla answers nothing.
+      await until(async () => (await dlg.locator('[data-note]').count()) === 2, 'after the skipped decisions the same dialog shows the two critical notes');
       await dlg.locator('[data-dc="back"]').waitFor();
       // Esc closes it, the focus goes back to the button.
       await page.keyboard.press('Escape');
@@ -584,11 +589,7 @@ try {
       assert.equal(await dlg.locator('[data-dc="send"]').getAttribute('aria-label'), 'Gönder', 'no option and no text: Gönder alone (it focuses the field)');
       await dlg.getByRole('textbox', { name: 'Başka bir cevap' }).fill('Türkçe yazılsın');
       await dlg.getByRole('button', { name: 'Gönder: Türkçe yazılsın', exact: true }).click();
-      await until(async () => (await dlg.count()) === 0, 'the last answer closes the dialog by itself');
-      await until(() => page.evaluate(() => document.activeElement?.classList.contains('cp-dc-open') === true), 'the focus goes back to the Kararlar button');
-      await openTab(stack, 'notes');
-      await decide.click();
-      await until(async () => (await dlg.locator('[data-note]').count()) === 2, 'the single Kararlar dialog shows the critical user notes');
+      await until(async () => (await dlg.locator('[data-note]').count()) === 2, 'after the last decision the same Kararlar dialog shows the critical user notes');
       const before10b = calls.length;
       await pause(500); await dlg.locator('[data-note]').first().getByRole('button', { name: 'Yaptım: Kırtasiye siparişini ver', exact: true }).click();
       // Sil (the old × of a note): keyboard, at once, no message; the item leaves the Host's list.
@@ -653,7 +654,14 @@ try {
         return { next: buttons.indexOf(s) === buttons.indexOf(d) + 1, section: d.closest('section') === s.closest('section'), below: b.top >= a.bottom - 1 && b.top - a.bottom < 8, left: Math.abs(a.left - b.left) < 2 };
       });
       assert.deepEqual(await under(), { next: true, section: true, below: true, left: true }, 'right under the Kararlar button');
-      assert.ok((await stack.locator('.cp-sg-line').boundingBox()).height <= 1, 'the empty live line takes no room');
+      // Measured in the page: the suggestion live region is empty here, 1px clipped and takes no room. (Playwright's
+      // generated selector for that clipped region throws in its selector engine.) The virtual-memory status line next to
+      // it can carry its own state text.
+      const sgLine = await stack.evaluate((el) => {
+        const n = el.querySelector('[data-suggest-state]'); const r = n?.getBoundingClientRect();
+        return { state: n?.getAttribute('data-suggest-state') ?? null, text: n?.textContent ?? null, height: r?.height ?? null };
+      });
+      assert.deepEqual({ ...sgLine, height: sgLine.height !== null && sgLine.height <= 1 ? 'empty' : sgLine.height }, { state: '', text: '', height: 'empty' }, 'the empty live line takes no room');
       await decide.focus(); await page.keyboard.press('Tab');
       assert.equal(await page.evaluate(() => document.activeElement?.hasAttribute('data-composer-plus-suggest') === true), true, 'Tab: the next stop after the Kararlar button');
       await page.evaluate(() => document.activeElement?.blur?.()); // the picture without the focus ring
@@ -710,7 +718,8 @@ try {
       assert.equal(calls.slice(before12b).filter((c) => c.newest === want12 && c.step === 0).length, 1, 'one message for one card');
       await until(async () => (await sgCards.count()) === 2, 'sent suggestion leaves the list');
       assert.equal(await sgCards.filter({ hasText: 'Deploy öncesi duman testi' }).count(), 0);
-      assert.equal(await sgCards.first().getAttribute('aria-disabled'), 'false', 'the shifted card is available');
+      // A sent suggestion leaves the list at once (decide.suggested); the card that shifts up is a live button again.
+      assert.equal(await sgCards.first().isEnabled(), true, 'the shifted card is available');
       await page.keyboard.press('Escape'); await until(async () => (await sgDlg.count()) === 0, 'Esc closes it');
       // The chat: the suggestion is the user's message; the two quiet turns of the request left no row.
       const chat = page.locator(`[data-conversation-session="${sessionId}"]`);
