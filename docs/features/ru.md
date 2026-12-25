@@ -1358,4 +1358,43 @@
 </td>
 <td align="center" valign="top"><a href="../../assets/features/turnDuration.webp"><img src="../../assets/features/turnDuration.webp" width="160" alt="Снимок экрана: Длительность ответа"></a></td>
 </tr>
+<tr>
+<td align="center" valign="top">
+
+**Проверка файлов инструкций**
+
+</td>
+<td valign="top">
+
+<a id="feature-instructioncheck"></a>По умолчанию выключено. В Настройки → Composer Plus → Проверка файлов инструкций включите и выберите проект. Читает AGENTS.md, CLAUDE.md, AGENTS.local.md и CLAUDE.local.md в корне проекта, не запуская ни одной названной в них команды. Сообщает об отсутствующих скриптах npm/pnpm/yarn/bun, отсутствующих относительных путях, мёртвых относительных импортах, файлах длиннее 200 строк, общем сыром размере сверх лимита dsh в 65 536 байт и строках @path, которые dsh игнорирует. Неопределимый путь или команда не сообщаются. Только чтение.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/instructionCheck.webp"><img src="../../assets/features/instructionCheck.webp" width="160" alt="Снимок экрана: Проверка файлов инструкций"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**Предупреждение о потерянных правилах**
+
+</td>
+<td valign="top">
+
+<a id="feature-lostrulewarning"></a>Включено по умолчанию. В Настройки → Composer Plus → Предупреждение о потерянных правилах выберите проект, чтобы только для чтения сравнить последний коммит с текущими файлами. Предупреждает, когда файл AGENTS.md или CLAUDE.md (в любой папке проекта) или правило разрешений .claude (allow, ask, deny) было в HEAD, а теперь отсутствует, удалено или ослаблено. Папка без читаемой истории git показывает заметку, а не предупреждение. Ничего не меняет.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/lostRuleWarning.webp"><img src="../../assets/features/lostRuleWarning.webp" width="160" alt="Снимок экрана: Предупреждение о потерянных правилах"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**Блокировка ревью**
+
+</td>
+<td valign="top">
+
+<a id="feature-reviewlock"></a>По умолчанию выключено. В Настройки → Composer Plus → Блокировка ревью включите её. В чате, задача которого содержит строку слияния after_review, Host записывает дерево проекта до и после каждого запуска субагента-проверяющего через хранилище снимков Turn rollback. Ревью проходит, только если проверяющий не изменил ни одного файла и его последнее сообщение даёт ясный вердикт (фраза review-guard об отсутствии находок, строки находок review-guard или Verdict: ready). Иначе git merge в main, git push или send-pack в main или gh pr merge запрещаются до выполнения, а чат останавливается с причиной. Ошибки снимков и вызов инструмента с правом записи другим агентом в той же реальной папке во время ревью тоже блокируют слияние. Блокировка никогда не запускает второй раунд ревью. Переключатель Host только для настольного приложения.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/reviewLock.webp"><img src="../../assets/features/reviewLock.webp" width="160" alt="Снимок экрана: Блокировка ревью"></a></td>
+</tr>
 </table>

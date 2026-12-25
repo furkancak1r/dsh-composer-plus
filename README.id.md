@@ -162,6 +162,9 @@ Lalu mulai ulang dsh. (CLI tidak dapat memasang plugin ke profil desktop; profil
 - <a id="feature-auditlog"></a>[Log audit tindakan](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/id.md#feature-auditlog)
 - <a id="feature-diagnostics"></a>[Diagnostik](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/id.md#feature-diagnostics)
 - <a id="feature-turnduration"></a>[Durasi balasan](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/id.md#feature-turnduration)
+- <a id="feature-instructioncheck"></a>[Pemeriksaan berkas instruksi](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/id.md#feature-instructioncheck)
+- <a id="feature-lostrulewarning"></a>[Peringatan aturan hilang](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/id.md#feature-lostrulewarning)
+- <a id="feature-reviewlock"></a>[Kunci tinjauan](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/id.md#feature-reviewlock)
 
 <!-- END GENERATED FEATURES -->
 

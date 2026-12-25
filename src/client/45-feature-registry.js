@@ -7,8 +7,8 @@
       sidebar: ['contentSearch', 'deleteChat', 'projectStatus', 'sessionBranch', 'markProjectRead', 'activeProjectsFirst', 'recentProjects', 'collapseProjects', 'statusOrder', 'notifications', 'idleSwitch', 'nextWaiting', 'copyDeeplink', 'exportMarkdown', 'copyProjectPath', 'projectPin', 'handoffChat', 'branchTree'],
       composer: ['projectName', 'continueButton', 'resumeAfterRestart', 'outageResume', 'inputHistory', 'planToggle', 'keepFocus', 'longPaste', 'queueReorder', 'queueEdit', 'stopSendFirst', 'projectPicker', 'defaultWorkspace', 'nextPrediction', 'typingCompletion', 'promptImprove', 'worktreeChats', 'mergedWorktreeCleanup'],
       chat: ['changesPanel', 'featureIdeas', 'turnRollback', 'turnDuration', 'optionPicks', 'quoteReply', 'previewQuote', 'sideChat', 'diffComments', 'questionFit', 'headerFit', 'subagentRunning', 'copyMessageLink', 'findInChat', 'contextBreakdown', 'goalCheck', 'goalContinue'],
-      safety: ['approveButton', 'allowForChat', 'rejectNote', 'secretInput', 'protectedFiles', 'blockedCommands', 'auditLog', 'diagnostics'],
-      agent: ['agentProfiles', 'plannedSteps', 'advisor', 'turkishSkill', 'untangleCodebase'],
+      safety: ['approveButton', 'allowForChat', 'rejectNote', 'secretInput', 'protectedFiles', 'blockedCommands', 'auditLog', 'diagnostics', 'reviewLock'],
+      agent: ['agentProfiles', 'plannedSteps', 'advisor', 'turkishSkill', 'untangleCodebase', 'instructionCheck', 'lostRuleWarning'],
       assistant: ['taskBoard', 'pdos', 'watchers', 'durableJobs', 'virtualMemory', 'assistant', 'assistantApart', 'assistantChatView', 'assistantCallouts', 'assistantFree', 'assistantNotify', 'assistantTodos', 'assistantAutoQueue', 'assistantReplyCards'],
       memory: ['projectMemory', 'memoryHistory', 'memoryExport', 'memorySource', 'memoryCopy', 'memoryStale', 'memoryPerChat', 'memorySuggest'],
       app: ['loginRunner', 'windowSize', 'codexTheme', 'lightSpinners', 'uiMotion', 'mobileConnect', 'remoteComputers', 'autoUpdate', 'issueReport', 'featureFilter', 'categoryFilter', 'backup', 'autoBackup', 'sessionDoctor', 'rescueConsole'],
@@ -64,7 +64,7 @@
       for (const store of Object.values(hostSwitches)) store.subscribe(changed);
       const merged = () => {
         const next = { ...state };
-        for (const id of ['watchers', 'durableJobs', 'loginRunner', 'mergedWorktreeCleanup', 'agentProfiles', 'auditLog', 'diagnostics']) if (hostSwitches[id]) delete next[id];
+        for (const id of ['watchers', 'durableJobs', 'loginRunner', 'mergedWorktreeCleanup', 'agentProfiles', 'auditLog', 'diagnostics', 'instructionCheck', 'lostRuleWarning', 'reviewLock']) if (hostSwitches[id]) delete next[id];
         for (const [id, store] of Object.entries(hostSwitches)) {
           const { on, error, restart } = store.getSnapshot();
           if (typeof on === 'boolean') next[id] = on;

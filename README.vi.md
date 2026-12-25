@@ -162,6 +162,9 @@ Sau đó khởi động lại dsh. (CLI không cài được vào profile deskto
 - <a id="feature-auditlog"></a>[Nhật ký kiểm toán hành động](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/vi.md#feature-auditlog)
 - <a id="feature-diagnostics"></a>[Chẩn đoán](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/vi.md#feature-diagnostics)
 - <a id="feature-turnduration"></a>[Thời gian trả lời](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/vi.md#feature-turnduration)
+- <a id="feature-instructioncheck"></a>[Kiểm tra tệp hướng dẫn](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/vi.md#feature-instructioncheck)
+- <a id="feature-lostrulewarning"></a>[Cảnh báo quy tắc bị mất](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/vi.md#feature-lostrulewarning)
+- <a id="feature-reviewlock"></a>[Khóa rà soát](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/vi.md#feature-reviewlock)
 
 <!-- END GENERATED FEATURES -->
 

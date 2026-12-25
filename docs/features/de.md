@@ -1358,4 +1358,43 @@
 </td>
 <td align="center" valign="top"><a href="../../assets/features/turnDuration.webp"><img src="../../assets/features/turnDuration.webp" width="160" alt="Screenshot: Antwortdauer"></a></td>
 </tr>
+<tr>
+<td align="center" valign="top">
+
+**Prüfung der Anweisungsdateien**
+
+</td>
+<td valign="top">
+
+<a id="feature-instructioncheck"></a>Standardmäßig aus. In Einstellungen → Composer Plus → Prüfung der Anweisungsdateien aktivieren und ein Projekt wählen. Liest AGENTS.md, CLAUDE.md, AGENTS.local.md und CLAUDE.local.md im Projektstamm, ohne einen darin genannten Befehl auszuführen. Meldet fehlende npm/pnpm/yarn/bun-Skripte, fehlende relative Pfade, tote relative Importe, Dateien über 200 Zeilen, die rohe Gesamtgröße über der 65.536-Byte-Grenze von dsh und @path-Zeilen, die dsh ignoriert. Ein Pfad oder Befehl, der nicht entschieden werden kann, wird nicht gemeldet. Nur lesend.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/instructionCheck.webp"><img src="../../assets/features/instructionCheck.webp" width="160" alt="Screenshot: Prüfung der Anweisungsdateien"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**Warnung bei verlorenen Regeln**
+
+</td>
+<td valign="top">
+
+<a id="feature-lostrulewarning"></a>Standardmäßig an. In Einstellungen → Composer Plus → Warnung bei verlorenen Regeln ein Projekt wählen, um den letzten Commit nur lesend mit den aktuellen Dateien zu vergleichen. Warnt, wenn eine AGENTS.md- oder CLAUDE.md-Datei (in jedem Ordner des Projekts) oder eine .claude-Berechtigungsregel (allow, ask, deny) in HEAD lag und jetzt fehlt, gelöscht oder schwächer ist. Ein Ordner ohne lesbare git-Historie zeigt einen Hinweis, keine Warnung. Ändert nichts.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/lostRuleWarning.webp"><img src="../../assets/features/lostRuleWarning.webp" width="160" alt="Screenshot: Warnung bei verlorenen Regeln"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**Review-Sperre**
+
+</td>
+<td valign="top">
+
+<a id="feature-reviewlock"></a>Standardmäßig aus. In Einstellungen → Composer Plus → Review-Sperre aktivieren. In einem Chat, dessen Aufgabe die after_review-Merge-Zeile enthält, zeichnet der Host den Projektbaum vor und nach jedem Lauf des Prüfer-Subagenten über den Turn-rollback-Schnappschussspeicher auf. Ein Review besteht nur, wenn der Prüfer keine Datei geändert hat und seine letzte Nachricht ein klares Urteil gibt (der review-guard-Satz ohne Befunde, review-guard-Befundzeilen oder Verdict: ready). Sonst werden ein git merge auf main, ein git push oder send-pack nach main oder gh pr merge vor der Ausführung verweigert und der Chat mit dem Grund gestoppt. Schnappschussfehler und ein schreibfähiger Werkzeugaufruf eines anderen Agenten im selben echten Ordner während des Reviews blockieren den Merge ebenfalls. Die Sperre startet nie eine weitere Review-Runde. Schalter des Hosts nur auf dem Desktop.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/reviewLock.webp"><img src="../../assets/features/reviewLock.webp" width="160" alt="Screenshot: Review-Sperre"></a></td>
+</tr>
 </table>

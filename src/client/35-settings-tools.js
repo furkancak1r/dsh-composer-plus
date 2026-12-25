@@ -207,6 +207,7 @@
     /** Instruction file check and lost rule warning: the Host keeps both switches; the Settings panels only read. */
     const INSTRUCTION_CHECK_ROUTE = '/api/composer-plus.instruction-check';
     const LOST_RULE_ROUTE = '/api/composer-plus.lost-rule-warning';
+    const REVIEW_LOCK_ROUTE = '/api/composer-plus.review-lock';
     function createInstructionCheck(route) {
       let state = {};
       let seq = 0;
@@ -302,7 +303,7 @@
             report.git === false ? React.createElement('div', { style: { color: 'var(--dsw-alias-label-tertiary)' } }, t('lostRuleWarning.noGit'))
             : lost.length === 0 ? React.createElement('div', { 'data-lost-rule-none': '' }, t('lostRuleWarning.none'))
             : React.createElement('div', { 'data-lost-rule-count': String(lost.length) }, t('lostRuleWarning.summary', { count: String(lost.length) })),
-            ...lost.map(line));
+            ...lost.map(line)));
     }
 
     /** Action audit log and policy editor (8B.5): the Host keeps the switch, the append-only log and the rules. */

@@ -162,6 +162,9 @@ dsh plugin --profile web add dsh-composer-plus
 - <a id="feature-auditlog"></a>[कार्रवाई ऑडिट लॉग](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/hi.md#feature-auditlog)
 - <a id="feature-diagnostics"></a>[निदान](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/hi.md#feature-diagnostics)
 - <a id="feature-turnduration"></a>[उत्तर का समय](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/hi.md#feature-turnduration)
+- <a id="feature-instructioncheck"></a>[निर्देश फ़ाइल जाँच](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/hi.md#feature-instructioncheck)
+- <a id="feature-lostrulewarning"></a>[खोए नियम की चेतावनी](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/hi.md#feature-lostrulewarning)
+- <a id="feature-reviewlock"></a>[समीक्षा लॉक](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/hi.md#feature-reviewlock)
 
 <!-- END GENERATED FEATURES -->
 

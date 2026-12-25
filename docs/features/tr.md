@@ -1358,4 +1358,43 @@
 </td>
 <td align="center" valign="top"><a href="../../assets/features/turnDuration.webp"><img src="../../assets/features/turnDuration.webp" width="160" alt="Ekran görüntüsü: Yanıt süresi"></a></td>
 </tr>
+<tr>
+<td align="center" valign="top">
+
+**Talimat dosyası denetimi**
+
+</td>
+<td valign="top">
+
+<a id="feature-instructioncheck"></a>Varsayılan olarak kapalıdır. Ayarlar → Composer Plus → Talimat dosyası denetimi bölümünde açın ve bir proje seçin. Projenin kök AGENTS.md, CLAUDE.md, AGENTS.local.md ve CLAUDE.local.md dosyalarını, adı geçen hiçbir komutu çalıştırmadan okur. Eksik npm/pnpm/yarn/bun betiklerini, eksik göreli yolları, bozuk göreli içe aktarmaları, 200 satırdan uzun dosyaları, DSH'nin 65.536 baytlık proje sınırını aşan toplam ham boyutu ve DSH'nin yok saydığı @path satırlarını bildirir. Karar veremediği yol ya da komut bildirilmez. Salt okunur.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/instructionCheck.webp"><img src="../../assets/features/instructionCheck.webp" width="160" alt="Ekran görüntüsü: Talimat dosyası denetimi"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**Kayıp kural uyarısı**
+
+</td>
+<td valign="top">
+
+<a id="feature-lostrulewarning"></a>Varsayılan olarak açıktır. Ayarlar → Composer Plus → Kayıp kural uyarısı bölümünde bir proje seçin; son commit ile şimdiki dosyaları salt okunur olarak karşılaştırır. HEAD'de bulunan bir AGENTS.md ya da CLAUDE.md dosyası (projenin herhangi bir klasörü) veya bir .claude izin kuralı (allow, ask, deny) şimdi eksikse, silinmişse veya zayıflamışsa uyarır. Okunabilir git geçmişi olmayan klasör uyarı değil not gösterir. Hiçbir şeyi değiştirmez.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/lostRuleWarning.webp"><img src="../../assets/features/lostRuleWarning.webp" width="160" alt="Ekran görüntüsü: Kayıp kural uyarısı"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**İnceleme kilidi**
+
+</td>
+<td valign="top">
+
+<a id="feature-reviewlock"></a>Varsayılan olarak kapalıdır. Ayarlar → Composer Plus → İnceleme kilidi bölümünde açın. Görevinde after_review birleştirme satırı olan bir sohbette Host, her inceleyici alt ajan çalışmasının öncesinde ve sonrasında proje ağacını Turn rollback anlık görüntü deposuyla kaydeder. İnceleme yalnız inceleyici hiç dosya değiştirmediyse ve son mesajı açık bir sonuç verdiyse (review-guard bulgu yok cümlesi, review-guard bulgu satırları veya Verdict: ready) geçer. Aksi hâlde main üzerinde git merge, main'e git push ya da send-pack veya gh pr merge çalışmadan önce reddedilir ve sohbet nedenini söyleyerek durdurulur. Anlık görüntü hataları ve inceleme sırasında aynı gerçek klasörde başka bir ajanın yazma yetkili araç çağrısı da birleştirmeyi engeller. Kilit hiçbir zaman ikinci inceleme turu başlatmaz. Yalnız masaüstü Host anahtarı.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/reviewLock.webp"><img src="../../assets/features/reviewLock.webp" width="160" alt="Ekran görüntüsü: İnceleme kilidi"></a></td>
+</tr>
 </table>

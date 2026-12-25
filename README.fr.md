@@ -162,6 +162,9 @@ Redémarrez ensuite dsh. (La CLI ne peut pas installer dans le profil de bureau 
 - <a id="feature-auditlog"></a>[Journal d’audit des actions](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/fr.md#feature-auditlog)
 - <a id="feature-diagnostics"></a>[Diagnostic](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/fr.md#feature-diagnostics)
 - <a id="feature-turnduration"></a>[Durée de la réponse](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/fr.md#feature-turnduration)
+- <a id="feature-instructioncheck"></a>[Vérification des fichiers d’instructions](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/fr.md#feature-instructioncheck)
+- <a id="feature-lostrulewarning"></a>[Alerte de règle perdue](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/fr.md#feature-lostrulewarning)
+- <a id="feature-reviewlock"></a>[Verrou de revue](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/fr.md#feature-reviewlock)
 
 <!-- END GENERATED FEATURES -->
 

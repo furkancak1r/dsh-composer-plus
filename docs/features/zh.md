@@ -1358,4 +1358,43 @@
 </td>
 <td align="center" valign="top"><a href="../../assets/features/turnDuration.webp"><img src="../../assets/features/turnDuration.webp" width="160" alt="截图：回复用时"></a></td>
 </tr>
+<tr>
+<td align="center" valign="top">
+
+**指令文件检查**
+
+</td>
+<td valign="top">
+
+<a id="feature-instructioncheck"></a>默认关闭。在 设置 → Composer Plus → 指令文件检查 中开启并选择项目。它读取项目根目录的 AGENTS.md、CLAUDE.md、AGENTS.local.md 和 CLAUDE.local.md，不执行文件中提到的任何命令。报告缺失的 npm/pnpm/yarn/bun 脚本、缺失的相对路径、失效的相对导入、超过 200 行的文件、超过 DSH 65,536 字节项目上限的原始总大小，以及 DSH 忽略的 @path 行。无法判断的路径或命令不报告。只读。
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/instructionCheck.webp"><img src="../../assets/features/instructionCheck.webp" width="160" alt="截图：指令文件检查"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**规则丢失警告**
+
+</td>
+<td valign="top">
+
+<a id="feature-lostrulewarning"></a>默认开启。在 设置 → Composer Plus → 规则丢失警告 中选择项目，只读地把最后一次提交与当前文件比较。当 HEAD 中的 AGENTS.md 或 CLAUDE.md 文件（项目任意文件夹）或 .claude 权限规则（allow、ask、deny）现在缺失、被删除或变弱时发出警告。没有可读 git 历史的文件夹只显示提示，不发出警告。不修改任何内容。
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/lostRuleWarning.webp"><img src="../../assets/features/lostRuleWarning.webp" width="160" alt="截图：规则丢失警告"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**审查锁**
+
+</td>
+<td valign="top">
+
+<a id="feature-reviewlock"></a>默认关闭。在 设置 → Composer Plus → 审查锁 中开启。在任务带有 after_review 合并行的对话中，Host 通过 Turn rollback 快照存储记录每个审查子代理运行前后的项目树。只有审查者没有改动任何文件且最后一条消息给出明确结论（review-guard 的无发现句子、review-guard 发现行或 Verdict: ready）时审查才通过。否则在 main 上的 git merge、推送到 main 的 git push 或 send-pack、或 gh pr merge 会在执行前被拒绝，对话会带着原因停止。快照错误以及审查期间同一真实文件夹中另一个 agent 的可写工具调用也会阻止合并。审查锁从不启动第二轮审查。仅桌面 Host 开关。
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/reviewLock.webp"><img src="../../assets/features/reviewLock.webp" width="160" alt="截图：审查锁"></a></td>
+</tr>
 </table>

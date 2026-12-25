@@ -1358,4 +1358,43 @@
 </td>
 <td align="center" valign="top"><a href="../../assets/features/turnDuration.webp"><img src="../../assets/features/turnDuration.webp" width="160" alt="스크린샷: 응답 소요 시간"></a></td>
 </tr>
+<tr>
+<td align="center" valign="top">
+
+**지침 파일 검사**
+
+</td>
+<td valign="top">
+
+<a id="feature-instructioncheck"></a>기본적으로 꺼져 있습니다. 설정 → Composer Plus → 지침 파일 검사에서 켜고 프로젝트를 고릅니다. 프로젝트 루트의 AGENTS.md, CLAUDE.md, AGENTS.local.md, CLAUDE.local.md를 파일에 적힌 명령을 실행하지 않고 읽습니다. 빠진 npm/pnpm/yarn/bun 스크립트, 없는 상대 경로, 끊긴 상대 가져오기, 200줄을 넘는 파일, DSH의 65,536바이트 한도를 넘는 원본 전체 크기, DSH가 무시하는 @path 줄을 보고합니다. 판단할 수 없는 경로나 명령은 보고하지 않습니다. 읽기 전용입니다.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/instructionCheck.webp"><img src="../../assets/features/instructionCheck.webp" width="160" alt="스크린샷: 지침 파일 검사"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**잃어버린 규칙 경고**
+
+</td>
+<td valign="top">
+
+<a id="feature-lostrulewarning"></a>기본적으로 켜져 있습니다. 설정 → Composer Plus → 잃어버린 규칙 경고에서 프로젝트를 고르면 마지막 커밋과 현재 파일을 읽기 전용으로 비교합니다. HEAD에 있던 AGENTS.md나 CLAUDE.md(프로젝트의 어느 폴더든) 또는 .claude 권한 규칙(allow, ask, deny)이 지금 빠졌거나 삭제되었거나 약해지면 경고합니다. 읽을 수 있는 git 기록이 없는 폴더는 경고 대신 안내를 보여 줍니다. 아무것도 바꾸지 않습니다.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/lostRuleWarning.webp"><img src="../../assets/features/lostRuleWarning.webp" width="160" alt="스크린샷: 잃어버린 규칙 경고"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**리뷰 잠금**
+
+</td>
+<td valign="top">
+
+<a id="feature-reviewlock"></a>기본적으로 꺼져 있습니다. 설정 → Composer Plus → 리뷰 잠금에서 켭니다. 작업에 after_review 병합 줄이 있는 대화에서는 Host가 Turn rollback 스냅샷 저장소로 검토자 하위 에이전트 실행 전후의 프로젝트 트리를 기록합니다. 리뷰는 검토자가 파일을 하나도 바꾸지 않고 마지막 메시지가 명확한 판정(review-guard의 문제 없음 문장, review-guard 발견 줄, 또는 Verdict: ready)을 냈을 때만 통과합니다. 아니면 main에서의 git merge, main으로의 git push나 send-pack, gh pr merge가 실행 전에 거부되고 대화가 이유를 알리며 멈춥니다. 스냅샷 오류와 리뷰 중 같은 실제 폴더에서 다른 에이전트의 쓰기 가능 도구 호출도 병합을 막습니다. 잠금은 두 번째 리뷰를 시작하지 않습니다. 데스크톱 전용 Host 스위치입니다.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/reviewLock.webp"><img src="../../assets/features/reviewLock.webp" width="160" alt="스크린샷: 리뷰 잠금"></a></td>
+</tr>
 </table>

@@ -1358,4 +1358,43 @@
 </td>
 <td align="center" valign="top"><a href="../../assets/features/turnDuration.webp"><img src="../../assets/features/turnDuration.webp" width="160" alt="Captura: Duración de la respuesta"></a></td>
 </tr>
+<tr>
+<td align="center" valign="top">
+
+**Revisión de archivos de instrucciones**
+
+</td>
+<td valign="top">
+
+<a id="feature-instructioncheck"></a>Desactivado por defecto. En Configuración → Composer Plus → Revisión de archivos de instrucciones, actívalo y elige un proyecto. Lee AGENTS.md, CLAUDE.md, AGENTS.local.md y CLAUDE.local.md de la raíz del proyecto sin ejecutar ningún comando que nombren. Informa scripts faltantes de npm/pnpm/yarn/bun, rutas relativas que faltan, importaciones relativas rotas, archivos de más de 200 líneas, tamaño bruto total por encima del límite de 65.536 bytes de DSH y líneas @path que DSH ignora. Una ruta o comando que no puede decidir no se informa. Solo lectura.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/instructionCheck.webp"><img src="../../assets/features/instructionCheck.webp" width="160" alt="Captura: Revisión de archivos de instrucciones"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**Aviso de reglas perdidas**
+
+</td>
+<td valign="top">
+
+<a id="feature-lostrulewarning"></a>Activado por defecto. En Configuración → Composer Plus → Aviso de reglas perdidas, elige un proyecto para comparar el último commit con los archivos actuales, solo lectura. Avisa cuando un archivo AGENTS.md o CLAUDE.md (en cualquier carpeta del proyecto) o una regla de permisos de .claude (allow, ask, deny) estaba en HEAD y ahora falta, se borró o es más débil. Una carpeta sin historial git legible muestra una nota, no un aviso. No cambia nada.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/lostRuleWarning.webp"><img src="../../assets/features/lostRuleWarning.webp" width="160" alt="Captura: Aviso de reglas perdidas"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**Bloqueo de revisión**
+
+</td>
+<td valign="top">
+
+<a id="feature-reviewlock"></a>Desactivado por defecto. En Configuración → Composer Plus → Bloqueo de revisión, actívalo. En un chat cuya tarea tiene la línea de fusión after_review, el Host registra el árbol del proyecto antes y después de cada ejecución del subagente revisor mediante el almacén de instantáneas de Turn rollback. Una revisión pasa solo si el revisor no cambió ningún archivo y su último mensaje da un veredicto claro (la frase de sin hallazgos de review-guard, sus líneas de hallazgo o Verdict: ready). Si no, un git merge en main, un git push o send-pack a main o gh pr merge se deniega antes de ejecutarse y el chat se detiene con la razón. Los errores de instantánea y una llamada a herramienta con permiso de escritura de otro agente en la misma carpeta real durante la revisión también bloquean la fusión. El bloqueo nunca inicia otra ronda de revisión. Interruptor del Host solo en escritorio.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/reviewLock.webp"><img src="../../assets/features/reviewLock.webp" width="160" alt="Captura: Bloqueo de revisión"></a></td>
+</tr>
 </table>

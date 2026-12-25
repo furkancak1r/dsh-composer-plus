@@ -162,6 +162,9 @@ dsh plugin --profile web add dsh-composer-plus
 - <a id="feature-auditlog"></a>[操作审计日志](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/zh.md#feature-auditlog)
 - <a id="feature-diagnostics"></a>[诊断](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/zh.md#feature-diagnostics)
 - <a id="feature-turnduration"></a>[回复用时](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/zh.md#feature-turnduration)
+- <a id="feature-instructioncheck"></a>[指令文件检查](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/zh.md#feature-instructioncheck)
+- <a id="feature-lostrulewarning"></a>[规则丢失警告](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/zh.md#feature-lostrulewarning)
+- <a id="feature-reviewlock"></a>[审查锁](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/zh.md#feature-reviewlock)
 
 <!-- END GENERATED FEATURES -->
 

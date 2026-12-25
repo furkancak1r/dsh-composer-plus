@@ -1358,4 +1358,43 @@
 </td>
 <td align="center" valign="top"><a href="../../assets/features/turnDuration.webp"><img src="../../assets/features/turnDuration.webp" width="160" alt="スクリーンショット: 回答時間"></a></td>
 </tr>
+<tr>
+<td align="center" valign="top">
+
+**指示ファイルのチェック**
+
+</td>
+<td valign="top">
+
+<a id="feature-instructioncheck"></a>既定ではオフ。設定 → Composer Plus → 指示ファイルのチェックでオンにしてプロジェクトを選びます。プロジェクト直下の AGENTS.md、CLAUDE.md、AGENTS.local.md、CLAUDE.local.md を、書かれたコマンドを実行せずに読みます。欠けている npm/pnpm/yarn/bun スクリプト、存在しない相対パス、壊れた相対インポート、200 行を超えるファイル、DSH の 65,536 バイト上限を超える生の合計サイズ、DSH が無視する @path 行を報告します。判断できないパスやコマンドは報告しません。読み取り専用です。
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/instructionCheck.webp"><img src="../../assets/features/instructionCheck.webp" width="160" alt="スクリーンショット: 指示ファイルのチェック"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**失われたルールの警告**
+
+</td>
+<td valign="top">
+
+<a id="feature-lostrulewarning"></a>既定ではオン。設定 → Composer Plus → 失われたルールの警告でプロジェクトを選ぶと、最後のコミットと現在のファイルを読み取り専用で比べます。HEAD にあった AGENTS.md や CLAUDE.md（プロジェクト内のどのフォルダーでも）、または .claude の権限ルール（allow、ask、deny）が、いま欠けている・削除された・弱くなっていると警告します。読める git 履歴がないフォルダーは警告ではなく注記を表示します。何も変更しません。
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/lostRuleWarning.webp"><img src="../../assets/features/lostRuleWarning.webp" width="160" alt="スクリーンショット: 失われたルールの警告"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**レビューロック**
+
+</td>
+<td valign="top">
+
+<a id="feature-reviewlock"></a>既定ではオフ。設定 → Composer Plus → レビューロックでオンにします。タスクに after_review のマージ行があるチャットでは、Host が Turn rollback のスナップショット保管を使って、レビュアーのサブエージェント実行の前後でプロジェクトのツリーを記録します。レビューは、レビュアーがファイルを一切変更せず、最後のメッセージが明確な判定（review-guard の指摘なしの文、review-guard の指摘行、または Verdict: ready）を出したときだけ通ります。それ以外では main での git merge、main への git push や send-pack、gh pr merge が実行前に拒否され、チャットは理由を伝えて停止します。スナップショットのエラーや、レビュー中に同じ実フォルダーで別のエージェントが書き込み可能なツールを呼び出した場合もマージを止めます。ロックは 2 回目のレビューを始めません。デスクトップ専用の Host スイッチです。
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/reviewLock.webp"><img src="../../assets/features/reviewLock.webp" width="160" alt="スクリーンショット: レビューロック"></a></td>
+</tr>
 </table>

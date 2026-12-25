@@ -1358,4 +1358,43 @@
 </td>
 <td align="center" valign="top"><a href="../../assets/features/turnDuration.webp"><img src="../../assets/features/turnDuration.webp" width="160" alt="Tangkapan layar: Durasi balasan"></a></td>
 </tr>
+<tr>
+<td align="center" valign="top">
+
+**Pemeriksaan berkas instruksi**
+
+</td>
+<td valign="top">
+
+<a id="feature-instructioncheck"></a>Nonaktif secara bawaan. Di Pengaturan → Composer Plus → Pemeriksaan berkas instruksi, aktifkan dan pilih proyek. Membaca AGENTS.md, CLAUDE.md, AGENTS.local.md, dan CLAUDE.local.md di akar proyek tanpa menjalankan perintah yang disebutkan. Melaporkan skrip npm/pnpm/yarn/bun yang hilang, jalur relatif yang hilang, impor relatif yang mati, berkas lebih dari 200 baris, ukuran mentah total di atas batas 65.536 byte DSH, dan baris @path yang diabaikan DSH. Jalur atau perintah yang tidak dapat dipastikan tidak dilaporkan. Hanya baca.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/instructionCheck.webp"><img src="../../assets/features/instructionCheck.webp" width="160" alt="Tangkapan layar: Pemeriksaan berkas instruksi"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**Peringatan aturan hilang**
+
+</td>
+<td valign="top">
+
+<a id="feature-lostrulewarning"></a>Aktif secara bawaan. Di Pengaturan → Composer Plus → Peringatan aturan hilang, pilih proyek untuk membandingkan commit terakhir dengan berkas saat ini, hanya baca. Memperingatkan bila berkas AGENTS.md atau CLAUDE.md (di folder mana pun proyek) atau aturan izin .claude (allow, ask, deny) ada di HEAD dan kini hilang, terhapus, atau melemah. Folder tanpa riwayat git yang terbaca menampilkan catatan, bukan peringatan. Tidak mengubah apa pun.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/lostRuleWarning.webp"><img src="../../assets/features/lostRuleWarning.webp" width="160" alt="Tangkapan layar: Peringatan aturan hilang"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**Kunci tinjauan**
+
+</td>
+<td valign="top">
+
+<a id="feature-reviewlock"></a>Nonaktif secara bawaan. Di Pengaturan → Composer Plus → Kunci tinjauan, aktifkan. Di obrolan yang tugasnya memuat baris merge after_review, Host mencatat pohon proyek sebelum dan sesudah setiap eksekusi subagen peninjau lewat penyimpanan snapshot Turn rollback. Tinjauan lulus hanya bila peninjau tidak mengubah berkas apa pun dan pesan terakhirnya memberi putusan jelas (kalimat tanpa temuan review-guard, baris temuan review-guard, atau Verdict: ready). Jika tidak, git merge di main, git push atau send-pack ke main, atau gh pr merge ditolak sebelum berjalan dan obrolan dihentikan dengan alasannya. Kesalahan snapshot dan panggilan alat tulis oleh agen lain di folder nyata yang sama selama tinjauan juga memblokir merge. Kunci tidak pernah memulai putaran tinjauan lain. Sakelar Host khusus desktop.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/reviewLock.webp"><img src="../../assets/features/reviewLock.webp" width="160" alt="Tangkapan layar: Kunci tinjauan"></a></td>
+</tr>
 </table>

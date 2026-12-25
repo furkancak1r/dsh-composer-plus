@@ -1358,4 +1358,43 @@
 </td>
 <td align="center" valign="top"><a href="../../assets/features/turnDuration.webp"><img src="../../assets/features/turnDuration.webp" width="160" alt="Ảnh chụp màn hình: Thời gian trả lời"></a></td>
 </tr>
+<tr>
+<td align="center" valign="top">
+
+**Kiểm tra tệp hướng dẫn**
+
+</td>
+<td valign="top">
+
+<a id="feature-instructioncheck"></a>Mặc định tắt. Trong Cài đặt → Composer Plus → Kiểm tra tệp hướng dẫn, bật lên và chọn dự án. Đọc AGENTS.md, CLAUDE.md, AGENTS.local.md và CLAUDE.local.md ở gốc dự án mà không chạy bất kỳ lệnh nào được nêu. Báo cáo script npm/pnpm/yarn/bun còn thiếu, đường dẫn tương đối còn thiếu, import tương đối hỏng, tệp dài hơn 200 dòng, tổng kích thước thô vượt giới hạn 65.536 byte của DSH, và các dòng @path mà DSH bỏ qua. Đường dẫn hay lệnh không thể quyết định sẽ không được báo. Chỉ đọc.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/instructionCheck.webp"><img src="../../assets/features/instructionCheck.webp" width="160" alt="Ảnh chụp màn hình: Kiểm tra tệp hướng dẫn"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**Cảnh báo quy tắc bị mất**
+
+</td>
+<td valign="top">
+
+<a id="feature-lostrulewarning"></a>Bật theo mặc định. Trong Cài đặt → Composer Plus → Cảnh báo quy tắc bị mất, chọn dự án để so sánh commit cuối với các tệp hiện tại, chỉ đọc. Cảnh báo khi tệp AGENTS.md hoặc CLAUDE.md (ở bất kỳ thư mục nào của dự án) hoặc quy tắc quyền .claude (allow, ask, deny) có trong HEAD và nay bị thiếu, đã xóa hoặc yếu đi. Thư mục không có lịch sử git đọc được sẽ hiện ghi chú, không phải cảnh báo. Không thay đổi gì.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/lostRuleWarning.webp"><img src="../../assets/features/lostRuleWarning.webp" width="160" alt="Ảnh chụp màn hình: Cảnh báo quy tắc bị mất"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**Khóa rà soát**
+
+</td>
+<td valign="top">
+
+<a id="feature-reviewlock"></a>Mặc định tắt. Trong Cài đặt → Composer Plus → Khóa rà soát, bật lên. Trong cuộc trò chuyện có nhiệm vụ mang dòng hợp nhất after_review, Host ghi lại cây dự án trước và sau mỗi lần chạy subagent rà soát bằng kho ảnh chụp Turn rollback. Một lần rà soát chỉ đạt khi người rà soát không thay đổi tệp nào và tin nhắn cuối đưa ra phán quyết rõ ràng (câu không có phát hiện của review-guard, dòng phát hiện review-guard, hoặc Verdict: ready). Nếu không, git merge trên main, git push hay send-pack vào main, hoặc gh pr merge bị từ chối trước khi chạy và cuộc trò chuyện dừng lại kèm lý do. Lỗi ảnh chụp và lệnh gọi công cụ ghi được của agent khác trong cùng thư mục thật lúc rà soát cũng chặn hợp nhất. Khóa không bao giờ bắt đầu vòng rà soát khác. Công tắc Host chỉ dành cho máy tính để bàn.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/reviewLock.webp"><img src="../../assets/features/reviewLock.webp" width="160" alt="Ảnh chụp màn hình: Khóa rà soát"></a></td>
+</tr>
 </table>

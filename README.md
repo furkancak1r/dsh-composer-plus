@@ -160,6 +160,9 @@ Then restart dsh. (The CLI can't install into the desktop profile; the app manag
 - <a id="feature-auditlog"></a>[Action audit log](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/en.md#feature-auditlog)
 - <a id="feature-diagnostics"></a>[Diagnostics](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/en.md#feature-diagnostics)
 - <a id="feature-turnduration"></a>[Turn duration](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/en.md#feature-turnduration)
+- <a id="feature-instructioncheck"></a>[Instruction file check](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/en.md#feature-instructioncheck)
+- <a id="feature-lostrulewarning"></a>[Lost rule warning](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/en.md#feature-lostrulewarning)
+- <a id="feature-reviewlock"></a>[Review lock](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/en.md#feature-reviewlock)
 
 <!-- END GENERATED FEATURES -->
 

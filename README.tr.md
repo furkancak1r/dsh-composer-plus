@@ -162,6 +162,9 @@ Sonra dsh’yi yeniden başlatın. (CLI, masaüstü profiline yükleme yapamaz; 
 - <a id="feature-auditlog"></a>[İşlem denetim günlüğü](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/tr.md#feature-auditlog)
 - <a id="feature-diagnostics"></a>[Tanılama](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/tr.md#feature-diagnostics)
 - <a id="feature-turnduration"></a>[Yanıt süresi](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/tr.md#feature-turnduration)
+- <a id="feature-instructioncheck"></a>[Talimat dosyası denetimi](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/tr.md#feature-instructioncheck)
+- <a id="feature-lostrulewarning"></a>[Kayıp kural uyarısı](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/tr.md#feature-lostrulewarning)
+- <a id="feature-reviewlock"></a>[İnceleme kilidi](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/tr.md#feature-reviewlock)
 
 <!-- END GENERATED FEATURES -->
 

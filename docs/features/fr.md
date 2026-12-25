@@ -1358,4 +1358,43 @@
 </td>
 <td align="center" valign="top"><a href="../../assets/features/turnDuration.webp"><img src="../../assets/features/turnDuration.webp" width="160" alt="Capture d’écran : Durée de la réponse"></a></td>
 </tr>
+<tr>
+<td align="center" valign="top">
+
+**Vérification des fichiers d’instructions**
+
+</td>
+<td valign="top">
+
+<a id="feature-instructioncheck"></a>Désactivé par défaut. Dans Paramètres → Composer Plus → Vérification des fichiers d’instructions, activez-le et choisissez un projet. Lit AGENTS.md, CLAUDE.md, AGENTS.local.md et CLAUDE.local.md à la racine du projet sans exécuter aucune commande qu’ils nomment. Signale les scripts npm/pnpm/yarn/bun manquants, les chemins relatifs manquants, les imports relatifs morts, les fichiers de plus de 200 lignes, la taille brute totale au-delà de la limite de 65 536 octets de dsh et les lignes @path que dsh ignore. Un chemin ou une commande indécidable n’est pas signalé. Lecture seule.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/instructionCheck.webp"><img src="../../assets/features/instructionCheck.webp" width="160" alt="Capture d’écran : Vérification des fichiers d’instructions"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**Alerte de règle perdue**
+
+</td>
+<td valign="top">
+
+<a id="feature-lostrulewarning"></a>Activé par défaut. Dans Paramètres → Composer Plus → Alerte de règle perdue, choisissez un projet pour comparer le dernier commit avec les fichiers actuels, en lecture seule. Avertit quand un fichier AGENTS.md ou CLAUDE.md (dans n’importe quel dossier du projet) ou une règle de permissions .claude (allow, ask, deny) était dans HEAD et manque, a été supprimé ou est plus faible maintenant. Un dossier sans historique git lisible affiche une note, pas une alerte. Ne change rien.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/lostRuleWarning.webp"><img src="../../assets/features/lostRuleWarning.webp" width="160" alt="Capture d’écran : Alerte de règle perdue"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**Verrou de revue**
+
+</td>
+<td valign="top">
+
+<a id="feature-reviewlock"></a>Désactivé par défaut. Dans Paramètres → Composer Plus → Verrou de revue, activez-le. Dans un chat dont la tâche contient la ligne de fusion after_review, l’hôte enregistre l’arbre du projet avant et après chaque exécution du sous-agent réviseur via le stockage d’instantanés de Turn rollback. Une revue passe seulement si le réviseur n’a changé aucun fichier et que son dernier message donne un verdict clair (la phrase sans constat de review-guard, ses lignes de constat ou Verdict: ready). Sinon, un git merge sur main, un git push ou send-pack vers main, ou gh pr merge est refusé avant de s’exécuter et le chat s’arrête avec la raison. Les erreurs d’instantané et un appel d’outil en écriture d’un autre agent dans le même dossier réel pendant la revue bloquent aussi la fusion. Le verrou ne lance jamais une autre revue. Interrupteur de l’hôte réservé au bureau.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/reviewLock.webp"><img src="../../assets/features/reviewLock.webp" width="160" alt="Capture d’écran : Verrou de revue"></a></td>
+</tr>
 </table>

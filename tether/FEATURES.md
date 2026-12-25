@@ -115,6 +115,9 @@ While a Composer Plus action in this table waits for the Mac, Tether shows a wai
 | sessionDoctor | no | The check and the repair read and replace the Mac's session logs; they run on the Mac (Settings → Composer Plus → Session log check, or the rescue console). |
 | rescueConsole | no | A terminal menu in the Mac's backup folder for when dsh is closed or cannot start; a phone cannot reach dsh then. |
 | diagnostics | no | Desktop-only Settings view and JSON export of Host storage metadata, switch states, audit integrity and watcher/job counts; the phone has no screen for it and the route is not in PLUS. |
+| instructionCheck | no | Desktop-only read-only static check of the project's AGENTS.md and CLAUDE.md shown in Settings; Tether has no Settings feature list and the route is not in PLUS. |
+| lostRuleWarning | no | Desktop-only read-only Settings warning that compares instruction and permission files with the last commit; Tether has no screen for it and the route is not in PLUS. |
+| reviewLock | no | Host-side merge gate for a desktop after_review chat; the switch is desktop-only and on the phone the gateway's routes never merge into main or run a review round for the Mac. |
 | turnDuration | no | The hover info row under dsh chat replies is desktop-only; the phone chat has no hover info row. |
 
 ## Assistant chat: gaps

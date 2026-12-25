@@ -1358,4 +1358,43 @@
 </td>
 <td align="center" valign="top"><a href="../../assets/features/turnDuration.webp"><img src="../../assets/features/turnDuration.webp" width="160" alt="स्क्रीनशॉट: उत्तर का समय"></a></td>
 </tr>
+<tr>
+<td align="center" valign="top">
+
+**निर्देश फ़ाइल जाँच**
+
+</td>
+<td valign="top">
+
+<a id="feature-instructioncheck"></a>डिफ़ॉल्ट रूप से बंद। सेटिंग्स → Composer Plus → निर्देश फ़ाइल जाँच में इसे चालू करें और परियोजना चुनें। परियोजना जड़ की AGENTS.md, CLAUDE.md, AGENTS.local.md और CLAUDE.local.md को बिना कोई नामित कमांड चलाए पढ़ता है। गायब npm/pnpm/yarn/bun स्क्रिप्ट, गायब सापेक्ष पथ, टूटे सापेक्ष इम्पोर्ट, 200 पंक्तियों से लंबी फ़ाइलें, DSH की 65,536 बाइट सीमा से ऊपर कुल कच्चा आकार, और DSH द्वारा अनदेखी @path पंक्तियाँ बताता है। जिस पथ या कमांड का फ़ैसला नहीं हो सकता, वह नहीं बताया जाता। केवल पढ़ता है।
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/instructionCheck.webp"><img src="../../assets/features/instructionCheck.webp" width="160" alt="स्क्रीनशॉट: निर्देश फ़ाइल जाँच"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**खोए नियम की चेतावनी**
+
+</td>
+<td valign="top">
+
+<a id="feature-lostrulewarning"></a>डिफ़ॉल्ट रूप से चालू। सेटिंग्स → Composer Plus → खोए नियम की चेतावनी में परियोजना चुनें; यह अंतिम कमिट और मौजूदा फ़ाइलों को केवल पढ़कर तुलना करता है। जब HEAD में मौजूद AGENTS.md या CLAUDE.md फ़ाइल (परियोजना के किसी भी फ़ोल्डर में) या .claude अनुमति नियम (allow, ask, deny) अब गायब, हटा हुआ या कमज़ोर हो, तो चेतावनी देता है। पढ़ने योग्य git इतिहास न होने पर नोट दिखता है, चेतावनी नहीं। कुछ नहीं बदलता।
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/lostRuleWarning.webp"><img src="../../assets/features/lostRuleWarning.webp" width="160" alt="स्क्रीनशॉट: खोए नियम की चेतावनी"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**समीक्षा लॉक**
+
+</td>
+<td valign="top">
+
+<a id="feature-reviewlock"></a>डिफ़ॉल्ट रूप से बंद। सेटिंग्स → Composer Plus → समीक्षा लॉक में इसे चालू करें। जिस चैट के कार्य में after_review मर्ज पंक्ति है, वहाँ Host Turn rollback स्नैपशॉट भंडार से हर समीक्षक सबएजेंट चलाने से पहले और बाद की परियोजना ट्री दर्ज करता है। समीक्षा तभी पास होती है जब समीक्षक ने कोई फ़ाइल नहीं बदली हो और उसका अंतिम संदेश स्पष्ट निर्णय दिया हो (review-guard का कोई निष्कर्ष नहीं वाक्य, review-guard निष्कर्ष पंक्तियाँ, या Verdict: ready)। अन्यथा main पर git merge, main में git push या send-pack, या gh pr merge चलने से पहले अस्वीकृत होते हैं और चैट कारण बताकर रुक जाती है। स्नैपशॉट त्रुटियाँ और समीक्षा के दौरान उसी असली फ़ोल्डर में किसी अन्य एजेंट का लिखने योग्य टूल कॉल भी मर्ज रोकता है। लॉक कभी दूसरा समीक्षा दौर शुरू नहीं करता। केवल डेस्कटॉप Host स्विच।
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/reviewLock.webp"><img src="../../assets/features/reviewLock.webp" width="160" alt="स्क्रीनशॉट: समीक्षा लॉक"></a></td>
+</tr>
 </table>

@@ -162,6 +162,9 @@ dsh plugin --profile web add dsh-composer-plus
 - <a id="feature-auditlog"></a>[작업 감사 로그](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ko.md#feature-auditlog)
 - <a id="feature-diagnostics"></a>[진단](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ko.md#feature-diagnostics)
 - <a id="feature-turnduration"></a>[응답 소요 시간](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ko.md#feature-turnduration)
+- <a id="feature-instructioncheck"></a>[지침 파일 검사](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ko.md#feature-instructioncheck)
+- <a id="feature-lostrulewarning"></a>[잃어버린 규칙 경고](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ko.md#feature-lostrulewarning)
+- <a id="feature-reviewlock"></a>[리뷰 잠금](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ko.md#feature-reviewlock)
 
 <!-- END GENERATED FEATURES -->
 

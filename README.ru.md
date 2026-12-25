@@ -162,6 +162,9 @@ dsh plugin --profile web add dsh-composer-plus
 - <a id="feature-auditlog"></a>[Журнал аудита действий](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ru.md#feature-auditlog)
 - <a id="feature-diagnostics"></a>[Диагностика](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ru.md#feature-diagnostics)
 - <a id="feature-turnduration"></a>[Длительность ответа](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ru.md#feature-turnduration)
+- <a id="feature-instructioncheck"></a>[Проверка файлов инструкций](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ru.md#feature-instructioncheck)
+- <a id="feature-lostrulewarning"></a>[Предупреждение о потерянных правилах](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ru.md#feature-lostrulewarning)
+- <a id="feature-reviewlock"></a>[Блокировка ревью](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ru.md#feature-reviewlock)
 
 <!-- END GENERATED FEATURES -->
 

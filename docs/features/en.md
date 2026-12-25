@@ -1358,4 +1358,43 @@
 </td>
 <td align="center" valign="top"><a href="../../assets/features/turnDuration.webp"><img src="../../assets/features/turnDuration.webp" width="160" alt="Screenshot: Turn duration"></a></td>
 </tr>
+<tr>
+<td align="center" valign="top">
+
+**Instruction file check**
+
+</td>
+<td valign="top">
+
+<a id="feature-instructioncheck"></a>Off by default. In Settings → Composer Plus → Instruction file check, turn it on and choose a project. It reads the root AGENTS.md, CLAUDE.md, AGENTS.local.md and CLAUDE.local.md of the project without running any command they name. It reports missing npm/pnpm/yarn/bun scripts, missing relative paths, dead relative imports, files over 200 lines, total raw size over DSH's 65,536-byte project limit and @path lines that DSH ignores. A path or command it cannot decide is not reported. Read-only.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/instructionCheck.webp"><img src="../../assets/features/instructionCheck.webp" width="160" alt="Screenshot: Instruction file check"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**Lost rule warning**
+
+</td>
+<td valign="top">
+
+<a id="feature-lostrulewarning"></a>On by default. In Settings → Composer Plus → Lost rule warning, choose a project to compare the last commit with the files now, read-only. It warns when an AGENTS.md or CLAUDE.md file (any folder of the project) or a .claude permission rule (allow, ask, deny) was in HEAD and is now missing, deleted or weaker. A folder without readable git history shows a note, not a warning. It changes nothing.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/lostRuleWarning.webp"><img src="../../assets/features/lostRuleWarning.webp" width="160" alt="Screenshot: Lost rule warning"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**Review lock**
+
+</td>
+<td valign="top">
+
+<a id="feature-reviewlock"></a>Off by default. In Settings → Composer Plus → Review lock, turn it on. In a chat whose task has the after_review merge line, the Host records the project tree before and after each reviewer subagent run through the Turn rollback snapshot store. A review passes only when the reviewer changed no file and its final message gives a clear verdict (the review-guard no-findings sentence, review-guard finding lines, or Verdict: ready). Otherwise a git merge on main, a git push or send-pack into main, or gh pr merge is denied before it runs and the chat is stopped with the reason. Snapshot errors and a write-capable tool call of another agent in the same real folder during the review block the merge too. The lock never starts another review round. Desktop-only Host switch.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/reviewLock.webp"><img src="../../assets/features/reviewLock.webp" width="160" alt="Screenshot: Review lock"></a></td>
+</tr>
 </table>

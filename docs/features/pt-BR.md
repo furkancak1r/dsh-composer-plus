@@ -1358,4 +1358,43 @@
 </td>
 <td align="center" valign="top"><a href="../../assets/features/turnDuration.webp"><img src="../../assets/features/turnDuration.webp" width="160" alt="Captura de tela: Duração da resposta"></a></td>
 </tr>
+<tr>
+<td align="center" valign="top">
+
+**Verificação de arquivos de instruções**
+
+</td>
+<td valign="top">
+
+<a id="feature-instructioncheck"></a>Desativado por padrão. Em Configurações → Composer Plus → Verificação de arquivos de instruções, ative e escolha um projeto. Lê AGENTS.md, CLAUDE.md, AGENTS.local.md e CLAUDE.local.md da raiz do projeto sem executar nenhum comando citado neles. Informa scripts ausentes de npm/pnpm/yarn/bun, caminhos relativos ausentes, importações relativas quebradas, arquivos com mais de 200 linhas, tamanho bruto total acima do limite de 65.536 bytes da DSH e linhas @path que a DSH ignora. Um caminho ou comando que não pode decidir não é informado. Somente leitura.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/instructionCheck.webp"><img src="../../assets/features/instructionCheck.webp" width="160" alt="Captura de tela: Verificação de arquivos de instruções"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**Aviso de regras perdidas**
+
+</td>
+<td valign="top">
+
+<a id="feature-lostrulewarning"></a>Ativado por padrão. Em Configurações → Composer Plus → Aviso de regras perdidas, escolha um projeto para comparar o último commit com os arquivos atuais, somente leitura. Avisa quando um arquivo AGENTS.md ou CLAUDE.md (em qualquer pasta do projeto) ou uma regra de permissões de .claude (allow, ask, deny) estava em HEAD e agora falta, foi excluído ou está mais fraco. Uma pasta sem histórico git legível mostra uma nota, não um aviso. Não muda nada.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/lostRuleWarning.webp"><img src="../../assets/features/lostRuleWarning.webp" width="160" alt="Captura de tela: Aviso de regras perdidas"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**Trava de revisão**
+
+</td>
+<td valign="top">
+
+<a id="feature-reviewlock"></a>Desativado por padrão. Em Configurações → Composer Plus → Trava de revisão, ative. Em um chat cuja tarefa tem a linha de merge after_review, o Host registra a árvore do projeto antes e depois de cada execução do subagente revisor pelo armazenamento de instantâneos do Turn rollback. Uma revisão passa somente se o revisor não mudou nenhum arquivo e sua última mensagem dá um veredito claro (a frase sem achados do review-guard, linhas de achado do review-guard ou Verdict: ready). Caso contrário, um git merge em main, um git push ou send-pack para main ou gh pr merge é negado antes de rodar e o chat para com o motivo. Erros de instantâneo e uma chamada de ferramenta com escrita de outro agente na mesma pasta real durante a revisão também bloqueiam o merge. A trava nunca inicia outra rodada de revisão. Chave do Host somente desktop.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/reviewLock.webp"><img src="../../assets/features/reviewLock.webp" width="160" alt="Captura de tela: Trava de revisão"></a></td>
+</tr>
 </table>

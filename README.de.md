@@ -162,6 +162,9 @@ Starte dsh danach neu. (Die CLI kann nicht in das Desktop-Profil installieren; d
 - <a id="feature-auditlog"></a>[Aktions-Auditprotokoll](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/de.md#feature-auditlog)
 - <a id="feature-diagnostics"></a>[Diagnose](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/de.md#feature-diagnostics)
 - <a id="feature-turnduration"></a>[Antwortdauer](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/de.md#feature-turnduration)
+- <a id="feature-instructioncheck"></a>[Prüfung der Anweisungsdateien](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/de.md#feature-instructioncheck)
+- <a id="feature-lostrulewarning"></a>[Warnung bei verlorenen Regeln](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/de.md#feature-lostrulewarning)
+- <a id="feature-reviewlock"></a>[Review-Sperre](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/de.md#feature-reviewlock)
 
 <!-- END GENERATED FEATURES -->
 
