@@ -41,7 +41,8 @@ const archive = (name, extra = {}) => ({ name, kind: 'backup', at: '2026-10-28T1
   assert.ok(inject.backups && inject.autoBackup && inject.rescueSwitch);
   const tree = comp({ ...inject, useComposerPlusToggles: (f) => f(inject.hooks.composerPlusToggles.getSnapshot()), t: (k) => k });
   const keys = tree.c.slice(5).map((r) => r.p.key);
-  assert.deepEqual(keys.slice(-4), ['backup', 'autoBackup', 'sessionDoctor', 'rescueConsole']);
+  assert.deepEqual(keys.slice(-7), ['backup', 'autoBackup', 'sessionDoctor', 'rescueConsole', 'instructionCheck', 'lostRuleWarning', 'reviewLock']);
+  assert.deepEqual(keys.slice(0, -7).includes('instructionCheck'), false);
   const sw = (id) => tree.c.slice(5).find((r) => r.p.key === id).c[2].p;
   assert.deepEqual(['backup', 'autoBackup', 'sessionDoctor', 'rescueConsole'].map((id) => sw(id).checked), [true, false, true, true]);
   for (const id of ['backup', 'autoBackup', 'sessionDoctor', 'rescueConsole']) assert.equal(tree.c.slice(5).find((r) => r.p.key === id).c[0].p.id, id, `${id} has its screenshot`);

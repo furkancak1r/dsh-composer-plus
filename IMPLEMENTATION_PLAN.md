@@ -15483,3 +15483,32 @@ Last checkpoint: 1.53.0 commit on main; see chat for the full `npm test` result,
 - Review: tek tur bitti (`review-guard-codeql`, bulgu yok); ikinci tur yok. Merge sonrası dala commit yok.
 - Açılış denetimi: dal temiz, HEAD `3888f5fa`; `origin/main` `f99ec306` (taşınmadı), merge gerekmez.
 - Sıradaki: bu kaydı dala commit'le, dalı push et, dal CI'ını bekle, main'e no-force FF merge + push, main CI'ını oku, issue'ları oku/yorumla/kapat, 7 issue durumunu tek okumayla doğrula.
+
+## Composer Plus kontrolleri (2026-12-25, onay-144)
+
+### Durum
+- Dal: `feat/composer-plus-checks`. Yerel iş; main'e merge, push, canlı kopya, release ve npm publish yok.
+- `d12580bf`: review lock tarayıcı testi, kayıp kural raporu özniteliği ve üç özellik görseli düzeltildi.
+  - Review lock: `stop` artık yalnız `deny` döndürür; `agent.cancel({ kind: 'hook' })` kaldırıldı. Hook iptali turu, ret sonucu modele ulaşmadan durduruyordu. Böylece ret nedeni modele ulaşır.
+  - Kayıp kural: `data-lost-rule-report` `style` nesnesinin içinde kalmıştı; React özniteliği DOM'a yazmamıştı. Öznitelik kardeş prop oldu, `client.js` yeniden üretildi. Test gerçek panelde kutuyu doğrular.
+  - Üç tarayıcı testi `SHOT=1` ile dsh 0.3.0-rc.2'de geçti; görseller: `assets/features/instructionCheck.webp` (60.316 bayt), `lostRuleWarning.webp` (41.390 bayt), `reviewLock.webp` (21.892 bayt). Üçü de `read_image` ile incelendi; demo proje dışında özel veri görünmüyor.
+- README ayar paragrafı: 13 dosyanın hepsinde 14 kapalı özellik ve doğru varsayılanlar var. Önceki sekiz dosya (en, tr, es, pt-BR, fr, de, ru, ja) zaten yazılmıştı; beş dosyada (zh, ko, id, vi, hi) 12 → 14 sayacı ve `Instruction file check`, `Review lock` etiketleri eklendi. `Lost rule warning` açık varsayılan olarak anlatıldı.
+- README SSS: 13 dosyanın hepsine üç özelliğin kendi dilinde SSS maddeleri eklendi (ne yapar, nasıl açılıp kapanır, dış editör ve git takma adı/değişken/başka araç sınırları dahil).
+- `npm run build:readme`: geçti (docs are up to date).
+- Denetimler: `node test/readme.test.mjs`, `node test/readme-labels.test.mjs`, `node test/feature-docs.test.mjs`, `node test/shots.test.mjs`, `node test/review-lock.test.mjs`, `node test/instruction-check.test.mjs`, `node test/architecture.test.mjs` ve `node scripts/build-client.mjs --check` geçti.
+- Üç deneme dosyası/denetim sorunu düzeltildi: `test/backup-client.test.mjs` yeni satır sırasını bekliyor, `test/browser-inventory.test.mjs` üç yeni tarayıcı testini MANUAL'a ekledi, izlenmeyen `test/trial-readme-labels.test.mjs` kaldırıldı.
+- Son tam koşu: `npm test` → `test:all: 225/225 passed in 115s (4 jobs)` (çıkış kodu 0).
+
+### Kararlar
+- Review lock'ta ikinci inceleme turu başlatılmaz; ret, `deny` nedeni olarak modele gider ve model turu bitirir.
+- Kayıp kural panelinde `data-lost-rule-report` gerçek DOM'da kalır ve görsel kutuyla eşleşir.
+- README ayar paragrafı dışındaki üretilmiş bölümler elle düzenlenmedi; `docs/features.json` ve dil dosyalarına bu adımda dokunulmadı.
+
+### Açık adımlar
+- Tek `review-guard` turu henüz başlatılmadı; final dal farkı (`main..HEAD`) üzerinde yazmayan bir inceleyiciyle yapılacak, bulgular düzeltilecek ve test edilecek; ikinci tur yok.
+- `docs/features.json` içindeki review lock `llms`/`how` metinleri hâlâ eski "best-effort cancel" davranışından söz ediyor olabilir; bu adımda değiştirilmedi.
+- Bu kayıt ve README değişiklikleri henüz commit edilmedi; bu turda açık dosya listesiyle yerel commit atılacak.
+- Push, main'e merge, canlı kopya, release, npm publish ve dsh restart kapsam dışı.
+
+### Last checkpoint
+- 2026-12-25: `feat/composer-plus-checks`, taban `main` (`aa18a0d9`), HEAD `d12580bf`. README/Settings + SSS + plan kaydı çalışma ağacında; son tam koşu `npm test` 225/225.
