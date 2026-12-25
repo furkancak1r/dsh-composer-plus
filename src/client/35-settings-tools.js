@@ -204,6 +204,107 @@
         ]));
     }
 
+    /** Instruction file check and lost rule warning: the Host keeps both switches; the Settings panels only read. */
+    const INSTRUCTION_CHECK_ROUTE = '/api/composer-plus.instruction-check';
+    const LOST_RULE_ROUTE = '/api/composer-plus.lost-rule-warning';
+    function createInstructionCheck(route) {
+      let state = {};
+      let seq = 0;
+      let project = '';
+      const listeners = new Set();
+      const set = (next) => { state = next; for (const fn of [...listeners]) fn(); return state; };
+      const call = async (url, init, fallback) => {
+        const mine = ++seq;
+        try {
+          const response = await fetch(url, init);
+          if (response.status === 404) { if (mine === seq) set({ ...fallback, restart: true }); return state; }
+          const data = await response.json();
+          if (!response.ok) throw new Error(data?.error ?? `HTTP ${response.status}`);
+          if (mine === seq) set(data);
+        } catch (error) { if (mine === seq) set({ ...fallback, error: String(error?.message ?? error) }); }
+        return state;
+      };
+      const store = {
+        getSnapshot: () => state,
+        subscribe: (fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; },
+        refresh: () => (state.busy ? Promise.resolve(state) : call(route + (project ? '?' + new URLSearchParams({ project }) : ''), undefined, state)),
+        available: () => typeof state.on === 'boolean' && !state.busy,
+        setOn: (on) => {
+          if (!store.available()) return Promise.resolve(state);
+          const before = state;
+          set({ ...state, on, busy: true, error: undefined, restart: undefined });
+          return call(route, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ on }) }, before).then((next) => (next.on && !next.error ? store.refresh() : next));
+        },
+        choose: (id) => { project = id; return store.refresh(); },
+        current: () => project,
+      };
+      return store;
+    }
+    function InstructionCheckPanel({ store, t }) {
+      const state = React.useSyncExternalStore(store.subscribe, store.getSnapshot);
+      React.useEffect(() => { store.refresh(); }, []);
+      if (state.on !== true) return null;
+      const projects = Array.isArray(state.projects) ? state.projects : [];
+      const report = state.report && typeof state.report === 'object' ? state.report : null;
+      const box = { padding: 10, border: '.5px solid var(--dsw-alias-border-l1)', borderRadius: 8, display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 };
+      const line = (text, key, color) => React.createElement('div', { key, 'data-instruction-finding': key, style: { color: color ?? 'var(--dsw-alias-label-secondary)', overflowWrap: 'anywhere' } }, text);
+      const kindText = (f) => {
+        if (f.kind === 'missingScript') return t('instructionCheck.missingScript', { name: f.name });
+        if (f.kind === 'missingPath') return t('instructionCheck.missingPath', { name: f.name });
+        if (f.kind === 'deadImport') return t('instructionCheck.deadImport', { name: f.name });
+        if (f.kind === 'longFile') return t('instructionCheck.longFile', { lines: String(f.lines), max: String(f.max) });
+        if (f.kind === 'ignoredAt') return t('instructionCheck.ignoredAt', { name: f.name });
+        return f.kind;
+      };
+      return React.createElement('div', { 'data-composer-plus-instruction-check': '', style: { marginTop: 8, display: 'flex', flexDirection: 'column', gap: 8, fontSize: 12 } },
+        React.createElement('div', { style: { color: 'var(--dsw-alias-label-secondary)' } }, t('instructionCheck.hint')),
+        state.error ? React.createElement('div', { role: 'alert', style: { color: 'var(--dsw-alias-state-error-label, #b91c1c)' } }, t('instructionCheck.error', { error: state.error })) : null,
+        state.restart ? React.createElement('div', { role: 'status' }, t('instructionCheck.restart')) : null,
+        projects.length === 0 ? React.createElement('div', { style: { color: 'var(--dsw-alias-label-tertiary)' } }, t('instructionCheck.noProjects'))
+        : React.createElement('select', { 'data-instruction-project': '', value: state.project ?? '', onChange: (ev) => store.choose(ev.target.value),
+          style: { padding: '5px 8px', borderRadius: 6, border: '.5px solid var(--dsw-alias-border-l1)', background: 'var(--dsw-alias-bg-module-platform, transparent)', color: 'inherit', font: 'inherit', fontSize: 12, maxWidth: 320 } },
+          React.createElement('option', { value: '' }, t('instructionCheck.pickProject')),
+          ...projects.map((p) => React.createElement('option', { key: p.id, value: p.id }, p.title))),
+        !state.project ? null : !report ? React.createElement('div', { role: 'status' }, t('instructionCheck.loading'))
+          : React.createElement('div', { style: box, 'data-instruction-report': '' },
+            React.createElement('div', { 'data-instruction-total': String(report.totalBytes) }, t('instructionCheck.total', { bytes: String(report.totalBytes), limit: String(report.limit) })),
+            report.overLimit ? line(t('instructionCheck.overLimit', { bytes: String(report.totalBytes), limit: String(report.limit) }), 'over-limit', 'var(--dsw-alias-state-warn-label, #b25000)') : line(t('instructionCheck.underLimit', { limit: String(report.limit) }), 'under-limit'),
+            report.files.length === 0 ? line(t('instructionCheck.noFiles'), 'no-files') : null,
+            ...report.files.flatMap((f) => [
+              React.createElement('div', { key: 'f-' + f.file, style: { fontWeight: 600, marginTop: 4 } }, `${f.file} · ${t('instructionCheck.fileMeta', { bytes: String(f.bytes), lines: String(f.lines) })}`),
+              ...f.findings.map((x, i) => line(`${x.line ? ':' + x.line + ' ' : ''}${kindText(x)}`, `${f.file}-${i}`, 'var(--dsw-alias-state-warn-label, #b25000)')),
+            ]),
+            report.files.length > 0 && report.files.every((f) => f.findings.length === 0) ? line(t('instructionCheck.allGood'), 'all-good') : null));
+    }
+    function LostRulePanel({ store, t }) {
+      const state = React.useSyncExternalStore(store.subscribe, store.getSnapshot);
+      React.useEffect(() => { store.refresh(); }, []);
+      if (state.on !== true) return null;
+      const projects = Array.isArray(state.projects) ? state.projects : [];
+      const report = state.report && typeof state.report === 'object' ? state.report : null;
+      const lost = Array.isArray(report?.lost) ? report.lost : [];
+      const line = (f, i) => {
+        const text = f.kind === 'lostInstruction' ? t('lostRuleWarning.lostInstruction', { file: f.file })
+          : t('lostRuleWarning.lostRule', { file: f.file, rule: f.rule, was: t('lostRuleWarning.level.' + f.was), now: f.now ? t('lostRuleWarning.level.' + f.now) : t('lostRuleWarning.removed') });
+        return React.createElement('div', { key: i, 'data-lost-rule-finding': f.kind, style: { color: 'var(--dsw-alias-state-warn-label, #b25000)', overflowWrap: 'anywhere' } }, text);
+      };
+      return React.createElement('div', { 'data-composer-plus-lost-rule': '', style: { marginTop: 8, display: 'flex', flexDirection: 'column', gap: 8, fontSize: 12 } },
+        React.createElement('div', { style: { color: 'var(--dsw-alias-label-secondary)' } }, t('lostRuleWarning.hint')),
+        state.error ? React.createElement('div', { role: 'alert' }, t('lostRuleWarning.error', { error: state.error })) : null,
+        state.restart ? React.createElement('div', { role: 'status' }, t('lostRuleWarning.restart')) : null,
+        projects.length === 0 ? React.createElement('div', { style: { color: 'var(--dsw-alias-label-tertiary)' } }, t('instructionCheck.noProjects'))
+        : React.createElement('select', { 'data-lost-rule-project': '', value: state.project ?? '', onChange: (ev) => store.choose(ev.target.value),
+          style: { padding: '5px 8px', borderRadius: 6, border: '.5px solid var(--dsw-alias-border-l1)', background: 'var(--dsw-alias-bg-module-platform, transparent)', color: 'inherit', font: 'inherit', fontSize: 12, maxWidth: 320 } },
+          React.createElement('option', { value: '' }, t('instructionCheck.pickProject')),
+          ...projects.map((p) => React.createElement('option', { key: p.id, value: p.id }, p.title))),
+        !state.project ? null : !report ? React.createElement('div', { role: 'status' }, t('instructionCheck.loading'))
+          : React.createElement('div', { style: { padding: 10, border: '.5px solid var(--dsw-alias-border-l1)', borderRadius: 8, display: 'flex', flexDirection: 'column', gap: 4, 'data-lost-rule-report': '' } },
+            report.git === false ? React.createElement('div', { style: { color: 'var(--dsw-alias-label-tertiary)' } }, t('lostRuleWarning.noGit'))
+            : lost.length === 0 ? React.createElement('div', { 'data-lost-rule-none': '' }, t('lostRuleWarning.none'))
+            : React.createElement('div', { 'data-lost-rule-count': String(lost.length) }, t('lostRuleWarning.summary', { count: String(lost.length) })),
+            ...lost.map(line));
+    }
+
     /** Action audit log and policy editor (8B.5): the Host keeps the switch, the append-only log and the rules. */
     const AUDIT_LOG_ROUTE = '/api/composer-plus.audit-log';
     function createAuditLog() {

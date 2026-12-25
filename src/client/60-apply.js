@@ -1535,6 +1535,41 @@
             'diagnostics.auditArchives': "Archives",
             'diagnostics.auditRules': "Rules",
             'diagnostics.featuresEnabled': "Enabled",
+            'feature.instructionCheck': "Instruction file check",
+            'feature.instructionCheck.description': "Off by default. Checks a project's AGENTS.md and CLAUDE.md (also the .local.md variants): missing package scripts, missing paths, dead relative imports, files over 200 lines, total size against DSH's 65,536-byte project limit, and @path lines that DSH ignores. It never runs a command and never reports a path or command it cannot decide.",
+            'feature.lostRuleWarning': "Lost rule warning",
+            'feature.lostRuleWarning.description': "Off by default. Warns when an instruction file or a .claude permission rule was in the last commit and is missing or weaker now. It only compares the last commit with the files now; it changes nothing.",
+            'feature.reviewLock': "Review lock",
+            'feature.reviewLock.description': "Off by default. A review in a chat with the after_review merge line counts only when the reviewer changed no file and gave a clear verdict. When it does not count, the merge or push into main is blocked and the chat stops with the reason; no second review starts.",
+            'instructionCheck.hint': "Checks a project's instruction files when you pick it here. Read-only; no command from the files is run.",
+            'instructionCheck.restart': "Restart dsh to use Instruction file check.",
+            'instructionCheck.error': "Could not run the check: {error}",
+            'instructionCheck.loading': "Checking…",
+            'instructionCheck.noProjects': "No projects yet.",
+            'instructionCheck.pickProject': "Choose a project…",
+            'instructionCheck.total': "{bytes} of {limit} bytes in the project instruction files",
+            'instructionCheck.overLimit': "Over the DSH limit: {bytes} bytes (limit {limit}). DSH cuts the instruction text at the limit.",
+            'instructionCheck.underLimit': "Within the DSH limit of {limit} bytes.",
+            'instructionCheck.noFiles': "No AGENTS.md or CLAUDE.md in this project.",
+            'instructionCheck.allGood': "No findings in these files.",
+            'instructionCheck.fileMeta': "{bytes} bytes, {lines} lines",
+            'instructionCheck.missingScript': "Script not found: {name}",
+            'instructionCheck.missingPath': "Path not found: {name}",
+            'instructionCheck.deadImport': "Import not found: {name}",
+            'instructionCheck.longFile': "Long file: {lines} lines (over {max} lines)",
+            'instructionCheck.ignoredAt': "Line {name}: DSH ignores @path imports",
+            'lostRuleWarning.hint': "Warns when an instruction file or a permission rule was in the last commit and is missing or weaker now. Read-only.",
+            'lostRuleWarning.restart': "Restart dsh to use Lost rule warning.",
+            'lostRuleWarning.error': "Could not check the last commit: {error}",
+            'lostRuleWarning.noGit': "This folder has no readable git history.",
+            'lostRuleWarning.none': "Nothing from the last commit is missing.",
+            'lostRuleWarning.summary': "{count} item(s) from the last commit are missing or weaker now.",
+            'lostRuleWarning.lostInstruction': "Instruction file is gone: {file}",
+            'lostRuleWarning.lostRule': "Rule {rule} in {file} was {was}, now {now}",
+            'lostRuleWarning.removed': "missing",
+            'lostRuleWarning.level.allow': "allow",
+            'lostRuleWarning.level.ask': "ask",
+            'lostRuleWarning.level.deny': "deny",
             'auditLog.hint': 'Every tool decision is recorded with a redacted reason, project, chat, profile and an argument hash. Policy rules only add restrictions; protected files, blocked commands and native approvals cannot be loosened.',
             'auditLog.error': 'Could not update the audit setting: {error}',
             'auditLog.down': 'Could not load the audit log: {error}',
@@ -3097,6 +3132,41 @@
             'diagnostics.auditArchives': "归档",
             'diagnostics.auditRules': "规则",
             'diagnostics.featuresEnabled': "已启用",
+            'feature.instructionCheck': "指令文件检查",
+            'feature.instructionCheck.description': "默认关闭。检查项目的 AGENTS.md 和 CLAUDE.md（也包括 .local.md 变体）：缺失的包脚本、缺失的路径、失效的相对导入、超过 200 行的文件、相对 DSH 65,536 字节项目上限的总大小，以及被 DSH 忽略的 @path 行。它不会执行文件中的命令，也不会报告无法判断的路径或命令。",
+            'feature.lostRuleWarning': "规则丢失警告",
+            'feature.lostRuleWarning.description': "默认关闭。当最后一次提交中的指令文件或 .claude 权限规则现在缺失或变弱时发出警告。只比较最后一次提交和当前文件；不修改任何内容。",
+            'feature.reviewLock': "审查锁",
+            'feature.reviewLock.description': "默认关闭。带有 after_review 合并行的对话中，只有审查者没有改动文件并给出明确结论时，审查才算数。不算数时，合并或推送到 main 会被阻止，对话会停止并说明原因；不会启动第二次审查。",
+            'instructionCheck.hint': "在此选择项目后检查其指令文件。只读；不执行文件中的命令。",
+            'instructionCheck.restart': "重启 dsh 后即可使用指令文件检查。",
+            'instructionCheck.error': "无法运行检查：{error}",
+            'instructionCheck.loading': "正在检查…",
+            'instructionCheck.noProjects': "还没有项目。",
+            'instructionCheck.pickProject': "选择项目…",
+            'instructionCheck.total': "项目指令文件共 {bytes} 字节，上限 {limit} 字节",
+            'instructionCheck.overLimit': "超过 DSH 上限：{bytes} 字节（上限 {limit}）。DSH 会在上限处截断指令文本。",
+            'instructionCheck.underLimit': "在 DSH 的 {limit} 字节上限内。",
+            'instructionCheck.noFiles': "此项目没有 AGENTS.md 或 CLAUDE.md。",
+            'instructionCheck.allGood': "这些文件中没有发现问题。",
+            'instructionCheck.fileMeta': "{bytes} 字节，{lines} 行",
+            'instructionCheck.missingScript': "找不到脚本：{name}",
+            'instructionCheck.missingPath': "找不到路径：{name}",
+            'instructionCheck.deadImport': "找不到导入：{name}",
+            'instructionCheck.longFile': "文件过长：{lines} 行（超过 {max} 行）",
+            'instructionCheck.ignoredAt': "第 {name} 行：DSH 忽略 @path 导入",
+            'lostRuleWarning.hint': "当最后一次提交中的指令文件或权限规则现在缺失或变弱时发出警告。只读。",
+            'lostRuleWarning.restart': "重启 dsh 后即可使用规则丢失警告。",
+            'lostRuleWarning.error': "无法检查最后一次提交：{error}",
+            'lostRuleWarning.noGit': "此文件夹没有可读取的 git 历史。",
+            'lostRuleWarning.none': "最后一次提交中的内容都没有缺失。",
+            'lostRuleWarning.summary': "最后一次提交中有 {count} 项现在缺失或变弱。",
+            'lostRuleWarning.lostInstruction': "指令文件已丢失：{file}",
+            'lostRuleWarning.lostRule': "{file} 中的规则 {rule} 原为 {was}，现在为 {now}",
+            'lostRuleWarning.removed': "缺失",
+            'lostRuleWarning.level.allow': "允许",
+            'lostRuleWarning.level.ask': "询问",
+            'lostRuleWarning.level.deny': "拒绝",
             'auditLog.hint': '每个工具决策都会记录已脱敏的原因、项目、对话、配置和参数哈希。策略规则只会增加限制；受保护文件、被阻止命令和原生审批不能被放宽。',
             'auditLog.error': '无法更新审计设置：{error}',
             'auditLog.down': '无法加载审计日志：{error}',
@@ -3765,6 +3835,13 @@
         const diagnostics = createDiagnostics();
         if (typeof fetch === 'function') diagnostics.refresh();
         feature('diagnostics', () => []); // Host only: diagnostics read the Host's storage metadata.
+        const instructionCheck = createInstructionCheck(INSTRUCTION_CHECK_ROUTE);
+        if (typeof fetch === 'function') instructionCheck.refresh();
+        feature('instructionCheck', () => []); // Host only: the check reads project files.
+        const lostRuleWarning = createInstructionCheck(LOST_RULE_ROUTE);
+        if (typeof fetch === 'function') lostRuleWarning.refresh();
+        feature('lostRuleWarning', () => []); // Host only: compares the last commit with the files now.
+        feature('reviewLock', () => []); // Host only: the review lock is enforced in the Host half.
         // Branch per chat: the Host keeps the switch (its listener moves a chat whose branch folder is gone).
         const worktreeSwitch = createMobile(WORKTREES_ROUTE);
         // 1.15.0 kept this switch in the browser: a saved "off" goes to the Host once.
@@ -4465,7 +4542,7 @@
             }), 'dsh-composer-plus: search in project');
           }), () => projectSearchRequest.setEnabled(false), () => knownNative.clear(), () => todos.stop(), () => canvasOpen.clear()];
         });
-        const toggles = createToggles({ durableJobs, loginRunner, watchers, pdos, virtualMemory: corvid, mobileConnect: mobile, remoteComputers: computersSwitch, resumeAfterRestart: resume, outageResume: outageSwitch, stopSendFirst: sendFirst, projectMemory: memory, memoryHistory: memoryHistorySwitch, memoryPerChat: memoryChatSwitch, memorySuggest: memorySuggestSwitch, contentSearch, turnRollback: rollbackSwitch, nextPrediction: prediction, typingCompletion: completion, sessionBranch: branchSwitch, defaultWorkspace: defaultWs, goalCheck: goalSwitch, goalContinue: goalContinueSwitch, worktreeChats: worktreeSwitch, mergedWorktreeCleanup, agentProfiles, auditLog, diagnostics, branchTree,
+        const toggles = createToggles({ durableJobs, loginRunner, watchers, pdos, virtualMemory: corvid, mobileConnect: mobile, remoteComputers: computersSwitch, resumeAfterRestart: resume, outageResume: outageSwitch, stopSendFirst: sendFirst, projectMemory: memory, memoryHistory: memoryHistorySwitch, memoryPerChat: memoryChatSwitch, memorySuggest: memorySuggestSwitch, contentSearch, turnRollback: rollbackSwitch, nextPrediction: prediction, typingCompletion: completion, sessionBranch: branchSwitch, defaultWorkspace: defaultWs, goalCheck: goalSwitch, goalContinue: goalContinueSwitch, worktreeChats: worktreeSwitch, mergedWorktreeCleanup, agentProfiles, auditLog, diagnostics, instructionCheck, lostRuleWarning, branchTree,
           autoBackup, rescueConsole: rescueSwitch, protectedFiles: protectedSwitch, blockedCommands: blockedSwitch, taskBoard: boardSwitch, assistant: assistantSwitch, assistantFree: assistantFreeSwitch, assistantNotify: assistantNotifySwitch, assistantTodos: assistantTodosSwitch, assistantAutoQueue: assistantAutoQueueSwitch, assistantCallouts: calloutsSwitch, plannedSteps: plannedSwitch, advisor: advisorSwitch, turkishSkill, untangleCodebase: untangleSwitch, secretInput: secretSwitch, approveButton: approveSwitch });
         const apply = () => {
           const enabled = toggles.getSnapshot();
@@ -4499,12 +4576,12 @@
           order: 90,
           label: () => (ctx.locale === undefined ? 'Composer Plus' : ctx.locale.bind(LOCALE_NS)('settings.nav')),
           locale: LOCALE_NS,
-          inject: () => ({ hooks: { composerPlusToggles: toggles }, openMessage, languageForm: ctx.configForms.get('locale'), locale: ctx.locale, updater, whatsNew, mobile, computersSwitch, computers, addComputer, resume, outageSwitch, sendFirst, memory, memoryEditor, memoryHistorySwitch, memoryChatSwitch, memorySuggestSwitch, contentSearch, rollbackSwitch, branchSwitch, worktreeSwitch, mergedWorktreeCleanup, agentProfiles, auditLog, diagnostics,
+          inject: () => ({ hooks: { composerPlusToggles: toggles }, openMessage, languageForm: ctx.configForms.get('locale'), locale: ctx.locale, updater, whatsNew, mobile, computersSwitch, computers, addComputer, resume, outageSwitch, sendFirst, memory, memoryEditor, memoryHistorySwitch, memoryChatSwitch, memorySuggestSwitch, contentSearch, rollbackSwitch, branchSwitch, worktreeSwitch, mergedWorktreeCleanup, agentProfiles, auditLog, diagnostics, instructionCheck, lostRuleWarning,
             prediction, predictionModel, completion, completionModel, improveModel, defaultWs, goalSwitch, goalModel, branchTree, backups, autoBackup, rescueSwitch, protectedSwitch, blockedSwitch, durableJobs, loginRunner, watchers, pdos, boardSwitch, boardProgress, plannedSwitch, advisorSwitch, advisorModel, assistantSwitch, assistantModel, assistantFreeSwitch, assistantNotifySwitch, notifyProjects, assistantTodosSwitch, assistantAutoQueueSwitch, calloutsSwitch, untangleSwitch, secretSwitch, approveSwitch, issueReport, turkishSkill,
             setFeature: (id, on) => (id === 'mobileConnect' ? mobile.setOn(on) : id === 'remoteComputers' ? computersSwitch.setOn(on).then(() => computers.refresh()) : id === 'resumeAfterRestart' ? resume.setOn(on) : id === 'outageResume' ? setOutage(on) : id === 'stopSendFirst' ? sendFirst.setOn(on) : id === 'projectMemory' ? memory.setOn(on) : id === 'memoryHistory' ? memoryHistorySwitch.setOn(on) : id === 'memorySuggest' ? (memorySuggestSwitch.getSnapshot().busy ? Promise.resolve(memorySuggestSwitch.getSnapshot()) : memorySuggestSwitch.post({ on }, { on, busy: true })) : id === 'memoryPerChat' ? memoryChatSwitch.setOn(on) : id === 'contentSearch' ? contentSearch.setOn(on)
               : id === 'autoBackup' ? autoBackup.setOn(on) : id === 'rescueConsole' ? rescueSwitch.setOn(on) : id === 'protectedFiles' ? protectedSwitch.setOn(on) : id === 'blockedCommands' ? blockedSwitch.setOn(on)  : id === 'durableJobs' ? durableJobs.setOn(on) : id === 'loginRunner' ? loginRunner.setOn(on) : id === 'watchers' ? watchers.setOn(on) : id === 'pdos' ? pdos.setOn(on) : id === 'virtualMemory' ? corvid.setOn(on) : id === 'taskBoard' ? boardSwitch.setOn(on) : id === 'assistant' ? (assistantSwitch.getSnapshot().busy === true || assistantModel.getSnapshot().busy === true ? Promise.resolve(assistantSwitch.getSnapshot()) : assistantSwitch.post({ on }, { on, busy: true }).then((s) => { assistantStatus.refresh(); assistantTodosSwitch.morning?.refresh(); return s; })) : id === 'assistantFree' ? assistantFreeSwitch.setOn(on) : id === 'assistantNotify' ? assistantNotifySwitch.setOn(on) : id === 'assistantAutoQueue' ? assistantAutoQueueSwitch.setOn(on) : id === 'assistantTodos' ? assistantTodosSwitch.setOn(on).then((s) => { assistantTodosSwitch.morning?.refresh(); return s; }) : id === 'assistantCallouts' ? calloutsSwitch.setOn(on) : id === 'plannedSteps' ? plannedSwitch.setOn(on) : id === 'advisor' ? (advisorSwitch.getSnapshot().busy === true || advisorModel.getSnapshot().busy === true ? Promise.resolve(advisorSwitch.getSnapshot()) : advisorSwitch.post({ on }, { on, busy: true })) : id === 'turkishSkill' ? setTurkishSkill(on) : id === 'untangleCodebase' ? untangleSwitch.setOn(on) : id === 'secretInput' ? secretSwitch.setOn(on) : id === 'approveButton' ? approveSwitch.setOn(on)
               : id === 'turnRollback' ? rollbackSwitch.setOn(on) : id === 'nextPrediction' ? prediction.setOn(on) : id === 'typingCompletion' ? completion.setOn(on)
-              : id === 'sessionBranch' ? branchSwitch.setOn(on) : id === 'worktreeChats' ? worktreeSwitch.setOn(on) : id === 'mergedWorktreeCleanup' ? mergedWorktreeCleanup.setOn(on) : id === 'agentProfiles' ? agentProfiles.setOn(on) : id === 'auditLog' ? auditLog.setOn(on) : id === 'diagnostics' ? diagnostics.setOn(on) : id === 'defaultWorkspace' ? defaultWs.setOn(on) : id === 'goalCheck' ? goalSwitch.setOn(on) : id === 'goalContinue' ? goalContinueSwitch.setOn(on) : id === 'branchTree' ? branchTree.setOn(on)
+              : id === 'sessionBranch' ? branchSwitch.setOn(on) : id === 'worktreeChats' ? worktreeSwitch.setOn(on) : id === 'mergedWorktreeCleanup' ? mergedWorktreeCleanup.setOn(on) : id === 'agentProfiles' ? agentProfiles.setOn(on) : id === 'auditLog' ? auditLog.setOn(on) : id === 'diagnostics' ? diagnostics.setOn(on) : id === 'instructionCheck' ? instructionCheck.setOn(on) : id === 'lostRuleWarning' ? lostRuleWarning.setOn(on) : id === 'defaultWorkspace' ? defaultWs.setOn(on) : id === 'goalCheck' ? goalSwitch.setOn(on) : id === 'goalContinue' ? goalContinueSwitch.setOn(on) : id === 'branchTree' ? branchTree.setOn(on)
               : toggles.update((draft) => { draft[id] = on; })) }),
         }, FeatureSettings));
       },

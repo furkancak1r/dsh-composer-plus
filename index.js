@@ -39,6 +39,7 @@ import { installAgentProfiles } from './src/agent-profiles.mjs';
 import { installAuditPolicy } from './src/audit-policy.mjs';
 import { installProfileSchedules } from './src/profile-schedules.mjs';
 import { installDiagnostics } from './src/diagnostics.mjs';
+import { installInstructionCheck, INSTRUCTION_CHECK_PATH, LOST_RULE_PATH } from './src/instruction-check.mjs';
 import { desktopRequest, installDesktopRequest } from './src/desktop-request.mjs';
 import { stripHtmlTags } from './src/markup.mjs';
 import { installWatchers } from './src/watchers.mjs';
@@ -107,9 +108,10 @@ export const UNREAD_MAX = 1000;
 /** Feature screenshots shipped in assets/features/<id>.webp; only these ids are served (no path input). */
 // assistantAutoQueue shares the assistantTodos screenshot. SHOTS lists each shipped file once.
 export { DIAGNOSTICS_PATH } from './src/diagnostics.mjs';
+export { INSTRUCTION_CHECK_PATH, LOST_RULE_PATH } from './src/instruction-check.mjs';
 export const SHOTS = ['auditLog', 'agentProfiles', 'diagnostics', 'turnDuration', 'mergedWorktreeCleanup', 'durableJobs', 'loginRunner', 'watchers', 'codexTheme', 'lightSpinners', 'uiMotion', 'changesPanel', 'featureIdeas', 'projectStatus', 'recentProjects', 'collapseProjects', 'statusOrder', 'notifications', 'idleSwitch', 'nextWaiting', 'optionPicks', 'approveButton', 'allowForChat', 'rejectNote', 'secretInput', 'quoteReply', 'previewQuote', 'sideChat', 'diffComments', 'continueButton', 'resumeAfterRestart', 'outageResume', 'inputHistory', 'planToggle', 'keepFocus', 'longPaste', 'questionFit', 'headerFit', 'subagentRunning', 'windowSize',
   'queueReorder', 'mobileConnect', 'remoteComputers', 'copyDeeplink', 'copyProjectPath', 'projectPin', 'projectPicker', 'nextPrediction', 'typingCompletion', 'promptImprove', 'exportMarkdown', 'language', 'autoUpdate', 'featureFilter', 'categoryFilter', 'contentSearch', 'turnRollback', 'deleteChat', 'projectName', 'markProjectRead', 'queueEdit', 'copyMessageLink', 'findInChat', 'sessionBranch', 'worktreeChats', 'branchTree', 'defaultWorkspace', 'goalCheck', 'goalContinue', 'projectMemory',
-  'backup', 'autoBackup', 'sessionDoctor', 'rescueConsole', 'stopSendFirst', 'protectedFiles', 'blockedCommands', 'handoffChat', 'contextBreakdown', 'taskBoard', 'pdos', 'assistant', 'assistantApart', 'assistantChatView', 'assistantCallouts', 'assistantFree', 'assistantNotify', 'assistantTodos', 'assistantReplyCards', 'plannedSteps', 'advisor', 'turkishSkill', 'untangleCodebase', 'memoryHistory', 'memoryExport', 'memorySource', 'memoryCopy', 'memoryStale', 'memoryPerChat', 'memorySuggest', 'issueReport', 'virtualMemory'];
+  'backup', 'autoBackup', 'sessionDoctor', 'rescueConsole', 'stopSendFirst', 'protectedFiles', 'blockedCommands', 'handoffChat', 'contextBreakdown', 'taskBoard', 'pdos', 'assistant', 'assistantApart', 'assistantChatView', 'assistantCallouts', 'assistantFree', 'assistantNotify', 'assistantTodos', 'assistantReplyCards', 'plannedSteps', 'advisor', 'turkishSkill', 'untangleCodebase', 'memoryHistory', 'memoryExport', 'memorySource', 'memoryCopy', 'memoryStale', 'memoryPerChat', 'memorySuggest', 'issueReport', 'virtualMemory', 'instructionCheck', 'lostRuleWarning', 'reviewLock'];
 const PACKAGE = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
 const NPM_NAME = 'dsh-composer-plus';
 const RELEASES_URL = 'https://api.github.com/repos/furkancak1r/dsh-composer-plus/releases/latest';
@@ -2737,6 +2739,7 @@ export function apply(ctx, config) {
   // built-in gate's final decision (protected files, blocked commands, native).
   auditSink = installAuditPolicy(ctx, home, { profileOf: (agent) => profiles.profileOf(agent), sourceOf: (agent) => watchers?.sourceOf?.(agent) });
   installDiagnostics(ctx, home, { version: PACKAGE.version, handles: { profiles, audit: auditSink, watchers, pdos: pdosHandle, memory, assistant, profileSchedules } });
+  installInstructionCheck(ctx, home, { runGit: (cwd, args, signal) => runGit(ctx.subprocess, cwd, args, signal) });
 }
 
 /** Branch badge: the git branch of each top-level chat's folder at its newest turn edge, at most this many chats. */

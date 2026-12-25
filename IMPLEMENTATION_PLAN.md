@@ -1,4 +1,49 @@
-# Remaining ultimate-harness work (after 1.49.0, main 8f978af6, 2026-12-21)
+# Three Composer Plus checks (branch feat/composer-plus-checks, base main aa18a0d9, 2026-12-25)
+
+Scope: Furkan asked (2026-12-25) to look at AgentlyLabs/openfactory and implement items 1, 2 and 3 from a numbered list: instruction file check, lost rule warning, review lock. Item 4 (own numbers with limits) is out of scope. Local commits on this branch only. Main, push, live copy, release, npm publish, DSH restart and Tether code need separate approval.
+
+## Objective
+
+Add three independently switched, read-only-by-default safety/description checks that make Composer Plus show stale or missing project guidance and stop a merge when an after_review review does not count.
+
+## Acceptance criteria
+
+1. Instruction file check (`instructionCheck`): for AGENTS.md / CLAUDE.md of a project, the Settings panel shows missing npm/pnpm/yarn/bun scripts, missing relative file paths, dead relative imports, files over 200 lines, total size against DSH's 65,536-byte project-chain limit (verified in dsh-base cordis.patch.yml line 326 and dsh-agent-instructions README), and `@path` lines that DSH ignores (README line 223: `@path` imports are not interpreted). Never runs a named command. An undecidable path or command is not a finding.
+2. Lost rule warning (`lostRuleWarning`): uses the same module; warns when an instruction file or a permission rule was in the last commit and is missing now.
+3. Review lock (`reviewLock`): a review counts only when the reviewer changed no file and gave a clear verdict. Today `after_review` is prompt text only (index.js MERGE_MAIN_LINES.after_review, line 13017). Reuses the Turn rollback snapshot store to compare the folder tree before and after a reviewer subagent. When a review does not count, the merge step (git merge / git push to main) is blocked, the chat stops and the user is told why. The Host never starts a second review. When another agent executed a write-capable tool in the same folder during the review window, the result is `cannot verify`, not `reviewer changed files`.
+4. Each feature: FEATURES id, feature(id, setup) with complete cleanup, Settings screenshot (SHOT_OF, SHOTS, assets/features/<shot>.webp in the repo), texts in en/zh in client.js and 11 locales/<id>.json, docs/features.json entry + 13 how + llms + routes, `npm run build:locales`, `npm run build:readme`, hand-written limits in docs/limits/<lang>.md, FAQ in READMEs, tether/FEATURES.md row (no Tether code change), unit tests in test:all, headless screenshots via a browser-*.mjs test with SHOT=1 only for this feature.
+5. Proof: unit tests with good and bad examples per rule, full `npm test`, one headless screenshot of each changed Settings row. Exactly one review-guard round on the final diff by a separate subagent; fix all P1-P4 findings, add a test for each P1/P2 fix, rerun tests, no second round.
+
+## Phases (one per feature, in order)
+
+- Phase 1: `src/instruction-check.mjs` (pure scan + Host installer), route `/api/composer-plus.instruction-check`, client Settings panel, switch `instructionCheck`, tests `test/instruction-check.test.mjs`, browser check + shot, docs/locales, commit.
+- Phase 2: lost-rule comparison in the same module + route `?action=lost` or `lost` section in the same view, switch `lostRuleWarning`, panel section, tests, shot, docs, commit.
+- Phase 3: review lock module `src/review-lock.mjs` (or in same module domain) wired in index.js: subagent start/end snapshots via rollback store, verdict check, merge-command pre-execute gate with stop + notice, tests with fake ctx and real git snapshot store, shot, docs, commit.
+
+## Allowed paths
+
+src/instruction-check.mjs, src/review-lock.mjs, index.js (imports + wiring), src/client/30-core.js, 35-settings-tools.js, 40-settings-panels.js, 45-feature-registry.js, 50-settings-ui.js, 60-apply.js, 20-languages.js + locales/*.json (generated), docs/features.json, docs/features/*.md, docs/limits/*.md, docs/ROUTES.md, README*.md, llms.txt (generated parts), tether/FEATURES.md, assets/features/{instructionCheck,lostRuleWarning,reviewLock}.webp, test/instruction-check*.test.mjs, test/lost-rule*.test.mjs, test/review-lock*.test.mjs, test/browser-instruction-check.mjs, test/browser-lost-rule.mjs, test/browser-review-lock.mjs, test/browser-inventory.test.mjs, package.json (test:all entries), IMPLEMENTATION_PLAN.md, docs/engineering/*.md notes.
+
+## Checks
+
+- Focused: `node test/instruction-check.test.mjs` etc.
+- Full: `npm test` (empty DSH_HOME and HOME through scripts/test.mjs); `npm run build:locales -- --check` / `node scripts/build-docs.mjs --check` inside test:all.
+- Browser: `PLAYWRIGHT=/Users/furkancakir/Desktop/FurkanPRS/Kodlar/Projeler/test/Mergen/node_modules/playwright TMPDIR=~/Library/Caches/cp-checks-20261225/tmp SHOT=1 node test/browser-instruction-check.mjs /Users/furkancakir/ai-maintenance/dsh-composer-plus/dsh/0.3.0-rc.2/node_modules/@deepseek-ai/dsh/lib/bin.js` (headless). After SHOT=1 `git status --short assets/features` lists only this feature's image.
+- Every bash command wrapped with `perl -e 'alarm N; exec @ARGV'`, explicit paths.
+
+## Risks / decisions
+
+1. Instruction check is read-only static text analysis; no named command is ever executed. Git calls are limited to listing committed files and reading committed blobs (read-only, no network); a symlink/FIFO is never opened for reading content.
+2. Undecidable cases (no package.json, non-npm tool, glob/absolute/URL path, bare package import) are not findings.
+3. DSH's 65,536-byte limit is per instruction chain, includes rendered framing/notice text, and project chain candidates include AGENTS.md, CLAUDE.md, AGENTS.local.md, CLAUDE.local.md; our total sums raw UTF-8 bytes of existing root instruction files (AGENTS.md, CLAUDE.md, AGENTS.local.md, CLAUDE.local.md) and flags > 65,536. This is an inference from DSH's renderer (not our runtime), listed under Not verified.
+4. Review lock: reviewer = a subagent whose parent chain is a locked after_review chat. Snapshot before/after through the existing rollback snapshot store (`snapshots.snapshot(id, cwd, seq)` -> tree id). Trees equal -> no file changed; trees differ and another agent ran a write-capable tool in the same real folder during the window -> `cannot verify`; trees differ otherwise -> `reviewer-changed-files`. Snapshot undefined -> `cannot verify`. Verdict: last non-empty assistant text of the reviewer session must match an explicit verdict form (no-findings sentence of review-guard, `[P0]`-`[P4]` finding line, or `Verdict: ready`), incomplete review text -> no clear verdict. External editors outside dsh cannot be seen -> limitation noted.
+5. Auto review refusal: stop that step, do not retry another way.
+
+- Phase 1+2 code written: src/instruction-check.mjs (auditProject, lostRules, installInstructionCheck, routes /api/composer-plus.instruction-check and /api/composer-plus.lost-rule-warning), index.js import + install + SHOTS, client fragments wired (stores, panels, FEATURES, SHOT_OF, CATEGORIES, OFF_BY_DEFAULT, en/zh texts), test/instruction-check.test.mjs passes (node test/instruction-check.test.mjs -> instruction check checks passed). client.js rebuilt with node scripts/build-client.mjs.
+- Still open: browser screenshot tests + images, docs/features.json entries + 13 how/llms/routes, locales build, docs/limits + FAQ, tether/FEATURES.md rows, update toggles.test.mjs counts (103 -> 106 rows, checked count), test:all entries, full npm test. Known red: toggles, shots, feature-docs, routes, category-filter, tether-parity, locale until docs/locales/shots added.
+- Next single step: write test/browser-instruction-check.mjs (headless) generating the screenshot for instructionCheck and lostRuleWarning; then docs and locales.
+
+# Earlier work records (before 2026-12-25)
 
 Scope requested by Furkan: finish the remaining roadmap items, excluding Slack/Telegram channels (8B.4, deferred by earlier instruction). Four work packages, one release at the end (minor bump 1.49.0 -> 1.50.0), no DSH restart.
 

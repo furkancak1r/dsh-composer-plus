@@ -8153,7 +8153,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
     const SHOT_OF = { auditLog: 'auditLog', agentProfiles: 'agentProfiles', diagnostics: 'diagnostics', turnDuration: 'turnDuration', durableJobs: 'durableJobs', loginRunner: 'loginRunner', watchers: 'watchers', pdos: 'pdos', virtualMemory: 'virtualMemory', changesPanel: 'changesPanel', issueReport: 'issueReport', featureIdeas: 'featureIdeas', contentSearch: 'contentSearch', turnRollback: 'turnRollback', deleteChat: 'deleteChat', projectName: 'projectName', projectStatus: 'projectStatus', sessionBranch: 'sessionBranch', markProjectRead: 'markProjectRead', activeProjectsFirst: 'projectStatus', recentProjects: 'recentProjects', collapseProjects: 'collapseProjects', statusOrder: 'statusOrder', notifications: 'notifications', idleSwitch: 'idleSwitch', nextWaiting: 'nextWaiting', optionPicks: 'optionPicks', approveButton: 'approveButton',
       allowForChat: 'allowForChat', rejectNote: 'rejectNote', secretInput: 'secretInput', quoteReply: 'quoteReply', previewQuote: 'previewQuote', sideChat: 'sideChat', diffComments: 'diffComments', continueButton: 'continueButton', resumeAfterRestart: 'resumeAfterRestart', outageResume: 'outageResume', inputHistory: 'inputHistory', planToggle: 'planToggle', keepFocus: 'keepFocus', longPaste: 'longPaste', questionFit: 'questionFit', headerFit: 'headerFit', subagentRunning: 'subagentRunning', windowSize: 'windowSize', codexTheme: 'codexTheme', lightSpinners: 'lightSpinners', uiMotion: 'uiMotion',
       queueReorder: 'queueReorder', queueEdit: 'queueEdit', stopSendFirst: 'stopSendFirst', copyDeeplink: 'copyDeeplink', copyMessageLink: 'copyMessageLink', exportMarkdown: 'exportMarkdown', copyProjectPath: 'copyProjectPath', projectPin: 'projectPin', projectPicker: 'projectPicker', findInChat: 'findInChat', nextPrediction: 'nextPrediction', typingCompletion: 'typingCompletion', promptImprove: 'promptImprove', goalCheck: 'goalCheck', goalContinue: 'goalContinue', projectMemory: 'projectMemory', memoryHistory: 'memoryHistory', memoryExport: 'memoryExport', memorySource: 'memorySource', memoryCopy: 'memoryCopy', memoryStale: 'memoryStale', memoryPerChat: 'memoryPerChat', memorySuggest: 'memorySource', mobileConnect: 'mobileConnect', remoteComputers: 'remoteComputers', autoUpdate: 'autoUpdate', featureFilter: 'featureFilter', categoryFilter: 'categoryFilter', worktreeChats: 'worktreeChats', mergedWorktreeCleanup: 'mergedWorktreeCleanup', branchTree: 'branchTree', defaultWorkspace: 'defaultWorkspace',
-      backup: 'backup', autoBackup: 'autoBackup', sessionDoctor: 'sessionDoctor', rescueConsole: 'rescueConsole', protectedFiles: 'protectedFiles', blockedCommands: 'blockedCommands', handoffChat: 'handoffChat', contextBreakdown: 'contextBreakdown', taskBoard: 'taskBoard', assistant: 'assistant', assistantApart: 'assistantApart', assistantChatView: 'assistantChatView', assistantCallouts: 'assistantCallouts', assistantFree: 'assistantFree', assistantNotify: 'assistantNotify', assistantTodos: 'assistantTodos', assistantAutoQueue: 'assistantTodos', assistantReplyCards: 'assistantReplyCards', plannedSteps: 'plannedSteps', advisor: 'advisor', turkishSkill: 'turkishSkill', untangleCodebase: 'untangleCodebase' };
+      backup: 'backup', autoBackup: 'autoBackup', sessionDoctor: 'sessionDoctor', rescueConsole: 'rescueConsole', protectedFiles: 'protectedFiles', blockedCommands: 'blockedCommands', handoffChat: 'handoffChat', contextBreakdown: 'contextBreakdown', taskBoard: 'taskBoard', assistant: 'assistant', assistantApart: 'assistantApart', assistantChatView: 'assistantChatView', assistantCallouts: 'assistantCallouts', assistantFree: 'assistantFree', assistantNotify: 'assistantNotify', assistantTodos: 'assistantTodos', assistantAutoQueue: 'assistantTodos', assistantReplyCards: 'assistantReplyCards', plannedSteps: 'plannedSteps', advisor: 'advisor', turkishSkill: 'turkishSkill', untangleCodebase: 'untangleCodebase', instructionCheck: 'instructionCheck', lostRuleWarning: 'lostRuleWarning', reviewLock: 'reviewLock' };
     // Rule: every feature row shows a screenshot. test/shots.test.mjs fails when a FEATURES id has no SHOT_OF entry or shipped image.
     const shotUrl = (id) => `/api/composer-plus.shot?id=${encodeURIComponent(id)}`;
     /** A 64×40 thumbnail. Hover or keyboard focus shows a larger preview; click or Enter opens it full size; Esc, a click
@@ -13685,6 +13685,107 @@ a.cpi-btn{text-decoration:none;color:var(--dsw-alias-state-business-primary,#3b6
         ]));
     }
 
+    /** Instruction file check and lost rule warning: the Host keeps both switches; the Settings panels only read. */
+    const INSTRUCTION_CHECK_ROUTE = '/api/composer-plus.instruction-check';
+    const LOST_RULE_ROUTE = '/api/composer-plus.lost-rule-warning';
+    function createInstructionCheck(route) {
+      let state = {};
+      let seq = 0;
+      let project = '';
+      const listeners = new Set();
+      const set = (next) => { state = next; for (const fn of [...listeners]) fn(); return state; };
+      const call = async (url, init, fallback) => {
+        const mine = ++seq;
+        try {
+          const response = await fetch(url, init);
+          if (response.status === 404) { if (mine === seq) set({ ...fallback, restart: true }); return state; }
+          const data = await response.json();
+          if (!response.ok) throw new Error(data?.error ?? `HTTP ${response.status}`);
+          if (mine === seq) set(data);
+        } catch (error) { if (mine === seq) set({ ...fallback, error: String(error?.message ?? error) }); }
+        return state;
+      };
+      const store = {
+        getSnapshot: () => state,
+        subscribe: (fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; },
+        refresh: () => (state.busy ? Promise.resolve(state) : call(route + (project ? '?' + new URLSearchParams({ project }) : ''), undefined, state)),
+        available: () => typeof state.on === 'boolean' && !state.busy,
+        setOn: (on) => {
+          if (!store.available()) return Promise.resolve(state);
+          const before = state;
+          set({ ...state, on, busy: true, error: undefined, restart: undefined });
+          return call(route, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ on }) }, before).then((next) => (next.on && !next.error ? store.refresh() : next));
+        },
+        choose: (id) => { project = id; return store.refresh(); },
+        current: () => project,
+      };
+      return store;
+    }
+    function InstructionCheckPanel({ store, t }) {
+      const state = React.useSyncExternalStore(store.subscribe, store.getSnapshot);
+      React.useEffect(() => { store.refresh(); }, []);
+      if (state.on !== true) return null;
+      const projects = Array.isArray(state.projects) ? state.projects : [];
+      const report = state.report && typeof state.report === 'object' ? state.report : null;
+      const box = { padding: 10, border: '.5px solid var(--dsw-alias-border-l1)', borderRadius: 8, display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 };
+      const line = (text, key, color) => React.createElement('div', { key, 'data-instruction-finding': key, style: { color: color ?? 'var(--dsw-alias-label-secondary)', overflowWrap: 'anywhere' } }, text);
+      const kindText = (f) => {
+        if (f.kind === 'missingScript') return t('instructionCheck.missingScript', { name: f.name });
+        if (f.kind === 'missingPath') return t('instructionCheck.missingPath', { name: f.name });
+        if (f.kind === 'deadImport') return t('instructionCheck.deadImport', { name: f.name });
+        if (f.kind === 'longFile') return t('instructionCheck.longFile', { lines: String(f.lines), max: String(f.max) });
+        if (f.kind === 'ignoredAt') return t('instructionCheck.ignoredAt', { name: f.name });
+        return f.kind;
+      };
+      return React.createElement('div', { 'data-composer-plus-instruction-check': '', style: { marginTop: 8, display: 'flex', flexDirection: 'column', gap: 8, fontSize: 12 } },
+        React.createElement('div', { style: { color: 'var(--dsw-alias-label-secondary)' } }, t('instructionCheck.hint')),
+        state.error ? React.createElement('div', { role: 'alert', style: { color: 'var(--dsw-alias-state-error-label, #b91c1c)' } }, t('instructionCheck.error', { error: state.error })) : null,
+        state.restart ? React.createElement('div', { role: 'status' }, t('instructionCheck.restart')) : null,
+        projects.length === 0 ? React.createElement('div', { style: { color: 'var(--dsw-alias-label-tertiary)' } }, t('instructionCheck.noProjects'))
+        : React.createElement('select', { 'data-instruction-project': '', value: state.project ?? '', onChange: (ev) => store.choose(ev.target.value),
+          style: { padding: '5px 8px', borderRadius: 6, border: '.5px solid var(--dsw-alias-border-l1)', background: 'var(--dsw-alias-bg-module-platform, transparent)', color: 'inherit', font: 'inherit', fontSize: 12, maxWidth: 320 } },
+          React.createElement('option', { value: '' }, t('instructionCheck.pickProject')),
+          ...projects.map((p) => React.createElement('option', { key: p.id, value: p.id }, p.title))),
+        !state.project ? null : !report ? React.createElement('div', { role: 'status' }, t('instructionCheck.loading'))
+          : React.createElement('div', { style: box, 'data-instruction-report': '' },
+            React.createElement('div', { 'data-instruction-total': String(report.totalBytes) }, t('instructionCheck.total', { bytes: String(report.totalBytes), limit: String(report.limit) })),
+            report.overLimit ? line(t('instructionCheck.overLimit', { bytes: String(report.totalBytes), limit: String(report.limit) }), 'over-limit', 'var(--dsw-alias-state-warn-label, #b25000)') : line(t('instructionCheck.underLimit', { limit: String(report.limit) }), 'under-limit'),
+            report.files.length === 0 ? line(t('instructionCheck.noFiles'), 'no-files') : null,
+            ...report.files.flatMap((f) => [
+              React.createElement('div', { key: 'f-' + f.file, style: { fontWeight: 600, marginTop: 4 } }, `${f.file} · ${t('instructionCheck.fileMeta', { bytes: String(f.bytes), lines: String(f.lines) })}`),
+              ...f.findings.map((x, i) => line(`${x.line ? ':' + x.line + ' ' : ''}${kindText(x)}`, `${f.file}-${i}`, 'var(--dsw-alias-state-warn-label, #b25000)')),
+            ]),
+            report.files.length > 0 && report.files.every((f) => f.findings.length === 0) ? line(t('instructionCheck.allGood'), 'all-good') : null));
+    }
+    function LostRulePanel({ store, t }) {
+      const state = React.useSyncExternalStore(store.subscribe, store.getSnapshot);
+      React.useEffect(() => { store.refresh(); }, []);
+      if (state.on !== true) return null;
+      const projects = Array.isArray(state.projects) ? state.projects : [];
+      const report = state.report && typeof state.report === 'object' ? state.report : null;
+      const lost = Array.isArray(report?.lost) ? report.lost : [];
+      const line = (f, i) => {
+        const text = f.kind === 'lostInstruction' ? t('lostRuleWarning.lostInstruction', { file: f.file })
+          : t('lostRuleWarning.lostRule', { file: f.file, rule: f.rule, was: t('lostRuleWarning.level.' + f.was), now: f.now ? t('lostRuleWarning.level.' + f.now) : t('lostRuleWarning.removed') });
+        return React.createElement('div', { key: i, 'data-lost-rule-finding': f.kind, style: { color: 'var(--dsw-alias-state-warn-label, #b25000)', overflowWrap: 'anywhere' } }, text);
+      };
+      return React.createElement('div', { 'data-composer-plus-lost-rule': '', style: { marginTop: 8, display: 'flex', flexDirection: 'column', gap: 8, fontSize: 12 } },
+        React.createElement('div', { style: { color: 'var(--dsw-alias-label-secondary)' } }, t('lostRuleWarning.hint')),
+        state.error ? React.createElement('div', { role: 'alert' }, t('lostRuleWarning.error', { error: state.error })) : null,
+        state.restart ? React.createElement('div', { role: 'status' }, t('lostRuleWarning.restart')) : null,
+        projects.length === 0 ? React.createElement('div', { style: { color: 'var(--dsw-alias-label-tertiary)' } }, t('instructionCheck.noProjects'))
+        : React.createElement('select', { 'data-lost-rule-project': '', value: state.project ?? '', onChange: (ev) => store.choose(ev.target.value),
+          style: { padding: '5px 8px', borderRadius: 6, border: '.5px solid var(--dsw-alias-border-l1)', background: 'var(--dsw-alias-bg-module-platform, transparent)', color: 'inherit', font: 'inherit', fontSize: 12, maxWidth: 320 } },
+          React.createElement('option', { value: '' }, t('instructionCheck.pickProject')),
+          ...projects.map((p) => React.createElement('option', { key: p.id, value: p.id }, p.title))),
+        !state.project ? null : !report ? React.createElement('div', { role: 'status' }, t('instructionCheck.loading'))
+          : React.createElement('div', { style: { padding: 10, border: '.5px solid var(--dsw-alias-border-l1)', borderRadius: 8, display: 'flex', flexDirection: 'column', gap: 4, 'data-lost-rule-report': '' } },
+            report.git === false ? React.createElement('div', { style: { color: 'var(--dsw-alias-label-tertiary)' } }, t('lostRuleWarning.noGit'))
+            : lost.length === 0 ? React.createElement('div', { 'data-lost-rule-none': '' }, t('lostRuleWarning.none'))
+            : React.createElement('div', { 'data-lost-rule-count': String(lost.length) }, t('lostRuleWarning.summary', { count: String(lost.length) })),
+            ...lost.map(line));
+    }
+
     /** Action audit log and policy editor (8B.5): the Host keeps the switch, the append-only log and the rules. */
     const AUDIT_LOG_ROUTE = '/api/composer-plus.audit-log';
     function createAuditLog() {
@@ -16077,7 +16178,7 @@ a.cpi-btn{text-decoration:none;color:var(--dsw-alias-state-business-primary,#3b6
 
     /** Feature switches, in Settings order. Every feature is on until switched off, except OFF_BY_DEFAULT. */
     const FEATURES = ['changesPanel', 'featureIdeas', 'contentSearch', 'turnRollback', 'turnDuration', 'deleteChat', 'projectName', 'projectStatus', 'sessionBranch', 'markProjectRead', 'activeProjectsFirst', 'recentProjects', 'collapseProjects', 'statusOrder', 'notifications', 'idleSwitch', 'nextWaiting', 'optionPicks', 'approveButton', 'allowForChat', 'rejectNote', 'secretInput', 'quoteReply', 'previewQuote', 'sideChat', 'diffComments',
-      'continueButton', 'resumeAfterRestart', 'outageResume', 'inputHistory', 'planToggle', 'keepFocus', 'longPaste', 'questionFit', 'headerFit', 'windowSize', 'codexTheme', 'lightSpinners', 'uiMotion', 'subagentRunning', 'queueReorder', 'queueEdit', 'stopSendFirst', 'copyDeeplink', 'copyMessageLink', 'exportMarkdown', 'copyProjectPath', 'projectPin', 'projectPicker', 'defaultWorkspace', 'findInChat', 'nextPrediction', 'typingCompletion', 'promptImprove', 'goalCheck', 'goalContinue', 'handoffChat', 'contextBreakdown', 'plannedSteps', 'advisor', 'turkishSkill', 'untangleCodebase', 'protectedFiles', 'blockedCommands', 'taskBoard', 'pdos', 'watchers', 'durableJobs', 'assistant', 'assistantApart', 'assistantChatView', 'assistantCallouts', 'assistantFree', 'assistantNotify', 'assistantTodos', 'assistantAutoQueue', 'virtualMemory', 'assistantReplyCards', 'projectMemory', 'memoryHistory', 'memoryExport', 'memorySource', 'memoryCopy', 'memoryStale', 'memoryPerChat', 'memorySuggest', 'loginRunner', 'mobileConnect', 'remoteComputers', 'autoUpdate', 'issueReport', 'featureFilter', 'categoryFilter', 'worktreeChats', 'mergedWorktreeCleanup', 'agentProfiles', 'auditLog', 'diagnostics', 'branchTree', 'backup', 'autoBackup', 'sessionDoctor', 'rescueConsole'];
+      'continueButton', 'resumeAfterRestart', 'outageResume', 'inputHistory', 'planToggle', 'keepFocus', 'longPaste', 'questionFit', 'headerFit', 'windowSize', 'codexTheme', 'lightSpinners', 'uiMotion', 'subagentRunning', 'queueReorder', 'queueEdit', 'stopSendFirst', 'copyDeeplink', 'copyMessageLink', 'exportMarkdown', 'copyProjectPath', 'projectPin', 'projectPicker', 'defaultWorkspace', 'findInChat', 'nextPrediction', 'typingCompletion', 'promptImprove', 'goalCheck', 'goalContinue', 'handoffChat', 'contextBreakdown', 'plannedSteps', 'advisor', 'turkishSkill', 'untangleCodebase', 'protectedFiles', 'blockedCommands', 'taskBoard', 'pdos', 'watchers', 'durableJobs', 'assistant', 'assistantApart', 'assistantChatView', 'assistantCallouts', 'assistantFree', 'assistantNotify', 'assistantTodos', 'assistantAutoQueue', 'virtualMemory', 'assistantReplyCards', 'projectMemory', 'memoryHistory', 'memoryExport', 'memorySource', 'memoryCopy', 'memoryStale', 'memoryPerChat', 'memorySuggest', 'loginRunner', 'mobileConnect', 'remoteComputers', 'autoUpdate', 'issueReport', 'featureFilter', 'categoryFilter', 'worktreeChats', 'mergedWorktreeCleanup', 'agentProfiles', 'auditLog', 'diagnostics', 'branchTree', 'backup', 'autoBackup', 'sessionDoctor', 'rescueConsole', 'instructionCheck', 'lostRuleWarning', 'reviewLock'];
     /** Settings → Composer Plus → Category: the part of dsh where each feature works. Each FEATURES id is in exactly one
      * category (test/category-filter.test.mjs); the language and update rows are in 'app'. Menu order = key order. */
     const CATEGORIES = {
@@ -16101,7 +16202,7 @@ a.cpi-btn{text-decoration:none;color:var(--dsw-alias-state-business-primary,#3b6
      * The features that keep work going without a click (the to-do queue, news from chats, goal and restart continuation,
      * PDOS, watchers, durable jobs, the memories and planned steps) and Diagnostics are on by default: the owner's
      * choice, 2026-12-23. */
-    const OFF_BY_DEFAULT = ['mobileConnect', 'remoteComputers', 'typingCompletion', 'branchTree', 'autoBackup', 'advisor', 'codexTheme', 'longPaste', 'loginRunner', 'mergedWorktreeCleanup', 'agentProfiles', 'auditLog'];
+    const OFF_BY_DEFAULT = ['mobileConnect', 'remoteComputers', 'typingCompletion', 'branchTree', 'autoBackup', 'advisor', 'codexTheme', 'longPaste', 'loginRunner', 'mergedWorktreeCleanup', 'agentProfiles', 'auditLog', 'instructionCheck', 'reviewLock'];
     /** Features that a dsh version does itself (`native`) or shows in its Session panel (`sessionPanel`): `detect(locale)`
      * is a fast check without side effects. When it is true, the feature is off until the user switches it on, and its
      * Settings row shows `settings.<reason>Note` (each reason needs that key in en, zh and locales/*.json). */
@@ -16429,7 +16530,7 @@ a.cpi-btn{text-decoration:none;color:var(--dsw-alias-state-business-primary,#3b6
       'aria-label': t('settings.help', { feature: title }), title: t('settings.help', { feature: title }),
       style: { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 16, height: 16, marginLeft: 6, borderRadius: 8, verticalAlign: 1,
         border: '1px solid currentColor', color: 'var(--dsw-alias-label-secondary)', fontSize: 11, lineHeight: 1, textDecoration: 'none' } }, '?');
-    function FeatureSettings({ close, openMessage, useComposerPlusToggles, setFeature, languageForm, locale, updater, whatsNew, mobile, computersSwitch, computers, addComputer, resume, outageSwitch, sendFirst, memory, memoryEditor, memoryHistorySwitch, memoryChatSwitch, memorySuggestSwitch, contentSearch, rollbackSwitch, branchSwitch, worktreeSwitch, mergedWorktreeCleanup, agentProfiles, auditLog, diagnostics, prediction, predictionModel, completion, completionModel, improveModel, defaultWs, useWorkspaces, goalSwitch, goalModel, branchTree, backups, autoBackup, rescueSwitch, protectedSwitch, blockedSwitch, durableJobs, loginRunner, watchers, pdos, boardSwitch, boardProgress, plannedSwitch, advisorSwitch, advisorModel, assistantSwitch, assistantModel, assistantFreeSwitch, assistantNotifySwitch, notifyProjects, assistantTodosSwitch, assistantAutoQueueSwitch, calloutsSwitch, untangleSwitch, secretSwitch, approveSwitch, turkishSkill, issueReport, t }) {
+    function FeatureSettings({ close, openMessage, useComposerPlusToggles, setFeature, languageForm, locale, updater, whatsNew, mobile, computersSwitch, computers, addComputer, resume, outageSwitch, sendFirst, memory, memoryEditor, memoryHistorySwitch, memoryChatSwitch, memorySuggestSwitch, contentSearch, rollbackSwitch, branchSwitch, worktreeSwitch, mergedWorktreeCleanup, agentProfiles, auditLog, diagnostics, instructionCheck, lostRuleWarning, prediction, predictionModel, completion, completionModel, improveModel, defaultWs, useWorkspaces, goalSwitch, goalModel, branchTree, backups, autoBackup, rescueSwitch, protectedSwitch, blockedSwitch, durableJobs, loginRunner, watchers, pdos, boardSwitch, boardProgress, plannedSwitch, advisorSwitch, advisorModel, assistantSwitch, assistantModel, assistantFreeSwitch, assistantNotifySwitch, notifyProjects, assistantTodosSwitch, assistantAutoQueueSwitch, calloutsSwitch, untangleSwitch, secretSwitch, approveSwitch, turkishSkill, issueReport, t }) {
       const enabled = useComposerPlusToggles((state) => state);
       const [query, setQuery] = React.useState('');
       // On/off filter: 'all' | 'on' | 'off', not saved (as the search). A row switched while a filter is on stays in
@@ -16506,6 +16607,8 @@ a.cpi-btn{text-decoration:none;color:var(--dsw-alias-state-business-primary,#3b6
             id === 'auditLog' && auditLog !== undefined && isOn(enabled, id) ? React.createElement(AuditLogPanel, { store: auditLog, t }) : null,
             id === 'diagnostics' && diagnostics ? React.createElement(MobileStatus, { mobile: diagnostics, t, prefix: 'diagnostics', down: 'diagnostics.down' }) : null,
             id === 'diagnostics' && diagnostics !== undefined && isOn(enabled, id) ? React.createElement(DiagnosticsPanel, { store: diagnostics, t, useComposerPlusToggles }) : null,
+            id === 'instructionCheck' && instructionCheck !== undefined && isOn(enabled, id) ? React.createElement(InstructionCheckPanel, { store: instructionCheck, t }) : null,
+            id === 'lostRuleWarning' && lostRuleWarning !== undefined && isOn(enabled, id) ? React.createElement(LostRulePanel, { store: lostRuleWarning, t }) : null,
             id === 'worktreeChats' && worktreeSwitch !== undefined ? React.createElement(MobileStatus, { mobile: worktreeSwitch, t, prefix: 'worktree' }) : null,
             id === 'defaultWorkspace' && defaultWs !== undefined ? React.createElement(MobileStatus, { mobile: defaultWs, t, prefix: 'defaultWorkspace' }) : null,
             id === 'defaultWorkspace' && defaultWs !== undefined && primitives.Menu !== undefined && isOn(enabled, id) ? React.createElement(DefaultWorkspacePicker, { store: defaultWs, useWorkspaces, t }) : null,
@@ -16573,7 +16676,7 @@ a.cpi-btn{text-decoration:none;color:var(--dsw-alias-state-business-primary,#3b6
             // Last child: the other rows keep their child order. A row with this note has no other extra, so it is below the description.
             nativeNow.has(id) ? React.createElement('div', { role: 'note', 'data-composer-plus-native': NATIVE_FEATURES[id].reason, style: { color: 'var(--dsw-alias-state-warn-label, #b25000)', marginTop: 4, fontSize: 12, lineHeight: '18px' } }, t(`settings.${NATIVE_FEATURES[id].reason}Note`)) : null),
           React.createElement(primitives.Switch, { checked: isOn(enabled, id), label: t(`feature.${id}`),
-            disabled: id === 'auditLog' ? !auditLog?.available() : id === 'diagnostics' ? !diagnostics?.available() : id === 'agentProfiles' ? !agentProfiles?.available() : id === 'mergedWorktreeCleanup' ? !mergedWorktreeCleanup?.available() : id === 'loginRunner' ? !loginRunner?.available() : id === 'durableJobs' ? !durableJobs?.available() : undefined,
+            disabled: id === 'auditLog' ? !auditLog?.available() : id === 'diagnostics' ? !diagnostics?.available() : id === 'instructionCheck' ? !instructionCheck?.available() : id === 'lostRuleWarning' ? !lostRuleWarning?.available() : id === 'agentProfiles' ? !agentProfiles?.available() : id === 'mergedWorktreeCleanup' ? !mergedWorktreeCleanup?.available() : id === 'loginRunner' ? !loginRunner?.available() : id === 'durableJobs' ? !durableJobs?.available() : undefined,
             onChange: (on) => { if (filter !== 'all') setKept((ids) => (ids.includes(id) ? ids : [...ids, id])); setFeature(id, on); } }))));
     }
 
@@ -18116,6 +18219,41 @@ a.cpi-btn{text-decoration:none;color:var(--dsw-alias-state-business-primary,#3b6
             'diagnostics.auditArchives': "Archives",
             'diagnostics.auditRules': "Rules",
             'diagnostics.featuresEnabled': "Enabled",
+            'feature.instructionCheck': "Instruction file check",
+            'feature.instructionCheck.description': "Off by default. Checks a project's AGENTS.md and CLAUDE.md (also the .local.md variants): missing package scripts, missing paths, dead relative imports, files over 200 lines, total size against DSH's 65,536-byte project limit, and @path lines that DSH ignores. It never runs a command and never reports a path or command it cannot decide.",
+            'feature.lostRuleWarning': "Lost rule warning",
+            'feature.lostRuleWarning.description': "Off by default. Warns when an instruction file or a .claude permission rule was in the last commit and is missing or weaker now. It only compares the last commit with the files now; it changes nothing.",
+            'feature.reviewLock': "Review lock",
+            'feature.reviewLock.description': "Off by default. A review in a chat with the after_review merge line counts only when the reviewer changed no file and gave a clear verdict. When it does not count, the merge or push into main is blocked and the chat stops with the reason; no second review starts.",
+            'instructionCheck.hint': "Checks a project's instruction files when you pick it here. Read-only; no command from the files is run.",
+            'instructionCheck.restart': "Restart dsh to use Instruction file check.",
+            'instructionCheck.error': "Could not run the check: {error}",
+            'instructionCheck.loading': "Checking…",
+            'instructionCheck.noProjects': "No projects yet.",
+            'instructionCheck.pickProject': "Choose a project…",
+            'instructionCheck.total': "{bytes} of {limit} bytes in the project instruction files",
+            'instructionCheck.overLimit': "Over the DSH limit: {bytes} bytes (limit {limit}). DSH cuts the instruction text at the limit.",
+            'instructionCheck.underLimit': "Within the DSH limit of {limit} bytes.",
+            'instructionCheck.noFiles': "No AGENTS.md or CLAUDE.md in this project.",
+            'instructionCheck.allGood': "No findings in these files.",
+            'instructionCheck.fileMeta': "{bytes} bytes, {lines} lines",
+            'instructionCheck.missingScript': "Script not found: {name}",
+            'instructionCheck.missingPath': "Path not found: {name}",
+            'instructionCheck.deadImport': "Import not found: {name}",
+            'instructionCheck.longFile': "Long file: {lines} lines (over {max} lines)",
+            'instructionCheck.ignoredAt': "Line {name}: DSH ignores @path imports",
+            'lostRuleWarning.hint': "Warns when an instruction file or a permission rule was in the last commit and is missing or weaker now. Read-only.",
+            'lostRuleWarning.restart': "Restart dsh to use Lost rule warning.",
+            'lostRuleWarning.error': "Could not check the last commit: {error}",
+            'lostRuleWarning.noGit': "This folder has no readable git history.",
+            'lostRuleWarning.none': "Nothing from the last commit is missing.",
+            'lostRuleWarning.summary': "{count} item(s) from the last commit are missing or weaker now.",
+            'lostRuleWarning.lostInstruction': "Instruction file is gone: {file}",
+            'lostRuleWarning.lostRule': "Rule {rule} in {file} was {was}, now {now}",
+            'lostRuleWarning.removed': "missing",
+            'lostRuleWarning.level.allow': "allow",
+            'lostRuleWarning.level.ask': "ask",
+            'lostRuleWarning.level.deny': "deny",
             'auditLog.hint': 'Every tool decision is recorded with a redacted reason, project, chat, profile and an argument hash. Policy rules only add restrictions; protected files, blocked commands and native approvals cannot be loosened.',
             'auditLog.error': 'Could not update the audit setting: {error}',
             'auditLog.down': 'Could not load the audit log: {error}',
@@ -19678,6 +19816,41 @@ a.cpi-btn{text-decoration:none;color:var(--dsw-alias-state-business-primary,#3b6
             'diagnostics.auditArchives': "归档",
             'diagnostics.auditRules': "规则",
             'diagnostics.featuresEnabled': "已启用",
+            'feature.instructionCheck': "指令文件检查",
+            'feature.instructionCheck.description': "默认关闭。检查项目的 AGENTS.md 和 CLAUDE.md（也包括 .local.md 变体）：缺失的包脚本、缺失的路径、失效的相对导入、超过 200 行的文件、相对 DSH 65,536 字节项目上限的总大小，以及被 DSH 忽略的 @path 行。它不会执行文件中的命令，也不会报告无法判断的路径或命令。",
+            'feature.lostRuleWarning': "规则丢失警告",
+            'feature.lostRuleWarning.description': "默认关闭。当最后一次提交中的指令文件或 .claude 权限规则现在缺失或变弱时发出警告。只比较最后一次提交和当前文件；不修改任何内容。",
+            'feature.reviewLock': "审查锁",
+            'feature.reviewLock.description': "默认关闭。带有 after_review 合并行的对话中，只有审查者没有改动文件并给出明确结论时，审查才算数。不算数时，合并或推送到 main 会被阻止，对话会停止并说明原因；不会启动第二次审查。",
+            'instructionCheck.hint': "在此选择项目后检查其指令文件。只读；不执行文件中的命令。",
+            'instructionCheck.restart': "重启 dsh 后即可使用指令文件检查。",
+            'instructionCheck.error': "无法运行检查：{error}",
+            'instructionCheck.loading': "正在检查…",
+            'instructionCheck.noProjects': "还没有项目。",
+            'instructionCheck.pickProject': "选择项目…",
+            'instructionCheck.total': "项目指令文件共 {bytes} 字节，上限 {limit} 字节",
+            'instructionCheck.overLimit': "超过 DSH 上限：{bytes} 字节（上限 {limit}）。DSH 会在上限处截断指令文本。",
+            'instructionCheck.underLimit': "在 DSH 的 {limit} 字节上限内。",
+            'instructionCheck.noFiles': "此项目没有 AGENTS.md 或 CLAUDE.md。",
+            'instructionCheck.allGood': "这些文件中没有发现问题。",
+            'instructionCheck.fileMeta': "{bytes} 字节，{lines} 行",
+            'instructionCheck.missingScript': "找不到脚本：{name}",
+            'instructionCheck.missingPath': "找不到路径：{name}",
+            'instructionCheck.deadImport': "找不到导入：{name}",
+            'instructionCheck.longFile': "文件过长：{lines} 行（超过 {max} 行）",
+            'instructionCheck.ignoredAt': "第 {name} 行：DSH 忽略 @path 导入",
+            'lostRuleWarning.hint': "当最后一次提交中的指令文件或权限规则现在缺失或变弱时发出警告。只读。",
+            'lostRuleWarning.restart': "重启 dsh 后即可使用规则丢失警告。",
+            'lostRuleWarning.error': "无法检查最后一次提交：{error}",
+            'lostRuleWarning.noGit': "此文件夹没有可读取的 git 历史。",
+            'lostRuleWarning.none': "最后一次提交中的内容都没有缺失。",
+            'lostRuleWarning.summary': "最后一次提交中有 {count} 项现在缺失或变弱。",
+            'lostRuleWarning.lostInstruction': "指令文件已丢失：{file}",
+            'lostRuleWarning.lostRule': "{file} 中的规则 {rule} 原为 {was}，现在为 {now}",
+            'lostRuleWarning.removed': "缺失",
+            'lostRuleWarning.level.allow': "允许",
+            'lostRuleWarning.level.ask': "询问",
+            'lostRuleWarning.level.deny': "拒绝",
             'auditLog.hint': '每个工具决策都会记录已脱敏的原因、项目、对话、配置和参数哈希。策略规则只会增加限制；受保护文件、被阻止命令和原生审批不能被放宽。',
             'auditLog.error': '无法更新审计设置：{error}',
             'auditLog.down': '无法加载审计日志：{error}',
@@ -20346,6 +20519,13 @@ a.cpi-btn{text-decoration:none;color:var(--dsw-alias-state-business-primary,#3b6
         const diagnostics = createDiagnostics();
         if (typeof fetch === 'function') diagnostics.refresh();
         feature('diagnostics', () => []); // Host only: diagnostics read the Host's storage metadata.
+        const instructionCheck = createInstructionCheck(INSTRUCTION_CHECK_ROUTE);
+        if (typeof fetch === 'function') instructionCheck.refresh();
+        feature('instructionCheck', () => []); // Host only: the check reads project files.
+        const lostRuleWarning = createInstructionCheck(LOST_RULE_ROUTE);
+        if (typeof fetch === 'function') lostRuleWarning.refresh();
+        feature('lostRuleWarning', () => []); // Host only: compares the last commit with the files now.
+        feature('reviewLock', () => []); // Host only: the review lock is enforced in the Host half.
         // Branch per chat: the Host keeps the switch (its listener moves a chat whose branch folder is gone).
         const worktreeSwitch = createMobile(WORKTREES_ROUTE);
         // 1.15.0 kept this switch in the browser: a saved "off" goes to the Host once.
@@ -21046,7 +21226,7 @@ a.cpi-btn{text-decoration:none;color:var(--dsw-alias-state-business-primary,#3b6
             }), 'dsh-composer-plus: search in project');
           }), () => projectSearchRequest.setEnabled(false), () => knownNative.clear(), () => todos.stop(), () => canvasOpen.clear()];
         });
-        const toggles = createToggles({ durableJobs, loginRunner, watchers, pdos, virtualMemory: corvid, mobileConnect: mobile, remoteComputers: computersSwitch, resumeAfterRestart: resume, outageResume: outageSwitch, stopSendFirst: sendFirst, projectMemory: memory, memoryHistory: memoryHistorySwitch, memoryPerChat: memoryChatSwitch, memorySuggest: memorySuggestSwitch, contentSearch, turnRollback: rollbackSwitch, nextPrediction: prediction, typingCompletion: completion, sessionBranch: branchSwitch, defaultWorkspace: defaultWs, goalCheck: goalSwitch, goalContinue: goalContinueSwitch, worktreeChats: worktreeSwitch, mergedWorktreeCleanup, agentProfiles, auditLog, diagnostics, branchTree,
+        const toggles = createToggles({ durableJobs, loginRunner, watchers, pdos, virtualMemory: corvid, mobileConnect: mobile, remoteComputers: computersSwitch, resumeAfterRestart: resume, outageResume: outageSwitch, stopSendFirst: sendFirst, projectMemory: memory, memoryHistory: memoryHistorySwitch, memoryPerChat: memoryChatSwitch, memorySuggest: memorySuggestSwitch, contentSearch, turnRollback: rollbackSwitch, nextPrediction: prediction, typingCompletion: completion, sessionBranch: branchSwitch, defaultWorkspace: defaultWs, goalCheck: goalSwitch, goalContinue: goalContinueSwitch, worktreeChats: worktreeSwitch, mergedWorktreeCleanup, agentProfiles, auditLog, diagnostics, instructionCheck, lostRuleWarning, branchTree,
           autoBackup, rescueConsole: rescueSwitch, protectedFiles: protectedSwitch, blockedCommands: blockedSwitch, taskBoard: boardSwitch, assistant: assistantSwitch, assistantFree: assistantFreeSwitch, assistantNotify: assistantNotifySwitch, assistantTodos: assistantTodosSwitch, assistantAutoQueue: assistantAutoQueueSwitch, assistantCallouts: calloutsSwitch, plannedSteps: plannedSwitch, advisor: advisorSwitch, turkishSkill, untangleCodebase: untangleSwitch, secretInput: secretSwitch, approveButton: approveSwitch });
         const apply = () => {
           const enabled = toggles.getSnapshot();
@@ -21080,12 +21260,12 @@ a.cpi-btn{text-decoration:none;color:var(--dsw-alias-state-business-primary,#3b6
           order: 90,
           label: () => (ctx.locale === undefined ? 'Composer Plus' : ctx.locale.bind(LOCALE_NS)('settings.nav')),
           locale: LOCALE_NS,
-          inject: () => ({ hooks: { composerPlusToggles: toggles }, openMessage, languageForm: ctx.configForms.get('locale'), locale: ctx.locale, updater, whatsNew, mobile, computersSwitch, computers, addComputer, resume, outageSwitch, sendFirst, memory, memoryEditor, memoryHistorySwitch, memoryChatSwitch, memorySuggestSwitch, contentSearch, rollbackSwitch, branchSwitch, worktreeSwitch, mergedWorktreeCleanup, agentProfiles, auditLog, diagnostics,
+          inject: () => ({ hooks: { composerPlusToggles: toggles }, openMessage, languageForm: ctx.configForms.get('locale'), locale: ctx.locale, updater, whatsNew, mobile, computersSwitch, computers, addComputer, resume, outageSwitch, sendFirst, memory, memoryEditor, memoryHistorySwitch, memoryChatSwitch, memorySuggestSwitch, contentSearch, rollbackSwitch, branchSwitch, worktreeSwitch, mergedWorktreeCleanup, agentProfiles, auditLog, diagnostics, instructionCheck, lostRuleWarning,
             prediction, predictionModel, completion, completionModel, improveModel, defaultWs, goalSwitch, goalModel, branchTree, backups, autoBackup, rescueSwitch, protectedSwitch, blockedSwitch, durableJobs, loginRunner, watchers, pdos, boardSwitch, boardProgress, plannedSwitch, advisorSwitch, advisorModel, assistantSwitch, assistantModel, assistantFreeSwitch, assistantNotifySwitch, notifyProjects, assistantTodosSwitch, assistantAutoQueueSwitch, calloutsSwitch, untangleSwitch, secretSwitch, approveSwitch, issueReport, turkishSkill,
             setFeature: (id, on) => (id === 'mobileConnect' ? mobile.setOn(on) : id === 'remoteComputers' ? computersSwitch.setOn(on).then(() => computers.refresh()) : id === 'resumeAfterRestart' ? resume.setOn(on) : id === 'outageResume' ? setOutage(on) : id === 'stopSendFirst' ? sendFirst.setOn(on) : id === 'projectMemory' ? memory.setOn(on) : id === 'memoryHistory' ? memoryHistorySwitch.setOn(on) : id === 'memorySuggest' ? (memorySuggestSwitch.getSnapshot().busy ? Promise.resolve(memorySuggestSwitch.getSnapshot()) : memorySuggestSwitch.post({ on }, { on, busy: true })) : id === 'memoryPerChat' ? memoryChatSwitch.setOn(on) : id === 'contentSearch' ? contentSearch.setOn(on)
               : id === 'autoBackup' ? autoBackup.setOn(on) : id === 'rescueConsole' ? rescueSwitch.setOn(on) : id === 'protectedFiles' ? protectedSwitch.setOn(on) : id === 'blockedCommands' ? blockedSwitch.setOn(on)  : id === 'durableJobs' ? durableJobs.setOn(on) : id === 'loginRunner' ? loginRunner.setOn(on) : id === 'watchers' ? watchers.setOn(on) : id === 'pdos' ? pdos.setOn(on) : id === 'virtualMemory' ? corvid.setOn(on) : id === 'taskBoard' ? boardSwitch.setOn(on) : id === 'assistant' ? (assistantSwitch.getSnapshot().busy === true || assistantModel.getSnapshot().busy === true ? Promise.resolve(assistantSwitch.getSnapshot()) : assistantSwitch.post({ on }, { on, busy: true }).then((s) => { assistantStatus.refresh(); assistantTodosSwitch.morning?.refresh(); return s; })) : id === 'assistantFree' ? assistantFreeSwitch.setOn(on) : id === 'assistantNotify' ? assistantNotifySwitch.setOn(on) : id === 'assistantAutoQueue' ? assistantAutoQueueSwitch.setOn(on) : id === 'assistantTodos' ? assistantTodosSwitch.setOn(on).then((s) => { assistantTodosSwitch.morning?.refresh(); return s; }) : id === 'assistantCallouts' ? calloutsSwitch.setOn(on) : id === 'plannedSteps' ? plannedSwitch.setOn(on) : id === 'advisor' ? (advisorSwitch.getSnapshot().busy === true || advisorModel.getSnapshot().busy === true ? Promise.resolve(advisorSwitch.getSnapshot()) : advisorSwitch.post({ on }, { on, busy: true })) : id === 'turkishSkill' ? setTurkishSkill(on) : id === 'untangleCodebase' ? untangleSwitch.setOn(on) : id === 'secretInput' ? secretSwitch.setOn(on) : id === 'approveButton' ? approveSwitch.setOn(on)
               : id === 'turnRollback' ? rollbackSwitch.setOn(on) : id === 'nextPrediction' ? prediction.setOn(on) : id === 'typingCompletion' ? completion.setOn(on)
-              : id === 'sessionBranch' ? branchSwitch.setOn(on) : id === 'worktreeChats' ? worktreeSwitch.setOn(on) : id === 'mergedWorktreeCleanup' ? mergedWorktreeCleanup.setOn(on) : id === 'agentProfiles' ? agentProfiles.setOn(on) : id === 'auditLog' ? auditLog.setOn(on) : id === 'diagnostics' ? diagnostics.setOn(on) : id === 'defaultWorkspace' ? defaultWs.setOn(on) : id === 'goalCheck' ? goalSwitch.setOn(on) : id === 'goalContinue' ? goalContinueSwitch.setOn(on) : id === 'branchTree' ? branchTree.setOn(on)
+              : id === 'sessionBranch' ? branchSwitch.setOn(on) : id === 'worktreeChats' ? worktreeSwitch.setOn(on) : id === 'mergedWorktreeCleanup' ? mergedWorktreeCleanup.setOn(on) : id === 'agentProfiles' ? agentProfiles.setOn(on) : id === 'auditLog' ? auditLog.setOn(on) : id === 'diagnostics' ? diagnostics.setOn(on) : id === 'instructionCheck' ? instructionCheck.setOn(on) : id === 'lostRuleWarning' ? lostRuleWarning.setOn(on) : id === 'defaultWorkspace' ? defaultWs.setOn(on) : id === 'goalCheck' ? goalSwitch.setOn(on) : id === 'goalContinue' ? goalContinueSwitch.setOn(on) : id === 'branchTree' ? branchTree.setOn(on)
               : toggles.update((draft) => { draft[id] = on; })) }),
         }, FeatureSettings));
       },
