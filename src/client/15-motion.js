@@ -7,6 +7,8 @@
     const MOTION_CSS = `@media (prefers-reduced-motion:no-preference){
 @keyframes cp-motion-fade{from{opacity:0}}
 @keyframes cp-motion-hover{from{opacity:0;transform:translateX(4px)}}
+@keyframes cp-motion-reply-in{from{opacity:0;transform:translateY(4px)}}
+[data-composer-plus-reply-feed] article.cp-rc[data-reply-enter]{animation:cp-motion-reply-in .2s ease-out}
 [data-composer-card]{animation:cp-motion-fade .18s ease-out;transition:box-shadow .18s ease,background-color .18s ease,border-color .18s ease}
 [data-composer-card]:focus-within{box-shadow:var(--dsw-elevation-soft,0 2px 8px rgba(0,0,0,.12)),0 0 0 2px color-mix(in srgb,var(--dsw-alias-state-business-primary,#3b6cf6) 16%,transparent)}
 [data-composer-card] button,[data-composer-seat] button{transition:background-color .15s ease,color .15s ease,opacity .15s ease,scale .12s ease}

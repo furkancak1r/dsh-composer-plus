@@ -1,3 +1,44 @@
+# Reply cards: clearer replies, UI/UX polish (2026-12-25)
+
+Branch: feat/reply-card-ui. Base: aa18a0d9. Scope: Damon reply cards and status canvas only. Local commit only; no push, no live copy, no DSH restart.
+
+## Objective and invariants
+
+- Apply only the A2UI idea from the linked post: draw structured answer parts with the app's own components. No dependency, raw HTML, chart, remote media or gradient theme.
+- Use existing settings assistantReplyCards and uiMotion. Add no interface string. Keep onay blocks/checks, option parsing and the one-send guard unchanged.
+- Edit client sources under src/client and rebuild client.js. Keep the index.js prompt change to one short line (ASSISTANT_SECTION). Do not modify tether runtime code; record the desktop-only difference in tether/FEATURES.md.
+- Do not touch sibling worktrees or branches. Do not read .env files, session folders or dist. Work files belong in ~/Library/Caches/cp-reply-look; no script runs from there.
+- Keep tests deterministic and headless with chromiumSandbox: true. Read test output in the terminal.
+
+## Acceptance criteria (1-9)
+
+1. Cards draw ordered replyParts blocks as div.cp-rc-co[data-kind] with a visible localized label and color; body stays unchanged; no [!NOTE] marker shows.
+2. The recommended option carries optionPicks.recommended as a tag in the text option list.
+3. Details is a bordered, padded, hoverable box. Native click, Enter and Space toggle it; the focus ring is visible.
+4. Card title is the strongest text. Body h1-h3 are about 15px/22px, weight 600, also with the app font size at 22px.
+5. Tables are compact with tabular numbers. Empty-header tables read as label/value rows. Every :has() is scoped under .cp-rc. A five-column table scrolls inside the card. Feed has no horizontal overflow at 1360, 900, 600px.
+6. Task list items show the checkbox without a bullet; normal lists keep bullets.
+7. ASSISTANT_SECTION asks for at most one small Markdown table per card for 3+ facts or comparisons (empty header for facts, ---: for numbers), with - [x]/- [ ] steps; the table replaces sentences. Add no other index.js change.
+8. A newly appended card runs one soft entrance animation, at most 0.25s, only through uiMotion; disabled motion and prefers-reduced-motion run none. Do not select data-newest.
+9. Callout labels meet 4.5:1 in light, dark and Codex dark. Every new part has a compact canvas-island rule. Existing onay/option/one-send tests stay green.
+
+## Phases and allowed paths
+
+1. Update the fake demo with a rich Markdown answer and write test/browser-reply-look.mjs. Capture before shots at the base UI; classify the test in test/browser-inventory.test.mjs.
+2. Implement in src/client/10-core.js, src/client/15-motion.js and the one prompt line in index.js; rebuild client.js. Update test/reply-cards.test.mjs deliberately (including the exact prompt near line 351) and focused style tests. Update only false text in docs/features.json; add the Tether gap row. Add tests for findings and keep IMPLEMENTATION_PLAN.md current.
+3. Run browser-reply-look and the related browser tests: assistant-callouts, status-canvas, reply-order/open/quote/pages/images/scroll, motion, codex-theme, panel-narrow, card-stack. Inspect before/after PNGs. Run npm test.
+4. Run exactly one review-guard round on the final diff. Fix every finding P1-P4, add a test for each P1/P2 fix, rerun tests, and do not request a second review round.
+5. Commit local with an explicit file list after checking the branch. Report in Turkish.
+
+## Decisions, risks, last checkpoint
+
+- The existing CALLOUTS_CSS scanner is for raw chat callouts and stays scoped to its own feature. Reply cards get a card-only parser for existing markers plus GitHub alert names; labels reuse existing locale keys (no new UI strings).
+- Entrance animation is applied by the feed to newly appended article.cp-rc nodes only; motion CSS lives in MOTION_CSS under prefers-reduced-motion:no-preference, so uiMotion off and reduced motion remove it.
+- Risk: dsh 0.2.0-rc.2 is the installed runtime at /opt/homebrew/bin/dsh. Check for 0.2.1-rc.2 availability before claiming that runtime. Contrast is measured in the real browser; static tests supplement it.
+- Checkpoint (2026-12-25): render/CSS/motion/prompt/docs/tests are in place and client.js was rebuilt. `browser-reply-look.mjs` passes on installed dsh 0.2.0-rc.2 (light/dark/Codex dark, 1360/900/600px, uiMotion on/off/reduced); reply card labels measured 7.85:1 or more. After screenshots are in ~/Library/Caches/cp-reply-look; the first before capture was blocked by the worktree-removal guard, so there are no before PNGs. Focused unit checks pass (reply-cards, status-contrast, status-canvas, ui-motion, has-selectors, browser-inventory, architecture, docs check). Full `npm test` passed: 223/223 in 109s, exit code 0 (includes all unit tests; browser tests are manual and not part of npm test). Existing browser regressions `browser-reply-quote.mjs` and `browser-status-canvas.mjs` also PASS on installed dsh 0.2.0-rc.2 (exit 0). One review-guard round ran; two findings were fixed with tests: P2 near zoom now hides callout bodies while keeping labels, and P4 the recommended tag on an active option button is marked data-text-interaction-exclude. Final checks passed: `reply-cards.test.mjs`, `browser-reply-look.mjs` (dsh 0.2.0-rc.2, including near zoom), `browser-status-canvas.mjs` (dsh 0.2.0-rc.2), and full `npm test` 223/223 exit 0. Final local commit is the remaining step after explicit-file staging. dsh 0.2.1 compatibility is not verified.
+
+---
+
 # Remaining ultimate-harness work (after 1.49.0, main 8f978af6, 2026-12-21)
 
 Scope requested by Furkan: finish the remaining roadmap items, excluding Slack/Telegram channels (8B.4, deferred by earlier instruction). Four work packages, one release at the end (minor bump 1.49.0 -> 1.50.0), no DSH restart.

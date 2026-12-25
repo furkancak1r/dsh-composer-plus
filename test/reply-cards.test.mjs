@@ -22,7 +22,7 @@ globalThis.document = { body: { tag: 'body' }, querySelector: () => null, addEve
 const ANCHOR = '/** Feature switches, in Settings order.';
 const src = read('client.js');
 assert.ok(src.includes(ANCHOR));
-eval(src.replace(ANCHOR, `globalThis.__rc = { replyImageUrl, pathImagesOf, mdLabelsOf, failureTextOf, replyCardsOf, replyParts, readReplyMarks, markReplies, replyUnread, replyOrder, createReplyRead, replySig, replyChat, chatStateKey, ReplyCard, ReplyFeed, replySections, sideReadId, replyPage, REPLY_PAGE, REPLY_READ_KEY, REPLY_SHOWN_KEY, REPLY_CSS, REPLY_MAX, HISTORY_PAGES, REPLY_WAIT_MS, createRollbackCheck, createAssistantStatus, ASSISTANT_ID_KEY };\n    ${ANCHOR}`));
+eval(src.replace(ANCHOR, `globalThis.__rc = { replyImageUrl, pathImagesOf, mdLabelsOf, failureTextOf, replyCardsOf, replyParts, readReplyMarks, markReplies, replyUnread, replyOrder, createReplyRead, replySig, replyChat, chatStateKey, ReplyCard, ReplyFeed, replySections, sideReadId, replyPage, REPLY_PAGE, REPLY_READ_KEY, REPLY_SHOWN_KEY, REPLY_CSS, TODOS_CSS, REPLY_MAX, HISTORY_PAGES, REPLY_WAIT_MS, createRollbackCheck, createAssistantStatus, ASSISTANT_ID_KEY };\n    ${ANCHOR}`));
 const h = (t, p, ...c) => ({ t, p: p ?? {}, c });
 // A small hook runtime (by call order) for ReplyFeed: state, refs and effects with deps (run after each draw).
 let hooks = []; let hi = 0; let pending = [];
@@ -32,7 +32,7 @@ const React = { createElement: h, Fragment: 'F', useState: (v) => { const i = hi
   useLayoutEffect: (f, deps) => { const i = hi++; const old = hooks[i]; if (old === undefined || changed(old.deps, deps)) pending.push(() => { old?.off?.(); hooks[i] = { deps, off: f() }; }); } };
 React.useEffect = React.useLayoutEffect;
 mod.factory((n) => (n === 'react' ? React : n === 'react-dom' ? { createPortal: (el, host, key) => ({ portal: el, host, key }) } : {}));
-const { replyImageUrl, pathImagesOf, mdLabelsOf, failureTextOf, replyCardsOf, replyParts, readReplyMarks, markReplies, replyUnread, replyOrder, createReplyRead, replySig, chatStateKey, ReplyCard, ReplyFeed, replySections, sideReadId, replyPage, REPLY_PAGE, REPLY_READ_KEY, REPLY_SHOWN_KEY, REPLY_CSS, REPLY_MAX, HISTORY_PAGES } = globalThis.__rc;
+const { replyImageUrl, pathImagesOf, mdLabelsOf, failureTextOf, replyCardsOf, replyParts, readReplyMarks, markReplies, replyUnread, replyOrder, createReplyRead, replySig, chatStateKey, ReplyCard, ReplyFeed, replySections, sideReadId, replyPage, REPLY_PAGE, REPLY_READ_KEY, REPLY_SHOWN_KEY, REPLY_CSS, TODOS_CSS, REPLY_MAX, HISTORY_PAGES } = globalThis.__rc;
 const find = (n, pred) => { if (n === null || typeof n !== 'object') return []; if (Array.isArray(n)) return n.flatMap((c) => find(c, pred)); return [...(pred(n) ? [n] : []), ...(n.c ?? []).flat(Infinity).flatMap((c) => find(c, pred))]; };
 const text = (n) => (typeof n === 'string' ? n : Array.isArray(n) ? n.map(text).join('') : n?.c ? text(n.c) : '');
 
@@ -241,7 +241,9 @@ const chatOf = (nodes) => ({ nodes: new Map(nodes.map((n) => [n.key, n])) });
   assert.equal(text(find(tr, (n) => n.p.className === 'cp-rc-new')[0]), 'replies.new', 'the New label');
   const top = find(tr, (n) => n.p.className === 'cp-rc-top')[0];
   assert.equal(top.p['data-text-interaction-exclude'], '', 'Quote in reply leaves out the New label and the time');
-  assert.equal(find(tr, (n) => n.p['data-text-interaction-exclude'] !== undefined).length, 1, 'and nothing else');
+  const excluded = find(tr, (n) => n.p['data-text-interaction-exclude'] !== undefined);
+  assert.deepEqual(excluded.map((n) => n.p.className), ['cp-rc-top', 'cp-rc-tag'], 'and nothing else except the recommended tag on the active option button');
+  assert.equal(text(excluded[1]), 'optionPicks.recommended', 'the tag is the existing Recommended label');
   assert.equal(text(find(tr, (n) => n.t === 'h3')[0]), 'Hazır.', 'the title');
   const ok = find(tr, (n) => n.t === 'button' && n.p['data-composer-plus-approve'] === 'reply');
   assert.equal(ok.length, 1, 'Onayla on the card that holds the block'); assert.equal(text(ok[0]), 'approve.button');
@@ -349,6 +351,73 @@ const chatOf = (nodes) => ({ nodes: new Map(nodes.map((n) => [n.key, n])) });
   mem.delete(REPLY_READ_KEY);
   // The prompt asks for it.
   assert.match(read('index.js'), /- One reply card holds one topic: the reply cards show each part of a reply between lines of only \\`---\\` as its own card\. When a reply must also report an independent topic, put a line \\`---\\` before it and start that part with its own bold line[^\n]*Do not add a side topic that needs nothing from the user\./, 'the reply-form rule in the assistant prompt');
+  const prompt = read('index.js').match(/^export const ASSISTANT_SECTION = `[\s\S]*?^`;/m)?.[0] ?? '';
+  assert.match(prompt, /^- When a card has three or more facts or a comparison, show them as one small Markdown table instead of sentences: leave the header empty for facts and right-align numbers with \\`---:\\`\. For steps, use a task list \(\\`- \[x\]\\` done, \\`- \[ \]\\` not done\)\. Each card holds at most one table\.$/m, 'one prompt line asks for one small table for facts or comparisons and a task list for steps');
+  assert.equal(prompt.match(/Markdown table/g)?.length, 1, 'one table instruction in the assistant prompt');
+}
+
+// Reply parts (A2UI idea: structured parts drawn with the app's own components). replyParts gives ordered blocks;
+// callouts keep their label for the box, body keeps its earlier text for other readers, and no marker shows in a box.
+{
+  const labels = { result: 'Sonuç', problem: 'Sorun', important: 'Önemli', note: 'Not', tip: 'Tavsiye' };
+  const p = replyParts(['**Başlık.** Giriş.', '', '> [!RESULT]', '> **412 kalem** tarandı.', '', 'Metin.', '', '> [!NOTE]', '> Fiyatlar dünden.', '', '> [!TIP]', '> Kısa kontrol.', '', '> [!WARNING]', '> Son gün.', '', '> [!CAUTION]', '> Dikkatli ol.', '', '> [!PROBLEM]', '> Ege kritik.', '', '> [!DETAILS] Ek', '> 412 kalem.', '', '- [x] Bitti', '- [ ] Kaldı'].join('\n'), labels);
+  assert.deepEqual(p.blocks, [
+    { type: 'text', text: 'Giriş.' },
+    { type: 'callout', kind: 'result', text: '**412 kalem** tarandı.' },
+    { type: 'text', text: 'Metin.' },
+    { type: 'callout', kind: 'note', text: 'Fiyatlar dünden.' },
+    { type: 'callout', kind: 'tip', text: 'Kısa kontrol.' },
+    { type: 'callout', kind: 'important', text: 'Son gün.' },
+    { type: 'callout', kind: 'important', text: 'Dikkatli ol.' },
+    { type: 'callout', kind: 'problem', text: 'Ege kritik.' },
+    { type: 'text', text: '- [x] Bitti\n- [ ] Kaldı' },
+  ], 'blocks are in reply order: text, each callout, the text between them and the task list');
+  assert.match(p.body, /> \*\*Sonuç\*\*\n> \*\*412 kalem\*\* tarandı\./, 'the body keeps the labeled quote form');
+  assert.match(p.body, /> \[!NOTE\]\n> Fiyatlar dünden\./, 'the body keeps an alert that another reader can show');
+  for (const block of p.blocks.filter((b) => b.type === 'callout')) for (const marker of ['[!RESULT]', '[!NOTE]', '[!TIP]', '[!WARNING]', '[!CAUTION]', '[!PROBLEM]']) assert.ok(!block.text.includes(marker), `no marker in the ${block.kind} box`);
+  assert.deepEqual(p.details, [{ summary: 'Ek', body: '412 kalem.' }], 'DETAILS stays a closed section');
+  assert.deepEqual(replyParts('- Giriş\n\n> [!NOTEBOOK]\n> Bu alıntı.').blocks, [{ type: 'text', text: '- Giriş\n\n> [!NOTEBOOK]\n> Bu alıntı.' }], 'an unknown alert name is plain text');
+  assert.equal(replyParts('- Giriş\n\n> [!NOTE]\n> Not.').blocks[1].kind, 'note', 'an alert after text');
+  assert.deepEqual(replyParts('- Giriş\n\n```\n> [!NOTE]\n> kod\n```').blocks.map((b) => b.type), ['text'], 'a marker in a code fence stays code');
+  assert.equal(replyParts('- Giriş\n\n> [!NOTE]\n> Not.').body, '- Giriş\n\n> [!NOTE]\n> Not.', 'the body keeps the raw alert text');
+  assert.equal(replyParts('Metin.\n\n> [!CAUTION]\n> Dikkat.').blocks.find((b) => b.type === 'callout').kind, 'important', 'Caution uses the Important color and label');
+  // ReplyCard draws each block with the app's Markdown component. Text blocks are .cp-rc-body, callouts are a labeled box.
+  const t = (k) => ({ 'callouts.result': 'Sonuç', 'callouts.problem': 'Sorun', 'callouts.important': 'Önemli', 'notes.field': 'Not', 'advisor.card.title': 'Tavsiye', 'optionPicks.recommended': 'Önerilen' }[k] ?? k);
+  const card = { kind: 'reply', key: '42:0', seq: 42, time: 42000, text: '**Başlık.**\n\n> [!NOTE]\n> Fiyatlar dünden.\n\n> [!WARNING]\n> Son gün.\n\nAra metin.\n\n**Seçenekler:**\n1. Hemen (Önerilen)\n2. Yarın' };
+  const tr = ReplyCard({ card, sessionId: 's', t, lang: 'tr' });
+  const children = tr.c.flat(Infinity).filter((n) => n && typeof n === 'object');
+  const box = children.filter((n) => n.p?.className === 'cp-rc-co');
+  assert.deepEqual(box.map((n) => n.p['data-kind']), ['note', 'important'], 'two callout boxes in order');
+  assert.deepEqual(box.map((n) => text(n.c.find((c) => c?.p?.className === 'cp-rc-co-label'))), ['Not', 'Önemli'], 'the visible labels come from the language pack');
+  assert.ok(box.every((n) => text(n).includes('![') === false && !text(n).includes('[!')), 'no alert marker shows in a box');
+  assert.match(text(tr), /Fiyatlar dünden\./, 'the callout text shows');
+  assert.match(text(tr), /Ara metin\./, 'the text between boxes shows');
+  assert.equal(children.filter((n) => n.p?.className === 'cp-rc-body').length, 1, 'one text block around the boxes');
+  const label = box[0].c.find((c) => c?.p?.className === 'cp-rc-co-label');
+  assert.equal(label.p['data-text-interaction-exclude'], '', 'a box label is chrome: Quote in reply leaves it out');
+  const li = find(tr, (n) => n.t === 'li' && n.p?.className === 'cp-rc-opt-text');
+  assert.equal(li.length, 2, 'the older card shows the options as an ordered list');
+  assert.equal(text(li[0]), '1. HemenÖnerilen', 'the recommended text option carries the visible tag');
+  assert.equal(text(li[1]), '2. Yarın', 'only the recommended one is tagged');
+  assert.equal(li[0].p['data-recommended'], '', 'and is marked for styling');
+  const tag = li[0].c.find((c) => c?.p?.className === 'cp-rc-tag');
+  assert.equal(tag.p['data-text-interaction-exclude'], '', 'the recommended tag in the text list is chrome, not copied text');
+  // P2 fix from the one review round: near zoom hides the body of a callout as it hides the body and details text,
+  // keeping the box and its label. The option button's recommended tag is chrome too.
+  assert.match(TODOS_CSS, /\.cp-cv-world\[data-zoom="near"\] :is\(\.cp-cs-main>\.cp-st-sub~\.cp-st-sub,\.cp-rc-body,\.cp-rc-co>:not\(\.cp-rc-co-label\),\.cp-rc-details\)\{display:none\}/, 'near zoom hides the callout body, not its label');
+  assert.match(TODOS_CSS, /\.cp-cv-world\[data-zoom="near"\] \.cp-rc:has\(\.cp-rc-co\)\{gap:4px\}/, 'the box spacing is tighter when only labels show');
+  const buttonCard = ReplyCard({ card, sessionId: 's', choiceNow: { offer: { seq: 42, latest: 1, options: [{ n: 1, label: 'Hemen', text: 'Hemen', recommended: true }, { n: 2, label: 'Yarın', text: 'Yarın', recommended: false }] }, state: { busy: false, error: null }, empty: true }, picks: { pick: () => Promise.resolve(true) }, t, lang: 'tr' });
+  const buttonTags = find(buttonCard, (n) => n.p?.className === 'cp-rc-tag');
+  assert.deepEqual(buttonTags.map((n) => [text(n), n.p['data-text-interaction-exclude']]), [['Önerilen', '']], 'an active option button shows its recommended tag and marks it as chrome');
+  const err = ReplyCard({ card: { kind: 'error', seq: 60, time: 60000, message: 'HTTP 400' }, sessionId: 's', t, lang: 'tr' });
+  assert.equal(text(find(err, (n) => n.p?.className === 'cp-rc-body')[0]), 'HTTP 400', 'a failed turn still shows its message');
+  assert.equal(REPLY_CSS.includes('.cp-rc-co[data-kind="note"]'), true, 'a note box has a rule');
+  assert.match(REPLY_CSS, /\.cp-rc \[class\*="tableScroll"\]:has\(>table>thead>tr>th:empty\)/, 'the empty-header table rule is scoped to a card');
+  for (const m of REPLY_CSS.matchAll(/([^{}]+)\{/g)) if (m[1].includes(':has(')) assert.ok(m[1].split(',').every((s) => s.trim().includes('.cp-rc')), `a :has() selector is scoped under .cp-rc: ${m[1]}`);
+  for (const m of TODOS_CSS.matchAll(/([^{}]+)\{/g)) if (m[1].includes(':has(') && m[1].includes('.cp-rc')) assert.ok(m[1].split(',').every((s) => s.trim().includes('.cp-rc')), `a reply :has() selector on the canvas is scoped under .cp-rc: ${m[1]}`);
+  const motion = read('src/client/15-motion.js');
+  assert.match(motion, /prefers-reduced-motion:no-preference\)\{[\s\S]*\[data-composer-plus-reply-feed\] article\.cp-rc\[data-reply-enter\]\{animation:cp-motion-reply-in \.2s ease-out\}/, 'the entrance animation is inside the motion gate and uses .2s');
+  assert.doesNotMatch(motion, /data-newest/, 'the entrance animation does not select data-newest');
 }
 
 // The chat's feed (Furkan, 2026-11-26: "yeni gelen kart en altta gözüksün"): time order, the oldest on top, the newest
