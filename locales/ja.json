@@ -3171,6 +3171,7 @@
     "jobs.loading": "読み込み中…",
     "jobs.restart": "この設定を使うには dsh を再起動してください。",
     "jobs.error": "リクエストに失敗しました。{error}",
+    "jobs.unsupported": "Windows では利用できません。整理には /usr/bin/git がある POSIX システムが必要です。",
     "jobs.queued": "待機列",
     "jobs.running": "実行中",
     "jobs.waiting": "待機中",

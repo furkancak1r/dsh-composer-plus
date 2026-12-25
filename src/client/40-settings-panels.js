@@ -1052,6 +1052,7 @@
       React.useEffect(() => { mobile.refresh(); }, []);
       // Content search: dsh reads the switch at start, so a saved choice that differs from the running index waits for a restart.
       const text = state.restart ? t(`${prefix}.restart`) : state.error !== undefined ? t(down, { error: state.error })
+        : state.supported === false ? t(`${prefix}.unsupported`)
         : typeof state.active === 'boolean' && state.on !== state.active ? t(`${prefix}.pending`) : null;
       return text === null ? null : React.createElement('div', { role: 'alert', style: { color: 'var(--dsw-alias-state-warn-label, #b25000)', marginTop: 4, fontSize: 12, lineHeight: '18px' } }, text);
     }
@@ -2265,4 +2266,3 @@
     }
     /** The open chat, from dsh's sidebar: its row has `aria-selected="true"`. */
     const openChatId = () => document.querySelector('[data-row-key^="session:"][aria-selected="true"]')?.getAttribute('data-row-key')?.slice(8);
-

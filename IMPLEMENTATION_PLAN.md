@@ -15465,3 +15465,32 @@ Last checkpoint: 1.53.0 commit on main; see chat for the full `npm test` result,
 - Review: tek tur bitti (`review-guard-codeql`, bulgu yok); ikinci tur yok. Merge sonrası dala commit yok.
 - Açılış denetimi: dal temiz, HEAD `3888f5fa`; `origin/main` `f99ec306` (taşınmadı), merge gerekmez.
 - Sıradaki: bu kaydı dala commit'le, dalı push et, dal CI'ını bekle, main'e no-force FF merge + push, main CI'ını oku, issue'ları oku/yorumla/kapat, 7 issue durumunu tek okumayla doğrula.
+
+## Açık GitHub issue'ları #22 ve #23 (2026-12-25, dal fix/composer-plus-issues)
+
+### Amaç ve kapsam
+- Furkan: "composer plus issuelarını düzelt kapat sonra issueları". Açık issue'lar: #23 (Windows'ta Clean up merged worktrees açılamıyor, 503 Cleanup unavailable), #22 (CodeQL orta: 6 uyarı: workflow izinleri x3, stack trace x2, gereksiz cat x1). PR'lar ve Dependabot kapsam dışı.
+- Sınıflandırma: ikisi de gerçek hata. #23: modül POSIX'e özel (`/usr/bin/git`, `/dev/null`, `process.getuid()`, dizin fsync, POSIX izinleri) ama her platformda kuruluyor ve istemci satırı gösteriyor; Windows'ta ilk POST `closed=true` yapıyor. #22: `.github/workflows/test.yml` içinde permissions yok; `src/pdos/routes/host-routes.mjs` ve `opencode/src/pdos/routes/host-routes.mjs` yakalanan hatanın mesajını JSON yanıtına koyuyor; `test/browser-damon-projects.mjs` `execFileSync('cat')` kullanıyor.
+- Karar #23: Windows'ta (`win32`) temizlik modülü depoya/kilide dokunmadan rota kaydeder; GET/POST `{on:false, supported:false}` döner (login-runner ile aynı kalıp). Temizlik kancaları (begin/moving) kurulmaz. İstemci `supported:false` görünce anahtarı kapatır, devre dışı bırakır ve 13 dilde platform notu gösterir. POSIX'te davranış aynı. Hata mesajı artık günlüğe yazılır; `closed=true` güvenlik kapısı (bütünlük hatasında kapalı kalma) kasıtlı korunur.
+- Karar #22: `test.yml` üst düzeyine `permissions: contents: read`. PDOS rotalarında yakalanan hata mesajı/özelliği yanıta girmez: bilinen CommandError durum kodu duruma göre sabit metin/kodla eşlenir, diğer 500/502/503 yanıtları sabit metin döner, ayrıntı yalnız günlüğe gider. İki kopya bayt eşit kalır. `readFileSyncSafe` `readFileSync(path, 'utf8')` kullanır.
+- Sınırlar: canlı kopya, release, npm, etiket, dsh restart, dal push, dal/worktree silme yok. Push yalnız main. Başka ajanın `feat/composer-plus-checks` dalına ve klasörüne dokunulmaz. `.env` ve build çıktısı okunmaz. Tek review turu (review-guard) final diff üzerinde.
+
+### Adımlar ve kabul ölçütleri
+1. Kırmızı testler: Windows platformlu temizlik rotası (mevcut kodda desteklenmeyen platform parametresi/yanıt yok), PDOS hata sızıntısı (mevcut kodda hata metni yanıtta), workflow izinleri + cat hijyeni (mevcut kodda yok).
+2. En küçük kalıcı düzeltme; 13 dil metni (`src/client/60-apply.js` en/zh + 11 `locales/*.json`), `npm run build:locales`.
+3. `npm test` (tam paket) geçer; repoda lint komutu yok (package.json ve workflow'larda arandı). Tarayıcı testleri yalnız headless; main CI browser işi ve yerel ortam durumu raporda.
+4. Tek review-guard turu final diff üzerinde; bütün bulgular (P0–P4) düzeltilir, P0/P1/P2 için test eklenir, testler yeniden koşar; ikinci tur yok.
+5. Plan ve durum dalda commit'lenir; `origin/main` zaten atadır (326caee4). main'e no-force FF merge (main ve dal aynı yerelden başlar: aa18a0d9, 326caee4'ün torunu), yalnız main push, main CI sonucu okunur.
+6. CI yeşilse #22 ve #23 kısa İngilizce yorumla (commit + test) kapatılır; issue durumu tekrar okunur.
+- Bilinen başlangıç: dal temiz, HEAD `aa18a0d9` = yerel main; `origin/main` `326caee4`. Yerel main'deki `aa18a0d9` (Damon görev sonucu) bu push ile origin/main'e girer; geri alınmaz.
+- Son geçen komut: `node scripts/build-docs.mjs --check` → passed (28 files); `node scripts/build-client.mjs --check`, `node scripts/build-locales.mjs --check` → exit 0.
+- Açık: kırmızı testler, düzeltmeler, tam npm test, review turu, merge/push, CI, issue kapatma.
+- Not verified: CodeQL alerts API `gh api repos/furkancakir/dsh-composer-plus/code-scanning/alerts/<n>` 404 döndü (uyarı durumu API'den okunamadı); CodeQL yeniden taraması ve yerel tarayıcı/Playwright koşusu (yerel playwright ve node_modules yok) doğrulanmadı.
+
+### Durum kaydı (2026-12-25, review sonrası)
+- Kırmızı testler kanıtlandı: `test/codeql-alerts.test.mjs` önce workflow izni assertion'ında düştü; `test/merged-worktree-cleanup.test.mjs` yeni 3 test (win32 desteklenmiyor, depolama hatası günlüğü, ilk açma hatası günlüğü) düzeltme öncesi düştü, sonra 3/3 geçti.
+- Düzeltmeler: yukarıdaki kararlar uygulandı. `jobs.unsupported` 13 dilde eklendi; `npm run build:locales` ve `npm run build:readme` repo komutlarıyla üretilen dosyalar güncellendi; `docs/features.json` rota metni ve Limit sayfaları 13 dilde güncel; `tether/FEATURES.md` satırı güncel; Tether kodu değişmedi.
+- Denetimler: `npm test` → `test:all: 224/224 passed in 104s (4 jobs)` (yeni testler dahil, hepsi exit 0). `node scripts/build-client.mjs --check` ve `node scripts/build-locales.mjs --check` exit 0. Repoda lint komutu yok (package.json scripts ve workflow'larda arandı); ayrı lint çalıştırılmadı.
+- Tek review turu (`review-guard-final`, yalnız okuma, `origin/main..` değil HEAD'e göre çalışan değişiklikler + izlenmeyen yeni test): "İncelenen kapsamda doğrulanmış bulgu yok." (doğrulama sınırı: review testleri yeniden koşmadı, Windows yolunu çalıştırmadı). İkinci tur yok.
+- Açılış denetimi: dal `fix/composer-plus-issues`; HEAD `aa18a0d9` = yerel main; `git fetch origin` sonrası `origin/main` hâlâ `326caee4`; `origin/main..HEAD` yalnız `aa18a0d9` (Damon görev sonucu, bu dala baştan beri ait, geri alınmaz).
+- Sıradaki: bu kaydı ve değişiklikleri dalda açık dosya listesiyle commit'le; main'i dala FF ile main'e al, yalnız main'i push et; main CI sonucunu oku; yeşilse #22 ve #23'ü commit + test adıyla kapat ve durumu yeniden oku; Türkçe rapor ver.

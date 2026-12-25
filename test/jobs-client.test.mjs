@@ -16,6 +16,7 @@ const base = '/api/composer-plus.';
 const calls = [];
 let login = { supported: false, on: false, reason: 'macos-only', profile: 'web' };
 let enabled = false;
+let cleanup = null;
 let delay;
 const row = (workspaceId, state = 'queued', reason = state) => ({
   id: workspaceId + '-' + state, workspaceId, sessionId: null, kind: 'plan', state, attempts: 1,
@@ -26,11 +27,13 @@ const row = (workspaceId, state = 'queued', reason = state) => ({
 const page = (jobs, more = false) => Response.json({ jobs, more });
 globalThis.fetch = async (url, init) => {
   const path = String(url).split('?')[0].slice(base.length);
-  if (!['durable-jobs', 'login-runner', 'jobs'].includes(path)) return Response.json({});
+  if (!['durable-jobs', 'login-runner', 'jobs', 'merged-worktree-cleanup'].includes(path)) return Response.json({});
+  if (path === 'merged-worktree-cleanup' && cleanup === null) return Response.json({});
   const body = init?.body && JSON.parse(init.body);
   calls.push({ path, body, url, init });
   if (delay?.path === path) return delay.promise;
   if (path === 'login-runner') return Response.json(login);
+  if (path === 'merged-worktree-cleanup') return Response.json(cleanup);
   if (path === 'durable-jobs') {
     if (body) enabled = body.on;
     return Response.json({ on: enabled });
@@ -253,4 +256,21 @@ offRead.resolve(page([row('a')]));
 await refresh;
 assert.deepEqual(jobs.getSnapshot().jobs, []);
 assert.equal(jobCalls().at(-1), last);
+
+// Windows Host: the cleanup switch is disabled with a platform note; it never sends a change.
+cleanup = { on: false, supported: false };
+await settings.mergedWorktreeCleanup.refresh();
+assert.equal(sw('mergedWorktreeCleanup').checked, false);
+assert.equal(sw('mergedWorktreeCleanup').disabled, true, 'unsupported platform disables the cleanup switch');
+const cleanupStatus = find(renderSettings(), (n) => n.type?.name === 'MobileStatus' && n.props.prefix === 'jobs')[0];
+assert.equal(cleanupStatus.type(cleanupStatus.props).children[0], 'jobs.unsupported');
+const cleanupPosts = calls.filter((c) => c.path === 'merged-worktree-cleanup' && c.body).length;
+await settings.setFeature('mergedWorktreeCleanup', true);
+assert.equal(calls.filter((c) => c.path === 'merged-worktree-cleanup' && c.body).length, cleanupPosts, 'no POST on Windows');
+cleanup = { on: false, supported: true };
+await settings.mergedWorktreeCleanup.refresh();
+assert.equal(sw('mergedWorktreeCleanup').disabled, false, 'a supported Host enables the switch again');
+await settings.setFeature('mergedWorktreeCleanup', true);
+assert.deepEqual(calls.at(-1).body, { on: true });
+await settings.setFeature('mergedWorktreeCleanup', false);
 console.log('jobs-client: ok');

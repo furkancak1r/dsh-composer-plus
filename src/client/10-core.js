@@ -2935,11 +2935,11 @@ ${row} [data-composer-plus-grants] { flex: none; white-space: nowrap; }`;
     function createJobSwitch(route, login = false) {
       const store = createMobile(route, (data) => {
         if (typeof data?.on !== 'boolean') throw new Error('Invalid switch response');
-        return login && data.supported !== true ? { ...data, on: false, supported: false } : data;
+        return (data.supported === false || (login && data.supported !== true)) ? { ...data, on: false, supported: false } : data;
       });
       const available = () => {
         const s = store.getSnapshot();
-        return typeof s.on === 'boolean' && !s.busy && !s.restart && (!login || s.supported === true);
+        return typeof s.on === 'boolean' && !s.busy && !s.restart && s.supported !== false && (!login || s.supported === true);
       };
       return {
         subscribe: store.subscribe, getSnapshot: store.getSnapshot, available,
