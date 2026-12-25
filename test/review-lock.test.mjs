@@ -54,8 +54,8 @@ try {
       agents.set(childId, { id: childId, session: { header: { cwd: dir, origin: 'subagent', parentSession: chatId } } });
       host.emit('subagent/start', { runId, id: childId, parentSessionId: chatId, local: true, provider: 'in-process' });
     };
-    host.end = (runId, output) => {
-      host.emit('subagent/end', { runId, id: runId, parentSessionId: chatId, lastAssistantMessage: output === undefined ? undefined : [{ type: 'text', text: output }] });
+    host.end = (runId, output, stopReason = 'completed') => {
+      host.emit('subagent/end', { runId, id: runId, parentSessionId: chatId, stopReason, lastAssistantMessage: output === undefined ? undefined : [{ type: 'text', text: output }] });
       return host.lock.settle();
     };
     return host;
@@ -151,6 +151,7 @@ try {
   // 9. Pure verdict and parser behavior.
   assert.equal(classifyVerdict(findings).kind, 'findings');
   assert.equal(classifyVerdict(REVIEW_CLEAN).kind, 'clean');
+  assert.equal(classifyVerdict('Verdict: ready').kind, 'clean');
   assert.equal(classifyVerdict('').kind, 'no-verdict');
   assert.equal(classifyVerdict('İnceleme tamamlanamadı: eksik.').kind, 'no-verdict');
   assert.equal(classifyVerdict('yapıldı').kind, 'ambiguous');
@@ -163,10 +164,37 @@ try {
   assert.deepEqual(gitSubcommand(['git', '-C', '/x', '-c', 'a=b', 'push', 'origin', 'main']), { sub: 'push', dir: '/x', args: ['origin', 'main'] });
   assert.equal(gitSubcommand(['npm', 'run', 'build']), undefined);
   assert.equal(pushDestination('+HEAD:refs/heads/main', 'feat/x'), 'main');
-  assert.equal(targetsMain({ sub: 'merge' }, 'main'), true); assert.equal(targetsMain({ sub: 'merge' }, 'feat/x'), false);
+  assert.equal(targetsMain({ sub: 'merge', args: [] }, 'main'), true); assert.equal(targetsMain({ sub: 'merge', args: [] }, 'feat/x'), false);
+  assert.equal(targetsMain({ sub: 'merge', args: ['--abort'] }, 'main'), false, 'merge --abort is not a merge into main');
+  assert.equal(targetsMain({ sub: 'merge', args: ['--continue'] }, 'main'), false, 'merge --continue is not a merge into main');
+  assert.equal(targetsMain({ sub: 'push', args: ['--signed', 'origin', 'main'] }, 'feat/x'), true, '--signed takes no value; origin is the remote and main the ref');
+  assert.equal(targetsMain({ sub: 'push', args: ['--repo=origin', '--push-option=x', 'origin', 'main'] }, 'feat/x'), true, '--repo= and --push-option= forms leave the refspec visible');
   assert.equal(targetsMain({ sub: 'push', args: ['origin', 'main'] }, 'feat/x'), true);
   assert.equal(targetsMain({ sub: 'push', args: ['origin', 'feat/x'] }, 'feat/x'), false);
   assert.equal(targetsMain({ sub: 'push', args: [] }, 'main'), true); assert.equal(targetsMain({ sub: 'push', args: [] }, 'feat/x'), false);
   assert.deepEqual(pushArgs(['-u', 'origin', 'HEAD:main']), ['origin', 'HEAD:main']);
+  // 10. A non-completed reviewer run with a clean-looking last message does not pass.
+  {
+    const h = setup({ chatId: 'chat-failed' });
+    h.start('run-failed', 'child-failed'); await wait(80);
+    await h.end('run-failed', REVIEW_CLEAN, 'error');
+    const failed = await h.pre('bash', 'git merge feat/x');
+    assert.equal(failed.kind, 'deny'); assert.match(failed.reason, /did not complete/);
+  }
+  // An empty answer from dsh may end with a non-completed stop reason (no verdict): the reason is still "no clear verdict".
+  {
+    const h = setup({ chatId: 'chat-nov-empty' });
+    h.start('run-nov-empty', 'child-nov-empty'); await wait(80);
+    await h.end('run-nov-empty', '', 'completed-empty');
+    const nov = await h.pre('bash', 'git merge feat/x');
+    assert.equal(nov.kind, 'deny'); assert.match(nov.reason, /no clear verdict/);
+  }
+  // 11. A subagent of the after_review chat cannot run the merge while the review did not pass.
+  {
+    const h = setup({ chatId: 'chat-delegated' });
+    const worker = { id: 'child-worker', status: 'running', session: { header: { cwd: repo, origin: 'subagent', parentSession: 'chat-delegated' }, snapshotEvents: () => [] } };
+    h.agents.set('child-worker', worker);
+    assert.equal((await h.pre('bash', 'git merge feat/x', worker)).kind, 'deny', 'a subagent merge is gated by the root chat lock state');
+  }
   console.log('review lock checks passed');
 } finally { for (const lock of locks) await lock.settle?.().catch(() => {}); rmSync(root, { recursive: true, force: true }); }

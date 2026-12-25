@@ -1,0 +1,50 @@
+// Instruction file check and lost rule warning client stores (real client.js, fake fetch): a Host 404 with no error
+// body (older dsh without these routes) shows restart; a deleted/unknown project (404 with an error) shows the reason
+// instead of the restart notice. One read at a time; a switch POST sends {on}; the report stays from the Host answer.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+const mem = new Map();
+globalThis.localStorage = { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => { mem.set(k, String(v)); }, removeItem: (k) => { mem.delete(k); } };
+let mod; globalThis.window = { __ModuleLoader__: { load: (m) => { mod = m; } }, addEventListener() {}, removeEventListener() {} };
+globalThis.document = { visibilityState: 'visible', querySelector: () => null, addEventListener() {}, removeEventListener() {} };
+const src = readFileSync(new URL('../client.js', import.meta.url), 'utf8');
+eval(src);
+const React = { createElement: (t, p, ...c) => ({ t, p: p ?? {}, c: c.flat() }), Fragment: 'F', useState: (v) => [v, () => {}], useEffect: () => {}, useSyncExternalStore: (_s, get) => get(), useMemo: (f) => f(), useCallback: (f) => f, useRef: (v) => ({ current: v }) };
+const plugin = mod.factory((n) => (n === 'react' ? React : n === '@deepseek-ai/dsh-client-ui-primitives' ? { Switch: 'Switch', Menu: 'Menu', Input: 'Input' } : {}));
+const calls = [];
+let answer = () => Response.json({ on: true, projects: [{ id: 'p1', title: 'acme-web' }] });
+globalThis.fetch = async (url, init) => {
+  calls.push([String(url), init?.method ?? 'GET', init?.body ? JSON.parse(init.body) : undefined]);
+  return answer(String(url), init);
+};
+const tick = async () => { for (let i = 0; i < 6; i++) await new Promise((r) => setImmediate(r)); };
+let settings;
+plugin.apply({ effect: () => {}, configForms: { get: () => ({}) }, locale: { register: () => () => {}, bind: () => (k) => k },
+  slots: { inject: (_n, f) => f(), register: (o) => { if (o.id === 'composer-plus') settings = o; return () => {}; } } });
+const props = settings.inject();
+const t = (k, v) => (v ? `${k}:${JSON.stringify(v)}` : k);
+for (const [id, route, failMsg] of [['instructionCheck', '/api/composer-plus.instruction-check', 'Unknown project'], ['lostRuleWarning', '/api/composer-plus.lost-rule-warning', 'Unknown project']]) {
+  // start the store on: first GET without a selected project so setOn is allowed.
+  answer = (url) => String(url).includes(route) ? Response.json({ on: true, projects: [] }) : Response.json({ on: true });
+  calls.length = 0;
+  const store = props[id];
+  assert.ok(store, `${id} store exists`);
+  await store.refresh();
+  assert.equal(store.getSnapshot().on, true, `${id}: loaded on`);
+  calls.length = 0;
+  // Unknown project: the Host answers 404 with an error field; the panel must show it, not the restart notice.
+  answer = (url) => String(url).includes(route) ? Response.json({ error: failMsg }, { status: 404 }) : Response.json({ on: true });
+  await store.refresh();
+  assert.equal(store.getSnapshot().restart, undefined, `${id}: a project 404 is not an older Host`);
+  assert.match(store.getSnapshot().error ?? '', new RegExp(failMsg), `${id}: the real error is shown`);
+  // Older Host without the route: 404 with no error body => restart notice.
+  answer = (url) => String(url).includes(route) ? new Response('Not Found', { status: 404 }) : Response.json({ on: true });
+  await store.refresh();
+  assert.equal(store.getSnapshot().restart, true, `${id}: a route 404 with no body means an older Host`);
+  // The switch POST sends only {on} and keeps the Host answer.
+  answer = (url, init) => String(url).includes(route) && init?.method === 'POST' ? Response.json({ on: true, projects: [] }) : Response.json({ on: true, projects: [] });
+  await store.setOn(true);
+  assert.deepEqual(calls.filter((c) => c[1] === 'POST').at(-1), [route, 'POST', { on: true }], `${id}: switch POST body`);
+  assert.equal(store.getSnapshot().on, true, `${id}: switch state from the Host`);
+}
+console.log('settings checks client checks passed');

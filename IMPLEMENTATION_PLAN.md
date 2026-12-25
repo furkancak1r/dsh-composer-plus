@@ -15512,3 +15512,23 @@ Last checkpoint: 1.53.0 commit on main; see chat for the full `npm test` result,
 
 ### Last checkpoint
 - 2026-12-25: `feat/composer-plus-checks`, taban `main` (`aa18a0d9`), HEAD `d12580bf`. README/Settings + SSS + plan kaydı çalışma ağacında; son tam koşu `npm test` 225/225.
+
+### Tek review turu (review-guard-checks, 2026-12-25, salt okunur)
+
+- İnceleme kapsamı: `main` (`aa18a0d9`) ile `feat/composer-plus-checks` (`1fb86209`) arasındaki tüm dal farkı. İkinci review turu yok.
+- **P2 `src/instruction-check.mjs:38`**: noktalı her sözcük dosya yolu sayılıyordu (`state.value`, `console.log`, `process.env`, `v1.2.3`). Düzeltme: yol yalnız gerçek dosya uzantılarıyla (`PATH_EXT`) ve isimli/`./` yollarla kabul edilir. Test: `test/instruction-check.test.mjs` (noktalı sözcükler bildirilmez, gerçek dosyalar bildirilir).
+- **P2 `src/instruction-check.mjs:198`**: alt klasörde `git ls-tree` yolu kırpılmış döndürdüğü için `--show-prefix` filtresi tüm listeyi boşaltıyordu. Düzeltme: `--full-tree` eklendi ve boş adlar elendi. Test: `test/instruction-check.test.mjs` (`sub/CLAUDE.md` alt klasörden kayıp olarak bulunur).
+- **P2 `src/review-lock.mjs:82`**: `pushArgs` `--signed` ve `--recurse-submodules` için değer yutuyordu, `--repo=...` ve `--push-option=...` biçimleri atlanmıyordu. Düzeltme: değer alan seçenekler yalnız `--repo -o --push-option --receive-pack --exec`; `=` biçimleri ayrı atlanır. Test: `test/review-lock.test.mjs` (`--signed origin main`, `--repo=origin --push-option=x origin main` main'e push sayılır).
+- **P2 `src/review-lock.mjs:227`**: `subagent/end` `stopReason` okunmuyordu; hata/abort sonrası temiz görünen son metin geçebiliyordu. Düzeltme: `stopReason !== 'completed'` ve boş olmayan son metin `reviewer-failed` ile engellenir; boş yanıt hâlâ `no clear verdict` verir. Test: `test/review-lock.test.mjs` (error + temiz cümle reddedilir; boş yanıt no-clear-verdict).
+- **P2 `src/review-lock.mjs:294`**: alt ajanların bash/pwsh çağrıları kapıdan hiç geçmiyordu. Düzeltme: `rootOf(agent.id)` kök sohbeti bulur, `mergeKept` ve inceleme kaydı kök için uygulanır; alt ajan da `deny` alır. Test: `test/review-lock.test.mjs` (worker subagent merge'ü engellenir).
+- **P3 `src/client/35-settings-tools.js:221`**: Host'un silinmiş proje 404'ü ile eski Host'un eksik rota 404'ü ayırt edilmiyordu. Düzeltme: 404 gövdesindeki `error` varsa hata gösterilir, yoksa `restart` gösterilir. Test: yeni `test/settings-checks-client.test.mjs` (`package.json` `test:all` listesine eklendi).
+- **P3 `src/review-lock.mjs:108`**: `git merge --abort/--continue/--quit` main üzerinde birleştirme sayılıyordu. Düzeltme: `mergeCall` bu komutları dışarıda bırakır. Test: `test/review-lock.test.mjs` (`--abort`, `--continue` main birleştirmesi değildir).
+- **P3 `src/instruction-check.mjs:52`**: düz yazıdaki `npm scripts` / `npm registry` betik sayılıyordu. Düzeltme: yalnız `npm|pnpm|yarn|bun run [script]` ve kısayollar `test/start/stop/restart` betik sayılır. Test: `test/instruction-check.test.mjs` (düz yazı betik sayılmaz; `run` ve kısayol sayılır).
+- **P3 `docs/features.json:2209` ve `docs/limits/*.md`**: eski "best-effort cancel" metni ve eksik `Verdict: ready` anlatımı kodla eşitlendi. Düzeltme: `Verdict: ready` (büyük/küçük harf, isteğe bağlı nokta) `classifyVerdict` içinde `clean` sayılır; `features.json` `llms`/`how` ve 13 `docs/limits` dosyası yeni davranışı (deny + model nedenini okur ve turu bitirir, alt ajanlar da kapıda, tamamlanmayan inceleme engel) anlatır. `npm run build:readme` üretilen dosyaları güncelledi. Test: `test/review-lock.test.mjs` (`Verdict: ready` => `clean`).
+- Review sonrası doğrulama: `node test/review-lock.test.mjs` geçti; `node test/instruction-check.test.mjs` geçti; `node test/settings-checks-client.test.mjs` geçti; `npm test` → `226/226 passed in 105s (4 jobs)`; `npm run build:readme` → docs are up to date; `node scripts/build-client.mjs --check` geçti.
+- Review düzeltmeleri sonrası üç tarayıcı testi `SHOT=1` ile yeniden geçti (dsh 0.3.0-rc.2): instruction check, lost rule warning, review lock. Üç webp yeniden üretildi ve `read_image` ile kontrol edildi: `instructionCheck.webp` 61.374 bayt, `lostRuleWarning.webp` 42.418 bayt, `reviewLock.webp` 21.742 bayt.
+
+### Açık adımlar (review sonrası)
+- `docs/features.json` yalnız `reviewLock` İngilizce `how`/`llms` ile güncellendi; diğer 12 dildeki `how` metinleri eski "chat is stopped with the reason / Verdict: ready" anlatımını taşıyor olabilir; bu adımda değiştirilmedi (P3 bulgusunun kapsamı dışında bırakıldı, üretilen sayfalar İngilizce kaynaktan çıkar).
+- Review düzeltmeleri ve plan kaydı henüz commit edilmedi; yerel commit atılacak.
+- Push, main merge, canlı kopya, release, npm publish ve dsh restart kapsam dışı.

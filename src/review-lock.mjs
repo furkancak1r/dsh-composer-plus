@@ -29,7 +29,7 @@ export function classifyVerdict(value) {
   if (text === '') return { kind: 'no-verdict', reason: 'empty' };
   if (INCOMPLETE.test(text)) return { kind: 'no-verdict', reason: 'incomplete' };
   const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
-  const clean = lines.filter((l) => l === REVIEW_CLEAN || l === REVIEW_CLEAN.replace(/\.$/, '') || l === REVIEW_CLEAN_EN || l === REVIEW_CLEAN_EN.replace(/\.$/, '')).length;
+  const clean = lines.filter((l) => l === REVIEW_CLEAN || l === REVIEW_CLEAN.replace(/\.$/, '') || l === REVIEW_CLEAN_EN || l === REVIEW_CLEAN_EN.replace(/\.$/, '') || /^Verdict:\s*ready\.?$/i.test(l)).length;
   const findings = lines.filter((l) => FINDING_LINE.test(l)).length;
   if (clean > 0 && findings > 0) return { kind: 'ambiguous', reason: 'conflicting' };
   if (clean === 1) return { kind: 'clean' };
@@ -79,7 +79,8 @@ export function gitSubcommand(words) {
 }
 
 const isMain = (name) => name === 'main' || name === 'master';
-const PUSH_VALUE = new Set(['--repo', '-o', '--push-option', '--receive-pack', '--exec', '--signed', '--recurse-submodules']);
+const PUSH_VALUE = new Set(['--repo', '-o', '--push-option', '--receive-pack', '--exec']);
+const MERGE_COMMANDS = new Set(['--abort', '--continue', '--quit', '--edit', '-e', '--no-edit', '--no-stat', '-n', '--stat', '--squash', '--no-squash', '--commit', '--no-commit', '--signoff', '--no-signoff', '--no-verify', '--verify', '--verbose', '-v', '--quiet', '-q', '--progress', '--no-progress', '--allow-unrelated-histories', '--autostash', '--no-autostash', '--cleanup', '--strategy', '-s', '-X', '--strategy-option', '-m', '--message', '-F', '--file', '--log', '--into-name']);
 
 /** Positional arguments of git push after its options: remote, then refspecs. */
 export function pushArgs(args) {
@@ -88,10 +89,18 @@ export function pushArgs(args) {
     const w = args[i];
     if (w === '--') { pos.push(...args.slice(i + 1)); break; }
     if (PUSH_VALUE.has(w)) { i += 1; continue; }
+    if ([...PUSH_VALUE].some((v) => v.startsWith('--') && w.startsWith(v + '='))) continue;
     if (w.startsWith('-')) continue;
     pos.push(w);
   }
   return pos;
+}
+
+/** True when a merge call would actually merge (not --abort/--continue/--quit/list-only). */
+export function mergeCall(call) {
+  if (!call || call.sub !== 'merge') return false;
+  const args = Array.isArray(call.args) ? call.args : [];
+  return !args.some((w) => w === '--abort' || w === '--continue' || w === '--quit');
 }
 
 /** Ref destination of one push argument: main/master, HEAD (current branch) or another name. */
@@ -105,7 +114,7 @@ export function pushDestination(word, branch) {
 
 /** True when a parsed git subcommand targets main/master. `branch` is the current branch of its folder (or undefined). */
 export function targetsMain(call, branch) {
-  if (call.sub === 'merge') return isMain(branch);
+  if (call.sub === 'merge') return mergeCall(call) && isMain(branch);
   if (call.sub !== 'push' && call.sub !== 'send-pack') return false;
   // --all, --branches and --mirror push every branch, main included, whatever the current branch is.
   if (call.args.some((w) => w === '--all' || w === '--branches' || w === '--mirror')) return true;
@@ -224,8 +233,12 @@ export function installReviewLock(ctx, home, { snapshots, get, mergeKept, quietT
         if (typeof run.before !== 'string') throw new Error('the before snapshot is missing');
         const after = await snapshots.snapshot(run.childId, run.cwd, 1);
         if (typeof after !== 'string' || after === '') throw new Error('the after snapshot failed');
-        const verdict = classifyVerdict(info.lastAssistantMessage);
-        outcome = reviewOutcome({ before: run.before, after, verdict, contaminated: run.contaminated });
+        if (info.stopReason !== 'completed' && blocksText(info.lastAssistantMessage).trim() !== '') {
+          outcome = { pass: false, status: 'reviewer-failed', reason: 'the reviewer run did not complete' };
+        } else {
+          const verdict = classifyVerdict(info.lastAssistantMessage);
+          outcome = reviewOutcome({ before: run.before, after, verdict, contaminated: run.contaminated });
+        }
       } catch (error) {
         outcome = { pass: false, status: 'snapshot-error', reason: `the folder snapshot failed: ${String(error?.message ?? error)}` };
       }
@@ -272,9 +285,9 @@ export function installReviewLock(ctx, home, { snapshots, get, mergeKept, quietT
         dir = at;
         continue;
       }
-      if (call.sub === 'merge' || call.sub === 'push' || call.sub === 'send-pack') {
-        const branch = overridden ?? await branchAt(at, signal, cache);
-        const intoMain = call.sub !== 'merge' && call.args.some((w) => isMain(pushDestination(w, branch)));
+  if ((call.sub === 'merge' && mergeCall(call)) || call.sub === 'push' || call.sub === 'send-pack') {
+    const branch = overridden ?? await branchAt(at, signal, cache);
+    const intoMain = call.sub !== 'merge' && call.args.some((w) => isMain(pushDestination(w, branch)));
         if (targetsMain(call, branch) || intoMain) found.push({ sub: call.sub === 'merge' ? 'merge' : 'push', dir: at });
       }
     }
@@ -291,15 +304,19 @@ export function installReviewLock(ctx, home, { snapshots, get, mergeKept, quietT
     if (!on || (decision?.kind !== 'allow' && decision?.kind !== 'ask')) return decision;
     if (exec?.name !== 'bash' && exec?.name !== 'pwsh') return decision;
     const agent = exec.agent; const session = agent?.session;
-    if (!session || session.header?.origin === 'subagent' || typeof agent?.id !== 'string') return decision;
+    if (!session || typeof agent?.id !== 'string') return decision;
+    const rootId = rootOf(agent.id);
+    if (rootId === undefined) return decision;
+    const rootAgent = agents()?.get?.(rootId);
+    const rootSession = rootAgent?.session ?? (rootId === agent.id ? session : undefined);
+    if (!rootSession) return decision;
     const text = host.argsOf(exec.arguments)?.command;
     if (typeof text !== 'string' || !/\bgit\b|\bgh\b/.test(text)) return decision;
     let kept = false;
-    try { kept = mergeKept(session.snapshotEvents?.() ?? []); } catch { kept = false; }
+    try { kept = mergeKept(rootSession.snapshotEvents?.() ?? []); } catch { kept = false; }
     if (!kept) return decision;
-    const cwd = folderOf(session);
+    const cwd = folderOf(session) ?? folderOf(rootSession);
     if (!cwd) return decision;
-    const rootId = agent.id;
     if (settling.has(rootId)) await settling.get(rootId).catch(() => {});
     const targets = await mergeTargetsMain(text, exec.name === 'pwsh', cwd, exec.signal);
     if (targets.length === 0) return decision;

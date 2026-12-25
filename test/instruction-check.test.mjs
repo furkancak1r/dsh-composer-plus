@@ -69,5 +69,21 @@ try {
   assert.equal(rulesOfSettings('not json').size, 0);
   assert.deepEqual([...rulesOfSettings(JSON.stringify({ permissions: { allow: ['A'], deny: ['B'] } }))], [['A', 0], ['B', 2]]);
   assert.equal((await lostRules(web, async () => ({ code: 128, stdout: '' }))).git, false, 'no git history: not a finding');
+  // Random dotted words and git refs are not paths; real file extensions and nested paths are.
+  assert.deepEqual(instructionPaths('Use `state.value`, `console.log`, `fs.resolve`, `v1.2.3` or `process.env`; read `src/ok.ts`.'), ['src/ok.ts']);
+  assert.deepEqual(instructionPaths('See `README.md` and `docs/guide/setup.md` and `notes.txt`.'), ['README.md', 'docs/guide/setup.md', 'notes.txt']);
+  // Bare package-manager prose is not a script; run and shortcut forms still are.
+  assert.deepEqual(instructionCommands('Run `npm run build`, `pnpm run test:unit`, `yarn start`; do not run `npm scripts` or `npm registry`.'), ['build', 'test:unit', 'start']);
+  assert.deepEqual(instructionCommands('```sh\nnpm ci\nnpm test\nnpm run lint:fix\n```'), ['test', 'lint:fix']);
+  // Lost rules from a subfolder: git ls-tree must list the whole repository.
+  const sub = join(web, 'sub'); await mkdir(sub, { recursive: true });
+  await writeFile(join(sub, 'CLAUDE.md'), 'Sub notes\n');
+  await writeFile(join(web, '.claude', 'settings.json'), JSON.stringify({ permissions: { deny: ['Read(.env)'] } }));
+  git(['add', 'sub/CLAUDE.md', '.claude/settings.json']); git(['commit', '-qm', 'sub notes']);
+  await unlink(join(sub, 'CLAUDE.md'));
+  const fromSub = await lostRules(sub, async (args) => {
+    try { return { code: 0, stdout: execFileSync('git', ['-C', sub, ...args], { encoding: 'utf8' }) }; } catch (e) { return { code: e.status ?? 1, stdout: e.stdout ?? '' }; }
+  });
+  assert.ok(fromSub.lost.some((x) => x.kind === 'lostInstruction' && x.file === 'CLAUDE.md'), 'a missing instruction file under a subfolder is reported: ' + JSON.stringify(fromSub));
   console.log('instruction check checks passed');
 } finally { await rm(root, { recursive: true, force: true }); }

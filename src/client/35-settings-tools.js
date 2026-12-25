@@ -218,7 +218,12 @@
         const mine = ++seq;
         try {
           const response = await fetch(url, init);
-          if (response.status === 404) { if (mine === seq) set({ ...fallback, restart: true }); return state; }
+          if (response.status === 404) {
+            let missing;
+            try { missing = await response.json(); } catch { missing = undefined; }
+            if (mine === seq) set(missing?.error === undefined ? { ...fallback, restart: true } : { ...fallback, error: String(missing.error) });
+            return state;
+          }
           const data = await response.json();
           if (!response.ok) throw new Error(data?.error ?? `HTTP ${response.status}`);
           if (mine === seq) set(data);

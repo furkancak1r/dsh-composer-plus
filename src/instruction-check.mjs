@@ -17,7 +17,8 @@ export const INSTRUCTION_FILES = ['AGENTS.md', 'CLAUDE.md', 'AGENTS.local.md', '
 export const MAX_INSTRUCTION_FINDINGS = 200;
 const MAX_READ = 2 * 1024 * 1024;
 const PMS = new Set(['npm', 'pnpm', 'yarn', 'bun']);
-const PM_BUILTIN = new Set(['install', 'i', 'ci', 'add', 'remove', 'rm', 'uninstall', 'update', 'up', 'upgrade', 'publish', 'pack', 'link', 'init', 'create', 'exec', 'dlx', 'x', 'version', 'audit', 'outdated', 'ls', 'list', 'why', 'login', 'logout', 'whoami', 'config', 'cache', 'store', 'prune', 'dedupe', 'rebuild', 'help', 'view', 'info', 'search', 'workspace', 'workspaces', 'global']);
+const PATH_EXT = new Set(['ts', 'tsx', 'js', 'jsx', 'mjs', 'cjs', 'json', 'vue', 'svelte', 'css', 'scss', 'less', 'html', 'htm', 'md', 'mdx', 'py', 'mts', 'cts', 'yml', 'yaml', 'toml', 'txt', 'sh', 'bash', 'zsh', 'ps1', 'bat', 'cmd', 'lock', 'xml', 'svg', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'ico', 'pdf', 'csv', 'tsv', 'sql', 'graphql', 'gql', 'rs', 'go', 'java', 'kt', 'kts', 'rb', 'php', 'c', 'h', 'cc', 'cpp', 'hpp', 'cs', 'swift', 'dart', 'lua', 'r', 'scala', 'ex', 'exs', 'erl', 'hs', 'clj', 'proto', 'ini', 'cfg', 'conf']);
+const SHORTCUT_SCRIPTS = new Set(['test', 'start', 'stop', 'restart']);
 const EXTS = ['', '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.json', '.vue', '.svelte', '.css', '.html', '.md', '.py', '.mts', '.cts'];
 const STRICT = { allow: 0, ask: 1, deny: 2 };
 
@@ -35,10 +36,11 @@ export function instructionPaths(text) {
       if (!p || p.length > 200) continue;
       if (/^[a-z]+:\/\//i.test(p) || p.startsWith('/') || p.startsWith('~') || p.includes('..') || /[\s*?{}<>$|"'\\=]/.test(p)) continue;
       if (/^(?:\.{1,2}\/)?[\w.-]+(?:\/[\w.-]+)*$/.test(p) === false) continue;
-      if (!(p.includes('/') || /^[\w.-]+\.[A-Za-z][A-Za-z0-9]{0,7}$/.test(p))) continue;
-      if (/^v?\d+(\.\d+)+$/.test(p)) continue;
       const clean = stripEnd(p.startsWith('./') ? p.slice(2) : p, '.,:;)');
       const name = stripEnd(clean, '/');
+      const base = name.split('/').at(-1);
+      const dot = base.lastIndexOf('.');
+      if (dot <= 0 || !PATH_EXT.has(base.slice(dot + 1).toLowerCase())) continue;
       if (name && !out.includes(name)) out.push(name);
     }
   }
@@ -49,10 +51,14 @@ export function instructionPaths(text) {
 export function instructionCommands(text) {
   const out = [];
   let fenced = false;
-  const add = (s) => { for (const m of s.matchAll(/\b(npm|pnpm|yarn|bun)(\s+run)?\s+([A-Za-z0-9][\w:.-]*)/g)) {
-    if (PMS.has(m[1]) && m[2] === undefined && PM_BUILTIN.has(m[3])) continue;
-    if (!out.includes(m[3])) out.push(m[3]);
-  } };
+  const add = (s) => {
+    for (const m of s.matchAll(/\b(npm|pnpm|yarn|bun)\s+run(?:-script)?\s+([A-Za-z0-9][\w:.-]*)/g)) {
+      if (PMS.has(m[1]) && !out.includes(m[2])) out.push(m[2]);
+    }
+    for (const m of s.matchAll(/\b(npm|pnpm|yarn|bun)\s+([A-Za-z0-9][\w:.-]*)/g)) {
+      if (PMS.has(m[1]) && SHORTCUT_SCRIPTS.has(m[2]) && !out.includes(m[2])) out.push(m[2]);
+    }
+  };
   for (const raw of String(text).split(/\r?\n/)) {
     if (/^\s*(```|~~~)/.test(raw)) { fenced = !fenced; continue; }
     if (fenced) add(raw);
@@ -195,15 +201,16 @@ export async function lostRules(dir, git) {
   const lost = [];
   if (typeof git !== 'function') return { lost, git: false };
   let tree;
-  try { tree = await git(['ls-tree', '-r', '-z', '--name-only', 'HEAD']); } catch { return { lost, git: false }; }
+  try { tree = await git(['ls-tree', '-r', '-z', '--name-only', '--full-tree', 'HEAD']); } catch { return { lost, git: false }; }
   if (!tree || tree.code !== 0) return { lost, git: false };
   let prefix = '';
   try { const p = await git(['rev-parse', '--show-prefix']); if (p && p.code === 0) prefix = String(p.stdout).trim(); } catch { /* root */ }
-  const committed = String(tree.stdout).split('\0').filter((f) => f.startsWith(prefix)).map((f) => f.slice(prefix.length));
+  // Work inside the chat's folder only: keep paths that start with this folder's repo prefix, then drop the prefix.
+  const committed = String(tree.stdout).split('\0').filter((f) => f.startsWith(prefix)).map((f) => f.slice(prefix.length)).filter(Boolean);
   const instructionOf = (f) => /^(.*\/)?(AGENTS|CLAUDE)(\.local)?\.md$/.test(f);
   for (const f of committed) if (instructionOf(f)) {
-    const prefix = base.endsWith(sep) ? base : base + sep;
-    if ((await pathState(prefix, f)) === 'missing') lost.push({ kind: 'lostInstruction', file: f });
+    const rootPrefix = base.endsWith(sep) ? base : base + sep;
+    if ((await pathState(rootPrefix, f)) === 'missing') lost.push({ kind: 'lostInstruction', file: f });
   }
   const ruleFiles = committed.filter((f) => /^(.*\/)?\.claude\/settings(\.local)?\.json$/.test(f));
   for (const f of ruleFiles) {
