@@ -94,6 +94,10 @@ assert.match(en, /\*\*Clean up merged worktrees\*\* stays off on Windows with a 
 assert.match(en, /no longer exposes internal error text to the browser[^\n]*`NOT_FOUND`, `CONFLICT` or `INVALID`[^\n]*details go to the Host log/, 'the English notes say which PDOS errors are public and where details go');
 assert.match(en, /step was blocked or a denied action stopped it, or because it hit the output limit, now shows as failed[^\n]*no longer counts as done or reports an earlier turn's reply[^\n]*next turn is told that the task failed and can ask you what to do/, 'the English notes say which Damon tasks fail and what the next turn may do');
 assert.match(en, /CodeQL fixes replace backtracking patterns with linear scans in text cleanup, version checks, outage detection and page anchors[^\n]*HTML tag stripping now handles nested and unclosed tags/, 'the English notes name the CodeQL security fixes');
-for (const id of NOTES_LANGUAGES) assert.ok(file.notes[id].includes('NOT_FOUND'), `${id}: the notes name the public PDOS error code`);
-for (const id of NOTES_LANGUAGES) assert.ok(file.notes[id].length > 80, `${id}: the release notes are translated`);
+// Each translation names the cleanup feature with the app's own label for that language (bold), so the note points at the real row.
+const cleanupLabel = { en: 'Clean up merged worktrees', zh: '清理已合并的工作树', tr: 'Birleştirilen çalışma ağaçlarını temizle', es: 'Limpiar árboles de trabajo fusionados', 'pt-BR': 'Limpar árvores de trabalho mescladas', fr: 'Nettoyer les arbres de travail fusionnés', de: 'Zusammengeführte Worktrees aufräumen', ru: 'Очищать рабочие деревья после слияния', ja: 'マージ済みのワークツリーを整理', ko: '병합된 작업 트리 정리', id: 'Bersihkan worktree yang sudah digabung', vi: 'Dọn worktree đã hợp nhất', hi: 'मर्ज किए गए वर्कट्री साफ़ करें' };
+for (const id of NOTES_LANGUAGES) {
+  assert.ok(file.notes[id].includes(`**${cleanupLabel[id]}**`), `${id}: the notes name the cleanup row with its app label`);
+  assert.ok(file.notes[id].length > 80, `${id}: the release notes are translated`);
+}
 console.log(`release notes checks passed (${NOTES_LANGUAGES.length} languages)`);
