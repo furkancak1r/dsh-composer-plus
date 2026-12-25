@@ -12,6 +12,7 @@ import { createRequire } from 'node:module';
 import { spawn, execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdtemp, mkdir, writeFile, symlink, realpath, readFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -146,4 +147,4 @@ try {
   await browser.close();
 }
 console.log('browser-damon-projects: ok');
-function readFileSyncSafe(path) { try { return execFileSync('cat', [path]).toString(); } catch { return ''; } }
+function readFileSyncSafe(path) { try { return readFileSync(path, 'utf8'); } catch { return ''; } }

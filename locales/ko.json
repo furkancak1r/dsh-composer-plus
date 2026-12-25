@@ -3171,6 +3171,7 @@
     "jobs.loading": "불러오는 중…",
     "jobs.restart": "이 설정을 사용하려면 dsh를 다시 시작하세요.",
     "jobs.error": "요청에 실패했습니다. {error}",
+    "jobs.unsupported": "Windows에서는 사용할 수 없습니다. 정리에는 /usr/bin/git이 있는 POSIX 시스템이 필요합니다.",
     "jobs.queued": "대기열에 있음",
     "jobs.running": "실행 중",
     "jobs.waiting": "대기 중",

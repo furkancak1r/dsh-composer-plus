@@ -3171,6 +3171,7 @@
     "jobs.loading": "Đang tải…",
     "jobs.restart": "Khởi động lại dsh để sử dụng cài đặt này.",
     "jobs.error": "Yêu cầu thất bại. {error}",
+    "jobs.unsupported": "Không khả dụng trên Windows. Dọn dẹp cần hệ thống POSIX có /usr/bin/git.",
     "jobs.queued": "Đã xếp hàng",
     "jobs.running": "Đang chạy",
     "jobs.waiting": "Đang chờ",

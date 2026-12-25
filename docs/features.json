@@ -2674,8 +2674,8 @@
       "name": "merged-worktree-cleanup",
       "feature": "mergedWorktreeCleanup",
       "request": {
-        "GET": "Authenticated desktop only. Returns the Host switch `{on: boolean}`, off by default.",
-        "POST": "Authenticated desktop JSON `{on: boolean}` sets the switch and returns `{on: boolean}`. No branch or path argument. Unavailable through Tether. Invalid bodies return 400, failed desktop checks 403 and unavailable storage 503."
+          "GET": "Authenticated desktop only. Returns the Host switch `{on: boolean}`, off by default, and `supported: false` on Windows (the switch then stays off).",
+          "POST": "Authenticated desktop JSON `{on: boolean}` sets the switch and returns `{on: boolean}`. No branch or path argument. Unavailable through Tether. On Windows, answers `{on: false, supported: false}` and changes nothing. Invalid bodies return 400, failed desktop checks 403 and unavailable storage 503."
       }
     },
     {

@@ -3171,6 +3171,7 @@
     "jobs.loading": "Загрузка…",
     "jobs.restart": "Перезапустите dsh, чтобы использовать эту настройку.",
     "jobs.error": "Ошибка запроса. {error}",
+    "jobs.unsupported": "Недоступно в Windows. Для очистки нужна система POSIX с /usr/bin/git.",
     "jobs.queued": "В очереди",
     "jobs.running": "Выполняется",
     "jobs.waiting": "Ожидание",
