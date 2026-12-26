@@ -1,14 +1,14 @@
 // CodeQL ReDoS and HTML sanitization regressions (issues #16, #18, #20).
 // Each quadratic or exponential expression that was replaced by a linear pass keeps its result on normal text and
 // answers a long adversarial input fast. HTML tag removal removes nested and unclosed tags and keeps a literal `<`.
-import { assertFast } from './perf.mjs';
+import { assertFast, assertFastAsync } from './perf.mjs';
 import './temp-home.mjs';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  boardTags, cleanCompletion, cleanImproved, cleanPrediction, damonTodoItemId, dshVersion, includeMatcher, outageError,
+  askAdvisor, boardSummaryFor, boardTags, branchName, cleanCompletion, cleanImproved, cleanPrediction, damonTodoItemId, dshVersion, handoffNote, includeMatcher, outageError,
   parseMemory, parseMemoryEdit, parseMemoryReview, parseStatusLines, parseVerdict, projectBrief, quoteFold, staleCandidates,
   stripImageExtensions, withExportSection,
 } from '../index.js';
@@ -161,3 +161,34 @@ assert.match(featureList(data, { en: { title: 'Plain' } }, 'en'), /\]\(https:\/\
   }
 }
 console.log('CodeQL ReDoS and markup checks passed');
+
+// #31: the four model-answer cleaners share stripThink. A closed block is still removed; a long unclosed tag stays
+// text, and the check pays for the awaited work, not only the Promise.
+const route = { provider: 'demo', model: 'demo' };
+const saying = (text) => ({
+  prepareCall: async (config, _signal, configure) => ({
+    config: { ...config, ...(configure?.({}, { reasoning: { efforts: [{ id: 'low' }] }, defaultMaxTokens: 1000 }) ?? {}) },
+    async *stream() { yield { type: 'text-delta', text }; yield { type: 'finish', reason: { kind: 'stop' } }; },
+  }),
+});
+const unclosed = '<think>'.repeat(8000);
+const sessionQuery = { observeSession: async () => ({
+  header: { origin: 'user' }, inheritedEventCount: 0,
+  events: [{ seq: 1, type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text: 'Explain the fix' }] } }],
+  [Symbol.dispose]() {},
+}) };
+assert.equal((await handoffNote({ llm: saying('<think>hidden</think>## Task\nShip the fix'), sessionQuery, pickRoute: async () => route }, 's1')).note, '## Task\nShip the fix');
+assert.ok((await handoffNote({ llm: saying(unclosed + 'end'), sessionQuery, pickRoute: async () => route }, 's1')).note.startsWith('<think>'.repeat(10)), 'handoff keeps the unclosed tag as text, cut at the note cap');
+assert.deepEqual(await branchName({ llm: saying('<think>hidden</think>\n"fix/login-loop"'), route }, 'Fix login'), { name: 'fix/login-loop', fromModel: true });
+assert.equal((await branchName({ llm: saying(unclosed + '\nfix/login-loop'), route }, 'Add dark mode')).fromModel, false, 'branch name over 60 characters falls back');
+assert.equal(await boardSummaryFor({ llm: saying('<think>hidden</think>\nSummary here.'), route }, 'progress'), 'Summary here.');
+assert.ok((await boardSummaryFor({ llm: saying(unclosed + 'end'), route }, 'progress')).startsWith('<think>'.repeat(10)), 'summary keeps the unclosed tag as text, cut at the summary cap');
+assert.equal((await askAdvisor({ llm: saying('<think>hidden</think>Try the token refresh first.'), route, maxTokens: 1000 }, 'advice')).text, 'Try the token refresh first.');
+assert.ok((await askAdvisor({ llm: saying(unclosed + 'Try this.'), route, maxTokens: 1000 }, 'advice')).text.startsWith(unclosed), 'advice keeps the unclosed tag as text');
+for (const [label, fn] of [
+  ['handoffNote: unclosed think', () => handoffNote({ llm: saying(unclosed + 'end'), sessionQuery, pickRoute: async () => route }, 's1')],
+  ['branchName: unclosed think', () => branchName({ llm: saying(unclosed + '\nfix/login-loop'), route }, 'Add dark mode')],
+  ['boardSummaryFor: unclosed think', () => boardSummaryFor({ llm: saying(unclosed + 'end'), route }, 'progress')],
+  ['askAdvisor: unclosed think', () => askAdvisor({ llm: saying(unclosed + 'Try this.'), route, maxTokens: 1000 }, 'advice')],
+]) await assertFastAsync(label, 5, fn);
+console.log('Issue #31 think-block cleanup checks passed');

@@ -5137,7 +5137,7 @@ export async function handoffNote({ llm, sessionQuery, pickRoute }, sessionId, s
   if (finish?.kind === 'error' || finish?.kind === 'aborted') throw new Error(finish.failure?.message || `the model call ended: ${finish.kind}`);
   if (finish?.kind === 'max-tokens') throw Object.assign(new Error('the note was cut off at the token limit; try another model'), { status: 502 });
   // No thinking, no fence around all of it (as Improve prompt's answer), with the note's own cap.
-  const text = out.replace(/<think>[\s\S]*?<\/think>/g, '').trim();
+  const text = stripThink(out).trim();
   const note = (/^```[\w-]*\n([\s\S]*?)\n```$/.exec(text)?.[1] ?? text).trim();
   if (note === '') throw Object.assign(new Error('the model gave no text'), { status: 502 });
   return { note: note.length > HANDOFF_NOTE_MAX ? `${note.slice(0, HANDOFF_NOTE_MAX - 1).trimEnd()}…` : note, model: route.model };
@@ -8118,7 +8118,7 @@ export async function branchName({ llm, route }, text, signal) {
         if (chunk.type === 'text-delta') out += chunk.text;
         else if (chunk.type === 'finish') finish = chunk.reason;
       }
-      const name = (out.replace(/<think>[\s\S]*?<\/think>/g, '').split(/\r?\n/).find((l) => l.trim() !== '') ?? '').trim().replace(/^["'`]+|["'`]+$/g, '');
+      const name = (stripThink(out).split(/\r?\n/).find((l) => l.trim() !== '') ?? '').trim().replace(/^["'`]+|["'`]+$/g, '');
       if (finish?.kind !== 'error' && finish?.kind !== 'aborted' && name.length <= 60 && BRANCH_RE.test(name)) return { name, fromModel: true };
     } catch { /* the message's own slug below */ }
   }
@@ -11626,7 +11626,7 @@ export function boardProgressOf(events, from = 0) {
 export async function boardSummaryFor({ llm, route }, transcript, signal) {
   if (llm?.prepareCall === undefined || route === undefined) return '';
   const text = await boardCall({ llm, route }, BOARD_PROGRESS_SYSTEM, `The task's chat (its newest part):\n\n${transcript}\n\nThe progress note:`, { tokens: BOARD_PROGRESS.tokens, timeoutMs: BOARD_PROGRESS.timeoutMs }, signal);
-  return cutEnd(boardLine(text.replace(/<think>[\s\S]*?<\/think>/g, '')), BOARD_PROGRESS.summary);
+  return cutEnd(boardLine(stripThink(text)), BOARD_PROGRESS.summary);
 }
 
 /** Task board (Host half): the switch route and, while it is on, the board's chat route. */
@@ -12105,7 +12105,7 @@ export async function askAdvisor({ llm, route, effort, maxTokens }, input, signa
     else if (chunk.type === 'finish') finish = chunk.reason;
   }
   if (finish?.kind === 'error' || finish?.kind === 'aborted') throw new Error(finish.failure?.message || `the model call ended: ${finish.kind}`);
-  text = text.replace(/<think>[\s\S]*?<\/think>/g, '').trim();
+  text = stripThink(text).trim();
   if (text === '') throw new Error('the advisor gave no answer');
   if (finish?.kind === 'max-tokens') text += '\n\n(The advice was cut at the token limit.)';
   const count = (k) => (Number.isSafeInteger(usage?.[k]) && usage[k] > 0 ? usage[k] : 0);
@@ -13442,6 +13442,24 @@ export function recordSubagentPolicy(session, settings, assistantId, log = () =>
 export const restartLine = (version, changed) => (version === undefined && !changed ? ''
   : `\n- ${version === undefined ? `The Composer Plus code on disk changed after this dsh started (it runs Composer Plus ${PACKAGE.version})` : `Composer Plus ${version} is on disk, but this dsh still runs Composer Plus ${PACKAGE.version}`}: its new rules and checks work only after a dsh restart. Do not write that they work now; tell the user once that dsh needs a restart and add one owner user to-do "${RESTART_TODO}" (English: "${RESTART_TODO_EN}"; once; remove it after the restart).`);
 const queueAdmissions = new WeakMap();
+/** Another live root chat that works or waits for the user in the folder `folder` (its real path), except `callerId`.
+ * A finished chat is idle, even if its log has an old approval. Archived chats are left out. */
+async function busyChatIn(ctx, get, folder, callerId) {
+  if (!isText(folder, 4096) || !isAbsolute(folder)) return undefined;
+  const target = await realish(folder);
+  if (target === undefined) return undefined;
+  let list; try { list = get('agents')?.list?.() ?? []; } catch { return undefined; }
+  let gone; try { gone = new Set(get('workspaceRegistry')?.archivedSessionIds ?? []); } catch { gone = new Set(); }
+  for (const a of list) {
+    if (!a || !isText(a.id, 128) || a.id === callerId || a.status === 'idle' || gone.has(a.id)
+      || a.session?.header?.origin === 'subagent') continue;
+    let cwd; try { cwd = get('workingDirectory')?.get?.(a.session) ?? a.session?.header?.cwd; } catch { cwd = a.session?.header?.cwd; }
+    if (!isText(cwd, 4096) || !isAbsolute(cwd) || await realish(cwd) !== target) continue;
+    let title; try { title = (await ctx.sessionQuery?.readTitle?.(a.id))?.title; } catch { title = undefined; }
+    return { id: a.id, title: cutEnd(String(title ?? a.id), 120) };
+  }
+  return undefined;
+}
 /** Exact chat_new calls of an active queue job that already passed authorizedItem/exactItem in installAssistantTodos:
  * installAssistant's own approval-card wrapper lets them keep the inner decision (native permission/ask gates still
  * decide). Set only after validation, never for arbitrary model calls. */
@@ -13563,6 +13581,7 @@ export function installAssistant(ctx, home, { cleanup, dir = join(home, 'storage
   const projectFor = (id, cwd, list) => list.find((w) => Array.isArray(w.sessionIds) && w.sessionIds.includes(id))?.title ?? projectOf(cwd, list);
   const archived = () => { try { return new Set(get('workspaceRegistry')?.archivedSessionIds ?? []); } catch { return new Set(); } };
   const titleOf = async (id) => { try { return (await ctx.sessionQuery.readTitle?.(id))?.title; } catch { return undefined; } };
+  const busyChatRefusal = (b) => `"${b.title}" (${b.id}) is already running or waiting for you in this folder. Send the message to that chat with chat_send, or start the work in its own worktree with branch: true.`;
   /** A chat that a changing tool may touch: it exists, it is not a subagent chat and not the assistant itself. `events`:
    * its log (chat_send reads mergeKept of it). */
   const target = async (raw, signal) => {
@@ -13731,7 +13750,7 @@ export function installAssistant(ctx, home, { cleanup, dir = join(home, 'storage
     },
     {
       name: 'chat_new',
-      description: 'Start a new chat in one of the user\'s dsh projects and send its first message. You get a note when its turn ends or it waits for the user. With branch true, the chat works on a new git branch in its own worktree folder of the project (as dsh\'s "New branch"); the sidebar lists it as a project named after the branch (inside the project in the Workspace Tree view). Needs approval: the user\'s approval card, or Auto review in the Auto permission mode.',
+      description: 'Start a new chat in one of the user\'s dsh projects and send its first message. You get a note when its turn ends or it waits for the user. Without branch, it is refused while another chat runs or waits for the user in that folder: send the message to the named chat with chat_send, or use branch true. With branch true, the chat works on a new git branch in its own worktree folder of the project (as dsh\'s "New branch"); the sidebar lists it as a project named after the branch (inside the project in the Workspace Tree view). Needs approval: the user\'s approval card, or Auto review in the Auto permission mode.',
       parameters: { type: 'object', properties: {
         project: { type: 'string', description: 'The project name (as chats_list shows it) or its folder path' },
         text: { type: 'string', description: `The first message, at most ${ASSISTANT_LIMITS.text} characters` },
@@ -13776,8 +13795,18 @@ export function installAssistant(ctx, home, { cleanup, dir = join(home, 'storage
           await saving;
           return `Started a new chat (${r.sessionId}) on the new branch ${r.branch} of ${hits[0].title}, in ${r.path}. The sidebar lists it as the project "${r.branch}" (inside ${hits[0].title} in the Workspace Tree view). You get a note when its turn ends or it waits for the user.`;
         }
-        const model = await newChatModel(exec?.signal);
         const reservation = queueAdmissions.get(exec);
+        const model = await newChatModel(exec?.signal);
+        reservation?.check();
+        const busy = await busyChatIn(ctx, get, hits[0].path, exec?.agent?.id);
+        if (busy !== undefined) {
+          const why = busyChatRefusal(busy);
+          if (reservation) {
+            reservation.defer();
+            throw refused(`${why} The queue keeps this task and starts it after that chat ends; do not call chat_new again for it in this turn.`);
+          }
+          throw refused(why);
+        }
         reservation?.check();
         const { sessionId } = await ctx.sessionController.create({ workspaceId: hits[0].id });
         let release;
@@ -14660,13 +14689,13 @@ export function installReplyImage(ctx) {
  * - Assistant news from chats (`assistant-notify.json`, on by default; an explicit off stays off): when another
  *   root chat ends a long turn, fails or waits for you, a hidden note wakes the assistant chat (the One-click Continue path:
  *   an empty marker, swapped for the note in `agent/pre-step`, so no chat bubble), and the assistant says it in a line. */
-export const ASSISTANT_FREE_TOOLS = [...ASSISTANT_TOOLS, ...TODO_TOOLS, 'subagent', 'subagent_fork', 'send_message', 'list_agents', 'interrupt_agent', 'list_subagent_models', 'ask_user_question', 'run_code'];
+export const ASSISTANT_FREE_TOOLS = [...ASSISTANT_TOOLS, ...TODO_TOOLS, 'subagent', 'subagent_fork', 'send_message', 'list_agents', 'interrupt_agent', 'list_subagent_models', 'ask_user_question', 'run_code', 'compress'];
 /** True for a tool that the assistant chat may call itself while Assistant always free is on (dsh's schedule, job and memory
  * tools by prefix: their names differ between dsh versions). `run_code` is PTC's transport: each call inside it is checked
  * by its own name. */
 export const assistantFreeTool = (name) => ASSISTANT_FREE_TOOLS.includes(name) || /^(schedule|job|memory)_/.test(String(name));
 export const ASSISTANT_FREE_SECTION = `# Assistant always free (Composer Plus)
-In this chat you call only these tools yourself: chats_list, chat_read, chat_send, chat_new, chat_stop, chat_archive, todo_list_add, todo_list_remove, status_summary_set, status_suggestions_set, the schedule_*, job_* and memory_* tools, subagent, subagent_fork, send_message, list_agents, interrupt_agent (when this chat has it), list_subagent_models and ask_user_question. Any other call is refused. This rule comes before the lines above: for every other step (a web search, a web page, a file, a command), start a subagent in the background and end your turn: for a small task (one subagent finishes it, and it needs no step or approval from the user), reply with only \`[quiet]\` (an Auto review denial, a step of the user, or a live error or risk still gets its one line); for other work, say in one line what you started. Project work (a code or configuration change in a project's git repository) goes to chat_new with branch true, not to a subagent.`;
+In this chat you call only these tools yourself: chats_list, chat_read, chat_send, chat_new, chat_stop, chat_archive, todo_list_add, todo_list_remove, status_summary_set, status_suggestions_set, the schedule_*, job_* and memory_* tools, subagent, subagent_fork, send_message, list_agents, interrupt_agent (when this chat has it), compress (when this chat has it), list_subagent_models and ask_user_question. Any other call is refused. This rule comes before the lines above: for every other step (a web search, a web page, a file, a command), start a subagent in the background and end your turn: for a small task (one subagent finishes it, and it needs no step or approval from the user), reply with only \`[quiet]\` (an Auto review denial, a step of the user, or a live error or risk still gets its one line); for other work, say in one line what you started. Project work (a code or configuration change in a project's git repository) goes to chat_new with branch true, not to a subagent.`;
 /** Assistant callouts (Host half): the assistant chat's prompt rule for the boxes and the closed details section that the
  * client draws (client.js, decorateCallouts). On by default (no port, no model call); the switch keeps it in
  * assistant-callouts.json, and while it is off the assistant writes plain answers. */
@@ -17613,6 +17642,7 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
   // Off until the file is read (queueReady): saveQueue() before that would replace the saved claims and effects.
   let state = { on: false, backlog: {}, claims: {}, effects: {} };
   let timer, checking, waking, active, closed = false, failures = 0;
+  const folderWaitMs = 500; // a deferred project task checks a busy folder again at this interval (never wakes Damon)
   const enabled = () => !closed && state.on && on && assistant.isOn?.() === true;
   const own = session => session.snapshotEvents().slice(session.inheritedEventCount ?? 0);
   const fingerprint = i => createHash('sha256').update(JSON.stringify(i.projectId === undefined
@@ -17853,7 +17883,7 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
     if (!assistant.isAssistant(agent) || agent.status !== 'idle' || !agent.inbox?.prepend) return;
     const controller = new AbortController();
     checking = controller;
-    let again = false, failed = false;
+    let again = false, failed = false, blocked = false;
     try {
       const events = own(agent.session);
       const pending = state.pending;
@@ -17908,9 +17938,17 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
         if (pending) { state.pending = undefined; saveQueue(); again = !job.backlog; }
         return;
       }
+      if (!job.backlog) {
+        for (const item of items) {
+          const entry = job.entries.find(e => e.dispatch && e.key === fingerprint(item));
+          if (entry?.path !== undefined && await busyChatIn(ctx, get, entry.path, agent.id) !== undefined) { blocked = true; return; }
+        }
+        if (controller.signal.aborted || !current(job, agent) || agent.status !== 'idle') return;
+      }
       job.entries = job.entries.filter(e => items.some(i => fingerprint(i) === e.key));
       state.pending = job;
       saveQueue();
+      deferredItems.delete(job);
       waking = { agent, job };
       try { wakeWithContinue(agent, queueSource, job.marker); }
       catch (error) { waking = undefined; throw error; }
@@ -17920,17 +17958,22 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
       checking = undefined;
       if (controller.signal.aborted || again) scheduleReview();
       else if (failed) retry();
+      else if (blocked) scheduleReview(folderWaitMs);
     }
   }
 
   // A review cannot grant itself tools. An explicit human command may delegate
   // its exact words once. Pin the attempt before any approval, including a refusal.
   const attempts = new WeakMap();
+  // Project tasks whose folder was busy before any chat was made go back on the same human request. During the rest
+  // of that model turn a retry of those exact tasks must not record another attempt; other tasks of the batch may run.
+  const deferredItems = new WeakMap();
   const denied = 'Damon queue: no matching unused human delegation. Stop this review.';
   const authorizedItem = (run, exec) => {
     if (run.stopped || !run.admitted || run.agent !== exec.agent || exec.parent || exec.signal?.aborted ||
       !current(run.job, exec.agent)) return;
-    return exactItem(run.job, exec);
+    const item = exactItem(run.job, exec);
+    return item !== undefined && !deferredItems.get(run.job)?.has(fingerprint(item)) ? item : undefined;
   };
   function exactItem(job, exec) {
     const args = argsOf(exec.arguments);
@@ -18068,6 +18111,21 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
       accept() {
         if (generation !== epoch || run.stopped || !enabled()) throw refused(denied);
       },
+      defer() {
+        const key = effectKey(run.job.id, fingerprint(item));
+        if (!liveRun(run) || authorizedItem(run, exec) !== item || state.effects[key] !== effect || attempts.get(exec)?.effect !== effect) throw refused(denied);
+        // No chat, task or promise was made. Take back only this call's reservation and retry the same request later.
+        delete state.effects[key];
+        attempts.delete(exec);
+        queueAuthorized.delete(exec);
+        const id = run.job.id;
+        if (state.claims[id]?.seq === run.job.seq && state.claims[id]?.rpc === run.job.rpc) delete state.claims[id];
+        if (!deferredItems.has(run.job)) deferredItems.set(run.job, new Set());
+        deferredItems.get(run.job).add(fingerprint(item));
+        run.job.marker = randomUUID();
+        state.pending = run.job;
+        saveQueue();
+      },
     });
     return next();
   }, { prepend: true });
@@ -18173,7 +18231,8 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
       const item = exactItem(job, data);
       // Without an exact ID, payload and project we cannot attribute this
       // attempt safely. Quarantine the ambiguous batch, never infer success.
-      const keys = item ? [fingerprint(item)] : job.entries.map(e => e.key);
+      const waiting = deferredItems.get(job);
+      const keys = (item ? [fingerprint(item)] : job.entries.map(e => e.key)).filter(key => !waiting?.has(key));
       for (const key of keys) {
         state.effects[effectKey(id, key)] ??= { state: item ? 'observed' : 'uncertain',
           review: job.marker, call: data.callId, seq: event.seq };

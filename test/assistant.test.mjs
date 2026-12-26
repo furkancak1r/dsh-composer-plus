@@ -941,6 +941,30 @@ assert.match(await tool('chat_new').execute({ project: 'ACME-WEB', text: 'start 
 assert.equal(prompts.at(-1).sessionId, 's-assistant-2');
 // A chat without branch is a task too, so the bot reports its result to the assistant.
 assert.deepEqual(host.tasks.get('s-assistant-2'), { project: 'acme-web', at: host.tasks.get('s-assistant-2')?.at }, 'a chat without branch is a task');
+// Issue #24: a running chat in the same folder blocks a new chat there (and names it); the queue's refresh next to it
+// stays untouched. Another folder (acme-web above, while s-run runs in weather-cli) still gets its chat.
+{
+  const before = created;
+  const busyRun = agents.get('s-run'); const busyHeader = busyRun.session.header;
+  busyRun.session.header = { cwd: '/demo/weather-cli' };
+  try {
+  await assert.rejects(tool('chat_new').execute({ project: 'weather-cli', text: 'one more job' }, as),
+    (e) => e.status === 409 && /"Deploy" \(s-run\).*waiting for you in this folder\. Send the message to that chat with chat_send, or start the work in its own worktree with branch: true\./.test(e.message));
+  assert.equal(created, before, 'no chat made in the busy folder');
+  assert.equal(prompts.at(-1).sessionId, 's-assistant-2', 'no message sent');
+  // The same log without an open approval is still a running chat; an idle chat does not block, even with an old approval.
+  const busyLog = logs['s-run'];
+  logs['s-run'] = [ev(0, 'turn/start', {})];
+  await assert.rejects(tool('chat_new').execute({ project: 'weather-cli', text: 'another job' }, as), /"Deploy" \(s-run\) is already running or waiting/);
+  logs['s-run'] = busyLog;
+  const running = agents.get('s-web'); const runningHeader = running.session.header; running.status = 'running';
+  running.session.header = { cwd: '/demo/acme-web' };
+  try {
+    await assert.rejects(tool('chat_new').execute({ project: 'acme-web', text: 'same folder' }, as), /"Login page" \(s-web\) is already running or waiting/);
+  } finally { running.status = 'idle'; running.session.header = runningHeader; }
+  assert.equal(created, before, 'refused calls create nothing');
+  } finally { busyRun.session.header = busyHeader; }
+}
 await assert.rejects(tool('chat_new').execute({ project: 'nothing', text: 'x' }, as), /No project has this name\. Projects: acme-web/);
 
 // chat_stop: only a running chat; chat_archive: no stopActivity, a running chat is refused with its reason.
@@ -987,6 +1011,26 @@ assert.equal(host.tasks.has(`s-assistant-${created}`), false, 'no task without i
 // chat_new adds the merge_main line too (here: a new chat id must not move the ids above).
 await me3.agent.registered.get('chat_new').execute({ project: 'acme-web', text: merge, merge_main: 'after_review' }, me3);
 assert.equal(prompts.at(-1).content[0].text, withTaskLines(withLine), 'chat_new adds the line');
+
+// Issue #24: an idle chat does not block, also when its last turn had an approval; the calling chat itself does not block
+// its own call, also while it runs. (The created ids below are not used by the switch tests.)
+{
+  agents.get('s-run').status = 'idle';
+  const busyRun = agents.get('s-run'); const busyHeader = busyRun.session.header; const busyLog = logs['s-run'];
+  busyRun.session.header = { cwd: '/demo/weather-cli' };
+  logs['s-run'] = [ev(0, 'turn/start', {}), ev(1, 'approval/asked', { id: 'x' }), ev(2, 'turn/end', { reason: { kind: 'completed' } })];
+  try {
+    const firstFree = created + 1;
+    const sentBefore = prompts.length;
+    assert.match(await me3.agent.registered.get('chat_new').execute({ project: 'weather-cli', text: 'after it finished' }, me3), new RegExp(`Started a new chat \\(s-assistant-${firstFree}\\) in weather-cli`));
+    const header = me3.agent.session.header;
+    me3.agent.session.header = { ...header, cwd: '/demo/weather-cli' }; me3.agent.status = 'running';
+    try {
+      assert.match(await me3.agent.registered.get('chat_new').execute({ project: 'weather-cli', text: 'from the running caller itself' }, me3), new RegExp(`Started a new chat \\(s-assistant-${firstFree + 1}\\) in weather-cli`));
+    } finally { me3.agent.session.header = header; me3.agent.status = 'idle'; }
+    assert.equal(prompts.length, sentBefore + 2, 'both idle-free cases sent their message');
+  } finally { busyRun.session.header = busyHeader; logs['s-run'] = busyLog; busyRun.status = 'running'; }
+}
 
 // Off: the route, the section and every tool and restriction go; on again: back once, without a second route.
 assert.deepEqual((await call(ASSISTANT_SWITCH_PATH, 'POST', { on: false })).body, { on: false });
