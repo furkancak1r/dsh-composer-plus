@@ -4,7 +4,7 @@
 import './temp-home.mjs';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, rm, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
@@ -21,37 +21,48 @@ try {
   const log = [];
   const agents = new Map();
   const routes = new Map();
+  const created = [];
+  const startedPrompts = [];
+  const busy = { id: 's-busy', status: 'idle', busyLog: [{ seq: 0, type: 'turn/start', data: {} }, { seq: 1, type: 'approval/asked', data: { id: 'wait' } }],
+    session: { id: 's-busy', header: { cwd: projectPath }, inheritedEventCount: 0, snapshotEvents: () => busy.busyLog },
+    ctx: { tools: { register: () => () => {}, restrict: () => () => {} } } };
+  agents.set(busy.id, busy);
   let guard;
   const agent = {
     id: 's-a', status: 'idle', phase: {},
     session: { id: 's-a', header: { cwd: projectPath }, inheritedEventCount: 0, snapshotEvents: () => log },
     inbox: { prepend: (_, m) => markers.push(m), nextStep: [], nextTurn: [] },
-    ctx: { tools: { register: () => () => {}, restrict: () => () => {}, guard(fn) { guard = fn; } } },
+    ctx: { tools: { register: (t) => { agent.registered.set(t.name, t); return () => agent.registered.delete(t.name); }, restrict: () => () => {}, guard(fn) { guard = fn; } } },
+    registered: new Map(),
   };
   agent.steer = m => markers.push(m);
   agents.set(agent.id, agent);
-  const registry = [{ id: 'w-a', path: projectPath, title: 'A', sessionIds: [agent.id] }];
+  const registry = [{ id: 'w-a', path: projectPath, title: 'A', sessionIds: [agent.id, busy.id] }];
   const ctx = {
     logger: { warn: () => {} },
     get: (name) => ({
       agents: { get: id => agents.get(id), list: () => [...agents.values()] },
       workspaceRegistry: { list: () => registry, archivedSessionIds: [] },
       permissionPresets: { current: () => 'workspace-write', resolve: () => ({ sandbox: 'workspace-write', approval: 'ask' }) },
-      sessionPersistence: { list: async () => [...agents.keys()].map(id => ({ header: { id } })) },
+      sessionPersistence: { stat: async id => agents.has(id) ? { header: { id } } : undefined },
     })[name],
     on: (name, fn) => { listeners.push([name, fn]); return () => {}; },
     effect: () => {},
-    inject: (deps, setup) => {
-      const offs = [];
-      setup({ systemPrompt: { section: () => () => {}, context: () => () => {} } });
-      return { dispose: () => offs.forEach(f => f()) };
-    },
+    inject: (deps, setup) => { setup({ systemPrompt: { section: () => () => {}, context: () => () => {} } }); return { dispose: () => {} }; },
     connection: { fetch: { register: (route) => { routes.set(route.path, route); return async () => {}; } } },
-    sessionQuery: { observeSession: async () => ({ header: {}, events: [], [Symbol.dispose]() {} }), readTitle: async () => ({ title: 'Assistant' }) },
+    sessionQuery: { observeSession: async () => ({ header: {}, events: [], [Symbol.dispose]() {} }), readTitle: async (id) => ({ title: { [busy.id]: 'Deploy' }[id] ?? 'Assistant' }) },
     sessionController: {
       list: async () => ({ items: [] }),
       resolveAgent: async id => (agents.has(id) ? { agent: agents.get(id) } : { error: { code: 'session/not-found' } }),
-      prompt: async () => {},
+      create: async ({ workspaceId }) => {
+        const id = 's-created-' + (created.length + 1); created.push({ workspaceId, id });
+        const w = registry.find(x => x.id === workspaceId);
+        const a = { id, status: 'running', phase: {},
+          session: { id, header: { cwd: w.path }, inheritedEventCount: 0, snapshotEvents: () => [] },
+          inbox: { prepend: () => {}, nextStep: [], nextTurn: [] }, steer: () => {}, ctx: { on: () => () => {}, tools: { register: () => () => {}, restrict: () => () => {} } } };
+        agents.set(id, a); w.sessionIds.push(id); return { sessionId: id };
+      },
+      prompt: async input => { startedPrompts.push(input); },
     },
   };
   await writeFile(join(dir, 'assistant.json'), JSON.stringify({ sessionId: agent.id }));
@@ -91,6 +102,11 @@ try {
     status('idle');
     status('idle');
   };
+  const finishBusy = () => {
+    busy.busyLog.push({ seq: busy.busyLog.length, type: 'turn/end', data: { reason: { kind: 'completed' } } });
+    busy.status = 'idle';
+    emit('agent/status', { agent: busy, status: 'idle' });
+  };
   const request = (text) => {
     agent.status = 'running';
     event('turn/start', {});
@@ -104,7 +120,7 @@ try {
   const preExecute = async (name, args, inner = async () => ({ kind: 'allow' })) => {
     const callId = randomUUID();
     event('tool/call', { name, arguments: JSON.stringify(args), callId });
-    const exec = { agent, name, arguments: args, callId };
+    const exec = { agent, name, arguments: args, callId, signal: new AbortController().signal };
     lastExec = exec;
     const fns = listeners.filter(([n]) => n === 'tools/pre-execute').map(([, fn]) => fn);
     return fns.reduceRight((next, fn) => () => fn(exec, next), inner)();
@@ -172,13 +188,45 @@ try {
   // An explicit Queue for a project item keeps the existing no-branch form and also skips Composer Plus's ask card.
   const explicit = await add('Explicit project work');
   request('Queue: [w-a] Explicit project work');
+  const queueLedger = join(dir, 'assistant-auto-queue.json');
+  const beforeBusy = JSON.parse(await readFile(queueLedger, 'utf8'));
   const prompt5 = await begin();
   assert.ok(prompt5.startsWith('Review queued to-do IDs ' + explicit + '.'));
   assert.ok(prompt5.includes(JSON.stringify({ tool: 'chat_new', projectId: 'w-a', arguments: { project: projectPath, title: explicit, text: 'Explicit project work' } })));
   const explicitAllow = await preExecute('chat_new', chatNew(explicit, 'Explicit project work', 'Explicit project work'));
   assert.equal(explicitAllow.kind, 'allow');
+  // Issue #24: the exact Queue call is refused while another chat waits in the same project folder. No chat is made.
+  // The refused call leaves the item and the pending human request intact, with no effect that would lose it.
+  busy.status = 'running'; // it started after the review woke Damon: the tool sees it now
+  const realChatNew = agent.registered.get('chat_new');
+  assert.ok(realChatNew, 'the assistant registers chat_new');
+  await assert.rejects(realChatNew.execute(chatNew(explicit, 'Explicit project work', 'Explicit project work'), lastExec),
+    (e) => e.status === 409 && /"Deploy" \(s-busy\).*waiting for you in this folder.*chat_send.*branch: true/.test(e.message));
+  assert.equal(created.length, 0, 'no chat made in the busy folder');
+  const held = JSON.parse(await readFile(queueLedger, 'utf8'));
+  assert.deepEqual(held.effects, beforeBusy.effects, 'the refused call did not record an attempt');
+  assert.ok(held.pending && held.pending.entries.some(e => e.key === beforeBusy.pending.entries.find(x => x.key)?.key), 'the pending review stays');
+  // A retry inside the same turn, before the busy chat ends, is refused by the old attempt guard, without a ledger effect.
+  assert.ok(guard(lastExec));
+  assert.equal((await preExecute('chat_new', chatNew(explicit, 'Explicit project work', 'Explicit project work'))).kind, 'deny');
+  finish();
+  await pause(400);
+  assert.equal(markers.length, 0, 'a busy folder is not woken in a loop');
+  // The chat ends: the next review wakes for the same item, and its call makes the one chat in the now-free folder.
+  finishBusy();
+  const retried = await begin();
+  assert.ok(retried.includes(JSON.stringify({ tool: 'chat_new', projectId: 'w-a', arguments: { project: projectPath, title: explicit, text: 'Explicit project work' } })));
+  const resumed = await preExecute('chat_new', chatNew(explicit, 'Explicit project work', 'Explicit project work'));
+  assert.equal(resumed.kind, 'allow');
+  assert.equal(guard(lastExec), undefined);
+  const made = await realChatNew.execute(chatNew(explicit, 'Explicit project work', 'Explicit project work'), lastExec);
+  assert.match(made, /Started a new chat \(s-created-1\) in A/);
+  assert.deepEqual(created, [{ workspaceId: 'w-a', id: 's-created-1' }]);
+  assert.ok(Object.keys(JSON.parse(await readFile(queueLedger, 'utf8')).effects).length >= 1, 'the admitted attempt is kept');
+  assert.ok(startedPrompts.some(p => p.sessionId === 's-created-1'), 'its first message was sent');
   finish();
   await pause(350);
+  assert.equal(markers.length, 0, 'the admitted item is not repeated');
 
   // subagent dispatch is not in ASSISTANT_ASK and works as before for a non-project backlog item.
   const unassigned = (await bot.store.change(agent.id, list => todoList.add(list, { text: 'Unassigned task', owner: 'agent' }))).item.id;

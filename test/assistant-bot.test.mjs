@@ -27,7 +27,7 @@ const drain = async () => { await new Promise((r) => setImmediate(r)); await new
 const home = await mkdtemp(join(tmpdir(), 'cp-assistant-bot-'));
 
 // assistantFreeTool: the short tools only.
-for (const t of ['chats_list', 'chat_send', 'schedule_create', 'schedule_update', 'job_output', 'memory_recall', 'subagent', 'send_message', 'ask_user_question', 'run_code']) assert.equal(assistantFreeTool(t), true, t);
+for (const t of ['chats_list', 'chat_send', 'schedule_create', 'schedule_update', 'job_output', 'memory_recall', 'subagent', 'send_message', 'ask_user_question', 'run_code', 'compress']) assert.equal(assistantFreeTool(t), true, t);
 for (const t of ['bash', 'web_search', 'web_fetch', 'read', 'write', 'mcp__x__y', 'workflow', 'scheduled', 'jobs']) assert.equal(assistantFreeTool(t), false, t);
 
 // assistantNewsNote: data mark, one line per chat newest first, the cap, no tool call.
@@ -122,9 +122,10 @@ assert.equal(d.kind, 'deny'); assert.match(d.reason, /Assistant always free.*sub
 // 2026-11-27: a small task ends with only [quiet] (no "I started X" line); other work keeps the line.
 assert.match(d.reason, /end your turn: for a small task, reply with only \[quiet\]; for other work, say in one line what you started\.$/);
 assert.match(ASSISTANT_FREE_SECTION, /start a subagent in the background and end your turn: for a small task \(one subagent finishes it, and it needs no step or approval from the user\), reply with only `\[quiet\]` \(an Auto review denial, a step of the user, or a live error or risk still gets its one line\); for other work, say in one line what you started\./);
+assert.match(ASSISTANT_FREE_SECTION, /interrupt_agent \(when this chat has it\), compress \(when this chat has it\), list_subagent_models and ask_user_question\./, '#28: the prompt names compress with the same condition');
 assert.equal((await pre('web_fetch', assistantAgent)).kind, 'deny');
 assert.equal((await pre('mcp__ddg__search', assistantAgent)).kind, 'deny');
-for (const t of ['chats_list', 'schedule_create', 'memory_remember', 'subagent', 'job_output']) assert.equal((await pre(t, assistantAgent)).kind, 'allow', `${t} allowed`);
+for (const t of ['chats_list', 'schedule_create', 'memory_remember', 'subagent', 'job_output', 'compress']) assert.equal((await pre(t, assistantAgent)).kind, 'allow', `${t} allowed`);
 assert.equal((await pre('chat_send', assistantAgent, { kind: 'ask', reason: 'card' })).kind, 'ask', 'the approval card stays');
 assert.equal((await pre('bash', assistantAgent, { kind: 'deny', reason: 'blocked' })).reason, 'blocked', 'a denial stays as it is');
 assert.equal((await pre('bash', sub)).kind, 'allow', 'its subagent works');

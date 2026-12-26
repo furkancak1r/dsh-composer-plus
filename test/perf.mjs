@@ -96,3 +96,18 @@ export function assertFast(label, coeff, fn, runs = 5) {
   assert.ok(units < coeff, `${label}: median ${units.toFixed(1)} calibration units over ${runs} runs is over ${coeff} (median CPU time ${ms.toFixed(1)} ms)`);
   return { value, ms, units };
 }
+
+/** The same CPU budget for an async check: the timer runs while `fn` is awaited, so the work after its first
+ * `await` counts. Use it for a function that returns a Promise; `assertFast` would time only its creation. */
+export async function assertFastAsync(label, coeff, fn, runs = 5) {
+  if (!warm) warmUp();
+  await fn(); await fn();
+  const times = [], ratios = []; let value; let before = cpuOf(calibration).ms;
+  for (let i = 0; i < runs; i++) {
+    const started = cpuMs(); value = await fn(); const run = { ms: cpuMs() - started, value }; const after = cpuOf(calibration).ms;
+    times.push(run.ms); ratios.push(run.ms / ((before + after) / 2)); before = after;
+  }
+  const units = medianOf(ratios), ms = medianOf(times);
+  assert.ok(units < coeff, `${label}: median ${units.toFixed(1)} calibration units over ${runs} runs is over ${coeff} (median CPU time ${ms.toFixed(1)} ms)`);
+  return { value, ms, units };
+}
