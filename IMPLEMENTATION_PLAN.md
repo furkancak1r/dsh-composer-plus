@@ -15701,3 +15701,15 @@ Last checkpoint: 1.53.0 commit on main; see chat for the full `npm test` result,
 - Ayrı reviewer alt ajanıyla final diff üzerinde tek review-guard turu; bulgular düzeltilir, P1/P2 için test eklenir, testler koşar; ikinci tur yok.
 - Dalı push et, dal CI'ındaki `test`, `test-node22`, `browser` sonuçlarını oku; üçü geçince main'e al ve push et; main CI sonuçlarını iş adlarıyla kaydet. Merge sonrası dala commit yok.
 - Not: ilk `npm test` koşusunda silinmemiş geçici `test/repro-flaky-assistant-branch-chat.test.mjs` dosyası `meta.test.mjs` tarafından "test:all listesi" kontrolünde yakalandı; geçici dosya silindikten sonra tam koşu 227/227 geçti.
+
+### Tek review turu (2026-12-26, ayrı alt ajan, salt okunur)
+- Kapsam: `fix/flaky-assistant-branch-chat-test` HEAD `29130f89`, `3d77dbc2..HEAD` farkı (`index.js`, `test/assistant-branch-chat.test.mjs`, bu plan kaydı). Reviewer test dosyasını Node v26.15.1'de koştu; tam paket/CI bu turda reviewer tarafından koşulmadı, ana ajanda kayıtlı.
+- Bulgular (tek tur):
+  - [P3] `test/assistant-branch-chat.test.mjs:313` - yalnız 80 ms gecikme kapsanıyor; 1 sn zaman aşımı sonrası `(untitled)` başlığının kalması, kilidin açılması ve sonraki notun gitmesi doğrulanmıyor. `readTitle` hiç dönmeyen bir test eklensin.
+  - [P4] `index.js:15141` - yeni başlık zamanlayıcısı `unref` edilmiyor ve kapatma temizliğinde iptal edilmiyor; cevap vermeyen okuma bot kapandıktan sonra Node sürecini en fazla 1 sn ayakta tutabilir. `timer.unref?.()` kullan veya zamanlayıcıyı kapatmada temizle.
+- Düzeltmeler:
+  - [P4] `index.js`: zamanlayıcıya `timer.unref?.()` eklendi; `titleTimers` kümesi kapatma temizliğinde (`assistant bot` effect dispose) temizleniyor. Zamanlayıcı sonucu biterse kümeden siliniyor. `ASSISTANT_NEWS.titleWait` (1000 ms) eklendi; `timing.titleWait` ile testte kısaltılabilir.
+  - [P3] `test/assistant-branch-chat.test.mjs`: `readTitle` hiç dönmeyen `t-stuck` testi eklendi; başlık `"(untitled)"` olmakta, kilit açılmakta ve sonraki `t-quick` notu gitmekte. Test `timing.titleWait` varsayılanıyla 1 sn bekler.
+  - P1/P2 bulgusu yoktu; ikinci review turu yapılmadı.
+- Bu düzeltmelerden sonra: `node test/assistant-branch-chat.test.mjs` geçti; `node test/assistant-bot.test.mjs`, `node test/assistant-outage-task.test.mjs`, `node test/assistant-pending-ask.test.mjs` geçti; tam `npm test`: `test:all: 227/227 passed in 108s (4 jobs)` (çıkış 0).
+- Sıradaki: bu kayıt ve review düzeltmeleriyle dalda commit; dal push; dal CI (test, test-node22, browser) yeşil olunca main'e al ve push et; main CI sonucu. Merge sonrası dala commit yok.

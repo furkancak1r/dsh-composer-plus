@@ -321,6 +321,23 @@ try {
   assert.match(slowStep.messages[0].content[0].text, /"Slow title" \(project "acme-web", chat t-slow, your delegated task on branch "feat\/slow"\): failed\. Error: "HTTP 502"/);
   assert.match(slowStep.messages[0].content[0].text, /chat t-fast, your delegated task on branch "feat\/fast"\): failed\. Error: "HTTP 503"/);
   steers.splice(2, 1); // the wait checks below count the earlier notes
+  // Review P3: a title read that never answers times out with "(untitled)", releases the lock and the next note goes.
+  {
+    const stuck = newAgent('t-stuck', { cwd: P }); await assistant.tasks.add('t-stuck', { project: 'acme-web', branch: 'feat/stuck' });
+    const quick = newAgent('t-quick', { cwd: P }); await assistant.tasks.add('t-quick', { project: 'acme-web', branch: 'feat/quick' });
+    const saved = ctx.sessionQuery.readTitle;
+    ctx.sessionQuery.readTitle = (id) => (id === 't-stuck' ? new Promise(() => {}) : saved(id));
+    try {
+      emit('session/event', stuck.session, { type: 'turn/end', data: { reason: { kind: 'error', error: { message: 'HTTP 504' } } } });
+      await until(() => steers.length === 3, 'the stuck-title task note after the title wait');
+      const stuckStep = await listeners.get('agent/pre-step')[0]({ agent: me }, async () => ({ kind: 'enter', messages: [me.queued, steers[2][1]] }));
+      assert.match(stuckStep.messages[0].content[0].text, /"\(untitled\)" \(project "acme-web", chat t-stuck, your delegated task on branch "feat\/stuck"\): failed\. Error: "HTTP 504"/);
+      emit('session/event', quick.session, { type: 'turn/end', data: { reason: { kind: 'error', error: { message: 'HTTP 500' } } } });
+      await until(() => steers.length === 4, 'the next note after the locked flush');
+      const quickStep = await listeners.get('agent/pre-step')[0]({ agent: me }, async () => ({ kind: 'enter', messages: [me.queued, steers[3][1]] }));
+      assert.match(quickStep.messages[0].content[0].text, /chat t-quick, your delegated task on branch "feat\/quick"\): failed\. Error: "HTTP 500"/);
+    } finally { ctx.sessionQuery.readTitle = saved; steers.splice(2, 2); }
+  }
 
   const waiting = agents.get('t-wait');
   waiting.events = [{ seq: 0, type: 'turn/start' }, { seq: 1, type: 'approval/asked', data: { id: 'x' } }];
