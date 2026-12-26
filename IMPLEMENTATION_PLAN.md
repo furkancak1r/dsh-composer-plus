@@ -15671,3 +15671,33 @@ Last checkpoint: 1.53.0 commit on main; see chat for the full `npm test` result,
 
 ### Last checkpoint (2026-12-26, onay-164, review temiz)
 - Dal `feat/composer-plus-checks`, HEAD `948fb92a`, yerel main `9ae3b72d`. Tam `npm test` 227/227 geçti. Tek review turu temiz. Sıradaki: plan kaydını commit'le ve dalı push et.
+
+## main CI'da düşen assistant-branch-chat testi (2026-12-26, onay-166)
+
+### Kapsam
+- Furkan'ın onayı (onay-166): `fix/flaky-assistant-branch-chat-test` dalında `test/assistant-branch-chat.test.mjs` testinin main CI'da düşme nedeni kanıtla bulunur, kalıcı düzeltilir, plana yazılır, tek review yapılır, bulgular düzeltilir, testler geçer, dal push edilir, CI geçince main'e alınıp push edilir, main CI okunur. Canlı kopya, sürüm, release, npm publish, etiket, dal/klasör kaldırma, DSH restart, Tether, README ve dil metinleri kapsam dışı.
+- Başlangıç: dal `fix/flaky-assistant-branch-chat-test`, HEAD = yerel main = `origin/main` = `3d77dbc2ac50a4e2bc739a41cc0d496b811a1c1e`.
+
+### Kanıt ve neden
+- `gh run view 51930639701 --log-failed`: main CI'daki `test` işi `node test/assistant-branch-chat.test.mjs` dosyasında 302. satırdaki `assert.match` ile düştü. Gelen notta `denied` ve `refused` sohbetlerinin `Stopped after a rejected action...` satırları vardı; beklenen `t-err ... HTTP 500` satırı yoktu. `test-node22` ve `browser` geçmişti.
+- `add()` önce asenkron `ctx.sessionQuery.readTitle()` sonucunu bekliyor, `pending`'e ancak ondan sonra yazıyordu. Görev sonucu için hızlı toplu pencere (`taskBatch: 250` ms; testte `timing` alanında `taskBatch` yok, `batch: 20` ms), başlık okuması uzun süren bir görevi (testte `t-err`) bu pencereden sonra `pending`'e sokuyordu. İlk not `denied` ve `refused` ile kurulup uygulanınca `t-err` sonraki toplu pencereye kalıyordu; testteki `steers.length === 2` beklemesi ikinci uyarıyı erken görüp nota bakınca eksik satırı görüyordu.
+- Deterministik tekrar: orijinal `index.js` kopyasına karşı testin kopyasında yalnız `readTitle` gecikmesi verildi (`denied`, `refused` 30 ms; `t-err` 100 ms). Aynı test her seferinde 302. satırda aynı eksik notla düştü (iki koşu). Düzeltilmiş `index.js` ile aynı girdi geçti (8 koşu).
+- Yeni kalıcı regresyon testi: `t-slow` başlık okuması 80 ms sürerken `t-fast` hemen döner; iki görev de aynı notta olmalı. Orijinal kodda bu test `one note for the slow and the fast task` beklentisinde `actual: 4, expected: 3` ile düştü; düzeltilmiş kodda geçti. Bu, nedeni kalıcı olarak yakalar. Test dosyasındaki diğer assertion'lar aynı başlık okuması yarışına bağlı değildi; değiştirilmedi.
+
+### Düzeltme
+- `index.js` `installAssistantBot`: `add()` artık maddeyi `pending`'e hemen koyup hızlı pencereyi başlatıyor; başlık okuması arka planda `titleWaits` kümesi üzerinden yürüyor ve sonucu hâlâ bekleyen aynı madde güncelleniyor.
+- `flush()` başlık okumaları bitene kadar (`titleWaits`) `resolving` kilidiyle tek sefer çalışır; sonra notu kurar. Böylece yavaş başlık okuması maddeleri bölmez, not eksik satırla gitmez. Okuma 1 saniyede bitmezse başlık `"(untitled)"` olur; sonraki notlar kilitlenmez.
+- Test: `test/assistant-branch-chat.test.mjs` içine yavaş başlık + hızlı görev aynı notta testi eklendi.
+
+### Denetimler
+- Başlangıçta `node test/assistant-branch-chat.test.mjs`: geçti (yerelde; CI düşüşü bu ortamda kendiliğinden tekrar etmedi).
+- Düzeltme öncesi deterministik kopya: aynı assertion düştü (yukarıda). Düzeltme sonrası: geçti.
+- `node test/assistant-branch-chat.test.mjs` 12 kez art arda (başlık süresi sınırından önce): hepsi geçti. Son ürün değişikliğinden sonra tek koşu: geçti.
+- `node test/assistant-bot.test.mjs`, `node test/assistant-outage-task.test.mjs`, `node test/assistant-send-result.test.mjs`: geçti.
+- Tam `npm test`: `test:all: 227/227 passed in 104s (4 jobs)` (çıkış 0).
+
+### Sıradaki adımlar
+- Üç dosyayı (`index.js`, `test/assistant-branch-chat.test.mjs`, `IMPLEMENTATION_PLAN.md`) dalda commit'le.
+- Ayrı reviewer alt ajanıyla final diff üzerinde tek review-guard turu; bulgular düzeltilir, P1/P2 için test eklenir, testler koşar; ikinci tur yok.
+- Dalı push et, dal CI'ındaki `test`, `test-node22`, `browser` sonuçlarını oku; üçü geçince main'e al ve push et; main CI sonuçlarını iş adlarıyla kaydet. Merge sonrası dala commit yok.
+- Not: ilk `npm test` koşusunda silinmemiş geçici `test/repro-flaky-assistant-branch-chat.test.mjs` dosyası `meta.test.mjs` tarafından "test:all listesi" kontrolünde yakalandı; geçici dosya silindikten sonra tam koşu 227/227 geçti.

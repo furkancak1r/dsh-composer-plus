@@ -15133,14 +15133,28 @@ export function installAssistantBot(ctx, home, assistant, { dir = join(home, 'st
     fastBatch = true;
     schedule(Math.min(timing.batch, timing.taskBatch));
   };
-  const add = async (session, item) => {
-    let title; try { title = (await ctx.sessionQuery?.readTitle?.(session.id))?.title; } catch { /* no title */ }
-    let workspaces = []; try { workspaces = get('workspaceRegistry')?.list?.() ?? []; } catch { /* no projects */ }
-    const project = workspaces.find((w) => Array.isArray(w.sessionIds) && w.sessionIds.includes(session.id))?.title ?? projectOf(session.header?.cwd, workspaces);
+  // Queue the item before the title read, and let flush wait for the read: a slow read must not keep the item out of a
+  // note that is already being built, only to arrive late in a later note (CI main 51930639701, 2026-12-26). A read
+  // that does not finish in 1 s gives "(untitled)", so a stuck read cannot hold later notes.
+  const titleWaits = new Set();
+  const titleFor = (id) => new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(undefined), 1000);
+    Promise.resolve().then(() => ctx.sessionQuery?.readTitle?.(id)).then(
+      (found) => { clearTimeout(timer); resolve(found); },
+      () => { clearTimeout(timer); resolve(undefined); });
+  });
+  const add = (session, item) => {
     if (!notifyOn && !item.task) return;
     if (notifyOffFor(session)) { pending.delete(session.id); return; }
-    pending.set(session.id, { id: session.id, title: title ?? '(untitled)', project: project ?? '(no project)', at: now(), ...item });
+    let workspaces = []; try { workspaces = get('workspaceRegistry')?.list?.() ?? []; } catch { /* no projects */ }
+    const project = workspaces.find((w) => Array.isArray(w.sessionIds) && w.sessionIds.includes(session.id))?.title ?? projectOf(session.header?.cwd, workspaces);
+    const entry = { id: session.id, title: '(untitled)', project: project ?? '(no project)', at: now(), ...item };
+    pending.set(session.id, entry);
     scheduleBatch();
+    const read = titleFor(session.id).then((found) => {
+      if (pending.get(session.id) === entry) entry.title = found?.title ?? '(untitled)';
+    }).finally(() => titleWaits.delete(read));
+    titleWaits.add(read);
   };
   const logged = new WeakSet(); // items whose failed delivery is logged: one line each, not one per retry
   /** Keep the delegated task and automation items for a retry after the gap (a newer item of the same chat wins); log a new
@@ -15194,6 +15208,11 @@ export function installAssistantBot(ctx, home, assistant, { dir = join(home, 'st
   async function flush(resolved) {
     clearTimeout(flushTimer); fastBatch = false; flushTimer = undefined;
     if (resolving) return;
+    if (titleWaits.size > 0) {
+      resolving = true;
+      try { while (titleWaits.size > 0) await Promise.all(titleWaits); } finally { resolving = false; }
+      if (closed) return;
+    }
     if (!notifyOn) for (const [key, n] of pending) if (!n.task && !n.late) pending.delete(key);
     // A held wait (the gap, an archived assistant chat, a failed delivery) that the user answered meanwhile is no news.
     for (const [key, n] of pending) if (n.kind === 'waiting' && !waitingOf(eventsOf(live(key)))) pending.delete(key);

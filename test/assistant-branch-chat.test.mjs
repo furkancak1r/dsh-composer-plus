@@ -305,6 +305,23 @@ try {
   assert.equal(assistant.tasks.has('t-quit'), true, 'dsh\'s quit keeps the task');
   // A wait for the user (approval) is news; the task stays until its turn ends. F-03: a wait keeps the 2-minute gap
   // (only a finished or failed task skips it), so a task chat that asks often does not start a model turn each time.
+  // A title read that finishes after the 20 ms task batch: the item is queued before the read and the batch waits for it,
+  // so both errors are in one note and the slow item is not left for a later note (CI main 51930639701, 2026-12-26).
+  const slow = newAgent('t-slow', { cwd: P }); await assistant.tasks.add('t-slow', { project: 'acme-web', branch: 'feat/slow' });
+  const fast = newAgent('t-fast', { cwd: P }); await assistant.tasks.add('t-fast', { project: 'acme-web', branch: 'feat/fast' });
+  const realReadTitle = ctx.sessionQuery.readTitle;
+  ctx.sessionQuery.readTitle = async (id) => (id === 't-slow' ? pause(80).then(() => ({ title: 'Slow title' })) : realReadTitle(id));
+  emit('session/event', slow.session, { type: 'turn/end', data: { reason: { kind: 'error', error: { message: 'HTTP 502' } } } });
+  emit('session/event', fast.session, { type: 'turn/end', data: { reason: { kind: 'error', error: { message: 'HTTP 503' } } } });
+  await until(() => steers.length >= 3, 'the slow-title task note');
+  await pause(60); // no later second note for the slow task
+  ctx.sessionQuery.readTitle = realReadTitle;
+  assert.equal(steers.length, 3, 'one note for the slow and the fast task');
+  const slowStep = await listeners.get('agent/pre-step')[0]({ agent: me }, async () => ({ kind: 'enter', messages: [me.queued, steers[2][1]] }));
+  assert.match(slowStep.messages[0].content[0].text, /"Slow title" \(project "acme-web", chat t-slow, your delegated task on branch "feat\/slow"\): failed\. Error: "HTTP 502"/);
+  assert.match(slowStep.messages[0].content[0].text, /chat t-fast, your delegated task on branch "feat\/fast"\): failed\. Error: "HTTP 503"/);
+  steers.splice(2, 1); // the wait checks below count the earlier notes
+
   const waiting = agents.get('t-wait');
   waiting.events = [{ seq: 0, type: 'turn/start' }, { seq: 1, type: 'approval/asked', data: { id: 'x' } }];
   emit('session/event', waiting.session, { type: 'approval/asked', data: { id: 'x' } });
