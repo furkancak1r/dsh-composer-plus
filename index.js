@@ -13452,7 +13452,7 @@ async function busyChatIn(ctx, get, folder, callerId) {
   let gone; try { gone = new Set(get('workspaceRegistry')?.archivedSessionIds ?? []); } catch { gone = new Set(); }
   for (const a of list) {
     if (!a || !isText(a.id, 128) || a.id === callerId || a.status === 'idle' || gone.has(a.id)
-      || a.session?.header?.origin === 'subagent') continue;
+      || !isRootChat(a.session)) continue;
     let cwd; try { cwd = get('workingDirectory')?.get?.(a.session) ?? a.session?.header?.cwd; } catch { cwd = a.session?.header?.cwd; }
     if (!isText(cwd, 4096) || !isAbsolute(cwd) || await realish(cwd) !== target) continue;
     let title; try { title = (await ctx.sessionQuery?.readTitle?.(a.id))?.title; } catch { title = undefined; }
@@ -13515,6 +13515,8 @@ export function installAssistant(ctx, home, { cleanup, dir = join(home, 'storage
     return at;
   };
   const isAssistant = (agent) => on && isText(assistantId) && chatOf(agent) === assistantId;
+  // A chat_new without branch is opening a chat in this canonical folder until its first message goes, or it fails.
+  const openingFolders = new Set();
   /** A root chat that a dsh scheduled task opened (target new or new_once): its first own prompt is a scheduled delivery
    * (firstPrompt). Not the assistant chat, not a subagent, not a fork of such a chat. Only while Assistant is on. */
   const isAutomation = (agent) => on && isText(chatOf(agent)) && chatOf(agent) !== assistantId && isRootChat(agent.session) && firstPrompt(agent.session) === 'schedule';
@@ -13582,6 +13584,7 @@ export function installAssistant(ctx, home, { cleanup, dir = join(home, 'storage
   const archived = () => { try { return new Set(get('workspaceRegistry')?.archivedSessionIds ?? []); } catch { return new Set(); } };
   const titleOf = async (id) => { try { return (await ctx.sessionQuery.readTitle?.(id))?.title; } catch { return undefined; } };
   const busyChatRefusal = (b) => `"${b.title}" (${b.id}) is already running or waiting for you in this folder. Send the message to that chat with chat_send, or start the work in its own worktree with branch: true.`;
+  const openingChatRefusal = (project) => `A new chat is already starting in "${cutEnd(String(project.title ?? project.path), 120)}" in this folder. Wait until it starts, then send the message to that chat with chat_send, or start this work in its own worktree with branch: true.`;
   /** A chat that a changing tool may touch: it exists, it is not a subagent chat and not the assistant itself. `events`:
    * its log (chat_send reads mergeKept of it). */
   const target = async (raw, signal) => {
@@ -13798,19 +13801,25 @@ export function installAssistant(ctx, home, { cleanup, dir = join(home, 'storage
         const reservation = queueAdmissions.get(exec);
         const model = await newChatModel(exec?.signal);
         reservation?.check();
-        const busy = await busyChatIn(ctx, get, hits[0].path, exec?.agent?.id);
-        if (busy !== undefined) {
-          const why = busyChatRefusal(busy);
+        const refuseFolder = (why) => {
           if (reservation) {
             reservation.defer();
-            throw refused(`${why} The queue keeps this task and starts it after that chat ends; do not call chat_new again for it in this turn.`);
+            throw refused(`${why} The queue keeps this task and tries it again when this folder is free; do not call chat_new again for it in this turn.`);
           }
           throw refused(why);
-        }
-        reservation?.check();
-        const { sessionId } = await ctx.sessionController.create({ workspaceId: hits[0].id });
-        let release;
+        };
+        const folder = await realish(hits[0].path);
+        if (folder !== undefined) {
+          if (openingFolders.has(folder)) refuseFolder(openingChatRefusal(hits[0]));
+          const busy = await busyChatIn(ctx, get, folder, exec?.agent?.id);
+          if (busy !== undefined) refuseFolder(busyChatRefusal(busy));
+          reservation?.check();
+          if (openingFolders.has(folder)) refuseFolder(openingChatRefusal(hits[0]));
+          openingFolders.add(folder);
+        } else reservation?.check();
+        let sessionId; let release;
         try {
+          ({ sessionId } = await ctx.sessionController.create({ workspaceId: hits[0].id }));
           // Before the message, so its first turn runs on this model.
           if (model !== undefined) await selectChatModel(ctx.sessionController, sessionId, model.model, model.resolved);
           if (title !== undefined) await Promise.resolve(ctx.sessionController.rename?.({ sessionId, title })).catch(() => {});
@@ -13826,7 +13835,7 @@ export function installAssistant(ctx, home, { cleanup, dir = join(home, 'storage
           await tasks.drop(sessionId);
           const undone = await Promise.resolve(get('workspaceRegistry')?.archiveSession?.(sessionId)).then(() => true, () => false);
           throw new Error(`${error?.message ?? error}; ${undone ? 'the new chat was archived' : `the new chat ${sessionId} stays without a message`}`);
-        }
+        } finally { if (folder !== undefined) openingFolders.delete(folder); }
         return `Started a new chat (${sessionId}) in ${hits[0].title}. You get a note when its turn ends or it waits for the user.`;
       },
     },

@@ -15743,3 +15743,29 @@ Last checkpoint: 1.53.0 commit on main; see chat for the full `npm test` result,
 - Yerel testler: `node test/assistant-branch-chat.test.mjs` Node 22.24.0 ile 3 kez ve Node 26.15.1 ile 2 kez geçti. Tam `npm test` (Node 26.15.1): `test:all: 227/227 passed in 104s (4 jobs)`; Node 22.24.0 ile `scripts/test.mjs`: `test:all: 227/227 passed in 99s (4 jobs)` (çıkış 0).
 - Tek review turu (ayrı `batch-reviewer` alt ajanı, salt okunur): P0-P4 bulgusu yok; değişiklik doğru ve asgari, test kapsamı korunmuş, yarış test kurulumundan geliyor, ürün kodunda task kuyruğunda await yok. Reviewer önce yorum satırı için bir P4 notu yazdı, sonra geri aldı: "between two emits" ifadesi doğru. Yorum yine de "after a queued task end" olarak netleştirildi; davranış/kod değişmedi. İkinci review turu yapılmadı.
 - Sıradaki: dalda commit, push, dal CI (test, test-node22, browser) yeşilse main'e merge ve push, main CI sonucu.
+
+## fix/composer-plus-issues-2: onay-175 checkpoint (2026-12-26)
+
+### Yetki ve kapsam
+- Furkan'ın onayı (`onay-175`): `test/assistant.test.mjs` içine eksik iki review regresyon testini ekle, bu planı güncelle, dalda commit'le ve push et; dal CI'ındaki bütün işleri oku; dalı `main`'e zorlamadan birleştir ve push et; `main` CI'ındaki bütün işleri oku; yalnız #24, #28, #29, #31 issue'larını kapat.
+- `onay-172` geçersizdir. Başka dal, `feat/extend-ci-coverage-of-composer` klasörü ve #25, #26, #30, #32 issue'ları kapsam dışıdır. Yayın, npm publish, canlı kopya, DSH restart, sürüm değişikliği, dal veya klasör kaldırma, force push, ayar değişikliği ve CodeQL #27 kapsam dışıdır.
+- Dal `fix/composer-plus-issues-2`, başlangıç HEAD `b7730546` (`ddb6778b` ve `4368d461` ebeveynli elle çözülmüş merge). `origin/main` başlangıcı `4368d461fd82e77374cd7b889ad443ff8cc95b97`. Birleştirme çatışması yalnız bu plandaydı; iki bölüm de korundu.
+
+### Tek review turu ve P2 düzeltmeleri
+- Tek review turu `4368d461..b7730546` farkı üzerinde tamamlandı; ikinci tur yapılmadı. İki P2 bulgusu vardı.
+- **Devredilmiş sohbetler kök sohbet sayılıyordu:** `busyChatIn` yalnız `origin === 'subagent'` kaydını atlıyordu; `delegationDepth: 1` ve alt ajan kaynağı olmayan canlı sohbet `chat_new` çağrısını 409 ile engelleyebiliyordu. Düzeltme mevcut `isRootChat(a.session)` kontrolünü kullanıyor; hem kaynağı hem derinliği sıfır olan sohbet kök sayılıyor.
+- **Eşzamanlı `chat_new` çağrıları boş klasör kontrolünü birlikte geçebiliyordu:** `openingFolders` kümesi, sohbet oluşturup ilk iletiyi veya görevi kaydedene kadar klasörün kanonik yolunu (`realish`) tutuyor. `openingChatRefusal(project)` projeyi ve `chat_send` / `branch: true` seçeneklerini adlandıran 409 mesajı kuruyor. `refuseFolder(why)` sıradan çağrıda düz 409 atıyor; kuyruk yetkili çağrıda `reservation.defer()` çağırıp kuyruğun görevi koruduğunu söyleyen 409 atıyor. Bu kontrol klasör taramasından önce ve tarama sırasında başka çağrı rezervasyon yaptıysa sonra da çalışıyor. Rezervasyon kontrollerden ve `reservation?.check()` çağrısından sonra, `create` denemesinden hemen önce ekleniyor; `finally` başarıda da hatada da siliyor. `create` artık mevcut `try` içinde; `sessionId` dışarıda bildiriliyor. Görev veya istem hatasında mevcut geri alma korunuyor. Kanonik klasörü bulunmayan yol rezervasyon dışı kalıyor, önceki davranış gibi.
+
+### Eklenen iki regresyon testi
+- `test/assistant.test.mjs` sonundaki “Off” bloğundan hemen önce yeni blok eklendi.
+- Devredilmiş sohbet: `s-delegated` kaydı `{ cwd: '/demo/acme-web', delegationDepth: 1, parentSession: 's-web' }` ve çalışıyor durumunda `chat_new` başarılı olmalı, `created` bir artmalı. Kayıt `finally` içinde siliniyor.
+- Eşzamanlı çağrı: gerçek `create` sarmalanıp kapıyla geciktiriliyor. `weather-cli` için ilk çağrı beklemedeyken ikinci çağrı `A new chat is already starting in "weather-cli" in this folder`, `chat_send` ve `branch: true` içeren 409 ile reddedilmeli. Kapı açılınca ilk çağrı başarılı olmalı; hemen ardından gelen üçüncü çağrı da başarılı olup rezervasyonun bırakıldığını göstermeli. `created` sırasıyla `before + 2` ve `before + 3` olmalı.
+- Başarısız oluşturma: sarmalayıcı bir kez `create failed for test` hatası atıyor. İlk çağrı reddedilmeli, sonraki çağrı `s-assistant-${id+1}` ile başarılı olmalı; deneme listesi `['w-cli','w-cli']` olup rezervasyonun hatadan sonra da bırakıldığını göstermeli.
+- Her `finally` özgün `ctx.sessionController.create` fonksiyonunu geri koyuyor. Bu iki review testi ve eski #24 testleri için eski ürün kodu üzerinde kırmızı koşu kanıtı yok; kırmızı koşu iddia edilmiyor.
+
+### Yerel doğrulama
+- `node test/assistant.test.mjs` → `assistant: ok`, çıkış 0.
+- Tam `npm test` (Node v26.15.1, macOS çalışma ağacı, sahte dsh ve birim paketi) → `test:all: 227/227 passed in 103s (4 jobs)`, çıkış 0. Yeni regresyonlar bu koşuya dahil; `git diff --check` temiz.
+- #24, #28, #29, #31 ürün düzeltmeleri ve önceki testleri bu dalda yerel olarak doğrulandı. #28 `compress` izin kararı ve istemi, #31 doğrusal `<think>` temizliği, #29 iş akışı eşzamanlılık ayarı bu kapsamda. #29 gerçek GitHub Actions eşzamanlı çalışması doğrulanmadı; Node 22, tarayıcı ve gerçek izole dsh sonuçları bu yerel kayıtta yok, uzak CI sonuçları ayrıca okunacak.
+- Tether değerlendirmesi önceki kayıtta: yeni telefon düğmesi, ekranı veya gateway rotası yok; `tether/` değişmedi.
+- Sıradaki: bu plan kaydı ve çalışma ağacındaki iki dosyayı dalda commit'le, dalı push et, dal CI işlerini (`test`, `test-node22`, `browser`) oku. Üçü geçerse `origin/main` `4368d461` ise main'e zorlamadan birleştir ve push et; main CI işlerini oku. Bütün main işleri geçerse yalnız dört issue'yu kapat. Main birleştirmesinden sonra dala commit yok. Main birleştirmesi henüz yapılmadı; issue'lar açık.

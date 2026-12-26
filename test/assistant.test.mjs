@@ -1032,6 +1032,50 @@ assert.equal(prompts.at(-1).content[0].text, withTaskLines(withLine), 'chat_new 
   } finally { busyRun.session.header = busyHeader; logs['s-run'] = busyLog; busyRun.status = 'running'; }
 }
 
+// Issue #24 review: a delegated chat (depth 1, no subagent origin) is not a root chat; two chat_new calls at once
+// for one folder make one chat; the opening reservation goes after a failure and a success.
+{
+  const delegated = newAgent('s-delegated', { cwd: '/demo/acme-web', delegationDepth: 1, parentSession: 's-web' });
+  delegated.status = 'running';
+  const callNew = me3.agent.registered.get('chat_new');
+  const before = created;
+  try {
+    assert.match(await callNew.execute({ project: 'acme-web', text: 'next to a delegated chat' }, me3), /Started a new chat/);
+    assert.equal(created, before + 1);
+  } finally { agents.delete('s-delegated'); }
+  const originalCreate = ctx.sessionController.create;
+  const gate = () => { let release; const promise = new Promise((resolve) => { release = resolve; }); return { promise, release }; };
+  let stop = gate();
+  ctx.sessionController.create = async (input) => { await stop.promise; return originalCreate(input); };
+  try {
+    const first = callNew.execute({ project: 'weather-cli', text: 'first in the folder' }, me3);
+    await tick();
+    await assert.rejects(callNew.execute({ project: 'weather-cli', text: 'second in the folder' }, me3),
+      (e) => e.status === 409 && /A new chat is already starting in "weather-cli" in this folder.*chat_send.*branch: true/.test(e.message));
+    stop.release(); assert.match(await first, /Started a new chat/);
+    assert.equal(created, before + 2, 'the first call made one chat');
+    stop = gate();
+    const second = callNew.execute({ project: 'weather-cli', text: 'next in the folder' }, me3);
+    await tick();
+    await assert.rejects(callNew.execute({ project: 'weather-cli', text: 'third in the folder' }, me3), /already starting in "weather-cli"/);
+    stop.release(); assert.match(await second, /Started a new chat/);
+    assert.equal(created, before + 3, 'the success released the folder for the next chat');
+  } finally { stop.release(); ctx.sessionController.create = originalCreate; }
+  // A failed create returns its reservation: the next call is checked again and reaches the create.
+  let failures = 1; const attempted = [];
+  ctx.sessionController.create = async (input) => {
+    attempted.push(input.workspaceId);
+    if (failures-- > 0) throw new Error('create failed for test');
+    return originalCreate(input);
+  };
+  const id = created;
+  try {
+    await assert.rejects(callNew.execute({ project: 'weather-cli', text: 'fails before a chat exists' }, me3), /create failed for test/);
+    assert.match(await callNew.execute({ project: 'weather-cli', text: 'next call after a failed create' }, me3), new RegExp(`Started a new chat \\(s-assistant-${id + 1}\\)`));
+    assert.deepEqual(attempted, ['w-cli', 'w-cli'], 'the reservation does not block the next call');
+  } finally { ctx.sessionController.create = originalCreate; }
+}
+
 // Off: the route, the section and every tool and restriction go; on again: back once, without a second route.
 assert.deepEqual((await call(ASSISTANT_SWITCH_PATH, 'POST', { on: false })).body, { on: false });
 assert.equal(routes.has(ASSISTANT_PATH), false); assert.equal(sections.size, 0); assert.equal(fibers, 0);
