@@ -15641,3 +15641,33 @@ Last checkpoint: 1.53.0 commit on main; see chat for the full `npm test` result,
 - Tek review turu (`review-guard-final`, yalnız okuma, `origin/main..` değil HEAD'e göre çalışan değişiklikler + izlenmeyen yeni test): "İncelenen kapsamda doğrulanmış bulgu yok." (doğrulama sınırı: review testleri yeniden koşmadı, Windows yolunu çalıştırmadı). İkinci tur yok.
 - Açılış denetimi: dal `fix/composer-plus-issues`; HEAD `aa18a0d9` = yerel main; `git fetch origin` sonrası `origin/main` hâlâ `326caee4`; `origin/main..HEAD` yalnız `aa18a0d9` (Damon görev sonucu, bu dala baştan beri ait, geri alınmaz).
 - Sıradaki: bu kaydı ve değişiklikleri dalda açık dosya listesiyle commit'le; main'i dala FF ile main'e al, yalnız main'i push et; main CI sonucunu oku; yeşilse #22 ve #23'ü commit + test adıyla kapat ve durumu yeniden oku; Türkçe rapor ver.
+
+## Main birleştirmesi, metin düzeltmeleri ve tek review turu (2026-12-26, onay-164)
+
+### Kapsam ve durum
+- Furkan'ın 2026-12-26'da yazdığı onay-164: `feat/composer-plus-checks` dalına main elle birleştirilir; `build:locales` ve `build:readme` çalışır; `locales/hi.json` review lock ipucu ve bu plandaki eski durum satırları düzeltilir; yeni fark tek review'dan geçer, bulgular düzeltilir, testler geçer, dal push edilir, CI geçince main'e alınıp push edilir, main CI okunur. Kapsam dışı: canlı kopya, release, npm publish, etiket, release note, dal veya worktree kaldırma, dsh restart, eşit talimat dosyalarının çift sayılması.
+- Açılış: dal `feat/composer-plus-checks`, HEAD `3b20c49f`; yerel `main` = `origin/main` = `9ae3b72d` (1.55.0); merge base `aa18a0d9`. Main hareket etmemişti.
+- `git merge --no-edit main` çakışmaları: `IMPLEMENTATION_PLAN.md`, `package.json`, `client.js`, `src/client/20-languages.js`. Çakışmalar elle `edit`/`apply_patch` ile çözüldü; `package.json` main temelinden alınıp branch'in üç test kimliği eklendi. Merge script'i yazılmadı.
+- `package.json`: sürüm `1.55.0`; `test:all` main'in `codeql-alerts` testini ve branch'in `instruction-check`, `review-lock`, `settings-checks-client` testlerini birlikte içerir.
+- `IMPLEMENTATION_PLAN.md`: iki tarafın kayıtları korundu. Üstte branch kaydı, altında main'in `Reply cards: clearer replies, UI/UX polish (2026-12-25)` kaydı, sonra `# Earlier work records (before 2026-12-25)` ve `# Remaining ultimate-harness work (after 1.49.0, main 8f978af6, 2026-12-21)` başlığı. Main'in reply cards kaydı "Earlier work records" başlığının altına konmadı. Plandaki eski "hâlâ eksik / açık / sıradaki tek adım" satırları gerçek duruma göre tarihsel olarak düzeltildi; 2026-12-25 review kaydının "sohbet durdurulur" anlatımı, kodun `deny` + modelin nedenini okuyup turu bitirmesi olduğu açıkça yazıldı; 2026-12-26 review onayının Furkan'dan alındığı kaydedildi.
+- `locales/hi.json` `reviewLock.hint` ilk cümlesi: "चालू होने पर after_review चैट में main में मर्ज या push तभी चलता है जब समीक्षक सबएजेंट ने कोई फ़ाइल नहीं बदली हो और स्पष्ट निर्णय दिया हो; वरना वह चलने से पहले अस्वीकार कर दिया जाता है।" Diğer cümleler korundu: model nedeni okur ve turu bitirir, sohbetin alt ajanları birleştiremez, tamamlanmayan inceleme engeller, ikinci tur başlamaz. `npm run build:locales` yeniden koşturuldu; `src/client/20-languages.js` ve `client.js` yeniden üretildi. `npm run build:readme`: "docs are up to date" (çıkış 0).
+- `948fb92a`: main birleştirmesi ve metin düzeltmeleri yerel commit'i (ebeveynler `3b20c49f`, `9ae3b72d`). Commit sonrası çalışma ağacı temiz.
+
+### Testler
+- Birleştirme ve Hintçe düzeltmeden sonra tam `npm test`: `test:all: 227/227 passed in 102s (4 jobs)` (çıkış 0). Yeni sayı main'den gelen bir testi içerir (önceki 226).
+- `node scripts/build-docs.mjs --check`: `docs check passed (28 files)`; `node scripts/build-locales.mjs --check` ve `node scripts/build-client.mjs --check`: çıkış 0.
+- Merge sonrası `npm test` içinde `codeql-alerts`, `instruction-check`, `review-lock`, `settings-checks-client` testlerinin dördü de geçti.
+
+### Tek review turu (review-guard-new-diff, 2026-12-26, ayrı alt ajan, salt okunur)
+- Kapsam: `feat/composer-plus-checks` HEAD `948fb92a`; `3b20c49f` sonrası fark: `9ae3b72d` main birleştirmesinin elle çakışma çözümleri, üretilmiş dosyalar ve metin düzeltmeleri. Main'in kendi commit'leri bu turun konusu değildi; birleştirmenin onları kaybedip bozmadığı kontrol edildi.
+- Sonuç: "İncelenen kapsamda doğrulanmış bulgu yok." Bulgu olmadığı için düzeltme veya yeni test eklenmedi.
+- Reviewer'ın doğruladıkları: `test:all` 227 benzersiz komut içeriyor ve iki taraftaki komutların tümü korunmuş; sürüm 1.55.0; değişen 14 JSON geçerli; main'den merge commit'ine plan farkında silinmiş satır yok; çalışma ağacı temiz. `build-client`, `build-locales`, `build-docs` `--check` komutları geçti (çıkış 0).
+- Doğrulama sınırı: reviewer tam `npm test` ve tarayıcı testlerini kendisi koşmadı; bu testlerin sonuçları ana ajanda kayıtlıdır (yukarıda `npm test` 227/227). İkinci review turu yapılmayacak.
+
+### Sıradaki adımlar (bu kayıttan sonra)
+- Bu kaydı yalnız `IMPLEMENTATION_PLAN.md` dosyasıyla dalda commit'le, sonra `feat/composer-plus-checks` dalını `origin`'e push et.
+- Dal CI'ındaki `test`, `test-node22`, `browser` işlerini oku; üçü de geçince `main`'e birleştir ve `main`'i push et. Sonra main CI'ındaki işleri sonuçlarıyla oku.
+- Main'e birleştirmeden sonra dala commit yapılmaz.
+
+### Last checkpoint (2026-12-26, onay-164, review temiz)
+- Dal `feat/composer-plus-checks`, HEAD `948fb92a`, yerel main `9ae3b72d`. Tam `npm test` 227/227 geçti. Tek review turu temiz. Sıradaki: plan kaydını commit'le ve dalı push et.
