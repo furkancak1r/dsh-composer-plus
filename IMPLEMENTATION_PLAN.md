@@ -15800,3 +15800,41 @@ Last checkpoint: 1.53.0 commit on main; see chat for the full `npm test` result,
 - Tam `npm test`, varsayılan Node `v26.15.1` ile bir kez: `test:all: 227/227 passed in 103s (4 jobs)`, çıkış 0. (Bu, sahte dsh ve birim paketidir; tarayıcı ve gerçek izole dsh bu yerel koşuya dahil değildir.)
 - Değişen dosyalar: yalnız `test/assistant.test.mjs` ve bu plan kaydı. `git diff --check` temiz. Önceki main birleştirmesi `9d0444e7` geri alınmadı; yeni dal commit'i bu düzeltmeyi içerir.
 - Sıradaki: bu iki dosyayı dalda commit'le, dalı push et, dal CI işlerini (`test`, `test-node22`, `browser`) ada göre oku. Üçü geçerse `origin/main` hâlâ `9d0444e7` ise dalı main'e zorlamadan birleştir ve push et; main CI işlerini ada göre oku. Hepsi geçerse yalnız #24, #28, #29, #31 issue'larını kapat. Main birleştirmesinden sonra dala commit yok. Açık sınırlar: CI yarışı yalnız enjekte edilmiş G/Ç gecikmesiyle yeniden üretildi; #29 gerçek Actions eşzamanlılığı doğrulanmadı; canlı kopya, sürüm ve yayın değişmedi.
+
+## fix/composer-plus-issues-2: review kilidi boşlukları (2026-12-27, onay-178)
+
+### Yetki, kapsam ve başlangıç
+- Furkan'ın onayı (`onay-178`, canlı değil): Composer Plus review kilidi güçlensin (`src/review-lock.mjs`, `test/review-lock.test.mjs`), iki issue dalı main'e girsin, #24, #25, #26, #28, #29, #30, #31, #32 kapatılsın. Bu sohbetin payı yalnız review kilidi ve #24, #28, #29, #31'dir. #25, #26, #30, #32 ve ikinci dal başka sohbetin işi; onay akışı, `~/Damon/AGENTS.md` ve zamanlayıcılar bu işin dışında. Canlı kopya, yayın, npm publish, DSH restart, sürüm, ayar, dal veya klasör kaldırma yapılmaz.
+- Başlangıç: dal `fix/composer-plus-issues-2`, çalışma ağacı temiz, HEAD `4dc360f3`. `git fetch origin` sonrası `origin/main` `cf30735c64e5319015ee1237bdfe5f357718f712`. `4dc360f3..origin/main` yalnız `cf30735c` ve `9d0444e7` merge commit'leri; `src/review-lock.mjs`, `test/review-lock.test.mjs` ve `index.js` farkı boş. Dal `git merge --ff-only origin/main` ile `cf30735c`e getirildi; kilit dosyalarını değiştiren yeni commit yok.
+
+### Tanı (önceki adımdan kanıt)
+- GitHub Actions `51998621565` (`main`, `cf30735c`), `test-node22` işi `160773313363`, Node `v22.24.0`: `test/review-lock.test.mjs:112` `actual:'allow', expected:'deny'`, toplam `226/227`; `test` ve `browser` geçti.
+- **Boşluk 1:** `reviewOutcome` kirlenmeye (`contaminated`) yalnız `before !== after` dalında bakıyordu. Başka ajan aynı klasörde yazabilen araç kullansa bile ağaç kimlikleri eşitse (ör. yazma `before` snapshot'ından önceyse) clean verdict `pass:true` dönüyor, merge/push kapısı `allow` veriyordu.
+- **Boşluk 2:** `subagent/end` işleyicisi `runs.delete(info.runId)` çağrısını hemen, `await run.ready` ve `after` snapshot'ından önce yapıyordu. Sonuç kaydedilene kadar süren pencerede kirlenme kancası bu çalışmayı `runs` içinde bulamıyor; `contaminated` false kalıyordu. Bu, gerçek bir yarış: yavaş önceki snapshot veya yavaş `after` snapshot'ı sırasında başka ajanın yazması.
+- Önceki diagnostik Node 22.24.0 üzerinde, yalnız `chat-other` review-lock.json okumasına enjekte edilmiş 300 ms gecikmeyle aynı satır ve değerleri üretti. CI runner'ının gerçek süresi ölçülmedi.
+
+### Düzeltmeler ve kırmızı-yeşil testler
+- `src/review-lock.mjs` `reviewOutcome`: eksik snapshot kontrolünden hemen sonra, ağaç karşılaştırmasından önce `if (contaminated) return {pass:false, status:'cannot-verify', reason:'another agent ran a write-capable tool in the same folder during the review; the file changes cannot be attributed to the reviewer'}`. Temiz verdict eşit ağaçlarda yalnız `contaminated:false` ise geçer; `before !== after` ve `contaminated:false` yine `changed-files`. Snapshot eksikliği önce `snapshot-error` döner.
+- `src/review-lock.mjs` `subagent/end`: çalışma kaydı artık `runs.delete` ile hemen silinmiyor; tüm değerlendirme (run.ready, after snapshot, verdict, sonuç kaydı, pending azaltma) bir `try` içinde, `runs.delete(info.runId)` ise `finally` içinde. Atlanan (`run.skip`) çalışma `try` içinden döner, `finally` yine siler. Hata yakalama aynı `snapshot-error` sonucunu üretir; `settling`, `pending`, `sticky` davranışı aynıdır. Kirlenme kancası `subagent/end` sonrası snapshot penceresi boyunca da çalışmayı görür ve aynı klasördeki başka ajan yazmasını işaretler. Hiçbir zaman aşımı uzatılmadı, retry eklenmedi, assertion gevşetilmedi.
+- Test 1, `test/review-lock.test.mjs` saf verdict bloğunda: `reviewOutcome({before:'a', after:'a', verdict:{kind:'clean'}, contaminated:true})` için `pass === false` ve `status === 'cannot-verify'`. Eski kodda kırmızı: `true !== false` (`test/review-lock.test.mjs:160`). Düzeltmeden sonra yeşil.
+- Test 2, yeni senaryo 12 (`chat-window`): sahte snapshot deposu `child-window` için ilk (`before`) çağrıyı bir kapıda bekletir. Reviewer bittikten sonra (`h.end`), `before` hâlâ beklerken başka ajan aynı klasörde dosyayı değiştirir; ardından kapı açılır ve `h.end` beklenir. Eski `runs.delete` koduyla kırmızı: `test/review-lock.test.mjs:225` `actual:'allow', expected:'deny'`. `finally` düzeltmesiyle yeşil: `deny`, `/another agent ran a write-capable tool/`.
+- Senaryo 5 (satırlar 103-114) hiç değiştirilmedi; `wait(80)` olduğu gibi kaldı. Yeni senaryo yalnız zamanlayıcıya değil açık promise sinyaline dayanır.
+
+### Tek review turu
+- `review-lock-reviewer` ayrı salt okunur alt ajan, `cf30735c` üzerindeki commit edilmemiş iki dosya farkını inceledi. Bulgu yok (P0-P4). Değişiklik 1 ve 2 doğru; atlanan çalışma, yakalanan hata, başlanmadan önceki snapshot hatası, eşzamanlı çalışmaların ayrı `runId` ile temizlenmesi ve `pending`/`settling` muhasebesi regresyon açısından kontrol edildi. Reviewer `node test/review-lock.test.mjs` ve `node --check` çalıştırdı; ikinci review turu yapılmadı.
+
+### Yerel doğrulama
+- Hedefli test: Node `v22.24.0` üzerinde önce kırmızı assertion'lar (yukarıda), düzeltmelerden sonra `review lock checks passed`, çıkış 0. Node 22 `--test` tek dosya koşusu da 1/1 geçti.
+- Tam `npm test`, Node `v22.24.0`: `test:all: 227/227 passed in 103s (4 jobs)`, çıkış 0. `/opt/homebrew/opt/node@22/bin/node /opt/homebrew/opt/node@22/bin/npm test`; `npm_node_execpath` ve PATH Node 22.24.0'ı gösteriyor.
+- Tam `npm test`, varsayılan Node `v26.15.1`: `test:all: 227/227 passed in 104s (4 jobs)`, çıkış 0. Bu koşu sahte dsh/birim paketidir; CI'daki tarayıcı işi ayrıca okunur.
+- `git diff --check` temiz. Değişen dosyalar: `src/review-lock.mjs`, `test/review-lock.test.mjs` ve bu plan.
+
+### Reddedilen yaklaşımlar
+- Senaryo 5'in 80 ms beklemesini artırmak veya `wait`i kapıya çevirmek: testteki yeşili büyütür, gerçek `before`/`after` penceresinde yazı kirliliğini kaçıran boşluğu kapatmaz. Kanıt: kilitte süre sınırı yoktur; kirlenme yalnız yarış sırasında `runs` kaydı ve bayrakla izlenir. Bu yüzden test değişmeden bırakıldı, ürün kodu düzeltildi.
+- `contaminated` kontrolünü `before !== after` içinde bırakmak: eşit ağaçlarda clean verdict geçirir; kırmızı assertion `reviewOutcome({before:'a', after:'a', ...contaminated:true}).pass` `true` döndü. Reddedildi.
+- `subagent/end` içinde run kaydını hemen silmeyi bırakıp başka bir yerde ikinci kez kirlenme izlemek: mevcut tek bayrak ve tek kanca yeterli; kaydı sonuç yazılana kadar tutmak en küçük düzeltme. Ekstra zamanlayıcı, `finally` dışında silme veya retry reddedildi.
+
+### Kontrol noktası ve sıradaki
+- Durum: iki boşluk kapatıldı ve kendi kırmızı-yeşil testleriyle doğrulandı; tek review turu temiz; iki Node sürümünde tam paket yeşil; `git diff --check` temiz. Commit, dal push'u, dal CI okuması, `main` birleştirmesi, `main` push'u ve `main` CI okuması henüz yapılmadı; dört issue açık. `origin/main` beklenen `cf30735c`.
+- Sıradaki: planı ve iki dosyayı dalda commit'le, dalı push et, dal CI işlerini (`test`, `test-node22`, `browser`) ada göre oku. Üçü geçerse `origin/main` hâlâ `cf30735c` ise dalı main'e zorlamasız birleştir ve push et; main CI işlerini ada göre oku. Hepsi geçerse yalnız #24, #28, #29, #31 issue'larını kapat. Main birleştirmesinden sonra dala commit yok.
+- Not verified: CI runner'ın gerçek zamanlaması ve run kaydındaki kirlenme bayrağının o koşudaki anlık değeri doğrudan gözlenmedi; hata Node 22.24.0'da enjekte edilmiş gecikmeyle aynı satır/değerlerle yeniden üretildi. #29 gerçek GitHub Actions eşzamanlı çalışması doğrulanmadı. Eski #24 davranış testlerinin eski kodda kırmızı koşusu yok.

@@ -156,6 +156,9 @@ try {
   assert.equal(classifyVerdict('İnceleme tamamlanamadı: eksik.').kind, 'no-verdict');
   assert.equal(classifyVerdict('yapıldı').kind, 'ambiguous');
   assert.equal(reviewOutcome({ before: 'a', after: 'a', verdict: { kind: 'clean' } }).pass, true);
+  const contaminatedClean = reviewOutcome({ before: 'a', after: 'a', verdict: { kind: 'clean' }, contaminated: true });
+  assert.equal(contaminatedClean.pass, false, 'another agent ran a write-capable tool: the review does not pass');
+  assert.equal(contaminatedClean.status, 'cannot-verify', 'even when the before and after tree ids are equal');
   assert.equal(reviewOutcome({ before: 'a', after: 'b', verdict: { kind: 'clean' } }).status, 'changed-files');
   assert.equal(reviewOutcome({ before: 'a', after: 'b', verdict: { kind: 'clean' }, contaminated: true }).status, 'cannot-verify');
   assert.equal(reviewOutcome({ before: undefined, after: 'a', verdict: { kind: 'clean' } }).status, 'snapshot-error');
@@ -195,6 +198,32 @@ try {
     const worker = { id: 'child-worker', status: 'running', session: { header: { cwd: repo, origin: 'subagent', parentSession: 'chat-delegated' }, snapshotEvents: () => [] } };
     h.agents.set('child-worker', worker);
     assert.equal((await h.pre('bash', 'git merge feat/x', worker)).kind, 'deny', 'a subagent merge is gated by the root chat lock state');
+  }
+  // 12. The reviewer ends while its before snapshot is still waiting; another agent writes before that snapshot is taken.
+  // The run must stay watched until its outcome is recorded, so the write marks it contaminated and the merge is denied.
+  {
+    let enterBefore; let releaseBefore;
+    const beforeStarted = new Promise((resolve) => { enterBefore = resolve; });
+    const gate = new Promise((resolve) => { releaseBefore = resolve; });
+    let calls = 0;
+    const gatedStore = {
+      snapshot: async (id, cwd, seq) => {
+        if (id === 'child-window' && ++calls === 1) { enterBefore(); await gate; }
+        return snapshots.snapshot(id, cwd, seq);
+      },
+    };
+    const h = setup({ chatId: 'chat-window', store: gatedStore });
+    h.start('run-window', 'child-window');
+    await beforeStarted;
+    const ending = h.end('run-window', REVIEW_CLEAN);
+    writeFileSync(join(repo, 'file.txt'), 'changed after the reviewer ended\n');
+    const monkey = { id: 'other-root-2', status: 'running', session: { header: { cwd: repo, origin: 'user' } } };
+    for (const fn of h.events.get('tools/pre-execute')) await fn({ name: 'write', arguments: { file_path: join(repo, 'file.txt') }, agent: monkey }, async () => ({ kind: 'allow' }));
+    releaseBefore();
+    await ending;
+    const late = await h.pre('bash', 'git merge feat/x');
+    assert.equal(late.kind, 'deny'); assert.match(late.reason, /another agent ran a write-capable tool/);
+    writeFileSync(join(repo, 'file.txt'), 'one\n');
   }
   console.log('review lock checks passed');
 } finally { for (const lock of locks) await lock.settle?.().catch(() => {}); rmSync(root, { recursive: true, force: true }); }
