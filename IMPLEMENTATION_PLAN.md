@@ -15693,3 +15693,53 @@ Last checkpoint: 1.53.0 commit on main; see chat for the full `npm test` result,
 - Tether uygulamasında `chat_new` çağrısı bulunmadı; #24 istemci tarafındaki davranış aynı Host aracını kullanan Mac sözleşmesidir. #28 ve #31 Host yanıtı/izin listesidir. Yeni telefon düğmesi, ekranı veya gateway rotası yok; `tether/` değiştirilmedi.
 - #24 sınırı: Bekleyen proje görevleri aynı klasördeki canlı, boşta olmayan **kök** sohbetle karşılaştırılır; alt klasörler, aynı klasöre bağlı olmayan ayrı iş ağaçları veya kilitli ama boşta görünen sohbetler bu kapsamda değil. `branch: true` zaten kendi çalışma ağacını açar. Kuyruk yeniden denemesi bellek içi zamanlayıcıyla sınırlıdır; kalıcı defterde görev korunur fakat süreç kapanırsa sonraki açılıştaki mevcut kuyruk kurtarma davranışı geçerlidir.
 - Açık: tek review turu yapılmadı, push ve main birleştirmesi yapılmadı, #24/#28/#29/#31 issue kapanmadı, canlı kopya ve sürüm dokunulmadı. Bu görevde başka git dalına, `.sakana/` klasörüne veya başka ajan çalışmasına müdahale edilmedi. `memory_remember` çağrılmadı.
+## main CI'da düşen assistant-branch-chat testi (2026-12-26, onay-166)
+
+### Kapsam
+- Furkan'ın onayı (onay-166): `fix/flaky-assistant-branch-chat-test` dalında `test/assistant-branch-chat.test.mjs` testinin main CI'da düşme nedeni kanıtla bulunur, kalıcı düzeltilir, plana yazılır, tek review yapılır, bulgular düzeltilir, testler geçer, dal push edilir, CI geçince main'e alınıp push edilir, main CI okunur. Canlı kopya, sürüm, release, npm publish, etiket, dal/klasör kaldırma, DSH restart, Tether, README ve dil metinleri kapsam dışı.
+- Başlangıç: dal `fix/flaky-assistant-branch-chat-test`, HEAD = yerel main = `origin/main` = `3d77dbc2ac50a4e2bc739a41cc0d496b811a1c1e`.
+
+### Kanıt ve neden
+- `gh run view 51930639701 --log-failed`: main CI'daki `test` işi `node test/assistant-branch-chat.test.mjs` dosyasında 302. satırdaki `assert.match` ile düştü. Gelen notta `denied` ve `refused` sohbetlerinin `Stopped after a rejected action...` satırları vardı; beklenen `t-err ... HTTP 500` satırı yoktu. `test-node22` ve `browser` geçmişti.
+- `add()` önce asenkron `ctx.sessionQuery.readTitle()` sonucunu bekliyor, `pending`'e ancak ondan sonra yazıyordu. Görev sonucu için hızlı toplu pencere (`taskBatch: 250` ms; testte `timing` alanında `taskBatch` yok, `batch: 20` ms), başlık okuması uzun süren bir görevi (testte `t-err`) bu pencereden sonra `pending`'e sokuyordu. İlk not `denied` ve `refused` ile kurulup uygulanınca `t-err` sonraki toplu pencereye kalıyordu; testteki `steers.length === 2` beklemesi ikinci uyarıyı erken görüp nota bakınca eksik satırı görüyordu.
+- Deterministik tekrar: orijinal `index.js` kopyasına karşı testin kopyasında yalnız `readTitle` gecikmesi verildi (`denied`, `refused` 30 ms; `t-err` 100 ms). Aynı test her seferinde 302. satırda aynı eksik notla düştü (iki koşu). Düzeltilmiş `index.js` ile aynı girdi geçti (8 koşu).
+- Yeni kalıcı regresyon testi: `t-slow` başlık okuması 80 ms sürerken `t-fast` hemen döner; iki görev de aynı notta olmalı. Orijinal kodda bu test `one note for the slow and the fast task` beklentisinde `actual: 4, expected: 3` ile düştü; düzeltilmiş kodda geçti. Bu, nedeni kalıcı olarak yakalar. Test dosyasındaki diğer assertion'lar aynı başlık okuması yarışına bağlı değildi; değiştirilmedi.
+
+### Düzeltme
+- `index.js` `installAssistantBot`: `add()` artık maddeyi `pending`'e hemen koyup hızlı pencereyi başlatıyor; başlık okuması arka planda `titleWaits` kümesi üzerinden yürüyor ve sonucu hâlâ bekleyen aynı madde güncelleniyor.
+- `flush()` başlık okumaları bitene kadar (`titleWaits`) `resolving` kilidiyle tek sefer çalışır; sonra notu kurar. Böylece yavaş başlık okuması maddeleri bölmez, not eksik satırla gitmez. Okuma 1 saniyede bitmezse başlık `"(untitled)"` olur; sonraki notlar kilitlenmez.
+- Test: `test/assistant-branch-chat.test.mjs` içine yavaş başlık + hızlı görev aynı notta testi eklendi.
+
+### Denetimler
+- Başlangıçta `node test/assistant-branch-chat.test.mjs`: geçti (yerelde; CI düşüşü bu ortamda kendiliğinden tekrar etmedi).
+- Düzeltme öncesi deterministik kopya: aynı assertion düştü (yukarıda). Düzeltme sonrası: geçti.
+- `node test/assistant-branch-chat.test.mjs` 12 kez art arda (başlık süresi sınırından önce): hepsi geçti. Son ürün değişikliğinden sonra tek koşu: geçti.
+- `node test/assistant-bot.test.mjs`, `node test/assistant-outage-task.test.mjs`, `node test/assistant-send-result.test.mjs`: geçti.
+- Tam `npm test`: `test:all: 227/227 passed in 104s (4 jobs)` (çıkış 0).
+
+### Sıradaki adımlar
+- Üç dosyayı (`index.js`, `test/assistant-branch-chat.test.mjs`, `IMPLEMENTATION_PLAN.md`) dalda commit'le.
+- Ayrı reviewer alt ajanıyla final diff üzerinde tek review-guard turu; bulgular düzeltilir, P1/P2 için test eklenir, testler koşar; ikinci tur yok.
+- Dalı push et, dal CI'ındaki `test`, `test-node22`, `browser` sonuçlarını oku; üçü geçince main'e al ve push et; main CI sonuçlarını iş adlarıyla kaydet. Merge sonrası dala commit yok.
+- Not: ilk `npm test` koşusunda silinmemiş geçici `test/repro-flaky-assistant-branch-chat.test.mjs` dosyası `meta.test.mjs` tarafından "test:all listesi" kontrolünde yakalandı; geçici dosya silindikten sonra tam koşu 227/227 geçti.
+
+### Tek review turu (2026-12-26, ayrı alt ajan, salt okunur)
+- Kapsam: `fix/flaky-assistant-branch-chat-test` HEAD `29130f89`, `3d77dbc2..HEAD` farkı (`index.js`, `test/assistant-branch-chat.test.mjs`, bu plan kaydı). Reviewer test dosyasını Node v26.15.1'de koştu; tam paket/CI bu turda reviewer tarafından koşulmadı, ana ajanda kayıtlı.
+- Bulgular (tek tur):
+  - [P3] `test/assistant-branch-chat.test.mjs:313` - yalnız 80 ms gecikme kapsanıyor; 1 sn zaman aşımı sonrası `(untitled)` başlığının kalması, kilidin açılması ve sonraki notun gitmesi doğrulanmıyor. `readTitle` hiç dönmeyen bir test eklensin.
+  - [P4] `index.js:15141` - yeni başlık zamanlayıcısı `unref` edilmiyor ve kapatma temizliğinde iptal edilmiyor; cevap vermeyen okuma bot kapandıktan sonra Node sürecini en fazla 1 sn ayakta tutabilir. `timer.unref?.()` kullan veya zamanlayıcıyı kapatmada temizle.
+- Düzeltmeler:
+  - [P4] `index.js`: zamanlayıcıya `timer.unref?.()` eklendi; `titleTimers` kümesi kapatma temizliğinde (`assistant bot` effect dispose) temizleniyor. Zamanlayıcı sonucu biterse kümeden siliniyor. `ASSISTANT_NEWS.titleWait` (1000 ms) eklendi; `timing.titleWait` ile testte kısaltılabilir.
+  - [P3] `test/assistant-branch-chat.test.mjs`: `readTitle` hiç dönmeyen `t-stuck` testi eklendi; başlık `"(untitled)"` olmakta, kilit açılmakta ve sonraki `t-quick` notu gitmekte. Test `timing.titleWait` varsayılanıyla 1 sn bekler.
+  - P1/P2 bulgusu yoktu; ikinci review turu yapılmadı.
+- Bu düzeltmelerden sonra: `node test/assistant-branch-chat.test.mjs` geçti; `node test/assistant-bot.test.mjs`, `node test/assistant-outage-task.test.mjs`, `node test/assistant-pending-ask.test.mjs` geçti; tam `npm test`: `test:all: 227/227 passed in 108s (4 jobs)` (çıkış 0).
+- Sıradaki: bu kayıt ve review düzeltmeleriyle dalda commit; dal push; dal CI (test, test-node22, browser) yeşil olunca main'e al ve push et; main CI sonucu. Merge sonrası dala commit yok.
+
+### main CI izleme: ikinci düşüş (2026-12-26, 51945164323)
+- main CI `51945164323` (d42ea1d7): `test` ve `browser` geçti, `test-node22` düştü (`test:all: 226/227`, 135 s). Düşen test `test/assistant-branch-chat.test.mjs`, eski 302. satırdaki `t-err ... HTTP 500` assertion'ı. Gelen notta yalnız önceki dörtlü bloktan `refused` görevinin satırı vardı; `denied` ve `t-err` yoktu.
+- Neden (kanıt): dörtlü blokta her görev için `await assistant.tasks.add(...)` (asenkron disk yazımı) ile `emit('session/event', ... turn/end ...)` dönüşümlüydü. Yavaş disk yazımı 20 ms'lik toplu pencereyi aşıp notu ikiye bölebiliyordu; artakalan ikinci not (`refused`) sonraki `steers.length === 2` beklemesi tarafından `t-err` notu sanılıyordu. Eski testin kopyası, `tasks.add` 40 ms geciktirilmiş ürün koduyla Node 26 ve Node 22'de aynı assertion'da düştü. Ürün kodunda bu await yok; `session/event` işleyicisi maddeleri eşzamanlı sıraya koyar.
+- Düzeltme (yalnız test): `test/assistant-branch-chat.test.mjs` içinde dörtlü blok önce tüm `assistant.tasks.add(...)` await'lerini yapar, sonra dört `turn/end` olayını eşzamanlı emit eder, sonra `endedTasks` assertion'larını koşturur. Test edilen davranış ve assertion'lar aynı. Ürün kodu (`index.js`) değişmedi.
+- Dal: `fix/assistant-branch-chat-batch-timing` (HEAD d42ea1d7 + tek dosya değişikliği). Geçici repro dosyaları çalışma ağacında artık yok.
+- Yerel testler: `node test/assistant-branch-chat.test.mjs` Node 22.24.0 ile 3 kez ve Node 26.15.1 ile 2 kez geçti. Tam `npm test` (Node 26.15.1): `test:all: 227/227 passed in 104s (4 jobs)`; Node 22.24.0 ile `scripts/test.mjs`: `test:all: 227/227 passed in 99s (4 jobs)` (çıkış 0).
+- Tek review turu (ayrı `batch-reviewer` alt ajanı, salt okunur): P0-P4 bulgusu yok; değişiklik doğru ve asgari, test kapsamı korunmuş, yarış test kurulumundan geliyor, ürün kodunda task kuyruğunda await yok. Reviewer önce yorum satırı için bir P4 notu yazdı, sonra geri aldı: "between two emits" ifadesi doğru. Yorum yine de "after a queued task end" olarak netleştirildi; davranış/kod değişmedi. İkinci review turu yapılmadı.
+- Sıradaki: dalda commit, push, dal CI (test, test-node22, browser) yeşilse main'e merge ve push, main CI sonucu.

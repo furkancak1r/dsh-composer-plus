@@ -275,14 +275,19 @@ try {
   assert.doesNotMatch(note, /task list/);
 
   // A rejected step may end with a report. A blocked or truncated task never counts as finished.
-  for (const [id, kind, error] of [['blocked-step','blocked'], ['partial','max-tokens'],
-      ['denied','completed',{code:'AUTO_REVIEW_DENIED',taskStopped:true}], ['refused','blocked',{code:'TASK_STOPPED'}]]) {
+  // The task-store writes happen before the turns end: an awaited disk write after a queued task end can outlast the
+  // 20 ms batch timer, so the four failures would arrive as several notes (main CI 51945164323, Node 22).
+  const failedTasks = [['blocked-step','blocked'], ['partial','max-tokens'],
+    ['denied','completed',{code:'AUTO_REVIEW_DENIED',taskStopped:true}], ['refused','blocked',{code:'TASK_STOPPED'}]].map(([id, kind, error]) => {
     const otherTask = newAgent(id, { cwd: P });
     otherTask.events = [am(0,'Old success'), { seq: 1, type: 'turn/start' },
       ...(error ? [{seq:2,type:'tool/result',data:{message:{isError:true},error}}] : []),
       {seq:3,type:'tool/call',data:{name:'ask_user_question',callId:'q',arguments:JSON.stringify({questions:[{question:'Pending decision?'}]})}}];
-    await assistant.tasks.add(id, {project:'acme-web',branch:'feat/error'});
-    emit('session/event',otherTask.session,{type:'turn/end',data:{reason:{kind}}});
+    return { id, kind, otherTask };
+  });
+  for (const { id } of failedTasks) await assistant.tasks.add(id, {project:'acme-web',branch:'feat/error'});
+  for (const { id, kind, otherTask } of failedTasks) emit('session/event',otherTask.session,{type:'turn/end',data:{reason:{kind}}});
+  for (const { id } of failedTasks) {
     assert.equal(assistant.endedTasks.get(id)?.state,'failed',id);
     assert.doesNotMatch(assistant.endedTasks.get(id).result,/Old success/);
   }
@@ -305,6 +310,40 @@ try {
   assert.equal(assistant.tasks.has('t-quit'), true, 'dsh\'s quit keeps the task');
   // A wait for the user (approval) is news; the task stays until its turn ends. F-03: a wait keeps the 2-minute gap
   // (only a finished or failed task skips it), so a task chat that asks often does not start a model turn each time.
+  // A title read that finishes after the 20 ms task batch: the item is queued before the read and the batch waits for it,
+  // so both errors are in one note and the slow item is not left for a later note (CI main 51930639701, 2026-12-26).
+  const slow = newAgent('t-slow', { cwd: P }); await assistant.tasks.add('t-slow', { project: 'acme-web', branch: 'feat/slow' });
+  const fast = newAgent('t-fast', { cwd: P }); await assistant.tasks.add('t-fast', { project: 'acme-web', branch: 'feat/fast' });
+  const realReadTitle = ctx.sessionQuery.readTitle;
+  ctx.sessionQuery.readTitle = async (id) => (id === 't-slow' ? pause(80).then(() => ({ title: 'Slow title' })) : realReadTitle(id));
+  emit('session/event', slow.session, { type: 'turn/end', data: { reason: { kind: 'error', error: { message: 'HTTP 502' } } } });
+  emit('session/event', fast.session, { type: 'turn/end', data: { reason: { kind: 'error', error: { message: 'HTTP 503' } } } });
+  await until(() => steers.length >= 3, 'the slow-title task note');
+  await pause(60); // no later second note for the slow task
+  ctx.sessionQuery.readTitle = realReadTitle;
+  assert.equal(steers.length, 3, 'one note for the slow and the fast task');
+  const slowStep = await listeners.get('agent/pre-step')[0]({ agent: me }, async () => ({ kind: 'enter', messages: [me.queued, steers[2][1]] }));
+  assert.match(slowStep.messages[0].content[0].text, /"Slow title" \(project "acme-web", chat t-slow, your delegated task on branch "feat\/slow"\): failed\. Error: "HTTP 502"/);
+  assert.match(slowStep.messages[0].content[0].text, /chat t-fast, your delegated task on branch "feat\/fast"\): failed\. Error: "HTTP 503"/);
+  steers.splice(2, 1); // the wait checks below count the earlier notes
+  // Review P3: a title read that never answers times out with "(untitled)", releases the lock and the next note goes.
+  {
+    const stuck = newAgent('t-stuck', { cwd: P }); await assistant.tasks.add('t-stuck', { project: 'acme-web', branch: 'feat/stuck' });
+    const quick = newAgent('t-quick', { cwd: P }); await assistant.tasks.add('t-quick', { project: 'acme-web', branch: 'feat/quick' });
+    const saved = ctx.sessionQuery.readTitle;
+    ctx.sessionQuery.readTitle = (id) => (id === 't-stuck' ? new Promise(() => {}) : saved(id));
+    try {
+      emit('session/event', stuck.session, { type: 'turn/end', data: { reason: { kind: 'error', error: { message: 'HTTP 504' } } } });
+      await until(() => steers.length === 3, 'the stuck-title task note after the title wait');
+      const stuckStep = await listeners.get('agent/pre-step')[0]({ agent: me }, async () => ({ kind: 'enter', messages: [me.queued, steers[2][1]] }));
+      assert.match(stuckStep.messages[0].content[0].text, /"\(untitled\)" \(project "acme-web", chat t-stuck, your delegated task on branch "feat\/stuck"\): failed\. Error: "HTTP 504"/);
+      emit('session/event', quick.session, { type: 'turn/end', data: { reason: { kind: 'error', error: { message: 'HTTP 500' } } } });
+      await until(() => steers.length === 4, 'the next note after the locked flush');
+      const quickStep = await listeners.get('agent/pre-step')[0]({ agent: me }, async () => ({ kind: 'enter', messages: [me.queued, steers[3][1]] }));
+      assert.match(quickStep.messages[0].content[0].text, /chat t-quick, your delegated task on branch "feat\/quick"\): failed\. Error: "HTTP 500"/);
+    } finally { ctx.sessionQuery.readTitle = saved; steers.splice(2, 2); }
+  }
+
   const waiting = agents.get('t-wait');
   waiting.events = [{ seq: 0, type: 'turn/start' }, { seq: 1, type: 'approval/asked', data: { id: 'x' } }];
   emit('session/event', waiting.session, { type: 'approval/asked', data: { id: 'x' } });
