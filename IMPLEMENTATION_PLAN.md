@@ -1,3 +1,42 @@
+# CI coverage: Composer Plus issues #26, #30 and #25 (2026-12-26)
+
+Branch: `feat/extend-ci-coverage-of-composer`. Base: `3d77dbc2ac50a4e2bc739a41cc0d496b811a1c1e`.
+Scope: local commits only. No push, review round, issue closure, release, live copy or DSH restart.
+
+## Changes
+
+- #26: `.github/workflows/test.yml` `browser` job has matrix `dsh: ['0.2.1-rc.2', '0.3.0-rc.5']`, `fail-fast: false`, and installs `@deepseek-ai/dsh@${{ matrix.dsh }}`. No 0.4 version added. `test/browser-inventory.test.mjs` asserts the version list, fail-fast flag, matrix install and smoke list.
+- #30: `browser-reply-look.mjs` moved from `MANUAL` to `SMOKE` and added to the workflow smoke commands. Its Chromium launch uses `chromiumSandbox: process.env.CP_CHROMIUM_SANDBOX !== '0'`, so the sandbox is on by default. README measurement text is unchanged.
+- #25: added `test-windows` on `windows-latest` with Node 24 and existing pinned checkout/setup-node actions. `scripts/test.mjs` accepts a named package script, sets `DSH_HOME`, `HOME`, `USERPROFILE`, `TMPDIR`, `TEMP`, `TMP` and `CP_TEST_RUNNER` on each isolated child; `test/real-home.test.mjs` checks those isolated variables. `package.json` adds `test:windows` and short explicit `test:windows-only`.
+- Windows list (17 entries): build-client check, build-locales check, build-docs check, architecture, locale, real-home, project-name, status-contrast, status-canvas, default-workspace-client, ui-motion, toggles, has-selectors, reply-cards, pdos-platform, pdos-domain, meta. `test/ci-coverage.test.mjs` asserts the exact list, one reason per entry, workflow wiring and runner isolation; it is in `test:all`.
+- Node documentation checked at https://nodejs.org/docs/latest-v24.x/api/os.html: `os.homedir()` uses `USERPROFILE` on Windows if defined; `os.tmpdir()` uses `TEMP` then `TMP` on Windows. POSIX variables remain isolated too.
+- `docs/engineering/COMPATIBILITY.md` unchanged until the Windows job passes on GitHub. No product code, index.js, release.yml, locales, Tether, version or README text changed.
+
+## Local evidence (macOS, Node v26.15.1)
+
+- `node test/ci-coverage.test.mjs`: `ci coverage: ok (17 Windows checks, matrix 0.2.1-rc.2 + 0.3.0-rc.5, reply-look smoke)`.
+- `node test/browser-inventory.test.mjs`: `browser inventory: ok (4 smoke, 114 manual, 118 total)`.
+- `npm run test:windows`: `test:windows-only: 17/17 passed in 1s (4 jobs)`, then ci coverage ok, exit 0. This is a macOS simulation, not a Windows run.
+- `node scripts/test.mjs` (same runner as `npm test`): `test:all: 228/228 passed in 98s (4 jobs)`, exit 0.
+- Headless smoke tests with local Playwright at Mergen and cache `~/Library/Caches/cp-ci-coverage-20261226`:
+  - Local dsh `0.2.1-rc.2` (`~/Documents/testdeepseekharness/work/dsh-0.2.1-rc.2/node_modules/@deepseek-ai/dsh/lib/bin.js`): `browser-pdos.mjs` ok, `browser-assistant-renew.mjs` PASS, `browser-suggestions.mjs` PASS, `browser-reply-look.mjs` PASS.
+  - Local dsh `0.3.0-rc.5` (`~/ai-maintenance/dsh-composer-plus/dsh/0.3.0-rc.5/node_modules/@deepseek-ai/dsh/lib/bin.js`): `browser-pdos.mjs` ok, `browser-assistant-renew.mjs` PASS, `browser-suggestions.mjs` PASS, `browser-reply-look.mjs` FAIL.
+  - `browser-reply-look.mjs` on `0.3.0-rc.5` failed on both ordinary runs and a temporary diagnostic run in the light run (movement assertion at line 139; diagnostic line 140): `AssertionError [ERR_ASSERTION]: opening the feed does not animate the seeded cards 2 !== 0`. The diagnostic recorded two `cp-motion-reply-in` events for seeded keys `63:0` and `94:0` before the rich reply was requested. The temporary diagnostic line was removed; each failed run's own kept temp home was removed. Product code was not changed. The cause of the `0.3.0-rc.5` failure was not investigated to completion. A baseline run of `browser-reply-look.mjs` on local dsh `0.2.0-rc.2` passed.
+
+## Open steps / not verified
+
+1. Damon asks Furkan for approval to push the branch and to run/close the issues; nothing was pushed. Therefore GitHub jobs did not run for this branch: `test-windows`, browser `0.2.1-rc.2`, browser `0.3.0-rc.5`, ordinary `test` and `test-node22` are all unverified on GitHub.
+2. On GitHub, the new `browser-reply-look.mjs` smoke test is expected to hit the locally observed red on dsh `0.3.0-rc.5` unless proved otherwise; it passes on local `0.2.1-rc.2`. The cause and the fix are open.
+3. Windows job has not run yet. Its actual pass and duration are unverified. `docs/engineering/COMPATIBILITY.md:49` must change only after that GitHub job passes.
+4. README measurement at line 221 was not changed; a fresh measurement is required.
+5. Read-only GitHub check on main run `51930639701` (3d77dbc2): browser job succeeded, `test` job failed in `test/assistant-branch-chat.test.mjs` (HTTP 500 news assertion). That file and job are outside this task, and no change was made to them; local `npm test` passed that file.
+6. No review round was run. Issues #26, #30 and #25 remain open.
+
+## Not verified
+
+- The GitHub workflow runtime, Windows actual paths/behavior, and browser smoke results on GitHub are not verified because no push was made.
+- The cause of `browser-reply-look.mjs` failing on local dsh `0.3.0-rc.5` is not verified; the observed failing assertion is recorded above.
+
 # Three Composer Plus checks (branch feat/composer-plus-checks, base main aa18a0d9, 2026-12-25)
 
 Scope: Furkan asked (2026-12-25) to look at AgentlyLabs/openfactory and implement items 1, 2 and 3 from a numbered list: instruction file check, lost rule warning, review lock. Item 4 (own numbers with limits) is out of scope. Local commits on this branch only. Main, push, live copy, release, npm publish, DSH restart and Tether code need separate approval.

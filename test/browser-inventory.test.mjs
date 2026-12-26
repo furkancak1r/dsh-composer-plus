@@ -1,14 +1,16 @@
 // Browser-test inventory: every test/browser-*.mjs is accounted for exactly once — either in the CI smoke set
-// (run by the `browser` job in .github/workflows/test.yml on the pinned dsh) or in MANUAL with the reason it is
-// run by hand. A new browser test must be classified here, so none of them silently stops being run.
+// (run by the `browser` job in .github/workflows/test.yml on each dsh version in its matrix) or in MANUAL with the
+// reason it is run by hand. A new browser test must be classified here, so none of them silently stops being run.
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 
 const SMOKE = [
   "browser-pdos.mjs",
   "browser-assistant-renew.mjs",
-  "browser-suggestions.mjs"
+  "browser-suggestions.mjs",
+  "browser-reply-look.mjs"
 ];
+const DSH_VERSIONS = ['0.2.1-rc.2', '0.3.0-rc.5'];
 const MANUAL = {
   "browser-corvid-memory.mjs": "needs the corvidkv package from its private git repo (PYTHONPATH=/path/to/corvidkv); CI cannot clone it",
   "browser-advisor.mjs": "run manually per its header (PLAYWRIGHT + dsh bin); outside the time-bounded CI smoke set",
@@ -97,7 +99,6 @@ const MANUAL = {
   "browser-recent-tree.mjs": "run manually per its header (PLAYWRIGHT + dsh bin); outside the time-bounded CI smoke set",
   "browser-remote-copy.mjs": "run manually per its header (PLAYWRIGHT + dsh bin); outside the time-bounded CI smoke set",
   "browser-reply-images.mjs": "run manually per its header (PLAYWRIGHT + dsh bin); outside the time-bounded CI smoke set",
-  "browser-reply-look.mjs": "run manually per its header (PLAYWRIGHT + dsh bin); outside the time-bounded CI smoke set",
   "browser-reply-order.mjs": "run manually per its header (PLAYWRIGHT + dsh bin); outside the time-bounded CI smoke set",
   "browser-reply-open.mjs": "run manually per its header (PLAYWRIGHT + dsh bin); outside the time-bounded CI smoke set",
   "browser-reply-quote.mjs": "run manually per its header (PLAYWRIGHT + dsh bin); outside the time-bounded CI smoke set",
@@ -134,5 +135,10 @@ assert.deepEqual([...classified].sort(), onDisk, 'every browser test is in the s
 for (const [file, reason] of Object.entries(MANUAL)) assert.ok(reason.trim() !== '', `${file}: a manual reason`);
 const workflow = readFileSync(new URL('../.github/workflows/test.yml', import.meta.url), 'utf8');
 for (const file of SMOKE) assert.ok(workflow.includes(file), `CI runs ${file}`);
-assert.ok(workflow.includes('@deepseek-ai/dsh@0.2.1-rc.2'), 'CI pins the smoke dsh version');
+const dshVersions = /^        dsh: \[([^\]]+)\]$/m.exec(workflow)?.[1].split(',').map((value) => value.trim().replace(/^['"]|['"]$/g, ''));
+assert.deepEqual(dshVersions, DSH_VERSIONS, 'the browser job runs each dsh version in the matrix');
+assert.match(workflow, /strategy:\s*\n\s+fail-fast: false\s*\n\s+matrix:\s*\n\s+dsh:/, 'the browser matrix keeps each version result');
+assert.ok(workflow.includes('@deepseek-ai/dsh@${{ matrix.dsh }}'), 'the browser job installs the matrix dsh version');
+assert.match(readFileSync(new URL('./browser-reply-look.mjs', import.meta.url), 'utf8'),
+  /chromiumSandbox: process\.env\.CP_CHROMIUM_SANDBOX !== '0'/, 'reply-look keeps the Chromium sandbox on by default');
 console.log(`browser inventory: ok (${SMOKE.length} smoke, ${Object.keys(MANUAL).length} manual, ${onDisk.length} total)`);

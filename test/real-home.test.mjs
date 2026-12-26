@@ -3,7 +3,7 @@
 // (scripts/test.mjs), and apply() stops a script in test/ that gets the real ~/.dsh (refuseRealHome).
 import assert from 'node:assert/strict';
 import { tmpdir, userInfo } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, sep, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { refuseRealHome } from '../index.js';
 
@@ -21,8 +21,17 @@ refuseRealHome(`${real}-copy`, self);
 for (const main of [join(resolve(self, '..', '..'), 'index.js'), '/Applications/DeepSeek Harness.app/Contents/Resources/app.asar/main.js']) {
   refuseRealHome(real, main);
 }
-// 4. `npm test` runs every test with an empty home: never the user's dsh home or home folder.
-if (process.env.npm_lifecycle_event === 'test:all') {
-  assert.ok(process.env.DSH_HOME?.startsWith(tmpdir()) && process.env.HOME?.startsWith(tmpdir()), `npm test runs in a temporary DSH_HOME and HOME (DSH_HOME=${process.env.DSH_HOME})`);
+// 4. `npm test` and `npm run test:windows` run every step with an empty DSH_HOME, home and temp folder: never the
+// user's dsh home, home folder or temp files. os.homedir() reads USERPROFILE on Windows; os.tmpdir() reads TEMP/TMP.
+if (process.env.CP_TEST_RUNNER !== undefined) {
+  const temp = tmpdir();
+  const root = dirname(temp);
+  const names = ['DSH_HOME', 'HOME', 'USERPROFILE', 'TMPDIR', 'TEMP', 'TMP'];
+  for (const name of names) {
+    assert.ok(process.env[name]?.startsWith(root + sep), `npm test runs in a temporary ${name} (${name}=${process.env[name]})`);
+  }
+  assert.equal(process.env.USERPROFILE, process.env.HOME, 'Windows and POSIX home point to the same temporary folder');
+  assert.equal(process.env.TEMP, process.env.TMPDIR, 'Windows and POSIX temp point to the same temporary folder');
+  assert.equal(process.env.TMP, process.env.TMPDIR, 'TMP and TEMP point to the same temporary folder');
 }
 console.log('real home checks passed');

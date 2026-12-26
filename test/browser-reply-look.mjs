@@ -81,7 +81,7 @@ const contrastOfCard = (card) => card.evaluate((el) => {
   }
   return out;
 });
-const browser = await chromium.launch({ channel: 'chrome', headless: true, chromiumSandbox: true });
+const browser = await chromium.launch({ channel: 'chrome', headless: true, chromiumSandbox: process.env.CP_CHROMIUM_SANDBOX !== '0' /* CI runners cannot sandbox Chromium */ });
 try {
   for (const [index, bin] of process.argv.slice(2).entries()) {
     const version = JSON.parse(readFileSync(join(bin, '../../package.json'), 'utf8')).version;
