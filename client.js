@@ -6820,10 +6820,16 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       React.useLayoutEffect(() => { const f = feedRef.current; if (f == null) return; follow.current = true; f.scrollTop = f.scrollHeight; }, [box === null, newestKey]);
       // A card that is appended to a feed that already showed cards gets one entrance animation. The motion style owns the
       // animation rule, so uiMotion off and reduced motion run none. Older cards that Load earlier adds at the top stay still.
+      // On dsh 0.3 the cached rollback answer can arrive before its first chat window while the history opens (an empty snapshot
+      // with history busy). That empty list is no baseline: the cards of the first window must stay still. A settled empty chat
+      // keeps its empty baseline, so its first new reply still enters.
       const enteredKeys = React.useRef(null);
       React.useLayoutEffect(() => {
         if (!ready) return;
-        const keys = cards.map((c) => c.key); const before = enteredKeys.current; enteredKeys.current = keys;
+        const keys = cards.map((c) => c.key); const before = enteredKeys.current;
+        if (before !== null && before.length === keys.length && before.every((k, i) => k === keys[i])) return;
+        if (keys.length === 0 && before === null && (history === 'opening' || history === 'busy')) return;
+        enteredKeys.current = keys;
         const f = feedRef.current; if (f == null || before === null) return;
         const old = new Set(before); const priorLast = before.at(-1); const priorAt = priorLast === undefined ? -1 : keys.indexOf(priorLast);
         for (const el of f.querySelectorAll('article.cp-rc[data-reply-key]')) {
@@ -6832,7 +6838,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
           el.setAttribute('data-reply-enter', '');
           setTimeout(() => el.removeAttribute('data-reply-enter'), 260);
         }
-      }, [newestKey, ready]);
+      }, [newestKey, ready, history]);
       React.useEffect(() => {
         const f = feedRef.current; if (f == null || typeof ResizeObserver !== 'function') return undefined;
         // Only a scroll up stops the follow: the event of our own scroll to the bottom can come after a card grew (one frame

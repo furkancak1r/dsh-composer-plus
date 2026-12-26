@@ -680,7 +680,7 @@ const chatOf = (nodes) => ({ nodes: new Map(nodes.map((n) => [n.key, n])) });
   // A fake feed element: its first card on screen (seq `seq`) is at `cardTop`; the button stays.
   let cardTop = 100;
   const feedOf = (out, seq) => { const el = { scrollTop: 40, scrollHeight: 1500, getBoundingClientRect: () => ({ top: 0 }), querySelector: (q) => (q === '[data-reply-older]' ? {} : null),
-    querySelectorAll: () => [{ isConnected: true, dataset: { reply: String(seq) }, getBoundingClientRect: () => ({ top: cardTop, bottom: cardTop + 50 }) }] };
+    querySelectorAll: () => [{ isConnected: true, dataset: { reply: String(seq) }, getAttribute: (k) => (k === 'data-reply-key' ? `${seq}:0` : null), setAttribute() {}, removeAttribute() {}, getBoundingClientRect: () => ({ top: cardTop, bottom: cardTop + 50 }) }] };
     find(out, (n) => n.t === 'section')[0].p.ref.current = el; return el; };
   let out = render();
   assert.deepEqual([seqsOf(out), calls], [[300], 1], 'one reply loaded: the feed asks dsh for an older page');
@@ -910,6 +910,47 @@ const chatOf = (nodes) => ({ nodes: new Map(nodes.map((n) => [n.key, n])) });
     try { s = createAssistantStatus(); s.set('x'); s.set(null); assert.equal(s.seat.getSnapshot(), null, 'blocked storage: no throw'); } finally { globalThis.localStorage = storage; }
   } finally { globalThis.fetch = oldFetch; mem.delete(ASSISTANT_ID_KEY); }
   assert.equal(src.match(/status: assistantStatus\.seat,/g)?.length, 2, 'structure: only the seats of the cards and of the status panel read the saved id');
+}
+
+// Opening the feed animates no existing card, even when the Host's answer is ready before dsh 0.3 publishes its first
+// chat window (an empty snapshot while the history opens), and a genuinely appended reply still enters once.
+{
+  const seeded = [step(1, 0, 10, [txt('**Eski birinci.**')]), tail(1, 10), step(2, 0, 20, [txt('**Eski ikinci.**')]), tail(2, 20)];
+  let snap = chatOf([]); let open = { hasMore: false, loadingOlder: false, openState: 'loading' };
+  const source = { getSnapshot: () => snap, subscribe: () => () => {} };
+  const session = { subscribe: () => () => {}, getSnapshot: () => open };
+  const flag = (v) => ({ subscribe: () => () => {}, getSnapshot: () => v, set() {} });
+  const scroll = { getBoundingClientRect: () => ({ left: 0, top: 0, width: 800, bottom: 600 }), querySelector: () => null };
+  const host = { querySelector: (q) => (q === '[data-conversation-scroll]' ? scroll : null), getBoundingClientRect: () => ({ left: 0, top: 0 }), setAttribute() {}, removeAttribute() {} };
+  const props = { sessionId: 'opening', host, shown: flag(false), statusSeats: { subscribe: () => () => {}, getSnapshot: () => new Map() }, offers: { subscribe: () => () => {}, of: () => undefined, choiceOf: () => undefined }, picks: {}, locale: () => 'tr', t: (k) => k, historyOf: () => session,
+    replies: { chatOf: () => source, rollback: { subscribe: () => () => {}, of: () => ({ withdrawn: [], inherited: 0 }) }, check: { ask() {}, subscribe: () => () => {}, ready: () => true, failures: () => 0 }, read: { subscribe: () => () => {}, of: () => undefined, start() {}, mark() {}, all() {} } } };
+  const timer = [globalThis.setTimeout, globalThis.clearTimeout]; const timers = []; const marks = new Map();
+  globalThis.setTimeout = (fn, ms) => { timers.push({ fn, ms }); return timers.length; }; globalThis.clearTimeout = () => {};
+  const article = (key) => { if (!marks.has(key)) { const attrs = new Map(); marks.set(key, { attrs, getAttribute: (k) => (k === 'data-reply-key' ? key : attrs.get(k) ?? null), setAttribute: (k) => attrs.set(k, ''), removeAttribute: (k) => attrs.delete(k) }); } return marks.get(key); };
+  const entered = () => [...marks].filter(([, a]) => a.attrs.has('data-reply-enter')).map(([key]) => key);
+  let current = [];
+  const feedEl = { scrollTop: 0, scrollHeight: 900, querySelectorAll: () => current.map(article) };
+  hooks = []; hi = 0; pending = [];
+  const render = () => { for (let n = 0; n < 8; n++) { hi = 0; const out = ReplyFeed(props); current = find(out, (x) => x.t === ReplyCard).map((x) => x.p.card.key); const section = find(out, (x) => x.t === 'section')[0]; if (section !== undefined) section.p.ref.current = feedEl; const run = pending; pending = []; for (const f of run) f(); if (run.length === 0) return out; } throw Error('no stable draw'); };
+  try {
+    render();
+    assert.deepEqual(current, [], 'dsh has not opened its window yet');
+    snap = chatOf(seeded); render();
+    assert.deepEqual([current, entered()], [['10:0', '20:0'], []], 'the first window of existing cards stays still');
+    open = { ...open, openState: 'open' }; render();
+    assert.deepEqual([current, entered(), timers.length], [['10:0', '20:0'], [], 0], 'history settling does not replay the entrance');
+    snap = chatOf([...seeded, step(3, 0, 30, [txt('**Yeni yanıt.**')]), tail(3, 30)]); render();
+    assert.deepEqual([current, entered(), timers.map((t) => t.ms)], [['10:0', '20:0', '30:0'], ['30:0'], [260]], 'only the genuinely appended reply enters once');
+    timers[0].fn();
+    assert.deepEqual(entered(), [], 'the entrance mark is removed after 260 ms');
+    render();
+    assert.deepEqual([entered(), timers.length], [[], 1], 'another draw starts no entrance');
+    // A settled empty chat is a real baseline: its first reply is appended, not an existing card of a window still opening.
+    snap = chatOf([]); open = { hasMore: false, loadingOlder: false, openState: 'open' }; marks.clear(); hooks = []; pending = [];
+    render();
+    snap = chatOf([step(1, 0, 10, [txt('**İlk yanıt.**')]), tail(1, 10)]); render();
+    assert.deepEqual([current, entered()], [['10:0'], ['10:0']], 'the first reply of a settled empty chat enters');
+  } finally { [globalThis.setTimeout, globalThis.clearTimeout] = timer; hooks = []; pending = []; }
 }
 
 // Images in a card (Furkan, 2026-11-26: "kartlara görüntüler gelmiyor düzelt"): dsh's Markdown asks `pathImages` for a

@@ -277,9 +277,10 @@ try {
 
       // 9. Quote in reply / copy a whole callout: its label and marker stay out; its body stays.
       const callout = card.locator('.cp-rc-co[data-kind="result"]');
+      const pointOnCallout = () => callout.evaluate((el) => { const p = el.querySelector('p'); const r = p.getBoundingClientRect(); return { x: r.left + 8, y: r.top + r.height / 2 }; });
       await callout.evaluate((el) => { el.scrollIntoView({ block: 'center' }); const r = document.createRange(); r.selectNodeContents(el); const s = getSelection(); s.removeAllRanges(); s.addRange(r); });
       await pause(200);
-      const at = await callout.evaluate((el) => { const p = el.querySelector('p'); const r = p.getBoundingClientRect(); return { x: r.left + 8, y: r.top + r.height / 2 }; });
+      let at = await pointOnCallout();
       await page.mouse.click(at.x, at.y, { button: 'right' });
       await page.getByRole('menuitem', { name: 'Kopyala', exact: true }).waitFor({ timeout: 5000 });
       await page.getByRole('menuitem', { name: 'Kopyala', exact: true }).click();
@@ -289,6 +290,7 @@ try {
       assert.ok(!/Sonuç|\[!/.test(copied), 'the label and marker do not leak into copied text');
       await callout.evaluate((el) => { const r = document.createRange(); r.selectNodeContents(el); const s = getSelection(); s.removeAllRanges(); s.addRange(r); });
       await pause(200);
+      at = await pointOnCallout(); // dsh 0.3 can scroll the card between the two clicks; use its current box.
       await page.mouse.click(at.x, at.y, { button: 'right' });
       await page.getByRole('menuitem', { name: 'Alıntıla', exact: true }).waitFor({ timeout: 5000 });
       await page.getByRole('menuitem', { name: 'Alıntıla', exact: true }).click();

@@ -1,4 +1,24 @@
-# CI coverage: Composer Plus issues #26, #30 and #25 (2026-12-26)
+# Follow-up: reply-look on dsh 0.3.0-rc.5 (2026-12-26, local; supersedes the open cause below)
+
+Branch: `feat/extend-ci-coverage-of-composer`. Base of this follow-up: `90ffe048` (CI coverage commit below). No push, main, review, release, live copy, DSH restart or issue closure.
+
+## Cause and correction
+
+- Measured with an instrumented copy of this checkout in the task cache; no product code was instrumented in the worktree. On local dsh 0.3.0-rc.5, `useReplyCards` is ready from the cached rollback answer while the chat's first snapshot is empty (`key 0:-1`, `openState 'loading'`, `history 'opening'`). `ReplyFeed` mounts and the layout effect records an empty `enteredKeys` baseline while `aria-busy` is true and there are no cards. ~40 ms later the first chat window fills the feed with existing replies (two in the final ordinary run), and the old effect treats them as appended. In the same copy on 0.2.1-rc.2 the first cards and ready state arrived in one draw, so no false entrance occurred. The old ordinary reproduction on 0.3 returned `opening the feed does not animate the seeded cards 2 !== 0`. This accounts for the original failing assertion; no claim is made about every possible dsh update order.
+- `src/client/10-core.js` `ReplyFeed`: while `history` is `opening` or `busy` and the feed is ready with no cards, an empty first list does not become the baseline; the first populated window is therefore baseline only. Once a baseline exists, only keys after its newest key (not already seen) enter; an unchanged list is a no-op. A settled empty chat still has an empty baseline, so its first new reply enters. `client.js` regenerated with `node scripts/build-client.mjs`; its diff matches the source change.
+- `test/reply-cards.test.mjs`: deterministic opening window regression (empty snapshot while loading → first two existing cards stay still → settle → new reply enters once → 260 ms mark removed → second settled empty chat's first reply enters). Before the product change the new check failed (`[['10:0','20:0'], []]` actual, first two cards marked). Its existing fake DOM cards got the `data-reply-key` attribute accessor they lacked after the fix reads that attribute. No existing assertion removed or relaxed.
+- `test/browser-reply-look.mjs`: keeps the original entrance assertion unchanged. Quote's second right-click now reads the callout's current box instead of reusing its old viewport coordinates: on 0.3 the card had moved up 164 px and the click cleared the selection over empty space. Both right-clicks now target the selected callout. `test/browser-reply-quote.mjs` also passed on 0.3.0-rc.5.
+
+## Final checks (macOS, Node v26.15.1; headless Chrome via local Mergen Playwright, TMPDIR in task cache)
+
+- `node test/reply-cards.test.mjs`: `reply-cards: ok`; `node scripts/build-client.mjs --check`: exit 0.
+- `node test/browser-reply-look.mjs` on local dsh `0.3.0-rc.5`: `PASS dsh 0.3.0-rc.5` (exit 0; all themes, motion off, reduced motion; seeded entrance 0, rich reply entrance 1).
+- Same final browser check on local dsh `0.2.1-rc.2`: `PASS dsh 0.2.1-rc.2` (exit 0).
+- On local dsh `0.3.0-rc.5`, unchanged files: `browser-pdos.mjs` → `browser-pdos: ok`; `browser-assistant-renew.mjs` → `PASS dsh 0.3.0-rc.5`; `browser-suggestions.mjs` → `PASS dsh 0.3.0-rc.5`. First renew/suggestions attempts hit 3277 because an orphaned test dsh from the interrupted browser check was listening; after stopping only that old test process (pid 83255; started by this task) the fresh runs passed.
+- Full `npm test` on the final narrow change: `test:all: 228/228 passed in 106s (4 jobs)`, exit 0 (includes `reply-cards.test.mjs`, build-client check, browser inventory and ci-coverage).
+- Temporary probe copies and failure homes could not be removed by the broad rm command because the removal guard refused it; two probe copies and several task-owned failure homes remain under `~/Library/Caches/cp-ci-coverage-20261226`. None belongs to user data or the repo. No push or PR means GitHub `test`, `test-node22`, `test-windows` and both browser matrix jobs remain unverified.
+
+# CI coverage: Composer Plus issues #26, #30 and #25 (2026-12-26; original record, superseded where noted)
 
 Branch: `feat/extend-ci-coverage-of-composer`. Base: `3d77dbc2ac50a4e2bc739a41cc0d496b811a1c1e`.
 Scope: local commits only. No push, review round, issue closure, release, live copy or DSH restart.
@@ -26,7 +46,7 @@ Scope: local commits only. No push, review round, issue closure, release, live c
 ## Open steps / not verified
 
 1. Damon asks Furkan for approval to push the branch and to run/close the issues; nothing was pushed. Therefore GitHub jobs did not run for this branch: `test-windows`, browser `0.2.1-rc.2`, browser `0.3.0-rc.5`, ordinary `test` and `test-node22` are all unverified on GitHub.
-2. On GitHub, the new `browser-reply-look.mjs` smoke test is expected to hit the locally observed red on dsh `0.3.0-rc.5` unless proved otherwise; it passes on local `0.2.1-rc.2`. The cause and the fix are open.
+2. Historical open item at this checkpoint: the new `browser-reply-look.mjs` smoke test hit the locally observed red on dsh `0.3.0-rc.5`. See the follow-up section at the top for the measured cause, correction, local results and remaining CI/cleanup work.
 3. Windows job has not run yet. Its actual pass and duration are unverified. `docs/engineering/COMPATIBILITY.md:49` must change only after that GitHub job passes.
 4. README measurement at line 221 was not changed; a fresh measurement is required.
 5. Read-only GitHub check on main run `51930639701` (3d77dbc2): browser job succeeded, `test` job failed in `test/assistant-branch-chat.test.mjs` (HTTP 500 news assertion). That file and job are outside this task, and no change was made to them; local `npm test` passed that file.
@@ -35,7 +55,7 @@ Scope: local commits only. No push, review round, issue closure, release, live c
 ## Not verified
 
 - The GitHub workflow runtime, Windows actual paths/behavior, and browser smoke results on GitHub are not verified because no push was made.
-- The cause of `browser-reply-look.mjs` failing on local dsh `0.3.0-rc.5` is not verified; the observed failing assertion is recorded above.
+- Historical at this checkpoint: the cause was not yet verified. The follow-up at the top records the measured lifecycle, the correction and its local checks; GitHub jobs remain unverified.
 
 # Three Composer Plus checks (branch feat/composer-plus-checks, base main aa18a0d9, 2026-12-25)
 
