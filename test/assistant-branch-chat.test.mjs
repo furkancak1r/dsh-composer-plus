@@ -275,14 +275,19 @@ try {
   assert.doesNotMatch(note, /task list/);
 
   // A rejected step may end with a report. A blocked or truncated task never counts as finished.
-  for (const [id, kind, error] of [['blocked-step','blocked'], ['partial','max-tokens'],
-      ['denied','completed',{code:'AUTO_REVIEW_DENIED',taskStopped:true}], ['refused','blocked',{code:'TASK_STOPPED'}]]) {
+  // The task-store writes happen before the turns end: an awaited disk write after a queued task end can outlast the
+  // 20 ms batch timer, so the four failures would arrive as several notes (main CI 51945164323, Node 22).
+  const failedTasks = [['blocked-step','blocked'], ['partial','max-tokens'],
+    ['denied','completed',{code:'AUTO_REVIEW_DENIED',taskStopped:true}], ['refused','blocked',{code:'TASK_STOPPED'}]].map(([id, kind, error]) => {
     const otherTask = newAgent(id, { cwd: P });
     otherTask.events = [am(0,'Old success'), { seq: 1, type: 'turn/start' },
       ...(error ? [{seq:2,type:'tool/result',data:{message:{isError:true},error}}] : []),
       {seq:3,type:'tool/call',data:{name:'ask_user_question',callId:'q',arguments:JSON.stringify({questions:[{question:'Pending decision?'}]})}}];
-    await assistant.tasks.add(id, {project:'acme-web',branch:'feat/error'});
-    emit('session/event',otherTask.session,{type:'turn/end',data:{reason:{kind}}});
+    return { id, kind, otherTask };
+  });
+  for (const { id } of failedTasks) await assistant.tasks.add(id, {project:'acme-web',branch:'feat/error'});
+  for (const { id, kind, otherTask } of failedTasks) emit('session/event',otherTask.session,{type:'turn/end',data:{reason:{kind}}});
+  for (const { id } of failedTasks) {
     assert.equal(assistant.endedTasks.get(id)?.state,'failed',id);
     assert.doesNotMatch(assistant.endedTasks.get(id).result,/Old success/);
   }
