@@ -43,10 +43,11 @@ export function reviewOutcome({ before, after, verdict, contaminated = false } =
   if (typeof before !== 'string' || before === '' || typeof after !== 'string' || after === '') {
     return { pass: false, status: 'snapshot-error', reason: 'the folder snapshot is missing' };
   }
+  if (contaminated) {
+    return { pass: false, status: 'cannot-verify', reason: 'another agent ran a write-capable tool in the same folder during the review; the file changes cannot be attributed to the reviewer' };
+  }
   if (before !== after) {
-    return contaminated
-      ? { pass: false, status: 'cannot-verify', reason: 'another agent ran a write-capable tool in the same folder during the review; the file changes cannot be attributed to the reviewer' }
-      : { pass: false, status: 'changed-files', reason: 'the reviewer changed files in the project folder' };
+    return { pass: false, status: 'changed-files', reason: 'the reviewer changed files in the project folder' };
   }
   const v = verdict ?? { kind: 'no-verdict', reason: 'empty' };
   if (v.kind === 'clean' || v.kind === 'findings') return { pass: true, status: 'pass', verdict: v.kind };
@@ -223,31 +224,32 @@ export function installReviewLock(ctx, home, { snapshots, get, mergeKept, quietT
     if (!info || typeof info.runId !== 'string') return;
     const run = runs.get(info.runId);
     if (!run) return;
-    runs.delete(info.runId);
     const finish = (async () => {
-      await run.ready;
-      if (run.skip) return;
-      let outcome;
       try {
-        if (run.startError !== undefined) throw new Error(run.startError);
-        if (typeof run.before !== 'string') throw new Error('the before snapshot is missing');
-        const after = await snapshots.snapshot(run.childId, run.cwd, 1);
-        if (typeof after !== 'string' || after === '') throw new Error('the after snapshot failed');
-        if (info.stopReason !== 'completed' && blocksText(info.lastAssistantMessage).trim() !== '') {
-          outcome = { pass: false, status: 'reviewer-failed', reason: 'the reviewer run did not complete' };
-        } else {
-          const verdict = classifyVerdict(info.lastAssistantMessage);
-          outcome = reviewOutcome({ before: run.before, after, verdict, contaminated: run.contaminated });
+        await run.ready;
+        if (run.skip) return;
+        let outcome;
+        try {
+          if (run.startError !== undefined) throw new Error(run.startError);
+          if (typeof run.before !== 'string') throw new Error('the before snapshot is missing');
+          const after = await snapshots.snapshot(run.childId, run.cwd, 1);
+          if (typeof after !== 'string' || after === '') throw new Error('the after snapshot failed');
+          if (info.stopReason !== 'completed' && blocksText(info.lastAssistantMessage).trim() !== '') {
+            outcome = { pass: false, status: 'reviewer-failed', reason: 'the reviewer run did not complete' };
+          } else {
+            const verdict = classifyVerdict(info.lastAssistantMessage);
+            outcome = reviewOutcome({ before: run.before, after, verdict, contaminated: run.contaminated });
+          }
+        } catch (error) {
+          outcome = { pass: false, status: 'snapshot-error', reason: `the folder snapshot failed: ${String(error?.message ?? error)}` };
         }
-      } catch (error) {
-        outcome = { pass: false, status: 'snapshot-error', reason: `the folder snapshot failed: ${String(error?.message ?? error)}` };
-      }
-      const result = { ...outcome, runId: run.runId, childId: run.childId };
-      if (run.sticky !== undefined) { result.pass = false; result.status = run.sticky.status; result.reason = run.sticky.reason; result.blockedBy = 'an earlier review run of this chat'; }
-      reviews.set(run.rootId, result);
-      pending.set(run.rootId, Math.max(0, (pending.get(run.rootId) ?? 1) - 1));
-      if (pending.get(run.rootId) === 0) pending.delete(run.rootId);
-      log(`review lock ${run.rootId}: ${result.status}`);
+        const result = { ...outcome, runId: run.runId, childId: run.childId };
+        if (run.sticky !== undefined) { result.pass = false; result.status = run.sticky.status; result.reason = run.sticky.reason; result.blockedBy = 'an earlier review run of this chat'; }
+        reviews.set(run.rootId, result);
+        pending.set(run.rootId, Math.max(0, (pending.get(run.rootId) ?? 1) - 1));
+        if (pending.get(run.rootId) === 0) pending.delete(run.rootId);
+        log(`review lock ${run.rootId}: ${result.status}`);
+      } finally { runs.delete(info.runId); }
     })();
     settling.set(run.rootId, finish);
     finish.finally(() => { if (settling.get(run.rootId) === finish) settling.delete(run.rootId); });
