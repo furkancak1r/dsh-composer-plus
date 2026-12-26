@@ -1044,19 +1044,31 @@ assert.equal(prompts.at(-1).content[0].text, withTaskLines(withLine), 'chat_new 
     assert.equal(created, before + 1);
   } finally { agents.delete('s-delegated'); }
   const originalCreate = ctx.sessionController.create;
-  const gate = () => { let release; const promise = new Promise((resolve) => { release = resolve; }); return { promise, release }; };
+  // The stub signals when the first call has actually entered create, after its folder checks and reservation.
+  // Event-loop turns (tick) do not wait for the file checks before that point when the I/O runs slowly.
+  const gate = () => {
+    let release; let enteredStart;
+    const promise = new Promise((resolve) => { release = resolve; });
+    const entered = new Promise((resolve) => { enteredStart = resolve; });
+    return { promise, release, entered, enteredStart };
+  };
   let stop = gate();
-  ctx.sessionController.create = async (input) => { await stop.promise; return originalCreate(input); };
+  ctx.sessionController.create = async (input) => {
+    const current = stop;
+    current.enteredStart();
+    await current.promise;
+    return originalCreate(input);
+  };
   try {
     const first = callNew.execute({ project: 'weather-cli', text: 'first in the folder' }, me3);
-    await tick();
+    await stop.entered;
     await assert.rejects(callNew.execute({ project: 'weather-cli', text: 'second in the folder' }, me3),
       (e) => e.status === 409 && /A new chat is already starting in "weather-cli" in this folder.*chat_send.*branch: true/.test(e.message));
     stop.release(); assert.match(await first, /Started a new chat/);
     assert.equal(created, before + 2, 'the first call made one chat');
     stop = gate();
     const second = callNew.execute({ project: 'weather-cli', text: 'next in the folder' }, me3);
-    await tick();
+    await stop.entered;
     await assert.rejects(callNew.execute({ project: 'weather-cli', text: 'third in the folder' }, me3), /already starting in "weather-cli"/);
     stop.release(); assert.match(await second, /Started a new chat/);
     assert.equal(created, before + 3, 'the success released the folder for the next chat');
