@@ -43,9 +43,9 @@ src/instruction-check.mjs, src/review-lock.mjs, index.js (imports + wiring), src
 - Phase 3 code written: src/review-lock.mjs (installReviewLock, reviewOutcome, classifyVerdict, targetsMain, gitSubcommand; route /api/composer-plus.review-lock; switch file review-lock.json, off by default) wired in index.js via provideReviewLockHost + installReviewLock before the audit installer; test/review-lock.test.mjs passes (node test/review-lock.test.mjs -> review lock checks passed): clean pass, changed file, no verdict, ambiguous verdict, snapshot error, cannot-verify, switch route, parser cases. Study of dsh 0.3.0-rc.2: subagent/start and subagent/end payloads carry runId, id, parentSessionId, local, stopReason and lastAssistantMessage (ContentBlock[]); subagent/end fires after teardown and before the parent's settlement notice; Agent.cancel accepts {kind:'hook', reason}.
 - Finding (fixed in this pass): instruction-check Host switch was created with fallback true while the client default is off; now switchStore(..., false, false) and enabled=false until the file reads on. lostRuleWarning stays on by default (missing file true; damaged file false).
 - Review-lock decisions: only a direct subagent of an after_review root chat is a reviewer run; nested workers count as the reviewer (their own write calls do not contaminate, a sibling's or the parent's write-capable call in the same real folder does, marked at pre-execute); runner passes only when tree before=after and verdict is the review-guard no-findings sentence (tr or en), at least one `[P0]`-`[P4] ... - \`...\` - ...` finding line, or `Verdict: ready` (case-insensitive, optional period); incomplete/unrecognized/conflicting verdict blocks; snapshot undefined or thrown -> snapshot-error blocks; a reviewer run with `stopReason` other than `completed` and a non-empty final message -> reviewer-failed blocks; an earlier failed run in the same chat stays blocking (blockedBy an earlier review run); the gate covers a git merge on a folder whose HEAD is main/master (except `--abort`, `--continue`, `--quit`), a git push/send-pack whose refspec names main/master or `--all/--branches/--mirror`, and `gh pr merge`, also when a subagent of the chat runs it; `stop` returns only `{kind: 'deny', reason}`. It does not call `agent.cancel` or emit a hook cancel, because that aborted the turn before the model could read the reason. The model reads the deny reason and ends the turn. The lock starts no review. Snapshot of the reviewer uses its own chat id (seq 0 before, 1 after) in the shared rollback store. Not covered: git aliases/variables/scripts, push via another tool or API, a review run started before the switch was on, a run whose subagent/start is missed, external editors outside git.
-- Phase 1+2 texts remain provisional in en/zh only (the 11 locales, build:locales, docs and screenshots are still missing). A one-off cache script attempt was denied by Auto review; that step is stopped and the script stays unused, so the locale text edits still need to be done directly with the edit tool.
-- Still open: all 11 locale files + en/zh cleanup via edit tool, npm run build:locales, browser screenshot tests + 3 images, docs/features.json entries + 13 how/llms/routes, docs/limits + FAQ + tether/FEATURES.md rows, toggles.test.mjs counts (103 -> 106 rows), test:all entries, reviewLock client remark, full npm test, one review-guard round.
-- Next single step: add the three feature texts to locales/tr.json ... vi.json with the edit tool, then run npm run build:locales; add reviewLock to the client host-switch wiring (createJobSwitch('/api/composer-plus.review-lock'), toggles, inject, setFeature, disabled) before the browser test.
+- Later state: this gap is closed. All 11 locales, en/zh cleanup, `npm run build:locales`, the three browser tests and images, `docs/features.json` with 13 how/llms/routes, `docs/limits`, FAQ, `tether/FEATURES.md`, `toggles.test.mjs`, `test:all` entries, full `npm test` and `review-guard-checks` all exist; commits `8e2e48cb`, `657ab296`, `d12580bf`, `1fb86209`, `6c5ccfbe`, `3b20c49f`. The earlier cache script stayed unused; locale edits were made with the edit tool.
+- Historical note: at this checkpoint the docs/locales wiring was still in progress; no task remains from this list on 2026-12-26.
+- Historical next step at the time: add the feature texts to the locales with the edit tool and build them; wire `reviewLock` into the client host switch before the browser test. Both were completed later.
 
 ## Checkpoint (2026-12-25, phase 3 code + docs/locales wiring, local; historical)
 
@@ -57,7 +57,58 @@ src/instruction-check.mjs, src/review-lock.mjs, index.js (imports + wiring), src
 - Next single step: write test/browser-instruction-check.mjs, test/browser-lost-rule.mjs, test/browser-review-lock.mjs (headless, chromiumSandbox: true, fake model server on 127.0.0.1, throwaway DSH_HOME/HOME under mkdtemp tmpdir, the plugin loaded via symlink to the repo) and capture the three webp with SHOT=1; then README Settings-paragraph bold labels and FAQ in all 13 READMEs; run `node test/shots.test.mjs`, `node test/feature-docs.test.mjs`, `npm run build:readme -- --check`, full `npm test`; then one review-guard round on the final diff (separate reviewer subagent), fix findings, tests, local commit on feat/composer-plus-checks.
 - Not verified: browser behaviour of any of the three features (no browser test run yet); dsh 0.3.0-rc.2 desktop auth path for the new routes; whether instructionCheck/lostRuleWarning Host routes work in a real dsh window.
 
+# Reply cards: clearer replies, UI/UX polish (2026-12-25)
+
+Branch: feat/reply-card-ui. Base: aa18a0d9. Scope: Damon reply cards and status canvas only. Furkan's approval onay-149 (2026-12-25) adds: merge origin/main, rebuild and test, push the branch, fast-forward main after green CI. No live copy, no DSH restart, no release or npm publish.
+
+## Objective and invariants
+
+- Apply only the A2UI idea from the linked post: draw structured answer parts with the app's own components. No dependency, raw HTML, chart, remote media or gradient theme.
+- Use existing settings assistantReplyCards and uiMotion. Add no interface string. Keep onay blocks/checks, option parsing and the one-send guard unchanged.
+- Edit client sources under src/client and rebuild client.js. Keep the index.js prompt change to one short line (ASSISTANT_SECTION). Do not modify tether runtime code; record the desktop-only difference in tether/FEATURES.md.
+- Do not touch sibling worktrees or branches. Do not read .env files, session folders or dist. Work files belong in ~/Library/Caches/cp-reply-look; no script runs from there.
+- Keep tests deterministic and headless with chromiumSandbox: true. Read test output in the terminal.
+
+## Acceptance criteria (1-9)
+
+1. Cards draw ordered replyParts blocks as div.cp-rc-co[data-kind] with a visible localized label and color; body stays unchanged; no [!NOTE] marker shows.
+2. The recommended option carries optionPicks.recommended as a tag in the text option list.
+3. Details is a bordered, padded, hoverable box. Native click, Enter and Space toggle it; the focus ring is visible.
+4. Card title is the strongest text. Body h1-h3 are about 15px/22px, weight 600, also with the app font size at 22px.
+5. Tables are compact with tabular numbers. Empty-header tables read as label/value rows. Every :has() is scoped under .cp-rc. A five-column table scrolls inside the card. Feed has no horizontal overflow at 1360, 900, 600px.
+6. Task list items show the checkbox without a bullet; normal lists keep bullets.
+7. ASSISTANT_SECTION asks for at most one small Markdown table per card for 3+ facts or comparisons (empty header for facts, ---: for numbers), with - [x]/- [ ] steps; the table replaces sentences. Add no other index.js change.
+8. A newly appended card runs one soft entrance animation, at most 0.25s, only through uiMotion; disabled motion and prefers-reduced-motion run none. Do not select data-newest.
+9. Callout labels meet 4.5:1 in light, dark and Codex dark. Every new part has a compact canvas-island rule. Existing onay/option/one-send tests stay green.
+
+## Phases and allowed paths
+
+1. Update the fake demo with a rich Markdown answer and write test/browser-reply-look.mjs. Capture before shots at the base UI; classify the test in test/browser-inventory.test.mjs.
+2. Implement in src/client/10-core.js, src/client/15-motion.js and the one prompt line in index.js; rebuild client.js. Update test/reply-cards.test.mjs deliberately (including the exact prompt near line 351) and focused style tests. Update only false text in docs/features.json; add the Tether gap row. Add tests for findings and keep IMPLEMENTATION_PLAN.md current.
+3. Run browser-reply-look and the related browser tests: assistant-callouts, status-canvas, reply-order/open/quote/pages/images/scroll, motion, codex-theme, panel-narrow, card-stack. Inspect before/after PNGs. Run npm test.
+4. Run exactly one review-guard round on the final diff. Fix every finding P1-P4, add a test for each P1/P2 fix, rerun tests, and do not request a second review round.
+5. Commit local with an explicit file list after checking the branch. Report in Turkish.
+
+## Decisions, risks, last checkpoint
+
+- The existing CALLOUTS_CSS scanner is for raw chat callouts and stays scoped to its own feature. Reply cards get a card-only parser for existing markers plus GitHub alert names; labels reuse existing locale keys (no new UI strings).
+- Entrance animation is applied by the feed to newly appended article.cp-rc nodes only; motion CSS lives in MOTION_CSS under prefers-reduced-motion:no-preference, so uiMotion off and reduced motion remove it.
+- Risk: dsh 0.2.0-rc.2 is the installed runtime at /opt/homebrew/bin/dsh. Check for 0.2.1-rc.2 availability before claiming that runtime. Contrast is measured in the real browser; static tests supplement it.
+- Checkpoint (2026-12-25, first task): render/CSS/motion/prompt/docs/tests are in place and client.js was rebuilt. `browser-reply-look.mjs` passes on installed dsh 0.2.0-rc.2 (light/dark/Codex dark, 1360/900/600px, uiMotion on/off/reduced); reply card labels measured 7.85:1 or more. After screenshots are in ~/Library/Caches/cp-reply-look; the first before capture was blocked by the worktree-removal guard, so there are no before PNGs. Focused unit checks pass (reply-cards, status-contrast, status-canvas, ui-motion, has-selectors, browser-inventory, architecture, docs check). Full `npm test` passed: 223/223 in 109s, exit code 0 (includes all unit tests; browser tests are manual and not part of npm test). Existing browser regressions `browser-reply-quote.mjs` and `browser-status-canvas.mjs` also PASS on installed dsh 0.2.0-rc.2 (exit 0). One review-guard round ran; two findings were fixed with tests: P2 near zoom now hides callout bodies while keeping labels, and P4 the recommended tag on an active option button is marked data-text-interaction-exclude. Final checks passed: `reply-cards.test.mjs`, `browser-reply-look.mjs` (dsh 0.2.0-rc.2, including near zoom), `browser-status-canvas.mjs` (dsh 0.2.0-rc.2), and full `npm test` 223/223 exit 0. Product commit `f3fe2be5` (`feat(reply-cards): polish structured reply card parts`). dsh 0.2.1 compatibility is not verified.
+- Checkpoint (2026-12-25, continuation after onay-149): merged `origin/main` `304f22f3` into `feat/reply-card-ui` with no conflicts; merge commit `24fcbf35660faf342e913f5236ada979c652619b`. `npm run build:client` and `node scripts/build-client.mjs --check` exit 0; `client.js` unchanged by the rebuild because sources were not edited. No new review round ran.
+- Full `npm test` after the merge: 224/224 passed, 4 jobs, exit 0 (118 s before the test edits; 103 s after the test edits). One new test came from main.
+- The requested 10 manual browser tests ran headless on installed dsh 0.2.0-rc.2 (chromiumSandbox: true, repo scripts). Results from each run's PASS/FAIL and EXIT: `browser-assistant-callouts` PASS; `browser-reply-order` PASS; `browser-reply-open` PASS; `browser-reply-pages` PASS; `browser-reply-images` PASS; `browser-reply-scroll` PASS (PORT=3780); `browser-motion` PASS; `browser-codex-theme` PASS; `browser-panel-narrow` FAIL then PASS after the test fix below; `browser-card-stack` FAIL then PASS after the test fixes below.
+- Baseline of both failing tests on the unchanged main checkout `304f22f3`: `browser-panel-narrow` exit 1 with 16 Senden-only faults (hover rows `[false,false]`, hovered card did not grow, keyboard focus opened no row); `browser-card-stack` exit 1 at the wait count (`senden '2'`, expected `'1'`, with `{sorun:'1',senden:'2',suruyor:'5',bitti:'2',notes:'0'}` in both runs). The test file of `browser-panel-narrow` is identical between origin/main and the branch.
+- No product code changed for these two tests. Their outdated expectations were corrected without weakening the covered behaviour:
+  - `test/browser-panel-narrow.mjs`: Senden cards intentionally draw their buttons only while active (product comment in the card renderer; unit test asserts an inactive Senden card has no button row). The test now makes a Senden card active by a click and checks that only the active card shows its row and grows, the pointer alone opens no inactive Senden card, and Tab reaches the active card's buttons. Other tabs keep the full hover/focus checks (in each viewport the check runs in at least one non-Senden tab); cut-text, padding, clock, mousedown/up/click and open-menu checks stay. Final run PASS exit 0 with 0 faults.
+  - `test/browser-card-stack.mjs`: (1) wait count now starts from the current seed counts and adds 2 to Sürüyor only; the seed has had two critical Senden items since 1.52.0, while waiting tasks are Sürüyor cards. (2) The Kararlar button lives in the Notlar tab since 1.52.0: step 7 opens Notlar before it reads the badge. (3) One decision center: after the last skipped/answered decision the same dialog shows the two critical notes, so the old "no notes after skipping" and "dialog closes after the last decision" expectations were replaced with the current same-dialog note checks. (4) The opaque sticky tab strip (2026-12-23) is excluded from the "no background" layout check like buttons and tags; the tabs still count as controls. (5) The empty suggestion live region is measured inside the page (Playwright's generated selector for the 1px clipped region throws in its selector engine); the check still requires its empty state, empty text and height ≤ 1 px. (6) The shifted suggestion card is a live enabled button rather than `aria-disabled="false"`. Final run PASS exit 0, steps 1–12.
+- Branch and main CI results, push SHAs and any remaining verification are recorded below after the push.
+
+---
+
 # Earlier work records (before 2026-12-25)
+
+# Remaining ultimate-harness work (after 1.49.0, main 8f978af6, 2026-12-21)
 
 Scope requested by Furkan: finish the remaining roadmap items, excluding Slack/Telegram channels (8B.4, deferred by earlier instruction). Four work packages, one release at the end (minor bump 1.49.0 -> 1.50.0), no DSH restart.
 
@@ -15553,11 +15604,40 @@ Last checkpoint: 1.53.0 commit on main; see chat for the full `npm test` result,
 - Tam `npm test` → `test:all: 226/226 passed in 102s (4 jobs)` (çıkış 0).
 
 ### Kararlar
-- Review lock'ta ikinci inceleme turu başlatılmaz; ret `deny` olarak modele gider ve model turu bitirir. Metinler artık "sohbet durdurulur" ya da "ikinci tur başlatılmaz" dışında bir davranış anlatmıyor.
+- Review lock'ta ikinci inceleme turu başlatılmaz; ret `deny` olarak modele gider ve model nedenini okuyup turu bitirir. Metinlerde sohbetin ayrıca durdurulduğu anlatılmaz; alt ajanlar da birleştiremez, tamamlanmayan inceleyici çalışması engeller.
 - Instruction check'te normal dosya hedefi proje içindeyse symlink okunur; bu davranış gizlenmedi, limits ve SSS metinlerine açıkça yazıldı. Proje dışı hedef, kırık symlink, klasör, FIFO ve cihaz okunmaz.
 - Üretilmiş dosyalar (`client.js`, `src/client/20-languages.js`, `llms.txt`, `docs/features/<lang>.md`) elle düzenlenmedi; yalnız derleme komutlarıyla güncellendi.
 - Bu turda yeni review turu, push, main birleştirmesi, canlı kopya güncellemesi, release, npm publish veya Tether değişikliği yapılmadı.
 
 ### Last checkpoint (2026-12-26, metin düzeltmeleri)
 - `feat/composer-plus-checks`, taban `main` `aa18a0d9`, önceki HEAD `6c5ccfbe`. Bu kaydı içeren yerel commit, metin düzeltmelerini, testleri, üretilmiş dosyaları, yeni `reviewLock.webp` ve bu planı içerir. Çalışma ağacı commit sonrası temiz.
-- Son tam koşu: `npm test` 226/226 geçti. Açık adım: yeni farkın ayrı review onayı, dal push onayı, CI ve main birleştirmesi kapsam dışı; gerekirse Furkan ayrı onay verir.
+- Son tam koşu: `npm test` 226/226 geçti. Sonraki adım: Furkan 2026-12-26'da bu yeni fark ve merge için tek review turunu, düzeltmeleri, testleri, dal push, CI, main ve push için onay verdi (onay-164).
+
+## Açık GitHub issue'ları #22 ve #23 (2026-12-25, dal fix/composer-plus-issues)
+
+### Amaç ve kapsam
+- Furkan: "composer plus issuelarını düzelt kapat sonra issueları". Açık issue'lar: #23 (Windows'ta Clean up merged worktrees açılamıyor, 503 Cleanup unavailable), #22 (CodeQL orta: 6 uyarı: workflow izinleri x3, stack trace x2, gereksiz cat x1). PR'lar ve Dependabot kapsam dışı.
+- Sınıflandırma: ikisi de gerçek hata. #23: modül POSIX'e özel (`/usr/bin/git`, `/dev/null`, `process.getuid()`, dizin fsync, POSIX izinleri) ama her platformda kuruluyor ve istemci satırı gösteriyor; Windows'ta ilk POST `closed=true` yapıyor. #22: `.github/workflows/test.yml` içinde permissions yok; `src/pdos/routes/host-routes.mjs` ve `opencode/src/pdos/routes/host-routes.mjs` yakalanan hatanın mesajını JSON yanıtına koyuyor; `test/browser-damon-projects.mjs` `execFileSync('cat')` kullanıyor.
+- Karar #23: Windows'ta (`win32`) temizlik modülü depoya/kilide dokunmadan rota kaydeder; GET/POST `{on:false, supported:false}` döner (login-runner ile aynı kalıp). Temizlik kancaları (begin/moving) kurulmaz. İstemci `supported:false` görünce anahtarı kapatır, devre dışı bırakır ve 13 dilde platform notu gösterir. POSIX'te davranış aynı. Hata mesajı artık günlüğe yazılır; `closed=true` güvenlik kapısı (bütünlük hatasında kapalı kalma) kasıtlı korunur.
+- Karar #22: `test.yml` üst düzeyine `permissions: contents: read`. PDOS rotalarında yakalanan hata mesajı/özelliği yanıta girmez: bilinen CommandError durum kodu duruma göre sabit metin/kodla eşlenir, diğer 500/502/503 yanıtları sabit metin döner, ayrıntı yalnız günlüğe gider. İki kopya bayt eşit kalır. `readFileSyncSafe` `readFileSync(path, 'utf8')` kullanır.
+- Sınırlar: canlı kopya, release, npm, etiket, dsh restart, dal push, dal/worktree silme yok. Push yalnız main. Başka ajanın `feat/composer-plus-checks` dalına ve klasörüne dokunulmaz. `.env` ve build çıktısı okunmaz. Tek review turu (review-guard) final diff üzerinde.
+
+### Adımlar ve kabul ölçütleri
+1. Kırmızı testler: Windows platformlu temizlik rotası (mevcut kodda desteklenmeyen platform parametresi/yanıt yok), PDOS hata sızıntısı (mevcut kodda hata metni yanıtta), workflow izinleri + cat hijyeni (mevcut kodda yok).
+2. En küçük kalıcı düzeltme; 13 dil metni (`src/client/60-apply.js` en/zh + 11 `locales/*.json`), `npm run build:locales`.
+3. `npm test` (tam paket) geçer; repoda lint komutu yok (package.json ve workflow'larda arandı). Tarayıcı testleri yalnız headless; main CI browser işi ve yerel ortam durumu raporda.
+4. Tek review-guard turu final diff üzerinde; bütün bulgular (P0–P4) düzeltilir, P0/P1/P2 için test eklenir, testler yeniden koşar; ikinci tur yok.
+5. Plan ve durum dalda commit'lenir; `origin/main` zaten atadır (326caee4). main'e no-force FF merge (main ve dal aynı yerelden başlar: aa18a0d9, 326caee4'ün torunu), yalnız main push, main CI sonucu okunur.
+6. CI yeşilse #22 ve #23 kısa İngilizce yorumla (commit + test) kapatılır; issue durumu tekrar okunur.
+- Bilinen başlangıç: dal temiz, HEAD `aa18a0d9` = yerel main; `origin/main` `326caee4`. Yerel main'deki `aa18a0d9` (Damon görev sonucu) bu push ile origin/main'e girer; geri alınmaz.
+- Son geçen komut: `node scripts/build-docs.mjs --check` → passed (28 files); `node scripts/build-client.mjs --check`, `node scripts/build-locales.mjs --check` → exit 0.
+- Açık: kırmızı testler, düzeltmeler, tam npm test, review turu, merge/push, CI, issue kapatma.
+- Not verified: CodeQL alerts API `gh api repos/furkancakir/dsh-composer-plus/code-scanning/alerts/<n>` 404 döndü (uyarı durumu API'den okunamadı); CodeQL yeniden taraması ve yerel tarayıcı/Playwright koşusu (yerel playwright ve node_modules yok) doğrulanmadı.
+
+### Durum kaydı (2026-12-25, review sonrası)
+- Kırmızı testler kanıtlandı: `test/codeql-alerts.test.mjs` önce workflow izni assertion'ında düştü; `test/merged-worktree-cleanup.test.mjs` yeni 3 test (win32 desteklenmiyor, depolama hatası günlüğü, ilk açma hatası günlüğü) düzeltme öncesi düştü, sonra 3/3 geçti.
+- Düzeltmeler: yukarıdaki kararlar uygulandı. `jobs.unsupported` 13 dilde eklendi; `npm run build:locales` ve `npm run build:readme` repo komutlarıyla üretilen dosyalar güncellendi; `docs/features.json` rota metni ve Limit sayfaları 13 dilde güncel; `tether/FEATURES.md` satırı güncel; Tether kodu değişmedi.
+- Denetimler: `npm test` → `test:all: 224/224 passed in 104s (4 jobs)` (yeni testler dahil, hepsi exit 0). `node scripts/build-client.mjs --check` ve `node scripts/build-locales.mjs --check` exit 0. Repoda lint komutu yok (package.json scripts ve workflow'larda arandı); ayrı lint çalıştırılmadı.
+- Tek review turu (`review-guard-final`, yalnız okuma, `origin/main..` değil HEAD'e göre çalışan değişiklikler + izlenmeyen yeni test): "İncelenen kapsamda doğrulanmış bulgu yok." (doğrulama sınırı: review testleri yeniden koşmadı, Windows yolunu çalıştırmadı). İkinci tur yok.
+- Açılış denetimi: dal `fix/composer-plus-issues`; HEAD `aa18a0d9` = yerel main; `git fetch origin` sonrası `origin/main` hâlâ `326caee4`; `origin/main..HEAD` yalnız `aa18a0d9` (Damon görev sonucu, bu dala baştan beri ait, geri alınmaz).
+- Sıradaki: bu kaydı ve değişiklikleri dalda açık dosya listesiyle commit'le; main'i dala FF ile main'e al, yalnız main'i push et; main CI sonucunu oku; yeşilse #22 ve #23'ü commit + test adıyla kapat ve durumu yeniden oku; Türkçe rapor ver.

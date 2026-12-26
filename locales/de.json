@@ -3171,6 +3171,7 @@
     "jobs.loading": "Laden…",
     "jobs.restart": "Starten Sie dsh neu, um diese Einstellung zu verwenden.",
     "jobs.error": "Anfrage fehlgeschlagen. {error}",
+    "jobs.unsupported": "Unter Windows nicht verfügbar. Das Aufräumen benötigt ein POSIX-System mit /usr/bin/git.",
     "jobs.queued": "Eingereiht",
     "jobs.running": "Läuft",
     "jobs.waiting": "Wartet",

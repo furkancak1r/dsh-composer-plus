@@ -9,7 +9,9 @@
 //    first line (its padding).
 // 3. In each tab with two or more cards, only the card under the pointer shows its button row and grows; the other
 //    cards keep it collapsed (Furkan, 2026-12-21: "sadece üstüne gelinen büyüsün"). Keyboard focus (Tab) opens the
-//    focused card's row too. In each viewport, this check runs in at least one tab.
+//    focused card's row too. A Senden card is an entry of the waiting list and draws its buttons only while active: a
+//    click makes it active, hover alone opens no inactive Senden card, and Tab reaches the active card's shown buttons.
+//    In each viewport, the hover/focus check runs in at least one other tab.
 // 4. The visible line of the header's list time is the clock: when the time is split (data-split), the clock's box is
 //    inside the time's box (±0.5 px). In each viewport, at least one tab has the split time.
 // 5. With the focus in the first card, a real mouse down and up on a button of the second card: the cards do not move
@@ -123,30 +125,58 @@ try {
             if (m.clock.room.some((r) => r < -0.5)) faults.push(`${lang} ${place} ${tab}: the clock "${m.clock.text}" is not the visible line of the list time (room ${JSON.stringify(m.clock.room)})`);
           }
           const list = stack.locator('.cp-st-body li.cp-cs-card');
-          if (await list.count() >= 2) {
-            ran.move += 1;
-            const cardsNow = () => until(async () => (await list.count()) >= 2, `${lang} ${place} ${width} ${tab}: the cards stay in the tab body`, 5000);
-            await list.nth(0).hover(); await pause(200); await cardsNow(); const first = await cardBoxes(stack); const firstRows = await shownRows(stack);
-            await list.nth(1).hover(); await pause(200); await cardsNow(); const second = await cardBoxes(stack); const secondRows = await shownRows(stack);
-            console.log(`  ${lang} ${place} ${width} ${tab} card boxes (top/height): ${JSON.stringify(first)}`);
-            if (!firstRows[0] || firstRows.slice(1).some(Boolean)) faults.push(`${lang} ${place} ${width} ${tab}: hovering the first card showed rows ${JSON.stringify(firstRows)}`);
-            if (!secondRows[1] || secondRows.filter((on, i) => i !== 1 && on).length > 0) faults.push(`${lang} ${place} ${width} ${tab}: hovering the second card showed rows ${JSON.stringify(secondRows)}`);
-            if (!(first[0].split('/')[1] > second[0].split('/')[1] && second[1].split('/')[1] > first[1].split('/')[1])) faults.push(`${lang} ${place} ${width} ${tab}: only the hovered card should grow (${JSON.stringify(first)} -> ${JSON.stringify(second)})`);
-            // Keyboard focus (Tab from the panel's summary button) opens the focused card's row without the pointer.
+          // Keyboard focus (Tab from the panel's summary button) reaches a card's buttons without the pointer.
+          const keyboardRow = () => page.evaluate(() => {
+            const a = document.activeElement; const card = a?.closest?.('.cp-st-body li.cp-cs-card');
+            if (!card) return null;
+            const b = card.querySelector(':scope > .cp-cs-btns'); const r = b?.getBoundingClientRect();
+            return { focusVisible: a.matches(':focus-visible'), shown: r !== undefined && r.height > 0 && Number(getComputedStyle(b).opacity) > 0 };
+          });
+          const focusedRow = async () => {
             await page.mouse.move(5, 5); await page.evaluate(() => document.activeElement?.blur?.());
             await stack.locator('button[id$="-summarize"]').focus();
-            const keyboardRow = () => page.evaluate(() => {
-              const a = document.activeElement; const card = a?.closest?.('.cp-st-body li.cp-cs-card');
-              if (!card) return null;
-              const b = card.querySelector(':scope > .cp-cs-btns'); const r = b?.getBoundingClientRect();
-              return { focusVisible: a.matches(':focus-visible'), shown: r !== undefined && r.height > 0 && Number(getComputedStyle(b).opacity) > 0 };
-            });
-            let keyboardCard = null;
-            for (let i = 0; i < 30 && keyboardCard === null; i++) { await page.keyboard.press('Tab'); keyboardCard = await keyboardRow(); }
+            let card = null;
+            for (let i = 0; i < 30 && card === null; i++) { await page.keyboard.press('Tab'); card = await keyboardRow(); }
             // uiMotion eases the row open (150 ms); wait for it before reading the height and opacity.
-            if (keyboardCard !== null && !keyboardCard.shown) keyboardCard = await until(async () => { const v = await keyboardRow(); return v?.shown ? v : false; }, 'the focused card row opens', 1500).catch(() => keyboardCard);
-            if (!keyboardCard || !keyboardCard.focusVisible || !keyboardCard.shown) faults.push(`${lang} ${place} ${width} ${tab}: keyboard focus did not open its card's row (${JSON.stringify(keyboardCard)})`);
+            if (card !== null && !card.shown) card = await until(async () => { const v = await keyboardRow(); return v?.shown ? v : false; }, 'the focused card row opens', 1500).catch(() => card);
             await page.evaluate(() => document.activeElement?.blur?.());
+            return card;
+          };
+          if (await list.count() >= 2) {
+            const cardsNow = () => until(async () => (await list.count()) >= 2, `${lang} ${place} ${width} ${tab}: the cards stay in the tab body`, 5000);
+            let first; let firstRows;
+            if (tab === 'senden') {
+              // A Senden card is an entry of the waiting list: only the active card draws its button row. A click makes
+              // it active; the pointer alone opens no inactive Senden card. Tab reaches the active card's buttons (inactive
+              // cards have none).
+              await list.nth(0).locator('.cp-cs-title').click();
+              await until(async () => (await list.nth(0).getAttribute('aria-current')) === 'true', `${lang} ${place} ${width} ${tab}: the first Senden card is active`, 5000);
+              await page.mouse.move(5, 5); await pause(200); await cardsNow();
+              const active0 = await cardBoxes(stack); const rows0 = await shownRows(stack);
+              console.log(`  ${lang} ${place} ${width} ${tab} Senden card boxes (top/height): ${JSON.stringify(active0)}`);
+              if (!rows0[0] || rows0.slice(1).some(Boolean)) faults.push(`${lang} ${place} ${width} ${tab}: only the active Senden card should show its row (${JSON.stringify(rows0)})`);
+              await list.nth(1).hover(); await pause(200); await cardsNow();
+              const hoverInactive = await cardBoxes(stack); const hoverInactiveRows = await shownRows(stack);
+              if (JSON.stringify(hoverInactive) !== JSON.stringify(active0) || JSON.stringify(hoverInactiveRows) !== JSON.stringify(rows0)) faults.push(`${lang} ${place} ${width} ${tab}: hovering an inactive Senden card changed the cards (${JSON.stringify(active0)} ${JSON.stringify(rows0)} -> ${JSON.stringify(hoverInactive)} ${JSON.stringify(hoverInactiveRows)})`);
+              await list.nth(1).locator('.cp-cs-title').click();
+              await until(async () => (await list.nth(1).getAttribute('aria-current')) === 'true', `${lang} ${place} ${width} ${tab}: the clicked Senden card is active`, 5000);
+              await page.mouse.move(5, 5); await pause(200); await cardsNow();
+              first = await cardBoxes(stack); firstRows = await shownRows(stack);
+              if (firstRows[0] || !firstRows[1] || firstRows.slice(2).some(Boolean)) faults.push(`${lang} ${place} ${width} ${tab}: only the clicked Senden card should show its row (${JSON.stringify(firstRows)})`);
+              if (!(first[0].split('/')[1] < active0[0].split('/')[1] && first[1].split('/')[1] > active0[1].split('/')[1])) faults.push(`${lang} ${place} ${width} ${tab}: the clicked Senden card should grow and the other should collapse (${JSON.stringify(active0)} -> ${JSON.stringify(first)})`);
+              const keyboardCard = await focusedRow();
+              if (!keyboardCard || !keyboardCard.focusVisible || !keyboardCard.shown) faults.push(`${lang} ${place} ${width} ${tab}: keyboard focus did not reach the active Senden card's shown row (${JSON.stringify(keyboardCard)})`);
+            } else {
+              ran.move += 1;
+              await list.nth(0).hover(); await pause(200); await cardsNow(); first = await cardBoxes(stack); firstRows = await shownRows(stack);
+              await list.nth(1).hover(); await pause(200); await cardsNow(); const second = await cardBoxes(stack); const secondRows = await shownRows(stack);
+              console.log(`  ${lang} ${place} ${width} ${tab} card boxes (top/height): ${JSON.stringify(first)}`);
+              if (!firstRows[0] || firstRows.slice(1).some(Boolean)) faults.push(`${lang} ${place} ${width} ${tab}: hovering the first card showed rows ${JSON.stringify(firstRows)}`);
+              if (!secondRows[1] || secondRows.filter((on, i) => i !== 1 && on).length > 0) faults.push(`${lang} ${place} ${width} ${tab}: hovering the second card showed rows ${JSON.stringify(secondRows)}`);
+              if (!(first[0].split('/')[1] > second[0].split('/')[1] && second[1].split('/')[1] > first[1].split('/')[1])) faults.push(`${lang} ${place} ${width} ${tab}: only the hovered card should grow (${JSON.stringify(first)} -> ${JSON.stringify(second)})`);
+              const keyboardCard = await focusedRow();
+              if (!keyboardCard || !keyboardCard.focusVisible || !keyboardCard.shown) faults.push(`${lang} ${place} ${width} ${tab}: keyboard focus did not open its card's row (${JSON.stringify(keyboardCard)})`);
+            }
             // Check 5: the focus is in the first card; a real mouse down and up on the second card's first button.
             const button = list.nth(0).locator('button').first();
             if (await button.count() === 1) await button.focus();

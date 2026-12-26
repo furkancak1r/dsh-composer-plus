@@ -348,8 +348,25 @@ function bounded(signal, operation) {
   return Promise.race([operation, cancelled]).finally(() => signal.removeEventListener('abort', abort));
 }
 
-export function installMergedWorktreeCleanup(ctx, home, { checkExtra = () => true, version } = {}) {
+export function installMergedWorktreeCleanup(ctx, home, { checkExtra = () => true, version, platform = process.platform } = {}) {
   if (typeof ctx.effect !== 'function' || typeof ctx.on !== 'function') return;
+  // The journal relies on POSIX only: /usr/bin/git, /dev/null, directory fsync and uid checks on private folders.
+  // win32 gets no storage, listener or timer. The route stays so Settings shows a clear platform note.
+  if (platform === 'win32') {
+    ctx.connection.fetch.register({
+      path: CLEANUP_PATH, methods: ['GET', 'POST'], requestBody: 'buffered',
+      async fetch(request) {
+        const reply = (data, status = 200) => Response.json(data, { status, headers: { 'cache-control': 'no-store' } });
+        if (!desktopRequest(ctx, request)) return reply({ error: 'Desktop authentication required' }, 403);
+        if (request.method === 'POST') {
+          const body = await request.json().catch(() => null);
+          if (!body || Object.keys(body).join() !== 'on' || typeof body.on !== 'boolean') return reply({ error: 'Invalid switch' }, 400);
+        }
+        return reply({ on: false, supported: false });
+      },
+    });
+    return { begin: () => undefined, tick: () => undefined, moving: () => false };
+  }
   try { if (exists(home)) home = realpathSync(home); } catch { return; }
   const dir = join(home, 'storages', 'dsh-composer-plus', 'merged-worktree-cleanup');
   const log = new EventLog(dir);
@@ -376,6 +393,7 @@ export function installMergedWorktreeCleanup(ctx, home, { checkExtra = () => tru
   const records = new Map();
   let on = false, closed = false, epoch = 0, timer, wake, scan, controller, cursor = 0;
   const listeners = [];
+  const warn = (error) => ctx.logger?.warn?.('dsh-composer-plus: merged worktree cleanup unavailable: ' + String(error?.message ?? error).slice(0, 300));
   const cache = join(home, 'cache', 'dsh-composer-plus');
   const keyPath = dir + '.key', headPath = join(cache, 'merged-worktree-cleanup.head');
   let revoked = false;
@@ -699,7 +717,7 @@ export function installMergedWorktreeCleanup(ctx, home, { checkExtra = () => tru
     if (exists(log.file) || exists(headPath) || exists(keyPath)) openLog();
     if (on) start();
     else if (records.size) tick();
-  } catch { closed = true; stop(); log.close(); }
+  } catch (error) { warn(error); closed = true; stop(); log.close(); }
   ctx.effect(() => () => {
     closed = true;
     stop();
@@ -723,7 +741,7 @@ export function installMergedWorktreeCleanup(ctx, home, { checkExtra = () => tru
             revoked = false;
             if (on) start();
             else { stop(); await scan; }
-          } catch { closed = true; stop(); if (!scan) log.close(); return reply({ error: 'Cleanup unavailable' }, 503); }
+          } catch (error) { warn(error); closed = true; stop(); if (!scan) log.close(); return reply({ error: 'Cleanup unavailable' }, 503); }
         }
       }
       return reply({ on });

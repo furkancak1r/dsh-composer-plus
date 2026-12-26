@@ -4906,6 +4906,7 @@
     "jobs.loading": "Yükleniyor…",
     "jobs.restart": "Bu ayarı kullanmak için dsh’yi yeniden başlatın.",
     "jobs.error": "İstek başarısız oldu. {error}",
+    "jobs.unsupported": "Windows’ta kullanılamaz. Temizlik için /usr/bin/git içeren bir POSIX sistemi gerekir.",
     "jobs.queued": "Sırada",
     "jobs.running": "Çalışıyor",
     "jobs.waiting": "Bekliyor",

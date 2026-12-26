@@ -36,6 +36,21 @@ const json = (value, status = 200) => new Response(JSON.stringify(value), {
 });
 
 const plainObject = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+/** Public store health categories. The original exception text goes to the Host log only. */
+const storeProblemKind = (error) => {
+  const message = String(error?.message ?? '');
+  if (error?.name === 'LockedError' || message.includes('locked by pid')) return 'locked';
+  if (error?.name === 'CorruptLogError' || message.includes('broken event') || message.includes('snapshot was unreadable')) return 'corrupt';
+  return 'unavailable';
+};
+/** A command refusal: its code and a fixed message; internal exception text never reaches the response. */
+const commandRefusal = (error) => {
+  if (!(error instanceof CommandError)) return null;
+  const code = ['NOT_FOUND', 'CONFLICT', 'CYCLE', 'INVALID_TRANSITION'].includes(error.code) ? error.code : 'INVALID';
+  if (code === 'NOT_FOUND') return { status: 404, error: 'not found', code };
+  if (code === 'CONFLICT') return { status: 409, error: 'conflict', code };
+  return { status: 400, error: 'invalid command', code };
+};
 
 /**
  * Register the PDOS routes. On by default: while the switch is off the data routes answer 409
@@ -46,6 +61,7 @@ const plainObject = (value) => Boolean(value) && typeof value === 'object' && !A
 export function installPdos(ctx, home, dir = join(home, 'storages', 'dsh-composer-plus'), { onTaskCreated, onTaskCompleted, onTaskUpdated, workspaces = () => ctx.get?.('workspaceRegistry') } = {}) {
   let store = null;
   let storeProblem = null;
+  const warn = (where, error) => ctx.logger?.warn?.(`dsh-composer-plus: PDOS ${where}: ${String(error?.message ?? error).slice(0, 300)}`);
   // Lazy: the store (its directory and writer lock) is only opened once the switch is on,
   // so a home with PDOS off gains no storage and holds no lock.
   const openStore = () => {
@@ -55,9 +71,9 @@ export function installPdos(ctx, home, dir = join(home, 'storages', 'dsh-compose
       store.open();
       storeProblem = null;
     } catch (error) {
-      storeProblem = String(error?.message ?? error).slice(0, 300);
+      storeProblem = storeProblemKind(error);
       store = null;
-      ctx.logger?.warn?.(`dsh-composer-plus: PDOS store unavailable: ${storeProblem}`);
+      warn('store unavailable', error);
     }
     return store;
   };
@@ -292,7 +308,8 @@ export function installPdos(ctx, home, dir = join(home, 'storages', 'dsh-compose
       workspaceId = registry?.list?.().find(entry => entry.path === root)?.id;
       created = workspaceId ? await ctx.sessionController.create({ workspaceId }) : await ctx.sessionController.create({ cwd: root });
     } catch (error) {
-      return fail(502, `executor: chat could not be created: ${error?.message ?? error}`);
+      warn('executor: chat could not be created', error);
+      return fail(502, 'executor: chat could not be created');
     }
     const sessionId = created?.sessionId ?? created?.id;
     if (!sessionId) return fail(502, 'executor: chat could not be created');
@@ -317,7 +334,8 @@ export function installPdos(ctx, home, dir = join(home, 'storages', 'dsh-compose
       }
     } catch (error) {
       await archiveBestEffort(sessionId);
-      return fail(500, `executor: session could not be linked: ${error?.message ?? error}`);
+      warn('executor: session could not be linked', error);
+      return fail(500, 'executor: session could not be linked');
     }
     const lease = takeLease(prior?.lease, 'pdos-executor', Date.now());
     const executionId = store.ids('execution');
@@ -331,7 +349,8 @@ export function installPdos(ctx, home, dir = join(home, 'storages', 'dsh-compose
       });
     } catch (error) {
       await archiveBestEffort(sessionId);
-      return fail(500, `executor: execution could not be recorded: ${error?.message ?? error}`);
+      warn('executor: execution could not be recorded', error);
+      return fail(500, 'executor: execution could not be recorded');
     }
     if (failure || store.state.tasks[task.id].status !== 'RUNNING') {
       try {
@@ -345,7 +364,8 @@ export function installPdos(ctx, home, dir = join(home, 'storages', 'dsh-compose
       } catch (error) {
         try { store.appendEvent({ type: 'execution.ended', actor: 'engine', payload: { executionId, reason: EXECUTOR_PRE_DISPATCH_FAILURE } }); } catch { /* best-effort */ }
         await archiveBestEffort(sessionId);
-        return fail(500, `executor: task could not be marked running: ${error?.message ?? error}`);
+        warn('executor: task could not be marked running', error);
+        return fail(500, 'executor: task could not be marked running');
       }
     }
     try {
@@ -366,7 +386,8 @@ export function installPdos(ctx, home, dir = join(home, 'storages', 'dsh-compose
           store.execute({ operationId: `${body.operationId}:unknown`, type: 'task.transition', actor: 'engine', payload: { taskId: task.id, to: 'WAITING_USER', reason: 'executor dispatch unknown' } });
         }
       } catch { /* best-effort */ }
-      return fail(502, `executor: dispatch unknown: ${error?.message ?? error}`, { sessionId });
+      warn('executor: dispatch unknown', error);
+      return fail(502, 'executor: dispatch unknown', { sessionId });
     }
     return { status: 200, body: { ok: true, rev: store.state.rev, result: { taskId: task.id, sessionId, executionId, lease } } };
   };
@@ -537,7 +558,8 @@ export function installPdos(ctx, home, dir = join(home, 'storages', 'dsh-compose
           switching = change.catch(() => {});
           await change;
         } catch (error) {
-          return json({ error: String(error?.message ?? error) }, 500);
+          warn('switch could not be saved', error);
+          return json({ error: 'PDOS switch could not be saved' }, 500);
         } finally {
           if (!body.on) { stopping--; schedule(); }
         }
@@ -611,11 +633,10 @@ export function installPdos(ctx, home, dir = join(home, 'storages', 'dsh-compose
         schedule();
         return json({ ok: true, rev: store.state.rev, result });
       } catch (error) {
-        if (error instanceof CommandError) {
-          const status = error.code === 'NOT_FOUND' ? 404 : error.code === 'CONFLICT' ? 409 : 400;
-          return json({ error: error.message, code: error.code }, status);
-        }
-        return json({ error: String(error?.message ?? error) }, 500);
+        const refusal = commandRefusal(error);
+        if (refusal) return json({ error: refusal.error, code: refusal.code }, refusal.status);
+        warn('task request failed', error);
+        return json({ error: 'PDOS request failed' }, 500);
       }
     },
   });
@@ -690,11 +711,10 @@ export function installPdos(ctx, home, dir = join(home, 'storages', 'dsh-compose
         schedule();
         return json({ ok: true, rev: store.state.rev, result });
       } catch (error) {
-        if (error instanceof CommandError) {
-          const status = error.code === 'NOT_FOUND' ? 404 : error.code === 'CONFLICT' ? 409 : 400;
-          return json({ error: error.message, code: error.code }, status);
-        }
-        return json({ error: String(error?.message ?? error) }, 500);
+        const refusal = commandRefusal(error);
+        if (refusal) return json({ error: refusal.error, code: refusal.code }, refusal.status);
+        warn('pattern request failed', error);
+        return json({ error: 'PDOS request failed' }, 500);
       }
     },
   });

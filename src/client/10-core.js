@@ -249,13 +249,16 @@
     const QUOTE_SKIP = '[data-text-interaction-exclude], .katex-mathml, [hidden], .sr-only, [aria-hidden="true"]:not(.katex-html), :not(code) > button';
     /** The selection's text without those parts of `target`: they are hidden while the browser reads the text (in one task,
      * so nothing paints in between), then shown again. The browser keeps the line breaks of paragraphs and code. */
-    function quoteSelectionText(selection, target) {
+    function withSelectedText(target, run) {
       const hidden = [...(target.querySelectorAll?.(QUOTE_SKIP) ?? [])].map((el) => [el, el.getAttribute('style')]);
       // Attribute writes only: after a CSSOM write, Chrome keeps an empty style attribute when it is removed.
       for (const [el, style] of hidden) el.setAttribute('style', `${style ?? ''};display:none!important`);
-      try { return selection.toString(); } finally {
+      try { return run(); } finally {
         for (const [el, style] of hidden) { if (style === null) el.removeAttribute('style'); else el.setAttribute('style', style); }
       }
+    }
+    function quoteSelectionText(selection, target) {
+      return withSelectedText(target, () => selection.toString());
     }
     /** The quote of `text` to insert between `before` and `after` (the draft around the caret): `> ` lines, with an empty
      * line before and after it. ponytail: in the real dsh, the text typed after a quote that ends the draft with "\n\n"
@@ -382,7 +385,9 @@
         const selection = window.getSelection?.();
         selection?.removeAllRanges(); selection?.addRange(at.range); // the menu took the focus: select the same text again
         let copied = false;
-        try { copied = document.execCommand('copy'); } catch { /* no copy command: the plain text below */ }
+        // A callout label, an option tag and the other chrome stay out, as for Quote in reply. The browser still copies
+        // the selection's formatting; the excluded parts are hidden only during the copy command.
+        withSelectedText(at.target, () => { try { copied = document.execCommand('copy'); } catch { /* no copy command: the plain text below */ } });
         if (!copied) primitives.writeClipboard?.(at.text);
       }, []);
       React.useEffect(() => {
@@ -420,7 +425,7 @@
           if (target === null) { setAt(null); return; }
           const range = menu ? quoteRange(selection.getRangeAt(0), target) : selection.getRangeAt(0);
           const rect = range.getBoundingClientRect();
-          const text = menu ? quoteSelectionText(selection, target) : selection.toString();
+          const text = quoteSelectionText(selection, target);
           if (!text.trim() || rect.bottom < 0 || rect.top > window.innerHeight) { setAt(null); return; }
           setAt({ x: rect.right, y: rect.top, text, target, range: range.cloneRange?.() ?? range });
         };
@@ -2930,11 +2935,11 @@ ${row} [data-composer-plus-grants] { flex: none; white-space: nowrap; }`;
     function createJobSwitch(route, login = false) {
       const store = createMobile(route, (data) => {
         if (typeof data?.on !== 'boolean') throw new Error('Invalid switch response');
-        return login && data.supported !== true ? { ...data, on: false, supported: false } : data;
+        return (data.supported === false || (login && data.supported !== true)) ? { ...data, on: false, supported: false } : data;
       });
       const available = () => {
         const s = store.getSnapshot();
-        return typeof s.on === 'boolean' && !s.busy && !s.restart && (!login || s.supported === true);
+        return typeof s.on === 'boolean' && !s.busy && !s.restart && s.supported !== false && (!login || s.supported === true);
       };
       return {
         subscribe: store.subscribe, getSnapshot: store.getSnapshot, available,
@@ -4255,6 +4260,16 @@ ${row} [data-composer-plus-grants] { flex: none; white-space: nowrap; }`;
       const end = after.indexOf('\n');
       return { kind, title: (end < 0 ? after : after.slice(0, end)).trim(), rest: end < 0 ? '' : after.slice(end + 1) };
     }
+    /** GitHub alert spellings in a reply card use an existing callout label and color (no new interface string):
+     * Note uses notes.field, Tip uses advisor.card.title, Warning and Caution use the Important label. */
+    const REPLY_CALLOUT_KIND = { note: 'note', tip: 'tip', warning: 'important', caution: 'important' };
+    const REPLY_CALLOUT_MARK = new RegExp(`^\\[!(note|tip|warning|caution)\\](?=[ \\t\\n]|$)`, 'i');
+    function replyCalloutOf(text) {
+      const value = String(text ?? '');
+      const mark = REPLY_CALLOUT_MARK.exec(value);
+      if (mark === null) return undefined;
+      return { kind: REPLY_CALLOUT_KIND[mark[1].toLowerCase()], rest: value.slice(mark[0].length).replace(/^[ \t]*\n?/, '') };
+    }
     /** dsh's theme colors (light and dark); the label mixes the box color with the text color, so it reads in both. */
     const CALLOUTS_CSS = `blockquote[data-cp-callout]{--cp-co:var(--dsw-alias-label-tertiary,#8a8f98);margin:12px 0 0;padding:8px 12px;border-left:3px solid var(--cp-co);border-radius:6px;background:color-mix(in srgb,var(--cp-co) 9%,transparent)}
 blockquote[data-cp-callout]::before{content:attr(data-cp-label);display:block;margin-bottom:2px;font-size:var(--dsh-content-font-size-secondary,13px);font-weight:600;line-height:20px;color:color-mix(in srgb,var(--cp-co) 55%,var(--dsw-alias-label-primary,currentColor))}
@@ -4782,9 +4797,16 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       // A line and a code block: dsh gives them 32px and 16px (`fenceSeat` is the box of a fenced block, a hashed class).
       + `[${TODOS_ATTR}] .cp-cv-isl :is(.cp-rc-body,.cp-rc-details) :is(hr,.md-code-block,[class*="fenceSeat"]){margin-block:4px}`
       + `[${TODOS_ATTR}] .cp-cv-isl :is(.cp-rc-body,.cp-rc-details) :is(h1,h2,h3,h4,h5,h6){margin-block:6px 2px;font-size:13px;line-height:18px}[${TODOS_ATTR}] .cp-cv-isl :is(.cp-rc-body,.cp-rc-details) :is(th,td){font-size:12px;line-height:16px}[${TODOS_ATTR}] .cp-cv-isl :is(.cp-rc-body,.cp-rc-details) li::marker{line-height:inherit}`
+      // Reply parts on an island: callouts, tables, task lists, the details box and the recommended tag keep their compact size.
+      + `[${TODOS_ATTR}] .cp-cv-isl .cp-rc-co{gap:2px;padding:4px 8px;border-left-width:2px;border-radius:6px}[${TODOS_ATTR}] .cp-cv-isl .cp-rc-co>*{font-size:12px;line-height:16px}[${TODOS_ATTR}] .cp-cv-isl .cp-rc-co .cp-rc-co-label{margin-bottom:0;font-size:11px;line-height:14px}`
+      + `[${TODOS_ATTR}] .cp-cv-isl .cp-rc-co :is(p,ul,ol,pre,blockquote){margin-block:4px}[${TODOS_ATTR}] .cp-cv-isl .cp-rc-co :is(h1,h2,h3,h4,h5,h6){margin-block:6px 2px;font-size:13px;line-height:18px}[${TODOS_ATTR}] .cp-cv-isl .cp-rc-co :is(hr,.md-code-block,[class*="fenceSeat"]){margin-block:4px}[${TODOS_ATTR}] .cp-cv-isl .cp-rc-co :is(th,td){padding:3px 6px;font-size:12px;line-height:16px}`
+      + `[${TODOS_ATTR}] .cp-cv-isl .cp-rc [class*="tableScroll"]{box-sizing:border-box;max-width:100%;margin-block:4px;overflow-x:auto}[${TODOS_ATTR}] .cp-cv-isl .cp-rc [class*="tableScroll"] :is(th,td){min-width:0;padding:3px 6px;font-size:12px;line-height:16px}[${TODOS_ATTR}] .cp-cv-isl .cp-rc .md-table-wide>table{min-width:0}`
+      + `[${TODOS_ATTR}] .cp-cv-isl .cp-rc-details{border-radius:8px}[${TODOS_ATTR}] .cp-cv-isl .cp-rc-details>summary{padding:5px 8px;border-radius:7px;font-size:12px;line-height:16px}[${TODOS_ATTR}] .cp-cv-isl .cp-rc-details>div{padding:5px 8px 6px}`
+      + `[${TODOS_ATTR}] .cp-cv-isl .cp-rc ul.contains-task-list{margin-block:4px;padding-left:0}[${TODOS_ATTR}] .cp-cv-isl .cp-rc li.task-list-item{margin-top:2px;list-style:none}[${TODOS_ATTR}] .cp-cv-isl .cp-rc li.task-list-item input[type="checkbox"]{margin:0 5px 0 0}`
+      + `[${TODOS_ATTR}] .cp-cv-isl .cp-rc-opt-text{gap:6px;min-height:20px}[${TODOS_ATTR}] .cp-cv-isl .cp-rc-tag{padding:0 4px;font-size:10px;line-height:14px}`
       + `[${TODOS_ATTR}] .cp-cv-isl [data-cv-key][data-sel]{outline:3px solid var(--dsw-alias-label-primary);outline-offset:2px}`
       + `[${TODOS_ATTR}] .cp-cv-world[data-zoom="far"] :is(.cp-cv-body,.cp-cv-quiet){display:none}[${TODOS_ATTR}] .cp-cv-world[data-zoom="far"] .cp-cv-ih{margin:0}[${TODOS_ATTR}] .cp-cv-world[data-zoom="far"] .cp-cv-ih b{font-size:40px;line-height:50px}[${TODOS_ATTR}] .cp-cv-world[data-zoom="far"] .cp-cv-ih span{font-size:34px;line-height:44px;font-weight:600;color:var(--dsw-alias-label-primary)}[${TODOS_ATTR}] .cp-cv-world[data-zoom="far"] .cp-cv-hub b{font-size:44px;line-height:52px}`
-      + `[${TODOS_ATTR}] .cp-cv-world[data-zoom="near"] :is(.cp-cs-main>.cp-st-sub~.cp-st-sub,.cp-rc-body,.cp-rc-details){display:none}`
+      + `[${TODOS_ATTR}] .cp-cv-world[data-zoom="near"] :is(.cp-cs-main>.cp-st-sub~.cp-st-sub,.cp-rc-body,.cp-rc-co>:not(.cp-rc-co-label),.cp-rc-details){display:none}[${TODOS_ATTR}] .cp-cv-world[data-zoom="near"] .cp-rc:has(.cp-rc-co){gap:4px}`
       + `[${TODOS_ATTR}] .cp-cv-world[data-only] [data-cv-key]:not([data-mine]){display:none}[${TODOS_ATTR}] .cp-cv-world[data-only] .cp-cv-isl:not([data-hasmine]){border-style:dashed}[${TODOS_ATTR}] .cp-cv-world[data-only] .cp-cv-isl:not([data-hasmine]) :is(.cp-cv-ih,.cp-cv-ih span),[${TODOS_ATTR}] .cp-cv-world[data-only] .cp-cv-isl:not([data-hasmine])>*{color:var(--dsw-alias-label-secondary)}`
       + `[${TODOS_ATTR}] .cp-cv-zm{position:absolute;left:10px;bottom:10px;z-index:2;display:grid;gap:3px;justify-items:center}[${TODOS_ATTR}] .cp-cv-zm .cp-td-btn{width:30px;height:30px;border:.5px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font-size:16px}`
       + `[${TODOS_ATTR}] .cp-cv-mm{position:absolute;right:10px;bottom:10px;z-index:2;box-sizing:border-box;width:144px;height:104px;border:.5px solid var(--dsw-alias-border-l3,rgba(127,127,127,.45));border-radius:10px;background:var(--dsw-alias-bg-base);cursor:pointer;overflow:hidden}[${TODOS_ATTR}] .cp-cv-mm svg{display:block;width:100%;height:100%}`
@@ -6386,7 +6408,8 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
         while (at >= 0 && (lines[at].trim() === '' || /^[ \t]/.test(lines[at]) || OPTION_ITEM.test(lines[at]))) at--;
         lines = lines.slice(0, at); // the heading and the list are the option buttons
       }
-      const body = []; const details = []; let forYou = ''; let title = ''; let code = false; let asks = false; let youAt = -1;
+      const body = []; const blocks = []; const pending = []; const details = []; let forYou = ''; let title = ''; let code = false; let asks = false; let youAt = -1;
+      const flushText = () => { const text = pending.join('\n').replace(/\n{3,}/g, '\n\n').trim(); if (text !== '') blocks.push({ type: 'text', text }); pending.length = 0; };
       for (let i = 0; i < lines.length; i++) {
         const line = lines[i];
         if (/^ {0,3}(```|~~~)/.test(line)) code = !code;
@@ -6394,10 +6417,12 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
           let j = i; const quote = [];
           while (j < lines.length && /^ {0,3}>/.test(lines[j])) { quote.push(lines[j].replace(/^ {0,3}> ?/, '')); j++; }
           const box = calloutOf(quote.join('\n'));
+          const alert = box === undefined ? replyCalloutOf(quote.join('\n')) : undefined;
           // An image in the summary line goes to the section's text (a summary is plain text; review 4 of the card images).
           if (box?.kind === 'details') details.push(hasImage(box.title) ? { summary: '', body: `${box.title}\n\n${box.rest.trim()}`.trim() } : { summary: plainText(box.title), body: box.rest.trim() });
-          else if (box !== undefined) body.push(`> **${labels[box.kind] ?? box.kind}**`, ...box.rest.split('\n').map((l) => `> ${l}`));
-          else body.push(...lines.slice(i, j));
+          else if (box !== undefined) { flushText(); blocks.push({ type: 'callout', kind: box.kind, text: box.rest.trim() }); body.push(`> **${labels[box.kind] ?? box.kind}**`, ...box.rest.split('\n').map((l) => `> ${l}`)); }
+          else if (alert !== undefined) { flushText(); blocks.push({ type: 'callout', kind: alert.kind, text: alert.rest.trim() }); body.push(...lines.slice(i, j)); }
+          else { body.push(...lines.slice(i, j)); pending.push(...lines.slice(i, j)); }
           i = j - 1; continue;
         }
         const you = code ? null : /^\s*(?:[-*+]\s+)?(?:\*\*|__)?(?:senden|for you)(?:\*\*|__)?\s*:\s*(?:\*\*|__)?\s*(.*?)\s*$/iu.exec(line);
@@ -6405,7 +6430,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
         // still asks you (`asks`: a card next to a tool call, review 5), is no title, and a title after it stays a title
         // (`youAt`, review 6), as without the image.
         if (you !== null && !asks && plainText(you[1]) !== '') { // only the first Senden line (review 7)
-          asks = true; if (!hasImage(you[1])) forYou = plainText(you[1]); else youAt = body.push(line) - 1;
+          asks = true; if (!hasImage(you[1])) forYou = plainText(you[1]); else { youAt = body.push(line) - 1; pending.push(line); }
           continue;
         }
         // A list line is no title ("1. Run the tests." would give "1." and break the list's numbering): it stays in the body.
@@ -6419,15 +6444,17 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
           const pick = heading !== null ? heading[1] : bold !== null ? bold[2] : sentence !== null && sentence[1].length <= 200 ? sentence[1] : line;
           if (!hasImage(pick)) {
             if (heading !== null) title = plainText(heading[1]);
-            else if (bold !== null) { title = plainText(bold[2]); if (bold[3].trim() !== '') body.push(bold[3]); }
-            else if (sentence !== null && sentence[1].length <= 200) { title = plainText(sentence[1]); if (sentence[2] !== '') body.push(sentence[2]); }
+            else if (bold !== null) { title = plainText(bold[2]); if (bold[3].trim() !== '') { body.push(bold[3]); pending.push(bold[3]); } }
+            else if (sentence !== null && sentence[1].length <= 200) { title = plainText(sentence[1]); if (sentence[2] !== '') { body.push(sentence[2]); pending.push(sentence[2]); } }
             else { const one = plainText(line); title = one.length > 160 ? `${one.slice(0, 159)}…` : one; }
             if (title !== '') continue;
           }
         }
         body.push(line);
+        pending.push(line);
       }
-      return { title, forYou, asks, body: body.join('\n').replace(/\n{3,}/g, '\n\n').trim(), details, approvals, options };
+      flushText();
+      return { title, forYou, asks, body: body.join('\n').replace(/\n{3,}/g, '\n\n').trim(), blocks, details, approvals, options };
     }
     /** The read marks that this browser keeps (REPLY_READ_KEY): `{ [chat id]: { floor, read: [read id] } }`, a read id is a
      * reply's seq or "seq:i" for a part of a split reply (replyCardsOf `id`); junk reads as empty. */
@@ -6556,23 +6583,51 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       // have the hand. A card on a canvas island opens the side panel at a click: the hand stays there.
       + `.cp-cv-isl .cp-rc{cursor:pointer}:is([${REPLY_FEED_ATTR}],.cp-cv-side) .cp-rc{-webkit-user-select:text;user-select:text}`
       + `:is([${REPLY_FEED_ATTR}],.cp-cv-side) .cp-rc :is(h3,.cp-rc-top,.cp-rc-for,.cp-rc-body,.cp-rc-ok>p,ol.cp-rc-opts,.cp-rc-details>div){cursor:text}.cp-rc :is(button,a[href],summary){cursor:pointer}`
+      + `:is([${REPLY_FEED_ATTR}],.cp-cv-side) .cp-rc :is(.cp-rc-co,.cp-rc-co-label){cursor:text}`
       + `.cp-rc[data-unread]{border-left-color:var(--dsw-alias-state-business-primary,#3b6cf6)}.cp-rc[data-newest]{box-shadow:0 8px 24px rgba(0,0,0,.14)}`
       + `.cp-rc-top{display:flex;align-items:center;gap:8px;font-size:12px;line-height:16px;color:var(--dsw-alias-label-secondary,#555);font-variant-numeric:tabular-nums}`
       + `.cp-rc-new{padding:1px 7px;border-radius:999px;background:color-mix(in srgb,var(--dsw-alias-state-business-primary,#3b6cf6) 18%,transparent);color:var(--dsw-alias-label-primary,#111);font-size:11px;font-weight:700}`
       // h3.cp-rc-q: wins over the panel's h3 rules on the canvas and in its side panel (review 4).
       + `.cp-rc h3.cp-rc-q{display:block;margin:0;padding:0;font-size:18px;line-height:26px;font-weight:600;color:var(--dsw-alias-label-primary,#111)}.cp-rc[data-kind="error"] h3.cp-rc-q{color:var(--dsw-alias-state-error-label,#d92d20)}`
       + `.cp-rc-for{margin:0;padding:8px 12px;border-radius:10px;background:color-mix(in srgb,var(--dsw-alias-state-warn-primary,#f59e0b) 16%,transparent);font-weight:600}`
-      + `.cp-rc-body>:first-child{margin-top:0}.cp-rc-body>:last-child{margin-bottom:0}.cp-rc-details>summary{cursor:pointer;color:var(--dsw-alias-label-secondary,#555);font-weight:600}.cp-rc-details>div{margin-top:6px}`
+      + `.cp-rc-body>:first-child{margin-top:0}.cp-rc-body>:last-child{margin-bottom:0}`
+      + `.cp-rc-details{border:.5px solid var(--dsw-alias-border-l3,rgba(127,127,127,.35));border-radius:var(--dsw-radius-lg,10px);overflow:hidden;background:none}`
+      + `.cp-rc-details>summary{cursor:pointer;color:var(--dsw-alias-label-secondary,#555);font-weight:600;padding:8px 12px;border-radius:9px}`
+      + `.cp-rc-details[open]>summary{border-bottom:.5px solid var(--dsw-alias-border-l1,rgba(127,127,127,.25));border-radius:9px 9px 0 0}.cp-rc-details>div{margin-top:0;padding:8px 12px 10px}`
+      // Reply parts as app components: a labeled callout box, compact Markdown headings, tables with tabular numbers and
+      // task lists with the checkbox only. Every :has() below starts with .cp-rc, so it touches only a reply card.
+      + `.cp-rc-co{--cp-co:var(--dsw-alias-label-secondary,#6b7280);box-sizing:border-box;display:flex;flex-direction:column;gap:2px;min-width:0;padding:9px 12px;border-left:3px solid var(--cp-co);border-radius:8px;background:color-mix(in srgb,var(--cp-co) 8%,transparent);color:var(--dsw-alias-label-primary,#111)}`
+      + `.cp-rc-co-label{margin:0;font-size:12px;line-height:16px;font-weight:600;color:color-mix(in srgb,var(--cp-co) 55%,var(--dsw-alias-label-primary,#111))}`
+      + `.cp-rc-co[data-kind="result"],.cp-rc-co[data-kind="tip"]{--cp-co:var(--dsw-alias-state-success-primary,#16a34a)}`
+      + `.cp-rc-co[data-kind="problem"]{--cp-co:var(--dsw-alias-state-error-primary,#d92d20)}`
+      + `.cp-rc-co[data-kind="approval"]{--cp-co:var(--dsw-alias-state-business-primary,#3b6cf6)}`
+      + `.cp-rc-co[data-kind="questions"]{--cp-co:#8250df}body[data-ds-dark-theme] .cp-rc-co[data-kind="questions"]{--cp-co:#a371f7}`
+      + `.cp-rc-co[data-kind="important"]{--cp-co:var(--dsw-alias-state-warn-primary,#f59e0b)}`
+      + `.cp-rc-co[data-kind="running"],.cp-rc-co[data-kind="note"]{--cp-co:var(--dsw-alias-label-secondary,#6b7280)}`
+      // The app font size setting may grow dsh's Markdown root. A reply keeps its own 14/20 body, so the 18/26 title and
+      // the 15/22 headings stay the strongest text at 22px too.
+      + `.cp-rc :is(.cp-rc-body,.cp-rc-details>div)>*,.cp-rc-co>:not(.cp-rc-co-label){font-size:14px;line-height:20px}`
+      + `.cp-rc :is(.cp-rc-body,.cp-rc-co,.cp-rc-details>div) :is(h1,h2,h3){margin:14px 0 6px;font-family:inherit;font-size:15px;line-height:22px;font-weight:600;letter-spacing:0;color:inherit}`
+      + `.cp-rc :is(.cp-rc-body,.cp-rc-co,.cp-rc-details>div) :is(h4,h5,h6){margin:12px 0 4px;font-family:inherit;font-size:14px;line-height:20px;font-weight:600;letter-spacing:0;color:inherit}`
+      + `.cp-rc :is(.cp-rc-body,.cp-rc-co,.cp-rc-details>div) :is(h1,h2,h3,h4,h5,h6):first-child{margin-top:0}`
+      + `.cp-rc :is(.cp-rc-body,.cp-rc-co,.cp-rc-details>div) :is(p,ul,ol,blockquote,pre){margin:8px 0}.cp-rc :is(.cp-rc-body,.cp-rc-co,.cp-rc-details>div) :is(hr){margin:16px 0}.cp-rc :is(.cp-rc-body,.cp-rc-co,.cp-rc-details>div) li:not(:first-child){margin-top:4px}.cp-rc :is(.cp-rc-body,.cp-rc-co,.cp-rc-details>div) li::marker{line-height:inherit}`
+      + `.cp-rc :is(.cp-rc-body,.cp-rc-co,.cp-rc-details>div) [class*="tableScroll"]{max-width:100%;margin:8px 0;overflow-x:auto;overscroll-behavior-x:contain}`
+      + `.cp-rc :is(.cp-rc-body,.cp-rc-co,.cp-rc-details>div) [class*="tableScroll"]>table{border-collapse:collapse;font-variant-numeric:tabular-nums}`
+      + `.cp-rc [class*="tableFill"]>table{width:100%;max-width:100%}.cp-rc .md-table-wide{padding-bottom:0;overflow-x:auto}.cp-rc .md-table-wide>table{width:max-content;max-width:max-content;min-width:34rem}`
+      + `.cp-rc :is(.cp-rc-body,.cp-rc-co,.cp-rc-details>div) [class*="tableScroll"] :is(th,td){min-width:0;max-width:none;padding:6px 10px;font-size:13px;line-height:18px;vertical-align:top}`
+      + `.cp-rc :is(.cp-rc-body,.cp-rc-co,.cp-rc-details>div) [class*="tableScroll"] th{font-weight:600;color:var(--dsw-alias-label-secondary,#555)}.cp-rc :is(.cp-rc-body,.cp-rc-co,.cp-rc-details>div) [class*="tableScroll"] :is(th,td):first-child{padding-left:0}.cp-rc :is(.cp-rc-body,.cp-rc-co,.cp-rc-details>div) [class*="tableScroll"] :is(th,td):last-child{padding-right:0}.cp-rc :is(.cp-rc-body,.cp-rc-co,.cp-rc-details>div) [class*="tableScroll"] tbody tr:last-child td{border-bottom:0}`
+      + `.cp-rc [class*="tableScroll"]:has(>table>thead>tr>th:empty):not(:has(>table>thead>tr>th:not(:empty)))>table>thead{display:none}.cp-rc [class*="tableScroll"]:has(>table>thead>tr>th:empty):not(:has(>table>thead>tr>th:not(:empty)))>table>tbody>tr>td:first-child{font-weight:600;color:var(--dsw-alias-label-primary,#111)}`
+      + `.cp-rc ul.contains-task-list{margin:8px 0;padding-left:0;list-style:none}.cp-rc li.task-list-item{list-style:none;margin-top:4px}.cp-rc ul.contains-task-list>li:not(.task-list-item){list-style:disc;margin-left:18px}.cp-rc li.task-list-item>p{margin:0}.cp-rc li.task-list-item input[type="checkbox"]{margin:0 8px 0 0;vertical-align:-1px;accent-color:var(--dsw-alias-label-secondary,#555)}`
       + `.cp-rc-ok{display:flex;align-items:flex-start;gap:10px;padding:10px 12px;border:.5px solid var(--dsw-alias-border-l3,rgba(127,127,127,.35));border-radius:var(--dsw-radius-lg,12px)}.cp-rc-ok>p{flex:1;min-width:0;margin:0;white-space:pre-wrap}`
-      + `.cp-rc-opts{display:flex;flex-direction:column;gap:8px;margin:0;padding:0;list-style:none}.cp-rc-opts>li{display:block;padding:0;border:0}ol.cp-rc-opts{padding-left:0;color:var(--dsw-alias-label-secondary,#555)}`
+      + `.cp-rc-opts{display:flex;flex-direction:column;gap:8px;margin:0;padding:0;list-style:none}.cp-rc-opts>li{display:block;padding:0;border:0}ol.cp-rc-opts{padding-left:0;color:var(--dsw-alias-label-secondary,#555)}.cp-rc-opts>li.cp-rc-opt-text{display:flex;align-items:center;gap:8px;min-height:24px}.cp-rc-opt-text>.cp-rc-tag{margin-left:auto}`
       + `.cp-rc-opt{box-sizing:border-box;display:flex;align-items:center;gap:10px;width:100%;min-height:44px;padding:10px 14px;border:.5px solid var(--dsw-alias-border-l3,rgba(127,127,127,.35));border-radius:var(--dsw-radius-lg,12px);background:none;color:inherit;font:inherit;text-align:left;overflow-wrap:anywhere;cursor:pointer}`
       + `.cp-rc-opt[data-recommended]{border-color:var(--dsw-alias-state-business-primary,#3b6cf6)}.cp-rc-n{flex:none;display:grid;place-items:center;width:22px;height:22px;border-radius:6px;background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.15));font-size:12px;font-weight:600}`
       + `.cp-rc-tag{flex:none;margin-left:auto;padding:0 6px;border:.5px solid currentColor;border-radius:4px;font-size:11px;line-height:18px;color:var(--dsw-alias-state-business-primary,#3b6cf6);white-space:nowrap}`
       + `.cp-rc-btn{flex:none;height:32px;padding:0 14px;border:.5px solid var(--dsw-alias-border-l3,rgba(127,127,127,.35));border-radius:999px;background:none;color:inherit;font:inherit;font-size:13px;white-space:nowrap;cursor:pointer}`
       + `.cp-rc-btn[data-primary]{border-color:transparent;background:var(--dsw-alias-state-business-primary,#3b6cf6);color:var(--dsw-alias-label-primary-foreground,#fff);font-weight:600}.cp-rc :is(button,.cp-rc-btn):disabled{opacity:.5;cursor:default}`
       + `.cp-rc-err{margin:0;font-size:12px;color:var(--dsw-alias-state-error-label,#d92d20)}`
-      + `@media (hover:hover){.cp-rc-opt:hover:not(:disabled),.cp-rc-btn:not([data-primary]):hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.12))}}`
-      + `.cp-rc:focus-visible,.cp-rc button:focus-visible,.cp-rc summary:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary,#3b6cf6));outline-offset:1px}`
+      + `@media (hover:hover){.cp-rc-opt:hover:not(:disabled),.cp-rc-btn:not([data-primary]):hover:not(:disabled),.cp-rc-details>summary:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.12))}.cp-rc-details:hover{border-color:var(--dsw-alias-border-l4,rgba(127,127,127,.55))}}`
+      + `.cp-rc:focus-visible,.cp-rc button:focus-visible,.cp-rc summary:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary,#3b6cf6));outline-offset:1px}.cp-rc-details>summary:focus-visible{outline-offset:-2px}`
       // The feed: over dsh's scroll body (the message box under it stays), the cards as wide as the chat column. The panel's
       // AA colors (contrastVars) for the cards here too (review 3): the feed is outside the panel.
       + contrastVars(`[${REPLY_FEED_ATTR}]`)
@@ -6592,17 +6647,18 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       // Except dsh's Session panel (dsh 0.3: its header toggle, "Alt ajanlar" while subagents run, opens it in the chat's
       // aside layer inside the scroll body; Furkan, 2026-12-14: a click showed nothing).
       + `[${REPLIES_ATTR}="hidden"] [data-conversation-scroll] [data-session-panel]{visibility:visible}`;
-    const calloutLabels = (t) => Object.fromEntries(CALLOUT_KINDS.map((k) => [k, t(`callouts.${k}`)]));
+    const calloutLabels = (t) => ({ ...Object.fromEntries(CALLOUT_KINDS.map((k) => [k, t(`callouts.${k}`)])), note: t('notes.field'), tip: t('advisor.card.title') });
     /** One reply card (the Kararlar card's look): the newest approval offer of the chat (`offerNow`) gives Onayla buttons
      * only on the card that holds its blocks, and the option offer (`choiceNow`) gives option buttons only on its answer,
      * each while the message box is empty, through Option picks' store (`picks.pick`: one send per chat). An older card
      * shows the same sentences and options as text. A click, Enter or a button marks it read (`onRead`). */
     const partsMemo = new WeakMap(); // card → { labels, parts }: a card is parsed once per language, not at each draw
     function ReplyCard({ card, sessionId, cwd, unread = false, newest = false, stacked = false, offerNow, choiceNow, picks, t, lang, onRead, focusable = true, failure }) {
-      const labels = JSON.stringify(calloutLabels(t)); let memo = partsMemo.get(card);
+      const labelText = calloutLabels(t); const labels = JSON.stringify(labelText); let memo = partsMemo.get(card);
       if (card.kind !== 'error' && memo?.labels !== labels) { memo = { labels, parts: replyParts(card.text, JSON.parse(labels)) }; partsMemo.set(card, memo); }
       // A failed turn: dsh's own text for a known code (`failure`: dsh's `chat` dictionary), else the node's message.
-      const parts = card.kind === 'error' ? { title: t('replies.failed'), forYou: '', body: failure?.(card.code) || card.message || card.code || '', details: [], approvals: [], options: [] } : memo.parts;
+      const failed = card.kind === 'error' ? failure?.(card.code) || card.message || card.code || '' : '';
+      const parts = card.kind === 'error' ? { title: t('replies.failed'), forYou: '', body: failed, blocks: failed === '' ? [] : [{ type: 'text', text: failed }], details: [], approvals: [], options: [] } : memo.parts;
       const title = parts.title || (parts.approvals.length > 0 ? t('replies.approval') : parts.options.length > 0 ? t('replies.choice') : t('replies.title'));
       const approve = !stacked && offerNow?.offer?.options?.[0]?.from === card.seq && offerNow.empty === true ? offerNow : undefined;
       const choice = !stacked && choiceNow?.offer?.seq === card.seq && card.last !== false && choiceNow.empty === true ? choiceNow : undefined; // the options end the reply
@@ -6611,7 +6667,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       const read = () => onRead?.(card.id ?? card.seq);
       // A mouse drag that selects text of the card is no click on it: the card stays unread.
       const onClick = (ev) => { const s = globalThis.getSelection?.(); if (s != null && !s.isCollapsed && ev?.currentTarget?.contains?.(s.anchorNode)) return; read(); };
-      return React.createElement('article', { className: 'cp-rc', 'data-reply': String(card.seq), 'data-kind': card.kind, ...(unread ? { 'data-unread': '' } : {}), ...(newest ? { 'data-newest': '' } : {}),
+      return React.createElement('article', { className: 'cp-rc', 'data-reply': String(card.seq), 'data-reply-key': String(card.key ?? card.seq), 'data-kind': card.kind, ...(unread ? { 'data-unread': '' } : {}), ...(newest ? { 'data-newest': '' } : {}),
         // On the canvas its frame takes the focus (one tab stop per card) and opens the side panel.
         ...(focusable ? { tabIndex: 0 } : {}), 'aria-label': unread ? `${t('replies.new')}: ${title}` : title, onClick,
         onKeyDown: (ev) => { if (ev.key === 'Enter' && ev.target === ev.currentTarget) read(); } },
@@ -6620,7 +6676,10 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
           Number.isFinite(card.time) ? React.createElement('span', null, clockText(card.time, lang)) : null),
         React.createElement('h3', { className: 'cp-rc-q' }, title),
         parts.forYou === '' ? null : React.createElement('p', { className: 'cp-rc-for', 'data-reply-for': '' }, `${t('replies.forYou')}: ${parts.forYou}`),
-        parts.body === '' ? null : React.createElement('div', { className: 'cp-rc-body' }, md(parts.body)),
+        ...(parts.blocks ?? []).map((block, i) => block.type === 'callout'
+          ? React.createElement('div', { key: `b${i}`, className: 'cp-rc-co', 'data-kind': block.kind },
+            React.createElement('div', { className: 'cp-rc-co-label', 'data-text-interaction-exclude': '' }, labelText[block.kind] ?? block.kind), md(block.text))
+          : React.createElement('div', { key: `b${i}`, className: 'cp-rc-body' }, md(block.text))),
         ...parts.details.map((d, i) => React.createElement('details', { key: `d${i}`, className: 'cp-rc-details' }, React.createElement('summary', null, d.summary || t('callouts.details')), React.createElement('div', null, md(d.body)))),
         ...parts.approvals.map((sentence, i) => {
           if (stacked && offerNow?.offer.options.some((o) => o.from === card.seq && o.text === sentence)) return null;
@@ -6631,12 +6690,13 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
         }),
         approve?.state.error == null || parts.approvals.length === 0 ? null : React.createElement('p', { className: 'cp-rc-err', role: 'alert' }, t('approve.failed', { error: approve.state.error })), // on the part with the button
         parts.options.length === 0 ? null : choice === undefined
-          ? React.createElement('ol', { className: 'cp-rc-opts' }, parts.options.map((o) => React.createElement('li', { key: o.n }, `${o.n}. ${o.label}`)))
+          ? React.createElement('ol', { className: 'cp-rc-opts' }, parts.options.map((o) => React.createElement('li', { key: o.n, className: 'cp-rc-opt-text', ...(o.recommended ? { 'data-recommended': '' } : {}) },
+            `${o.n}. ${o.label}`, o.recommended ? React.createElement('span', { className: 'cp-rc-tag', 'data-text-interaction-exclude': '' }, t('optionPicks.recommended')) : null)))
           : React.createElement('ul', { className: 'cp-rc-opts' }, choice.offer.options.map((o) => React.createElement('li', { key: o.n },
             React.createElement('button', { type: 'button', className: 'cp-rc-opt', 'data-option': String(o.n), ...(o.recommended ? { 'data-recommended': '' } : {}), disabled: choice.state.busy, title: o.text,
               onClick: () => { read(); picks.pick(sessionId, choice.offer, o.n); } },
             React.createElement('span', { className: 'cp-rc-n', 'aria-hidden': true }, String(o.n)), React.createElement('span', null, o.label),
-            o.recommended ? React.createElement('span', { className: 'cp-rc-tag' }, t('optionPicks.recommended')) : null)))),
+            o.recommended ? React.createElement('span', { className: 'cp-rc-tag', 'data-text-interaction-exclude': '' }, t('optionPicks.recommended')) : null)))),
         choice?.state.error == null ? null : React.createElement('p', { className: 'cp-rc-err', role: 'alert' }, t('optionPicks.failed', { error: choice.state.error })));
     }
     /** Whether dsh shows another view than Sohbet in the chat body `host`: dsh draws the selected tab (Sohbet, İşlem akışı)
@@ -6746,6 +6806,21 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       const newestKey = cards.at(-1)?.key ?? null;
       const follow = React.useRef(true);
       React.useLayoutEffect(() => { const f = feedRef.current; if (f == null) return; follow.current = true; f.scrollTop = f.scrollHeight; }, [box === null, newestKey]);
+      // A card that is appended to a feed that already showed cards gets one entrance animation. The motion style owns the
+      // animation rule, so uiMotion off and reduced motion run none. Older cards that Load earlier adds at the top stay still.
+      const enteredKeys = React.useRef(null);
+      React.useLayoutEffect(() => {
+        if (!ready) return;
+        const keys = cards.map((c) => c.key); const before = enteredKeys.current; enteredKeys.current = keys;
+        const f = feedRef.current; if (f == null || before === null) return;
+        const old = new Set(before); const priorLast = before.at(-1); const priorAt = priorLast === undefined ? -1 : keys.indexOf(priorLast);
+        for (const el of f.querySelectorAll('article.cp-rc[data-reply-key]')) {
+          const key = el.getAttribute('data-reply-key'); const at = keys.indexOf(key);
+          if (at < 0 || at <= priorAt || old.has(key)) continue;
+          el.setAttribute('data-reply-enter', '');
+          setTimeout(() => el.removeAttribute('data-reply-enter'), 260);
+        }
+      }, [newestKey, ready]);
       React.useEffect(() => {
         const f = feedRef.current; if (f == null || typeof ResizeObserver !== 'function') return undefined;
         // Only a scroll up stops the follow: the event of our own scroll to the bottom can come after a card grew (one frame

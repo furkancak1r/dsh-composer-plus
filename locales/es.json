@@ -3171,6 +3171,7 @@
     "jobs.loading": "Cargando…",
     "jobs.restart": "Reinicia dsh para usar este ajuste.",
     "jobs.error": "La solicitud ha fallado. {error}",
+    "jobs.unsupported": "No está disponible en Windows. La limpieza necesita un sistema POSIX con /usr/bin/git.",
     "jobs.queued": "En cola",
     "jobs.running": "En ejecución",
     "jobs.waiting": "En espera",

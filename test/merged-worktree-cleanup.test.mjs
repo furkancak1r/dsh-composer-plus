@@ -19,7 +19,7 @@ async function fixture(t, version) {
       GIT_AUTHOR_EMAIL:'test@example.invalid', GIT_COMMITTER_NAME:'Fixture', GIT_COMMITTER_EMAIL:'test@example.invalid' },
     stdio: ['ignore','pipe','pipe'] }).trim();
   let dispose, route, api, invalidate;
-  const peer = {}, agents = new Map(), workspaces = [], headers = [], owners = new Map(), jobs = [];
+  const peer = {}, agents = new Map(), workspaces = [], headers = [], owners = new Map(), jobs = [], warnings = [];
   const services = {
     agents: { list: () => [...agents.values()], get: id => agents.get(id) },
     sessions: { list: () => [] }, workspaceRegistry: { list: () => workspaces },
@@ -27,6 +27,7 @@ async function fixture(t, version) {
     approval: {}, schedule: {catalog:async()=>[]}, jobs: { list: () => jobs, events: { subscribe(_, fn) { invalidate = fn; return () => { invalidate = null; }; } } },
   };
   const ctx = {
+    logger: { warn: (message) => warnings.push(message) },
     get: key => services[key], on: () => () => {}, effect(fn) { dispose = fn(); },
     connection: { operator: peer, admit: () => ({peer}), fetch: { register(r) { route = r; } } },
     sessionQuery: { listSessions: async () => headers.map(header => ({header})) }, waterfall: async () => [],
@@ -64,7 +65,7 @@ async function fixture(t, version) {
     const id = events().at(-1).receipt.id;
     return { tree, id, backup:'refs/composer-plus/retired/' + id, tip:git('rev-parse','HEAD') };
   }
-  return { root, common, dir, file, events, git, agents, headers, workspaces, owners, jobs, ctx, services,
+  return { root, common, dir, file, events, git, agents, headers, workspaces, owners, jobs, warnings, ctx, services,
     toggle, restart, add, stop:()=>dispose(), tick:()=>api.tick(), invalidate:()=>invalidate?.(), ...add('topic') };
 }
 
@@ -437,4 +438,63 @@ test('a queued durable plan blocks retirement', async t => {
   writeFileSync(join(path,'events.jsonl'),JSON.stringify({type:'job',seq:1,job,hash})+'\n',{mode:0o600});
   await f.tick();
   assert.ok(existsSync(f.tree));
+});
+
+test('win32: the switch is unsupported and cleanup touches no storage', async t => {
+  const base = realpathSync(mkdtempSync(join(tmpdir(), 'cleanup-win-')));
+  const home = join(base, 'home');
+  const peer = {};
+  let dispose, route;
+  const ctx = {
+    get: () => undefined, on: () => () => {}, effect(fn) { dispose = fn(); },
+    connection: { operator: peer, admit: () => ({ peer }), fetch: { register(r) { route = r; } } },
+  };
+  t.after(() => { dispose?.(); rmSync(base, { recursive: true, force: true }); });
+  const api = installMergedWorktreeCleanup(ctx, home, { platform: 'win32' });
+  assert.ok(route, 'the route stays registered so the Settings row gets an answer');
+  const call = (method, body, site = 'same-origin') => route.fetch(new Request('http://localhost' + route.path, {
+    method, headers: { host: 'localhost', origin: 'http://localhost', 'sec-fetch-site': site, ...(body ? { 'content-type': 'application/json' } : {}) },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  }));
+  for (const [method, body] of [['GET', undefined], ['POST', { on: true }], ['POST', { on: false }], ['GET', undefined]]) {
+    const response = await call(method, body);
+    assert.equal(response.status, 200, `${method} ${JSON.stringify(body)}`);
+    assert.deepEqual(await response.json(), { on: false, supported: false }, `${method} ${JSON.stringify(body)}`);
+  }
+  assert.equal((await call('POST', { on: true }, 'cross-site')).status, 403, 'desktop authentication is kept');
+  assert.equal(existsSync(home), false, 'no folder, journal, key or cache is created on Windows');
+  assert.equal(api.begin(base), undefined, 'a Windows Host captures no worktree');
+  assert.equal(api.moving(base), false);
+  await api.tick();
+});
+
+test('storage failures are logged and keep the switch closed', async t => {
+  const f = await fixture(t);
+  await f.tick();
+  f.stop();
+  writeFileSync(f.file, '{"not":"a signed event"}\n', { mode: 0o600 });
+  f.restart();
+  const closed = await f.toggle(true);
+  assert.equal(closed.status, 503);
+  assert.match(f.warnings.join('\n'), /merged worktree cleanup unavailable: .*deferred|could not|deferred/);
+  assert.equal(await f.toggle(true).then((r) => r.status), 503, 'a broken journal keeps the safety gate closed');
+});
+
+test('a failed first enable logs the original error', async t => {
+  const base = realpathSync(mkdtempSync(join(tmpdir(), 'cleanup-log-')));
+  const home = join(base, 'home');
+  writeFileSync(home, 'not a folder');
+  const peer = {}, warnings = [];
+  let dispose, route;
+  const ctx = { logger: { warn: (message) => warnings.push(message) }, get: () => undefined, on: () => () => {}, effect(fn) { dispose = fn(); },
+    connection: { operator: peer, admit: () => ({ peer }), fetch: { register(r) { route = r; } } } };
+  t.after(() => { dispose?.(); rmSync(base, { recursive: true, force: true }); });
+  installMergedWorktreeCleanup(ctx, home);
+  const response = await route.fetch(new Request('http://localhost' + route.path, {
+    method: 'POST', headers: { host: 'localhost', origin: 'http://localhost', 'sec-fetch-site': 'same-origin', 'content-type': 'application/json' },
+    body: JSON.stringify({ on: true }),
+  }));
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), { error: 'Cleanup unavailable' });
+  assert.match(warnings.join('\n'), /merged worktree cleanup unavailable: .*ENOTDIR|not a directory/);
 });

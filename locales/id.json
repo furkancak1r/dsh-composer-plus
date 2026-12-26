@@ -3171,6 +3171,7 @@
     "jobs.loading": "Memuat…",
     "jobs.restart": "Mulai ulang dsh untuk menggunakan pengaturan ini.",
     "jobs.error": "Permintaan gagal. {error}",
+    "jobs.unsupported": "Tidak tersedia di Windows. Pembersihan membutuhkan sistem POSIX dengan /usr/bin/git.",
     "jobs.queued": "Dalam antrean",
     "jobs.running": "Berjalan",
     "jobs.waiting": "Menunggu",
