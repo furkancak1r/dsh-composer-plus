@@ -1,7 +1,7 @@
 // Instruction file check and lost rule warning: a project with AGENTS.md/CLAUDE.md and a git commit.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, mkdir, rm, unlink, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, rm, symlink, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { auditProject, instructionAtLines, instructionCommands, instructionImports, instructionPaths, lostRules, rulesOfSettings, INSTRUCTION_BYTES } from '../src/instruction-check.mjs';
@@ -85,5 +85,52 @@ try {
     try { return { code: 0, stdout: execFileSync('git', ['-C', sub, ...args], { encoding: 'utf8' }) }; } catch (e) { return { code: e.status ?? 1, stdout: e.stdout ?? '' }; }
   });
   assert.ok(fromSub.lost.some((x) => x.kind === 'lostInstruction' && x.file === 'CLAUDE.md'), 'a missing instruction file under a subfolder is reported: ' + JSON.stringify(fromSub));
+  // A symlink whose target is a regular file inside the project is read as that instruction file.
+  const sameRoot = join(root, 'links-same-root');
+  await mkdir(sameRoot, { recursive: true });
+  await writeFile(join(sameRoot, 'package.json'), JSON.stringify({ scripts: { test: 'node --test' } }));
+  const linkedGuide = 'Run `npm run missing-link-script`.\n';
+  await writeFile(join(sameRoot, 'AGENTS.md'), linkedGuide);
+  await symlink('AGENTS.md', join(sameRoot, 'CLAUDE.md'));
+  const sameReport = await auditProject(sameRoot);
+  assert.deepEqual(sameReport.files.map((f) => f.file), ['AGENTS.md', 'CLAUDE.md'], 'CLAUDE.md -> AGENTS.md is read');
+  for (const name of ['AGENTS.md', 'CLAUDE.md']) {
+    const file = sameReport.files.find((f) => f.file === name);
+    assert.equal(file.bytes, Buffer.byteLength(linkedGuide));
+    assert.deepEqual(file.findings.map((x) => `${x.kind}:${x.name}`), ['missingScript:missing-link-script'], name + ' findings come from the linked target content');
+  }
+  assert.equal(sameReport.totalBytes, Buffer.byteLength(linkedGuide) * 2, 'both root names count the target bytes');
+  const nested = join(root, 'links-nested');
+  await mkdir(join(nested, 'docs'), { recursive: true });
+  const nestedGuide = 'See `src/gone-link.ts`.\n';
+  await writeFile(join(nested, 'docs', 'agents.md'), nestedGuide);
+  await symlink('docs/agents.md', join(nested, 'AGENTS.md'));
+  const nestedReport = await auditProject(nested);
+  assert.deepEqual(nestedReport.files.map((f) => f.file), ['AGENTS.md'], 'AGENTS.md -> docs/agents.md is read');
+  assert.equal(nestedReport.files[0].bytes, Buffer.byteLength(nestedGuide));
+  assert.deepEqual(nestedReport.files[0].findings.map((x) => `${x.kind}:${x.name}`), ['missingPath:src/gone-link.ts']);
+  assert.equal(nestedReport.totalBytes, Buffer.byteLength(nestedGuide));
+  // Other symlinks (outside the project, dangling, to a folder or to a FIFO) and a FIFO are skipped.
+  const skipped = join(root, 'links-skipped');
+  await mkdir(join(skipped, 'docs'), { recursive: true });
+  const outsideFile = join(root, 'outside-guide.md');
+  await writeFile(outsideFile, 'Outside `src/never-read.ts`.\n');
+  await symlink(outsideFile, join(skipped, 'CLAUDE.md'));
+  await symlink('docs/missing.md', join(skipped, 'AGENTS.local.md'));
+  await symlink('docs', join(skipped, 'CLAUDE.local.md'));
+  execFileSync('mkfifo', [join(skipped, 'AGENTS.md')]);
+  execFileSync('mkfifo', [join(skipped, 'docs', 'pipe.md')]);
+  await symlink('docs/pipe.md', join(skipped, 'docs', 'linked.md'));
+  const skippedReport = await auditProject(skipped);
+  assert.deepEqual(skippedReport.files, [], 'outside, dangling, folder and FIFO symlinks and the FIFO root are skipped');
+  assert.equal(skippedReport.totalBytes, 0);
+  // A symlink root whose target is a FIFO inside the project is skipped too.
+  const fifoLink = join(root, 'links-fifo');
+  await mkdir(join(fifoLink, 'docs'), { recursive: true });
+  execFileSync('mkfifo', [join(fifoLink, 'docs', 'pipe.md')]);
+  await symlink('docs/pipe.md', join(fifoLink, 'AGENTS.md'));
+  const fifoReport = await auditProject(fifoLink);
+  assert.deepEqual(fifoReport.files, [], 'a root symlink to a FIFO is skipped');
+  assert.equal(fifoReport.totalBytes, 0);
   console.log('instruction check checks passed');
 } finally { await rm(root, { recursive: true, force: true }); }

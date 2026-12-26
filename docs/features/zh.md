@@ -1392,7 +1392,7 @@
 </td>
 <td valign="top">
 
-<a id="feature-reviewlock"></a>默认关闭。在 设置 → Composer Plus → 审查锁 中开启。在任务带有 after_review 合并行的对话中，Host 通过 Turn rollback 快照存储记录每个审查子代理运行前后的项目树。只有审查者没有改动任何文件且最后一条消息给出明确结论（review-guard 的无发现句子、review-guard 发现行或 Verdict: ready）时审查才通过。否则在 main 上的 git merge、推送到 main 的 git push 或 send-pack、或 gh pr merge 会在执行前被拒绝，对话会带着原因停止。快照错误以及审查期间同一真实文件夹中另一个 agent 的可写工具调用也会阻止合并。审查锁从不启动第二轮审查。仅桌面 Host 开关。
+<a id="feature-reviewlock"></a>默认关闭。在 设置 → Composer Plus → 审查锁 中开启。在任务带有 after_review 合并行的对话中，Host 通过 Turn rollback 快照存储记录每个审查子代理运行前后的项目树。只有审查者没有改动任何文件且最后一条消息给出明确结论（review-guard 的无发现句子、review-guard 发现行或 Verdict: ready）时审查才通过。否则在 main 上的 git merge、推送到 main 的 git push 或 send-pack、或 gh pr merge 会在执行前被拒绝，模型读取原因并结束本轮，该对话的子代理也不能合并。未完成的审查者运行也会阻止合并。快照错误以及审查期间同一真实文件夹中另一个 agent 的可写工具调用也会阻止合并。审查锁从不启动第二轮审查。仅桌面 Host 开关。
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/reviewLock.webp"><img src="../../assets/features/reviewLock.webp" width="160" alt="截图：审查锁"></a></td>

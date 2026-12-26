@@ -1392,7 +1392,7 @@
 </td>
 <td valign="top">
 
-<a id="feature-reviewlock"></a>기본적으로 꺼져 있습니다. 설정 → Composer Plus → 리뷰 잠금에서 켭니다. 작업에 after_review 병합 줄이 있는 대화에서는 Host가 Turn rollback 스냅샷 저장소로 검토자 하위 에이전트 실행 전후의 프로젝트 트리를 기록합니다. 리뷰는 검토자가 파일을 하나도 바꾸지 않고 마지막 메시지가 명확한 판정(review-guard의 문제 없음 문장, review-guard 발견 줄, 또는 Verdict: ready)을 냈을 때만 통과합니다. 아니면 main에서의 git merge, main으로의 git push나 send-pack, gh pr merge가 실행 전에 거부되고 대화가 이유를 알리며 멈춥니다. 스냅샷 오류와 리뷰 중 같은 실제 폴더에서 다른 에이전트의 쓰기 가능 도구 호출도 병합을 막습니다. 잠금은 두 번째 리뷰를 시작하지 않습니다. 데스크톱 전용 Host 스위치입니다.
+<a id="feature-reviewlock"></a>기본적으로 꺼져 있습니다. 설정 → Composer Plus → 리뷰 잠금에서 켭니다. 작업에 after_review 병합 줄이 있는 대화에서는 Host가 Turn rollback 스냅샷 저장소로 검토자 하위 에이전트 실행 전후의 프로젝트 트리를 기록합니다. 리뷰는 검토자가 파일을 하나도 바꾸지 않고 마지막 메시지가 명확한 판정(review-guard의 문제 없음 문장, review-guard 발견 줄, 또는 Verdict: ready)을 냈을 때만 통과합니다. 아니면 main에서의 git merge, main으로의 git push나 send-pack, gh pr merge가 실행 전에 거부되고 모델은 이유를 읽고 턴을 끝냅니다. 대화의 하위 에이전트도 병합할 수 없습니다. 완료되지 않은 검토자 실행도 병합을 막습니다. 스냅샷 오류와 리뷰 중 같은 실제 폴더에서 다른 에이전트의 쓰기 가능 도구 호출도 병합을 막습니다. 잠금은 두 번째 리뷰를 시작하지 않습니다. 데스크톱 전용 Host 스위치입니다.
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/reviewLock.webp"><img src="../../assets/features/reviewLock.webp" width="160" alt="스크린샷: 리뷰 잠금"></a></td>

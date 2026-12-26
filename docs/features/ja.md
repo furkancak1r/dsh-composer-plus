@@ -1392,7 +1392,7 @@
 </td>
 <td valign="top">
 
-<a id="feature-reviewlock"></a>既定ではオフ。設定 → Composer Plus → レビューロックでオンにします。タスクに after_review のマージ行があるチャットでは、Host が Turn rollback のスナップショット保管を使って、レビュアーのサブエージェント実行の前後でプロジェクトのツリーを記録します。レビューは、レビュアーがファイルを一切変更せず、最後のメッセージが明確な判定（review-guard の指摘なしの文、review-guard の指摘行、または Verdict: ready）を出したときだけ通ります。それ以外では main での git merge、main への git push や send-pack、gh pr merge が実行前に拒否され、チャットは理由を伝えて停止します。スナップショットのエラーや、レビュー中に同じ実フォルダーで別のエージェントが書き込み可能なツールを呼び出した場合もマージを止めます。ロックは 2 回目のレビューを始めません。デスクトップ専用の Host スイッチです。
+<a id="feature-reviewlock"></a>既定ではオフ。設定 → Composer Plus → レビューロックでオンにします。タスクに after_review のマージ行があるチャットでは、Host が Turn rollback のスナップショット保管を使って、レビュアーのサブエージェント実行の前後でプロジェクトのツリーを記録します。レビューは、レビュアーがファイルを一切変更せず、最後のメッセージが明確な判定（review-guard の指摘なしの文、review-guard の指摘行、または Verdict: ready）を出したときだけ通ります。それ以外では main での git merge、main への git push や send-pack、gh pr merge が実行前に拒否され、モデルは理由を読んでターンを終えます。チャットのサブエージェントもマージできません。完了しなかったレビュアーの実行もマージを止めます。スナップショットのエラーや、レビュー中に同じ実フォルダーで別のエージェントが書き込み可能なツールを呼び出した場合もマージを止めます。ロックは 2 回目のレビューを始めません。デスクトップ専用の Host スイッチです。
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/reviewLock.webp"><img src="../../assets/features/reviewLock.webp" width="160" alt="スクリーンショット: レビューロック"></a></td>

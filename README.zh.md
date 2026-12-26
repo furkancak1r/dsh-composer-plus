@@ -451,7 +451,7 @@ English · 中文 · Türkçe · Español · Português (Brasil) · Français ·
 
 **它支持桌面应用吗？** 支持：设置 → 插件 → **添加插件** → `dsh-composer-plus`。已在 dsh 0.2.2-rc.5、0.2.3-alpha.2、0.2.3-alpha.3、0.3.0-rc.2、0.3.0-rc.5 和 0.4.0-alpha.1（网页版）上测试。桌面应用未在此版本上测试。
 
-**Composer Plus 会检查项目的指令文件吗？** 会，使用 **指令文件检查**（默认关闭）。在 **设置 → Composer Plus** 中开启并选择项目。它读取项目根目录的 `AGENTS.md`、`CLAUDE.md`、`AGENTS.local.md` 和 `CLAUDE.local.md`，不执行文件中提到的任何命令。它会报告缺失的 npm/pnpm/yarn/bun 脚本、代码片段中缺失的相对路径、失效的相对导入、超过 200 行的文件、原始 UTF-8 总大小超过 DSH 的 65,536 字节项目上限，以及 DSH 忽略的 `@path` 行。限制：只读取这四个根目录普通文件（跳过符号链接和 FIFO）；只检查相对路径和 `package.json` 声明的脚本；无法判断的路径或命令不报告。仅限桌面，只读。
+**Composer Plus 会检查项目的指令文件吗？** 会，使用 **指令文件检查**（默认关闭）。在 **设置 → Composer Plus** 中开启并选择项目。它读取项目根目录的 `AGENTS.md`、`CLAUDE.md`、`AGENTS.local.md` 和 `CLAUDE.local.md`，不执行文件中提到的任何命令。它会报告缺失的 npm/pnpm/yarn/bun 脚本、代码片段中缺失的相对路径、失效的相对导入、超过 200 行的文件、原始 UTF-8 总大小超过 DSH 的 65,536 字节项目上限，以及 DSH 忽略的 `@path` 行。限制：只读取这四个根目录文件。符号链接仅在其目标是项目内的普通文件时才会读取；其他符号链接和 FIFO 会跳过。只检查相对路径和 `package.json` 声明的脚本；无法判断的路径或命令不报告。仅限桌面，只读。
 
 **Composer Plus 能在规则或指令文件丢失时提醒我吗？** 能，使用 **规则丢失警告**（默认开启）。在 **设置 → Composer Plus** 的 **规则丢失警告** 中选择项目。它只把最后一次提交与当前文件进行只读比较：HEAD 中的 `AGENTS.md` 或 `CLAUDE.md` 现在缺失，或 `.claude/settings.json`、`.claude/settings.local.json` 中的 allow/ask/deny 规则缺失或变弱时会发出警告。关闭该行的开关即可停止检查；保存的选择在重新加载后仍保留。限制：不检查更早的提交或别的分支；规则只按文本和严格程度比较；没有可读 git 历史的文件夹只显示提示，不发出警告。仅限桌面。
 
