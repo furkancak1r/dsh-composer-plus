@@ -70,6 +70,7 @@ const route = async (path, body) => {
 };
 const unread = async () => (await route(UNREAD_PATH)).unread.slice().sort();
 await route(ASSISTANT_STATUS_PATH); // the assistant chat id is read from its file
+await route(UNREAD_PATH); // and the saved Mobile connect switch is ready before a Host event needs it
 const run = async (id, text, end = 'completed') => {
   const agent = agentOf(id);
   for (const f of handlers.get('agent/status') ?? []) f({ agent, status: 'running' });
