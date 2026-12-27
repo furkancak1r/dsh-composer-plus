@@ -15085,7 +15085,7 @@ Checkpoint: clean target at f4a40567. Risks: duplicate starts, cross-project dis
 
 Objective: chat_read (assistantRead) on a chat above EXPORT_MAX (4 MiB of message text) returns the newest `count` messages, oldest first, in the same output form. Before, it took chatTranscript's capped transcript, which keeps the oldest part, and returned the tail of that part.
 
-Approval: Furkan, 2026-12-20, token 2026-12-20-onay-6, not live. It names the merge of this Composer Plus fix into main after the test. It does not name a branch push. The standing rule (2026-12-18) needs a separate approval for a branch push.
+Approval: Furkan, 2026-12-20, token 2026-12-20-onay-6, not live. It names the merge of this Composer Plus fix into main after the test. The standing rule (2026-12-27): the approval of the merge into main also covers the commits of the branch, the review fixes, the plan record, the branch push, the CI run and the push of main. It does not cover a live deploy, a write to a live database or SAP, a release, an npm publish, the removal of a branch or folder, or a message to a person; each of those needs a separate approval.
 
 Invariants:
 - chatTranscript output does not change: the export route, sideChatOf, mergeKept and improveContext keep their behavior.
@@ -15934,3 +15934,37 @@ Last checkpoint: 1.53.0 commit on main; see chat for the full `npm test` result,
 - Durum: iki boşluk kapatıldı ve kendi kırmızı-yeşil testleriyle doğrulandı; tek review turu temiz; iki Node sürümünde tam paket yeşil; `git diff --check` temiz. Commit, dal push'u, dal CI okuması, `main` birleştirmesi, `main` push'u ve `main` CI okuması henüz yapılmadı; dört issue açık. `origin/main` beklenen `cf30735c`.
 - Sıradaki: planı ve iki dosyayı dalda commit'le, dalı push et, dal CI işlerini (`test`, `test-node22`, `browser`) ada göre oku. Üçü geçerse `origin/main` hâlâ `cf30735c` ise dalı main'e zorlamasız birleştir ve push et; main CI işlerini ada göre oku. Hepsi geçerse yalnız #24, #28, #29, #31 issue'larını kapat. Main birleştirmesinden sonra dala commit yok.
 - Not verified: CI runner'ın gerçek zamanlaması ve run kaydındaki kirlenme bayrağının o koşudaki anlık değeri doğrudan gözlenmedi; hata Node 22.24.0'da enjekte edilmiş gecikmeyle aynı satır/değerlerle yeniden üretildi. #29 gerçek GitHub Actions eşzamanlı çalışması doğrulanmadı. Eski #24 davranış testlerinin eski kodda kırmızı koşusu yok.
+
+## Onay akışı ve bitiş koşulu, 1. aşama (2026-12-27, onay-178, canlı değil)
+
+### Kapsam ve başlangıç
+- Dal `feat/approval-flow-finish-condition`, başlangıç temiz ve `HEAD = main = origin/main = 8837b3d1`. Bu aşamada yalnız yerel değişiklik ve yerel commit vardır. Furkan'ın `onay-178` onayı bu sohbette onay akışının sınırıdır: canlı kopya, Tether kodu, sürüm, yayın, npm, DSH ve dal veya klasör kaldırma yoktur. 2. aşama (review kilidi ve gönderim) ayrı gelir.
+- Amaç: tek onayın main'e giden canlı olmayan zinciri kapsaması, bitiş koşulunu görev satırlarına eklemek, `onay` bloğunda isteğe bağlı `onay-jetonu: <id>` satırına izin vermek, ajanın kendi geçici dosyalarını silebilmesi ve bunu belgelemek.
+
+### Değişen dosyalar ve davranış
+- `index.js`: `MERGE_MAIN_LINES.after_review` main'e birleştirme onayının dal commit'lerini, review düzeltmelerini, plan kaydını, dal push'unu, CI koşusunu ve main push'unu kapsadığını söyler. Canlı deploy, canlı veritabanı veya SAP yazımı, sürüm, npm publish, dal veya klasör kaldırma ve bir kişiye mesaj bu kapsamın dışında kalır. Dal push'u koşu başlatmazsa ve iş akışında `workflow_dispatch` varsa elle başlatılır. `MERGE_KEEP_START` başlangıcı ve eski CI cümleleri korunur.
+- `index.js`: `TASK_LINES` on ikinci satırı ekler: işten önce depo komutuyla ve beklenen sonuçla bitiş koşulu yazılır; komut yoksa kanıt adlandırılır; iş yapılır, kontrol koşulur, izin verilen kapsamda düzeltilir ve yeniden koşulur. Aynı hata üç düzeltmeden sonra, Auto review bir çağrıyı reddedince veya yeni onay gerekince durulur ve raporlanır. Kullanıcıya ajanın kendi çalıştırabileceği kontrol verilmez; tekrarlanan kontrol test koşusudur, review turu değildir. `SUBAGENT_LINES` aynı satırlardan türetilir.
+- `index.js`: `APPROVE_SECTION` blokta tek onay cümlesine ek olarak bir `onay-jetonu: <id>` satırına izin verir. Onay kuralının geri kalanı ve `CANLI DEPLOY` biçimi değişmez.
+- `index.js`: `ASSISTANT_SECTION` kapsam kuralından geçici dosya silme örneği çıkarılır; ajanın görevinde oluşturduğu geçici dosyaları her zaman silebileceği eklenir.
+- `test/assistant.test.mjs` ve `test/assistant-task-guards.test.mjs`: yeni tam `after_review` ve on kapsam metni ile on iki görev satırı beklenir. Eski assertion'lar gevşetilmez; `after_review` testi yeni kapsamı ve elle `workflow_dispatch` cümlesini içerir, testin eski cümle parçaları korunur.
+- `docs/features.json`: `assistant.llms` tam yeni kuralları ve bitiş koşulu maddesini içerir; `assistant.how.en` on iki satırı ve bitiş koşulunun anlamını söyler; `assistant.how` diğer 12 dilde sabit satır sayısını on ikiye günceller; `approveButton.llms` isteğe bağlı `onay-jetonu` satırını belgeler.
+- `docs/features/en.md`, diğer 12 `docs/features/<dil>.md` ve `llms.txt` yalnız `npm run build:readme` ile üretildi. `npm run build:locales` gerekmedi; `client.js`, `locales/` ve `README*` değişmedi.
+- `tether/FEATURES.md`: onay akışı ve bitiş koşulu için Host-only fark satırı eklendi. Tether kodu değişmedi; davranış Tether arayüzünde değil, yalnız Mac Host istemlerindedir.
+
+### Doğrulama
+- `node --check index.js` çıkış 0. Hedefli `node test/assistant.test.mjs`, `node test/approve-button.test.mjs`, `node test/assistant-task-guards.test.mjs`, `node test/feature-docs.test.mjs` geçti.
+- Son içerikten sonra `npm run build:readme` yalnız güncel İngilizce sayfayı yazdı; ardından tam paket `npm test` varsayılan Node `v26.15.1`: `test:all: 228/228 passed in 115s (4 jobs)`, çıkış 0. Node `v22.24.0` (`/opt/homebrew/opt/node@22/bin/node scripts/test.mjs`): `test:all: 228/228 passed in 111s (4 jobs)`, çıkış 0. Bu koşular birim ve sahte dsh paketidir; gerçek tarayıcı veya gerçek izole dsh değildir.
+- Doğrulama sonrası yalnız `tether/FEATURES.md` ve bu plan kaydı eklendi; kod, testler ve üretilen belgeler değişmedi. `tether-parity` 106 özellik geçti. Son `git diff --check` ve temiz çalışma ağacı bu kaydın commit'inden sonra okunur.
+
+### Reddedilen veya ertelenen yaklaşımlar
+- Ayrı dal push onayı koşulunu korumak: Furkan'ın yeni kapsamı birleştirme onayına canlı olmayan zinciri ekler; eski çelişkili cümle kaldırıldı, kapsam dışı liste korundu.
+- Tether kodunu veya ayrıştırıcısını değiştirmek: istek yalnız Mac onay akışıdır. `approve` bloğunun birden çok satırı zaten istemcide kabul ediliyordu; değişiklik istem metniyle sınırlıdır. Host istemlerinin Tether kopyası yoktur, fark `FEATURES.md` satırındadır.
+- Üretilen `docs/features/*.md` ve `llms.txt` dosyalarını elle düzenlemek: depo kuralı bunları `npm run build:readme` ile üretir ve `npm test` `--check` koşar. Bu yüzden kaynak `docs/features.json` düzenlendi.
+- `onay` bloğunun başka ek satırlarına izin vermek veya `onay-jetonu` biçimini genişletmek: istek isteğe bağlı kimlik satırıdır; kural yalnız böyle bir satıra izin verir. Kullanıcı yazdığı onay cümlesindeki kimlik eşleşmesi değiştirilmedi.
+- 2. aşama (review kilidi, gönderim ve main) bu aşamada yapılmadı; kapsam dışıdır.
+
+### Açık sınırlar ve sıradaki
+- `docs/features.json` içindeki Çince açıklayıcı bitiş koşulu cümlesi için bir `edit` çağrısı Auto review tarafından reddedildi; çağrı çalışmadı ve yeniden denendiğinde bu adım atlanır. Çince sayı on ikiye güncellendiği ve `llms` İngilizce kaynak yeni kuralı tam içerdiği hâlde, Çince `assistant.how.zh` metninde bitiş koşulunun ayrıntılı açıklaması yoktur. Diğer dillerde de yalnız sayı güncellendi; ayrıntılı açıklama İngilizce sayfadadır.
+- `onay-jetonu: <id>` satırının istemci ve Host tarafında kabulü önceki kısa denetimde doğrulandı; bu son istem metni değişikliğinden sonra canlı model veya tarayıcıda uçtan uca çalıştırılmadı. Yerel Auto review eklentisinin kabul ettiği kimlik biçimi salt okunur kod incelemesinde `YYYY-MM-DD-...` idi; bu sohbette eklenti değiştirilmedi ve bu biçim doğrulanmadı.
+- `tether/FEATURES.md` ve bu plan kaydı tam testlerden sonra eklendi; tam paket bunlarla yeniden koşulmadı. Bir sonraki tam koşu 2. aşamada yapılmalıdır.
+- Bu aşamada yerel commit dışında gönderim, dal CI, main birleştirmesi, canlı kopya veya yayın yapılmadı. Sıradaki: bu dosyaları açık listeyle yerel commit'le, temiz ağacı ve son commit'i doğrula; 2. aşama için ayrı onayı bekle.
