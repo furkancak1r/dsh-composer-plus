@@ -15730,3 +15730,170 @@ Last checkpoint: 1.53.0 commit on main; see chat for the full `npm test` result,
 
 ### Last checkpoint (2026-12-26, onay-164, review temiz)
 - Dal `feat/composer-plus-checks`, HEAD `948fb92a`, yerel main `9ae3b72d`. Tam `npm test` 227/227 geçti. Tek review turu temiz. Sıradaki: plan kaydını commit'le ve dalı push et.
+
+## Composer Plus sorunları #31, #28, #29, #24 (2026-12-26, yerel düzeltmeler)
+
+### Amaç ve sınırlar
+- Dal `fix/composer-plus-issues-2`, başlangıç HEAD `3d77dbc2`, sürüm `1.55.0`. Yalnız yerel düzeltme ve yerel commit. Kapsam dışı: `main` birleştirmesi, push, canlı kopya, sürüm yükseltme, yayın, issue kapatma, review turu, dsh restart, Tether uygulaması, yerel ayarlar, kilitleme; `test/assistant-branch-chat.test.mjs` dosyasına dokunulmadı.
+
+### Neden ve düzeltme
+- **#31, yavaş `<think>` temizliği:** `handoffNote`, `branchName`, `boardSummaryFor` ve `askAdvisor` cevabı geri izlemeli `/<think>[\s\S]*?<\/think>/g` ile temizliyordu; kapanmamış uzun etikette süre ikinci dereceden büyüyordu. Dört çağrı artık mevcut doğrusal `stripThink` fonksiyonunu kullanıyor. Kapalı bloklar kaldırılıyor; kapanmamış etiket metin kalıyor; not ve özetin mevcut uzunluk sınırı korunuyor. `test/codeql-redos.test.mjs` normal çıktıyı ve dört fonksiyonda 8.000 tekrarlı kapanmamış girdiyi sınıyor. `test/perf.mjs` içindeki yeni `assertFastAsync` gerçek CPU süresini `await` çözüldükten sonra ölçüyor; mevcut `assertFast` değişmedi.
+- **#28, Always free altında `compress`:** `ASSISTANT_FREE_TOOLS` listesine `compress` eklendi. İstem bu aracı sohbet destekliyorsa izinli araçlar arasında adlandırıyor; diğer araç izinleri ve onay kapıları değişmedi. `test/assistant-bot.test.mjs` izin listesini, gerçek `tools/pre-execute` kararını ve istem metnini sınıyor. `docs/features.json` yalnız ilgili özellik `llms` açıklaması güncellendi; `npm run build:readme` yalnız `llms.txt` üretti. Yerel ayarlar ve diğer diller değiştirilmedi.
+- **#29, etiket başına iki yayın çalışması:** `.github/workflows/release.yml` iş akışına üst düzey `concurrency` eklendi: `release-${{ github.event.release.tag_name || inputs.tag || github.ref_name }}`, `cancel-in-progress: false`. Aynı etikete ait ikinci çalışma bekliyor; yayın olayı ve etiket gönderimi tetikleyicileri, not/ek kontrolü, test ve yayın adımları korunuyor. `test/release-notes.test.mjs` bu ayarı ve mevcut adım sırasını metin olarak sınıyor. Gerçek GitHub Actions eşzamanlı çalışması doğrulanmadı.
+- **#24, aynı klasörde etkin sohbet:** `busyChatIn` gerçek klasör yolunu (`realish`) karşılaştırıyor; arşivlenmemiş, alt ajan olmayan ve `status !== 'idle'` olan başka kök sohbeti buluyor. `chat_new` `branch !== true` yolunda yeni sohbet, model seçimi veya ileti oluşturmadan önce bu kontrolü yapıyor. Ret 409 döner, sohbetin başlığını ve kimliğini yazar, `chat_send` ve `branch: true` seçeneklerini gösterir. Boşta olan sohbet geçmiş onayı olsa da engellemez. `branch: true` mevcut dal çalışma ağacı yolu olarak kalıyor; çağıran Damon sohbeti kendini engellemez. Kontrol, uygun `newChatModel` doğrulamasından sonra ve oluşturmadan hemen önce yapılıyor.
+- **#24, kuyruk kaybını önleme:** Açık `Queue:`/devir proje görevinin klasörü doluysa `queueAdmissions` rezervasyonundaki `defer()` yalnız o denemenin `state.effects` kaydını, `attempts` ve `queueAuthorized` işaretini, eski insan isteğine ait `state.claims` kaydını geri alıyor. `state.pending` aynı insan isteğiyle korunuyor; görev bir sonraki uygun anda tekrar denenir. Bu öğeler için aynı model turundaki tekrar çağrı korumasız kalmıyor. `runReview`, dolu klasörde uyanma yapmıyor; 500 ms sonra sınırlı yeniden kontrol planlıyor ve görev sırası geldiğinde aynı istekle bir kez başlıyor. Bekleyen iş / devredilen iş / etkisi alınmış iş hesap defterinden düşmedi. `test/assistant.test.mjs` çalışan, onay bekleyen, bitmiş, boşta geçmiş onaylı, farklı klasör, kendi çağrısı ve reddedilen yolda yeni sohbet oluşmadığını sınıyor. `test/assistant-queue-dispatch.test.mjs` gerçek `chat_new` aracını ve kuyruk kararını kullanarak dolu klasörde 409, defterde deneme kaydı olmaması, aynı turda tekrarın reddi, meşgulken uyanma olmaması, sohbet bitince aynı iş için tek çağrı ve bir kez ilk iletiyi sınıyor.
+
+### Kanıt ve doğrulama
+- Kırmızı testler düzeltmeden önce: #31'de dört fonksiyonun eski pahalı regex'i ile `handoffNote` 5,5 kalibrasyon birimi (>5) düştü; ilk denemede kapanmış not sınırı nedeniyle düzeltilen beklenti gerçek çıktı sınırına uyduruldu. #28 `assistantFreeTool('compress') false !== true`; #29 üst düzey `concurrency` assertion'ı düştü. #24 testleri uygulamadan sonra eklendi; eski kod üzerinde kırmızı koşu kanıtı yok.
+- Hedefli yeşil koşular: `test/codeql-redos.test.mjs`, `test/perf.test.mjs`, `test/assistant-bot.test.mjs`, `test/release-notes.test.mjs`, `test/assistant.test.mjs`, `test/assistant-queue-dispatch.test.mjs`, `test/assistant-queue-start.test.mjs`, `test/assistant-branch-chat.test.mjs` (exit 0). `scripts/build-docs.mjs --check` → `docs check passed (28 files)`.
+- Tam paket: Node `v26.15.1` üzerinde `npm test` → `test:all: 227/227 passed in 105s (4 jobs)` (çıkış 0). Tarayıcı, gerçek izole dsh, CI ve Node 22 bu dalda koşulmadı. `git diff --check` çıktısı boş.
+
+### Tether değerlendirmesi ve açık işler
+- Tether uygulamasında `chat_new` çağrısı bulunmadı; #24 istemci tarafındaki davranış aynı Host aracını kullanan Mac sözleşmesidir. #28 ve #31 Host yanıtı/izin listesidir. Yeni telefon düğmesi, ekranı veya gateway rotası yok; `tether/` değiştirilmedi.
+- #24 sınırı: Bekleyen proje görevleri aynı klasördeki canlı, boşta olmayan **kök** sohbetle karşılaştırılır; alt klasörler, aynı klasöre bağlı olmayan ayrı iş ağaçları veya kilitli ama boşta görünen sohbetler bu kapsamda değil. `branch: true` zaten kendi çalışma ağacını açar. Kuyruk yeniden denemesi bellek içi zamanlayıcıyla sınırlıdır; kalıcı defterde görev korunur fakat süreç kapanırsa sonraki açılıştaki mevcut kuyruk kurtarma davranışı geçerlidir.
+- Açık: tek review turu yapılmadı, push ve main birleştirmesi yapılmadı, #24/#28/#29/#31 issue kapanmadı, canlı kopya ve sürüm dokunulmadı. Bu görevde başka git dalına, `.sakana/` klasörüne veya başka ajan çalışmasına müdahale edilmedi. `memory_remember` çağrılmadı.
+## main CI'da düşen assistant-branch-chat testi (2026-12-26, onay-166)
+
+### Kapsam
+- Furkan'ın onayı (onay-166): `fix/flaky-assistant-branch-chat-test` dalında `test/assistant-branch-chat.test.mjs` testinin main CI'da düşme nedeni kanıtla bulunur, kalıcı düzeltilir, plana yazılır, tek review yapılır, bulgular düzeltilir, testler geçer, dal push edilir, CI geçince main'e alınıp push edilir, main CI okunur. Canlı kopya, sürüm, release, npm publish, etiket, dal/klasör kaldırma, DSH restart, Tether, README ve dil metinleri kapsam dışı.
+- Başlangıç: dal `fix/flaky-assistant-branch-chat-test`, HEAD = yerel main = `origin/main` = `3d77dbc2ac50a4e2bc739a41cc0d496b811a1c1e`.
+
+### Kanıt ve neden
+- `gh run view 51930639701 --log-failed`: main CI'daki `test` işi `node test/assistant-branch-chat.test.mjs` dosyasında 302. satırdaki `assert.match` ile düştü. Gelen notta `denied` ve `refused` sohbetlerinin `Stopped after a rejected action...` satırları vardı; beklenen `t-err ... HTTP 500` satırı yoktu. `test-node22` ve `browser` geçmişti.
+- `add()` önce asenkron `ctx.sessionQuery.readTitle()` sonucunu bekliyor, `pending`'e ancak ondan sonra yazıyordu. Görev sonucu için hızlı toplu pencere (`taskBatch: 250` ms; testte `timing` alanında `taskBatch` yok, `batch: 20` ms), başlık okuması uzun süren bir görevi (testte `t-err`) bu pencereden sonra `pending`'e sokuyordu. İlk not `denied` ve `refused` ile kurulup uygulanınca `t-err` sonraki toplu pencereye kalıyordu; testteki `steers.length === 2` beklemesi ikinci uyarıyı erken görüp nota bakınca eksik satırı görüyordu.
+- Deterministik tekrar: orijinal `index.js` kopyasına karşı testin kopyasında yalnız `readTitle` gecikmesi verildi (`denied`, `refused` 30 ms; `t-err` 100 ms). Aynı test her seferinde 302. satırda aynı eksik notla düştü (iki koşu). Düzeltilmiş `index.js` ile aynı girdi geçti (8 koşu).
+- Yeni kalıcı regresyon testi: `t-slow` başlık okuması 80 ms sürerken `t-fast` hemen döner; iki görev de aynı notta olmalı. Orijinal kodda bu test `one note for the slow and the fast task` beklentisinde `actual: 4, expected: 3` ile düştü; düzeltilmiş kodda geçti. Bu, nedeni kalıcı olarak yakalar. Test dosyasındaki diğer assertion'lar aynı başlık okuması yarışına bağlı değildi; değiştirilmedi.
+
+### Düzeltme
+- `index.js` `installAssistantBot`: `add()` artık maddeyi `pending`'e hemen koyup hızlı pencereyi başlatıyor; başlık okuması arka planda `titleWaits` kümesi üzerinden yürüyor ve sonucu hâlâ bekleyen aynı madde güncelleniyor.
+- `flush()` başlık okumaları bitene kadar (`titleWaits`) `resolving` kilidiyle tek sefer çalışır; sonra notu kurar. Böylece yavaş başlık okuması maddeleri bölmez, not eksik satırla gitmez. Okuma 1 saniyede bitmezse başlık `"(untitled)"` olur; sonraki notlar kilitlenmez.
+- Test: `test/assistant-branch-chat.test.mjs` içine yavaş başlık + hızlı görev aynı notta testi eklendi.
+
+### Denetimler
+- Başlangıçta `node test/assistant-branch-chat.test.mjs`: geçti (yerelde; CI düşüşü bu ortamda kendiliğinden tekrar etmedi).
+- Düzeltme öncesi deterministik kopya: aynı assertion düştü (yukarıda). Düzeltme sonrası: geçti.
+- `node test/assistant-branch-chat.test.mjs` 12 kez art arda (başlık süresi sınırından önce): hepsi geçti. Son ürün değişikliğinden sonra tek koşu: geçti.
+- `node test/assistant-bot.test.mjs`, `node test/assistant-outage-task.test.mjs`, `node test/assistant-send-result.test.mjs`: geçti.
+- Tam `npm test`: `test:all: 227/227 passed in 104s (4 jobs)` (çıkış 0).
+
+### Sıradaki adımlar
+- Üç dosyayı (`index.js`, `test/assistant-branch-chat.test.mjs`, `IMPLEMENTATION_PLAN.md`) dalda commit'le.
+- Ayrı reviewer alt ajanıyla final diff üzerinde tek review-guard turu; bulgular düzeltilir, P1/P2 için test eklenir, testler koşar; ikinci tur yok.
+- Dalı push et, dal CI'ındaki `test`, `test-node22`, `browser` sonuçlarını oku; üçü geçince main'e al ve push et; main CI sonuçlarını iş adlarıyla kaydet. Merge sonrası dala commit yok.
+- Not: ilk `npm test` koşusunda silinmemiş geçici `test/repro-flaky-assistant-branch-chat.test.mjs` dosyası `meta.test.mjs` tarafından "test:all listesi" kontrolünde yakalandı; geçici dosya silindikten sonra tam koşu 227/227 geçti.
+
+### Tek review turu (2026-12-26, ayrı alt ajan, salt okunur)
+- Kapsam: `fix/flaky-assistant-branch-chat-test` HEAD `29130f89`, `3d77dbc2..HEAD` farkı (`index.js`, `test/assistant-branch-chat.test.mjs`, bu plan kaydı). Reviewer test dosyasını Node v26.15.1'de koştu; tam paket/CI bu turda reviewer tarafından koşulmadı, ana ajanda kayıtlı.
+- Bulgular (tek tur):
+  - [P3] `test/assistant-branch-chat.test.mjs:313` - yalnız 80 ms gecikme kapsanıyor; 1 sn zaman aşımı sonrası `(untitled)` başlığının kalması, kilidin açılması ve sonraki notun gitmesi doğrulanmıyor. `readTitle` hiç dönmeyen bir test eklensin.
+  - [P4] `index.js:15141` - yeni başlık zamanlayıcısı `unref` edilmiyor ve kapatma temizliğinde iptal edilmiyor; cevap vermeyen okuma bot kapandıktan sonra Node sürecini en fazla 1 sn ayakta tutabilir. `timer.unref?.()` kullan veya zamanlayıcıyı kapatmada temizle.
+- Düzeltmeler:
+  - [P4] `index.js`: zamanlayıcıya `timer.unref?.()` eklendi; `titleTimers` kümesi kapatma temizliğinde (`assistant bot` effect dispose) temizleniyor. Zamanlayıcı sonucu biterse kümeden siliniyor. `ASSISTANT_NEWS.titleWait` (1000 ms) eklendi; `timing.titleWait` ile testte kısaltılabilir.
+  - [P3] `test/assistant-branch-chat.test.mjs`: `readTitle` hiç dönmeyen `t-stuck` testi eklendi; başlık `"(untitled)"` olmakta, kilit açılmakta ve sonraki `t-quick` notu gitmekte. Test `timing.titleWait` varsayılanıyla 1 sn bekler.
+  - P1/P2 bulgusu yoktu; ikinci review turu yapılmadı.
+- Bu düzeltmelerden sonra: `node test/assistant-branch-chat.test.mjs` geçti; `node test/assistant-bot.test.mjs`, `node test/assistant-outage-task.test.mjs`, `node test/assistant-pending-ask.test.mjs` geçti; tam `npm test`: `test:all: 227/227 passed in 108s (4 jobs)` (çıkış 0).
+- Sıradaki: bu kayıt ve review düzeltmeleriyle dalda commit; dal push; dal CI (test, test-node22, browser) yeşil olunca main'e al ve push et; main CI sonucu. Merge sonrası dala commit yok.
+
+### main CI izleme: ikinci düşüş (2026-12-26, 51945164323)
+- main CI `51945164323` (d42ea1d7): `test` ve `browser` geçti, `test-node22` düştü (`test:all: 226/227`, 135 s). Düşen test `test/assistant-branch-chat.test.mjs`, eski 302. satırdaki `t-err ... HTTP 500` assertion'ı. Gelen notta yalnız önceki dörtlü bloktan `refused` görevinin satırı vardı; `denied` ve `t-err` yoktu.
+- Neden (kanıt): dörtlü blokta her görev için `await assistant.tasks.add(...)` (asenkron disk yazımı) ile `emit('session/event', ... turn/end ...)` dönüşümlüydü. Yavaş disk yazımı 20 ms'lik toplu pencereyi aşıp notu ikiye bölebiliyordu; artakalan ikinci not (`refused`) sonraki `steers.length === 2` beklemesi tarafından `t-err` notu sanılıyordu. Eski testin kopyası, `tasks.add` 40 ms geciktirilmiş ürün koduyla Node 26 ve Node 22'de aynı assertion'da düştü. Ürün kodunda bu await yok; `session/event` işleyicisi maddeleri eşzamanlı sıraya koyar.
+- Düzeltme (yalnız test): `test/assistant-branch-chat.test.mjs` içinde dörtlü blok önce tüm `assistant.tasks.add(...)` await'lerini yapar, sonra dört `turn/end` olayını eşzamanlı emit eder, sonra `endedTasks` assertion'larını koşturur. Test edilen davranış ve assertion'lar aynı. Ürün kodu (`index.js`) değişmedi.
+- Dal: `fix/assistant-branch-chat-batch-timing` (HEAD d42ea1d7 + tek dosya değişikliği). Geçici repro dosyaları çalışma ağacında artık yok.
+- Yerel testler: `node test/assistant-branch-chat.test.mjs` Node 22.24.0 ile 3 kez ve Node 26.15.1 ile 2 kez geçti. Tam `npm test` (Node 26.15.1): `test:all: 227/227 passed in 104s (4 jobs)`; Node 22.24.0 ile `scripts/test.mjs`: `test:all: 227/227 passed in 99s (4 jobs)` (çıkış 0).
+- Tek review turu (ayrı `batch-reviewer` alt ajanı, salt okunur): P0-P4 bulgusu yok; değişiklik doğru ve asgari, test kapsamı korunmuş, yarış test kurulumundan geliyor, ürün kodunda task kuyruğunda await yok. Reviewer önce yorum satırı için bir P4 notu yazdı, sonra geri aldı: "between two emits" ifadesi doğru. Yorum yine de "after a queued task end" olarak netleştirildi; davranış/kod değişmedi. İkinci review turu yapılmadı.
+- Sıradaki: dalda commit, push, dal CI (test, test-node22, browser) yeşilse main'e merge ve push, main CI sonucu.
+
+## fix/composer-plus-issues-2: onay-175 checkpoint (2026-12-26)
+
+### Yetki ve kapsam
+- Furkan'ın onayı (`onay-175`): `test/assistant.test.mjs` içine eksik iki review regresyon testini ekle, bu planı güncelle, dalda commit'le ve push et; dal CI'ındaki bütün işleri oku; dalı `main`'e zorlamadan birleştir ve push et; `main` CI'ındaki bütün işleri oku; yalnız #24, #28, #29, #31 issue'larını kapat.
+- `onay-172` geçersizdir. Başka dal, `feat/extend-ci-coverage-of-composer` klasörü ve #25, #26, #30, #32 issue'ları kapsam dışıdır. Yayın, npm publish, canlı kopya, DSH restart, sürüm değişikliği, dal veya klasör kaldırma, force push, ayar değişikliği ve CodeQL #27 kapsam dışıdır.
+- Dal `fix/composer-plus-issues-2`, başlangıç HEAD `b7730546` (`ddb6778b` ve `4368d461` ebeveynli elle çözülmüş merge). `origin/main` başlangıcı `4368d461fd82e77374cd7b889ad443ff8cc95b97`. Birleştirme çatışması yalnız bu plandaydı; iki bölüm de korundu.
+
+### Tek review turu ve P2 düzeltmeleri
+- Tek review turu `4368d461..b7730546` farkı üzerinde tamamlandı; ikinci tur yapılmadı. İki P2 bulgusu vardı.
+- **Devredilmiş sohbetler kök sohbet sayılıyordu:** `busyChatIn` yalnız `origin === 'subagent'` kaydını atlıyordu; `delegationDepth: 1` ve alt ajan kaynağı olmayan canlı sohbet `chat_new` çağrısını 409 ile engelleyebiliyordu. Düzeltme mevcut `isRootChat(a.session)` kontrolünü kullanıyor; hem kaynağı hem derinliği sıfır olan sohbet kök sayılıyor.
+- **Eşzamanlı `chat_new` çağrıları boş klasör kontrolünü birlikte geçebiliyordu:** `openingFolders` kümesi, sohbet oluşturup ilk iletiyi veya görevi kaydedene kadar klasörün kanonik yolunu (`realish`) tutuyor. `openingChatRefusal(project)` projeyi ve `chat_send` / `branch: true` seçeneklerini adlandıran 409 mesajı kuruyor. `refuseFolder(why)` sıradan çağrıda düz 409 atıyor; kuyruk yetkili çağrıda `reservation.defer()` çağırıp kuyruğun görevi koruduğunu söyleyen 409 atıyor. Bu kontrol klasör taramasından önce ve tarama sırasında başka çağrı rezervasyon yaptıysa sonra da çalışıyor. Rezervasyon kontrollerden ve `reservation?.check()` çağrısından sonra, `create` denemesinden hemen önce ekleniyor; `finally` başarıda da hatada da siliyor. `create` artık mevcut `try` içinde; `sessionId` dışarıda bildiriliyor. Görev veya istem hatasında mevcut geri alma korunuyor. Kanonik klasörü bulunmayan yol rezervasyon dışı kalıyor, önceki davranış gibi.
+
+### Eklenen iki regresyon testi
+- `test/assistant.test.mjs` sonundaki “Off” bloğundan hemen önce yeni blok eklendi.
+- Devredilmiş sohbet: `s-delegated` kaydı `{ cwd: '/demo/acme-web', delegationDepth: 1, parentSession: 's-web' }` ve çalışıyor durumunda `chat_new` başarılı olmalı, `created` bir artmalı. Kayıt `finally` içinde siliniyor.
+- Eşzamanlı çağrı: gerçek `create` sarmalanıp kapıyla geciktiriliyor. `weather-cli` için ilk çağrı beklemedeyken ikinci çağrı `A new chat is already starting in "weather-cli" in this folder`, `chat_send` ve `branch: true` içeren 409 ile reddedilmeli. Kapı açılınca ilk çağrı başarılı olmalı; hemen ardından gelen üçüncü çağrı da başarılı olup rezervasyonun bırakıldığını göstermeli. `created` sırasıyla `before + 2` ve `before + 3` olmalı.
+- Başarısız oluşturma: sarmalayıcı bir kez `create failed for test` hatası atıyor. İlk çağrı reddedilmeli, sonraki çağrı `s-assistant-${id+1}` ile başarılı olmalı; deneme listesi `['w-cli','w-cli']` olup rezervasyonun hatadan sonra da bırakıldığını göstermeli.
+- Her `finally` özgün `ctx.sessionController.create` fonksiyonunu geri koyuyor. Bu iki review testi ve eski #24 testleri için eski ürün kodu üzerinde kırmızı koşu kanıtı yok; kırmızı koşu iddia edilmiyor.
+
+### Yerel doğrulama
+- `node test/assistant.test.mjs` → `assistant: ok`, çıkış 0.
+- Tam `npm test` (Node v26.15.1, macOS çalışma ağacı, sahte dsh ve birim paketi) → `test:all: 227/227 passed in 103s (4 jobs)`, çıkış 0. Yeni regresyonlar bu koşuya dahil; `git diff --check` temiz.
+- #24, #28, #29, #31 ürün düzeltmeleri ve önceki testleri bu dalda yerel olarak doğrulandı. #28 `compress` izin kararı ve istemi, #31 doğrusal `<think>` temizliği, #29 iş akışı eşzamanlılık ayarı bu kapsamda. #29 gerçek GitHub Actions eşzamanlı çalışması doğrulanmadı; Node 22, tarayıcı ve gerçek izole dsh sonuçları bu yerel kayıtta yok, uzak CI sonuçları ayrıca okunacak.
+- Tether değerlendirmesi önceki kayıtta: yeni telefon düğmesi, ekranı veya gateway rotası yok; `tether/` değişmedi.
+- Sıradaki: bu plan kaydı ve çalışma ağacındaki iki dosyayı dalda commit'le, dalı push et, dal CI işlerini (`test`, `test-node22`, `browser`) oku. Üçü geçerse `origin/main` `4368d461` ise main'e zorlamadan birleştir ve push et; main CI işlerini oku. Bütün main işleri geçerse yalnız dört issue'yu kapat. Main birleştirmesinden sonra dala commit yok. Main birleştirmesi henüz yapılmadı; issue'lar açık.
+
+## fix/composer-plus-issues-2: test-node22 düzeltmesi (2026-12-26, onay-175)
+
+### Başlangıç ve kapsam
+- Dal `fix/composer-plus-issues-2`, HEAD `9be31f76`; `origin/main` ve yerel `main` `9d0444e7c5e5faecc2d4e20ae0567a26c6333279`. Çalışma ağacı temizdi. Başlangıçta `git fetch origin` sonrası `origin/main` beklenen `9d0444e7` idi.
+- Bu adım yalnız yeni eşzamanlılık testinin sırasını düzeltir. Ürün kodu (`index.js`), diğer testler ve kaynaklar değiştirilmedi. Review kararı: dalın tek review turu tamamlanmıştı; bu, o turun bir bulgusunun test düzeltmesidir, ikinci review turu başlatılmadı. Canlı kopya, sürüm, yayın, DSH restart, ayar, dal/klasör kaldırma ve `feat/extend-ci-coverage-of-composer` kapsam dışıdır.
+
+### CI düşüşünün kanıtı
+- GitHub Actions çalışması `51989249816` (`main`, `9d0444e7`), iş `test-node22` (`160743409352`), Node `v22.24.0`. Adım `Run npm test`, `test/assistant.test.mjs (exit 1)`, toplam `226/227 passed in 139s`; `test` ve `browser` geçti.
+- Düşen çıktı bir assertion hatası değil, işlenmemiş 409 hatasıydı: `Error: A new chat is already starting in "weather-cli" in this folder. Wait until it starts, then send the message to that chat with chat_send, or start this work in its own worktree with branch: true.` Yığın: `refused` (`src/host/tools.mjs`), `refuseFolder`, ardından `Object.execute` (`index.js:13817`), durum `409`.
+- `index.js:13817`, `openingFolders` kümesinin ikinci kontrolüdür; `busyChatIn` await'inden sonra, rezervasyonu ekleyen satırdan hemen önce gelir. Buraya ulaşan istek ilk kontrolü rezervasyon yokken geçmiş, await sırasında başka bir istek rezervasyonu eklemiş demektir. Mesaj `busyChatRefusal` (sohbet adıyla `Deploy`) değil `openingChatRefusal` mesajıdır.
+- 409'u alıp süreci düşüren istek, testin öncü isteğidir: ilk (veya ikinci kapıdaki öncü) `callNew.execute(...)` çağrısının promise'i kapı açılana kadar hiçbir `await` veya `catch` ile bağlanmıyordu. Erken reddedilince Node işlenmemiş ret olarak süreci sonlandırdı; çıktıdaki ham yığın bununla uyumlu. İkinci ve üçüncü çağrılar hemen `assert.rejects` içine verilir; onların 409'u yakalanır ve ham süreç çökmesi üretmez.
+
+### Neden: A vakası (test sırası), ürün hatası değil
+- Eski test, öncü çağrıyı `await tick()` (30 `setImmediate` turu) sonrasında başlatılan ikinci çağrıyla yarıştırıyordu. `tick` yalnız olay döngüsü turlarını geçirir; `realish`/`busyChatIn`/`newChatModel` içindeki gerçek dosya sistemi await'lerinin tamamlanmasını beklemez. Dosya G/Ç'si yavaşsa ikinci çağrı öncüden önce klasör kontrollerini bitirip `openingFolders` rezervasyonunu ekleyebilir ve kapılı sahte `create` içinde bekler. Öncü sonra `busyChatIn` dönüşünde `index.js:13817` kontrolüne çarpar, 409 alır ve bağlanmamış promise süreci düşürür.
+- Ürün tarafı doğru davranıyor: ilk çağrı kendi rezervasyonunu eklemeden önce kontrol eder, kendi rezervasyonu kendini reddetmez; ikinci eşzamanlı çağrı açıkça 409 alır; rezervasyon `create` denemesinden hemen önce eklenir ve `finally` başarıda da hatada da kaldırır. Sahte `create` kapı açılana kadar özgün `create`i çağırmaz, yani rezervasyon yapay olarak uzatılmış olmuyor. `index.js` değişikliği gerekmiyor.
+
+### Düzeltme yalnız testte
+- `test/assistant.test.mjs` içindeki kapı nesnesi artık `entered` promise'i ve `enteredStart` çözücüsünü taşıyor. Sarılmış `ctx.sessionController.create`, çağrıya girince `enteredStart()` çağırıp kapıyı bekliyor. Bu sinyal ancak öncü istek klasör kontrollerini geçip rezervasyonu ekledikten ve `create`e ulaştıktan sonra gelir.
+- Test, her iki öncü için `await tick()` yerine `await stop.entered` bekliyor; ikinci/üçüncü çağrılar ancak rezervasyon gerçekten kurulduktan sonra başlıyor. Sahte `create` her çağrıda o anki kapıyı yakalıyor; böylece başarı sonrası ikinci kapı ve onun `entered` sinyali karışmıyor.
+- Bütün assertion'lar korundu: ikinci çağrı `A new chat is already starting in "weather-cli" in this folder...chat_send...branch: true` 409'u; ilk başarıdan sonra `created === before + 2`; kapı açılınca öncü başarılı; ikinci öncü kurulunca üçüncü yine `already starting in "weather-cli"` 409'u alıyor; o başarıdan sonra `created === before + 3`; başarısız `create` (`create failed for test`) sonrası sonraki çağrı `s-assistant-${id + 1}` ile başarılı ve deneme listesi `['w-cli','w-cli']`. Ret, gevşetme, atlama veya yeniden deneme eklenmedi. Başarı ve hata sonrası rezervasyon bırakılışı aynı testte sınanmaya devam ediyor.
+
+### Yeniden üretme ve yerel doğrulama
+- Aynı Node sürümü: `/opt/homebrew/opt/node@22/bin/node` → `v22.24.0`. Yerel varsayılan `/opt/homebrew/bin/node` → `v26.15.1`.
+- GitHub runner'ın disk zamanlaması ölçülmedi. Bunun yerine aynı Node 22.24.0 ile, dokunulmamış `main` (`9d0444e7`) kopyasındaki eski test, `--import` veri modülüyle `node:fs/promises` `realpath` sarmalanarak çalıştırıldı. Yalnız `/demo/weather-cli` için 12. `realpath` çağrısına (izde `busyChatIn` içindeki çağrı) 300 ms gecikme eklendi; bu çağrı gecikmeden önce model-ayarı okumaları 13'e ulaşmıştı. Sonuç: eski test `assistant.test.mjs` yığınıyla `refused` → `refuseFolder` (`index.js:13809`) → `Object.execute` (`index.js:13817`) ve aynı 409 mesajıyla çıktı, çıkış kodu 1. Bu, testin dosya G/Ç gecikmesiyle CI'daki aynı ham hataya düştüğünü aynı Node sürümünde gösteren yerel bir yeniden üretmedir; CI makinesinin tam zamanlaması doğrudan gözlenmedi.
+- Aynı gecikmeli ön yükleme düzeltilmiş testle (çalışma ağacında) çalıştırıldı: `assistant: ok`, çıkış 0. Böylece düzeltme aynı yavaş G/Ç koşulunda da sırayı koruyor. Ürün kodu iki koşuda da değiştirilmedi.
+- Düzeltilmiş hedef test, Node `v22.24.0` ile on ayrı düz komut olarak çalıştırıldı; onunda çıktı `assistant: ok` ve çıkış 0. Ek bir düz koşu daha `assistant: ok` verdi.
+- Tam `npm test`, Node `v22.24.0` ile bir kez: `test:all: 227/227 passed in 102s (4 jobs)`, çıkış 0. (`/opt/homebrew/opt/node@22/bin/node /opt/homebrew/opt/node@22/bin/npm test`; `npm run env` `npm_node_execpath` ve alt süreç `PATH` Node 22.24.0'ı gösterdi.)
+- Tam `npm test`, varsayılan Node `v26.15.1` ile bir kez: `test:all: 227/227 passed in 103s (4 jobs)`, çıkış 0. (Bu, sahte dsh ve birim paketidir; tarayıcı ve gerçek izole dsh bu yerel koşuya dahil değildir.)
+- Değişen dosyalar: yalnız `test/assistant.test.mjs` ve bu plan kaydı. `git diff --check` temiz. Önceki main birleştirmesi `9d0444e7` geri alınmadı; yeni dal commit'i bu düzeltmeyi içerir.
+- Sıradaki: bu iki dosyayı dalda commit'le, dalı push et, dal CI işlerini (`test`, `test-node22`, `browser`) ada göre oku. Üçü geçerse `origin/main` hâlâ `9d0444e7` ise dalı main'e zorlamadan birleştir ve push et; main CI işlerini ada göre oku. Hepsi geçerse yalnız #24, #28, #29, #31 issue'larını kapat. Main birleştirmesinden sonra dala commit yok. Açık sınırlar: CI yarışı yalnız enjekte edilmiş G/Ç gecikmesiyle yeniden üretildi; #29 gerçek Actions eşzamanlılığı doğrulanmadı; canlı kopya, sürüm ve yayın değişmedi.
+
+## fix/composer-plus-issues-2: review kilidi boşlukları (2026-12-27, onay-178)
+
+### Yetki, kapsam ve başlangıç
+- Furkan'ın onayı (`onay-178`, canlı değil): Composer Plus review kilidi güçlensin (`src/review-lock.mjs`, `test/review-lock.test.mjs`), iki issue dalı main'e girsin, #24, #25, #26, #28, #29, #30, #31, #32 kapatılsın. Bu sohbetin payı yalnız review kilidi ve #24, #28, #29, #31'dir. #25, #26, #30, #32 ve ikinci dal başka sohbetin işi; onay akışı, `~/Damon/AGENTS.md` ve zamanlayıcılar bu işin dışında. Canlı kopya, yayın, npm publish, DSH restart, sürüm, ayar, dal veya klasör kaldırma yapılmaz.
+- Başlangıç: dal `fix/composer-plus-issues-2`, çalışma ağacı temiz, HEAD `4dc360f3`. `git fetch origin` sonrası `origin/main` `cf30735c64e5319015ee1237bdfe5f357718f712`. `4dc360f3..origin/main` yalnız `cf30735c` ve `9d0444e7` merge commit'leri; `src/review-lock.mjs`, `test/review-lock.test.mjs` ve `index.js` farkı boş. Dal `git merge --ff-only origin/main` ile `cf30735c`e getirildi; kilit dosyalarını değiştiren yeni commit yok.
+
+### Tanı (önceki adımdan kanıt)
+- GitHub Actions `51998621565` (`main`, `cf30735c`), `test-node22` işi `160773313363`, Node `v22.24.0`: `test/review-lock.test.mjs:112` `actual:'allow', expected:'deny'`, toplam `226/227`; `test` ve `browser` geçti.
+- **Boşluk 1:** `reviewOutcome` kirlenmeye (`contaminated`) yalnız `before !== after` dalında bakıyordu. Başka ajan aynı klasörde yazabilen araç kullansa bile ağaç kimlikleri eşitse (ör. yazma `before` snapshot'ından önceyse) clean verdict `pass:true` dönüyor, merge/push kapısı `allow` veriyordu.
+- **Boşluk 2:** `subagent/end` işleyicisi `runs.delete(info.runId)` çağrısını hemen, `await run.ready` ve `after` snapshot'ından önce yapıyordu. Sonuç kaydedilene kadar süren pencerede kirlenme kancası bu çalışmayı `runs` içinde bulamıyor; `contaminated` false kalıyordu. Bu, gerçek bir yarış: yavaş önceki snapshot veya yavaş `after` snapshot'ı sırasında başka ajanın yazması.
+- Önceki diagnostik Node 22.24.0 üzerinde, yalnız `chat-other` review-lock.json okumasına enjekte edilmiş 300 ms gecikmeyle aynı satır ve değerleri üretti. CI runner'ının gerçek süresi ölçülmedi.
+
+### Düzeltmeler ve kırmızı-yeşil testler
+- `src/review-lock.mjs` `reviewOutcome`: eksik snapshot kontrolünden hemen sonra, ağaç karşılaştırmasından önce `if (contaminated) return {pass:false, status:'cannot-verify', reason:'another agent ran a write-capable tool in the same folder during the review; the file changes cannot be attributed to the reviewer'}`. Temiz verdict eşit ağaçlarda yalnız `contaminated:false` ise geçer; `before !== after` ve `contaminated:false` yine `changed-files`. Snapshot eksikliği önce `snapshot-error` döner.
+- `src/review-lock.mjs` `subagent/end`: çalışma kaydı artık `runs.delete` ile hemen silinmiyor; tüm değerlendirme (run.ready, after snapshot, verdict, sonuç kaydı, pending azaltma) bir `try` içinde, `runs.delete(info.runId)` ise `finally` içinde. Atlanan (`run.skip`) çalışma `try` içinden döner, `finally` yine siler. Hata yakalama aynı `snapshot-error` sonucunu üretir; `settling`, `pending`, `sticky` davranışı aynıdır. Kirlenme kancası `subagent/end` sonrası snapshot penceresi boyunca da çalışmayı görür ve aynı klasördeki başka ajan yazmasını işaretler. Hiçbir zaman aşımı uzatılmadı, retry eklenmedi, assertion gevşetilmedi.
+- Test 1, `test/review-lock.test.mjs` saf verdict bloğunda: `reviewOutcome({before:'a', after:'a', verdict:{kind:'clean'}, contaminated:true})` için `pass === false` ve `status === 'cannot-verify'`. Eski kodda kırmızı: `true !== false` (`test/review-lock.test.mjs:160`). Düzeltmeden sonra yeşil.
+- Test 2, yeni senaryo 12 (`chat-window`): sahte snapshot deposu `child-window` için ilk (`before`) çağrıyı bir kapıda bekletir. Reviewer bittikten sonra (`h.end`), `before` hâlâ beklerken başka ajan aynı klasörde dosyayı değiştirir; ardından kapı açılır ve `h.end` beklenir. Eski `runs.delete` koduyla kırmızı: `test/review-lock.test.mjs:225` `actual:'allow', expected:'deny'`. `finally` düzeltmesiyle yeşil: `deny`, `/another agent ran a write-capable tool/`.
+- Senaryo 5 (satırlar 103-114) hiç değiştirilmedi; `wait(80)` olduğu gibi kaldı. Yeni senaryo yalnız zamanlayıcıya değil açık promise sinyaline dayanır.
+
+### Tek review turu
+- `review-lock-reviewer` ayrı salt okunur alt ajan, `cf30735c` üzerindeki commit edilmemiş iki dosya farkını inceledi. Bulgu yok (P0-P4). Değişiklik 1 ve 2 doğru; atlanan çalışma, yakalanan hata, başlanmadan önceki snapshot hatası, eşzamanlı çalışmaların ayrı `runId` ile temizlenmesi ve `pending`/`settling` muhasebesi regresyon açısından kontrol edildi. Reviewer `node test/review-lock.test.mjs` ve `node --check` çalıştırdı; ikinci review turu yapılmadı.
+
+### Yerel doğrulama
+- Hedefli test: Node `v22.24.0` üzerinde önce kırmızı assertion'lar (yukarıda), düzeltmelerden sonra `review lock checks passed`, çıkış 0. Node 22 `--test` tek dosya koşusu da 1/1 geçti.
+- Tam `npm test`, Node `v22.24.0`: `test:all: 227/227 passed in 103s (4 jobs)`, çıkış 0. `/opt/homebrew/opt/node@22/bin/node /opt/homebrew/opt/node@22/bin/npm test`; `npm_node_execpath` ve PATH Node 22.24.0'ı gösteriyor.
+- Tam `npm test`, varsayılan Node `v26.15.1`: `test:all: 227/227 passed in 104s (4 jobs)`, çıkış 0. Bu koşu sahte dsh/birim paketidir; CI'daki tarayıcı işi ayrıca okunur.
+- `git diff --check` temiz. Değişen dosyalar: `src/review-lock.mjs`, `test/review-lock.test.mjs` ve bu plan.
+
+### Reddedilen yaklaşımlar
+- Senaryo 5'in 80 ms beklemesini artırmak veya `wait`i kapıya çevirmek: testteki yeşili büyütür, gerçek `before`/`after` penceresinde yazı kirliliğini kaçıran boşluğu kapatmaz. Kanıt: kilitte süre sınırı yoktur; kirlenme yalnız yarış sırasında `runs` kaydı ve bayrakla izlenir. Bu yüzden test değişmeden bırakıldı, ürün kodu düzeltildi.
+- `contaminated` kontrolünü `before !== after` içinde bırakmak: eşit ağaçlarda clean verdict geçirir; kırmızı assertion `reviewOutcome({before:'a', after:'a', ...contaminated:true}).pass` `true` döndü. Reddedildi.
+- `subagent/end` içinde run kaydını hemen silmeyi bırakıp başka bir yerde ikinci kez kirlenme izlemek: mevcut tek bayrak ve tek kanca yeterli; kaydı sonuç yazılana kadar tutmak en küçük düzeltme. Ekstra zamanlayıcı, `finally` dışında silme veya retry reddedildi.
+
+### Kontrol noktası ve sıradaki
+- Durum: iki boşluk kapatıldı ve kendi kırmızı-yeşil testleriyle doğrulandı; tek review turu temiz; iki Node sürümünde tam paket yeşil; `git diff --check` temiz. Commit, dal push'u, dal CI okuması, `main` birleştirmesi, `main` push'u ve `main` CI okuması henüz yapılmadı; dört issue açık. `origin/main` beklenen `cf30735c`.
+- Sıradaki: planı ve iki dosyayı dalda commit'le, dalı push et, dal CI işlerini (`test`, `test-node22`, `browser`) ada göre oku. Üçü geçerse `origin/main` hâlâ `cf30735c` ise dalı main'e zorlamasız birleştir ve push et; main CI işlerini ada göre oku. Hepsi geçerse yalnız #24, #28, #29, #31 issue'larını kapat. Main birleştirmesinden sonra dala commit yok.
+- Not verified: CI runner'ın gerçek zamanlaması ve run kaydındaki kirlenme bayrağının o koşudaki anlık değeri doğrudan gözlenmedi; hata Node 22.24.0'da enjekte edilmiş gecikmeyle aynı satır/değerlerle yeniden üretildi. #29 gerçek GitHub Actions eşzamanlı çalışması doğrulanmadı. Eski #24 davranış testlerinin eski kodda kırmızı koşusu yok.

@@ -69,6 +69,7 @@ try {
 // release.yml runs the check before it tests and publishes.
 const workflow = read('.github/workflows/release.yml');
 assert.ok(workflow.indexOf('run: node scripts/release-notes.mjs') > 0 && workflow.indexOf('run: node scripts/release-notes.mjs') < workflow.indexOf('npm publish'), 'release.yml checks the notes before npm publish');
+assert.ok(workflow.includes('\nconcurrency:\n  group: release-${{ github.event.release.tag_name || inputs.tag || github.ref_name }}\n  cancel-in-progress: false\n'), '#29: one release workflow run per tag; a newer run waits, and no one is cancelled');
 assert.ok(JSON.parse(read('package.json')).files.includes('release-notes.json'), 'the npm package ships release-notes.json');
 
 // The Host reads only its own version's notes, only language ids with a text.
