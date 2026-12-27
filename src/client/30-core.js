@@ -3299,9 +3299,76 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
       }
       return out;
     }
+    /** A block's sentence and its optional last `onay-jetonu: <id>` line. null: a malformed token line (then the block
+     * stays a single approval and is never joined). */
+    const approvalTokenOf = (body) => {
+      const text = String(body ?? '').replace(/\r\n?/g, '\n').trim();
+      if (text === '') return { sentence: '', tokenLine: null };
+      const lines = text.split('\n'); const last = lines[lines.length - 1];
+      if (!/^[ \t]*onay-jetonu:/u.test(last)) return { sentence: text, tokenLine: null };
+      if (!/^[ \t]*onay-jetonu:[ \t]*[A-Za-z0-9-]+\.?[ \t]*$/u.test(last)) return null;
+      const sentence = lines.slice(0, -1).join('\n').trim();
+      return sentence === '' ? null : { sentence, tokenLine: last.trim() };
+    };
+    const approvalHash = (text, seed) => {
+      let h = seed >>> 0;
+      for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+      return h.toString(16).padStart(8, '0');
+    };
+    /** A stable id in the Auto review jeton format (a date and lower-case words): the same sentence and day give the same
+     * line on a redraw or a reload. Generated only when the block has no token line. */
+    const approvalTokenFor = (sentence, n, day) => `onay-jetonu: ${day ?? new Date().toISOString().slice(0, 10)}-cp-${approvalHash(sentence, 2166136261)}${approvalHash(sentence, 2246822519)}-${n}`;
+    /** Work that must stay in its own block and keep its own button: a live deploy, a live database or SAP write, a
+     * release or publish, a removal, or a message to a person. Words only, on purpose over-inclusive: a doubtful block
+     * is never joined and keeps the old single button. */
+    const approvalNeverJoined = (text) => {
+      const raw = String(text ?? '');
+      if (namesLive(raw)) return true;
+      const f = foldLive(raw);
+      return /(?<![\p{L}\p{N}])(?:sürüm\p{L}*|release|publish|dagit\p{L}*|production|prod|sap|sql|sqlite|mysql|postgres(?:ql)?|mssql|veritaban\p{L}*|database|db|tablo\p{L}*|kayit\p{L}*|satir\p{L}*|sorgu\p{L}*|insert|update|delete|truncate|drop|select|sil\p{L}*|kaldir\p{L}*|temizle\p{L}*|arsivle\p{L}*|iptal\p{L}*|ertele\p{L}*|vazgec\p{L}*|remove\p{L}*|erase\p{L}*|clean\p{L}*|rm|uninstall\p{L}*|mesaj\p{L}*|mail\p{L}*|e-?posta\p{L}*|email\p{L}*|sms|whatsapp|telegram|slack|discord|bildirim\p{L}*|bildir\p{L}*|gönder\p{L}*|send|notify|message\p{L}*|kisi\p{L}*|kullanici\p{L}*|müsteri\p{L}*|person\p{L}*|reply|comment\p{L}*|yorum\p{L}*|paylas\p{L}*)(?![\p{L}\p{N}])/u.test(f);
+    };
+    const approvalCanJoin = (option) => {
+      const body = option?.message; const parsed = approvalTokenOf(body);
+      const tokenOk = parsed?.tokenLine == null || /^onay-jetonu:[ \t]*\d{4}-\d{2}-\d{2}(?:-[a-z0-9]+)+\.?$/u.test(parsed.tokenLine);
+      return typeof body === 'string' && parsed !== null && tokenOk && !/onay-jetonu\s*:/iu.test(parsed.sentence)
+        && approvable(body) && !approvalNeverJoined(parsed.sentence);
+    };
+    /** The ticked blocks as ONE message: each sentence as it is, then its own token line (the block's existing line, or a
+     * stable generated one). The joined text passes the same approvable check and the 500-character limit with tokens. */
+    const approvalJoin = (options, ns, day) => {
+      if (!Array.isArray(options) || !Array.isArray(ns) || ns.length === 0 || ns.some((n) => !Number.isSafeInteger(n)) || new Set(ns).size !== ns.length) return { ok: false, reason: ns?.length === 0 ? 'none' : 'invalid' };
+      const chosen = ns.map((n) => options.find((o) => o?.n === n));
+      if (chosen.some((o) => o === undefined)) return { ok: false, reason: 'invalid' };
+      const parts = [];
+      for (const option of chosen) {
+        if (!approvalCanJoin(option)) return { ok: false, reason: 'invalid' };
+        const parsed = approvalTokenOf(option.message);
+        parts.push(`${parsed.sentence}\n${parsed.tokenLine ?? approvalTokenFor(parsed.sentence, option.n, day)}`);
+      }
+      const message = parts.join('\n');
+      if (message.length > APPROVAL_MAX) return { ok: false, reason: 'long', length: message.length };
+      return approvable(message) ? { ok: true, message } : { ok: false, reason: 'invalid' };
+    };
+    /** Safe blocks with two or more sentences are tick boxes; a single safe block and every sensitive block keep the old
+     * own button. */
+    const approvalChoices = (options) => {
+      const joinable = options.filter(approvalCanJoin);
+      const group = joinable.length >= 2 ? joinable : [];
+      return { group, singles: options.filter((o) => !group.includes(o)) };
+    };
     /** The approval sentences of `text`, in the shape of parseOptions: `[{ n, label, text, message }]`. The whole
-     * sentence, never cut: the user approves only what they can read. */
-    const approvalsOf = (bodies) => bodies.filter(approvable).map((body, i) => ({ n: i + 1, label: body.replace(/\s+/g, ' '), text: body, message: body }));
+     * sentence, never cut: the user approves only what they can read. Up to five; more get no card at all. */
+    const approvalsOf = (bodies) => {
+      const out = [];
+      for (const body of bodies) {
+        if (!approvable(body)) continue;
+        const parsed = approvalTokenOf(body); const sentence = parsed === null ? body : parsed.sentence;
+        const option = { n: out.length + 1, label: sentence.replace(/\s+/g, ' '), text: body, message: body };
+        if (parsed?.tokenLine !== null && parsed?.tokenLine !== undefined) option.sentence = sentence;
+        out.push(option);
+      }
+      return out.length > 5 ? [] : out;
+    };
     function parseApprovals(text) { return approvalsOf(onayBlocks(text)); }
     /** The option list that a chat offers now (`chat`: dsh's chat view snapshot, node key → node): the list at the end of
      * the closing answer of the chat's newest turn, as `{ seq, turn, latest, options }`, or undefined. A turn that a
@@ -3424,8 +3491,22 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
         async pick(sessionId, offer, n) {
           const option = offer?.options?.find((o) => o.n === n);
           if (option === undefined || !open(sessionId, offer)) return false;
+          if (approvalChoices(offer.options).group.includes(option)) return false;
           patch(sessionId, { busy: true, error: null });
           try { await send(sessionId, option.message ?? `Option ${n}: ${option.text}`); } catch (error) { patch(sessionId, { busy: false, error: String(error?.message ?? error) }); return false; }
+          patch(sessionId, { busy: false, picked: { seq: offer.seq, latest: offer.latest } });
+          return true;
+        },
+        /** Ticked approvals of one multi-block card: ONE message, each ticked sentence and its own token line. Same guard
+         * and send path as pick; invalid, sensitive, empty or too long selections send nothing. */
+        async approve(sessionId, offer, ns) {
+          const group = approvalChoices(offer?.options ?? []).group;
+          if (group.length < 2 || !Array.isArray(ns) || ns.length === 0 || new Set(ns).size !== ns.length
+            || ns.some((n) => !group.some((o) => o.n === n)) || !open(sessionId, offer)) return false;
+          const joined = approvalJoin(offer.options, ns);
+          if (!joined.ok) return false;
+          patch(sessionId, { busy: true, error: null });
+          try { await send(sessionId, joined.message); } catch (error) { patch(sessionId, { busy: false, error: String(error?.message ?? error) }); return false; }
           patch(sessionId, { busy: false, picked: { seq: offer.seq, latest: offer.latest } });
           return true;
         },
@@ -3536,6 +3617,52 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
 .cp-op-n{color:var(--dsw-alias-label-tertiary);font-variant-numeric:tabular-nums}
 .cp-op-tag{padding:0 5px;border-radius:4px;font-size:11px;line-height:16px;background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.15));color:var(--dsw-alias-label-secondary);white-space:nowrap}
 .cp-op-err{flex-basis:100%;margin:2px 0 0;font-size:12px;color:var(--dsw-alias-state-error-label,#d92d20)}`;
+    const APPROVAL_GROUP_CSS = `.cp-ap{display:flex;flex-direction:column;gap:6px;min-width:0;max-width:100%;margin:0}
+.cp-rc-okgroup{display:block;padding:8px 10px;min-width:0}
+.cp-rc-okgroup>form{margin:0}
+[data-composer-plus-todos] .cp-ap{padding:0 0 2px}
+[data-composer-plus-todos] .cp-ap-row{padding:4px 6px;border-color:var(--dsw-alias-border-l1,rgba(127,127,127,.25))}
+[data-composer-plus-todos] .cp-ap-text{font-size:inherit;line-height:inherit}
+.cp-ap-rows{display:flex;flex-direction:column;gap:4px;min-width:0}
+.cp-ap-row{display:flex;align-items:flex-start;gap:8px;min-width:0;padding:5px 8px;border:.5px solid var(--dsw-alias-border-l3,rgba(127,127,127,.35));border-radius:var(--dsw-radius-md,8px);cursor:pointer}
+.cp-ap-row:focus-within{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary,#3b6cf6));outline-offset:1px}
+.cp-ap-row input{flex:none;width:16px;height:16px;margin:2px 0 0;accent-color:var(--dsw-alias-state-business-primary,#3b6cf6);cursor:pointer}
+.cp-ap-row input:disabled{cursor:default}
+.cp-ap-text{flex:1;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;font-size:13px;line-height:18px;text-align:left}
+.cp-ap-foot{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;min-width:0}
+.cp-ap-go{flex:none;min-height:28px;max-width:100%;padding:4px 12px;border:.5px solid transparent;border-radius:999px;background:var(--dsw-alias-state-business-primary,#3b6cf6);color:var(--dsw-alias-label-primary-foreground,#fff);font:inherit;font-size:13px;line-height:18px;font-weight:600;white-space:nowrap;cursor:pointer}
+.cp-ap-go:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary,#3b6cf6));outline-offset:2px}
+.cp-ap-go:disabled{opacity:.5;cursor:default}
+.cp-ap-why{flex:1 1 160px;min-width:0;font-size:12px;line-height:16px;color:var(--dsw-alias-state-error-label,#d92d20);overflow-wrap:anywhere}`;
+    /** Tick-box approvals: safe sentences of one answer, each ticked first, sent together with a token line for each.
+     * The store rechecks the selection; this component only explains the current one. */
+    function ApprovalGroup({ sessionId, offer, picks, t, state, marker, actions = true }) {
+      const group = approvalChoices(offer.options).group;
+      const [ns, setNs] = React.useState(() => group.map((o) => o.n));
+      const joined = approvalJoin(offer.options, ns);
+      const busy = state?.busy === true;
+      const why = joined.ok ? null : joined.reason === 'none' ? t('approve.empty')
+        : joined.reason === 'long' ? t('approve.long', { length: joined.length, max: APPROVAL_MAX }) : t('approve.invalid');
+      const textOf = (option) => approvalTokenOf(option.message)?.sentence ?? option.text;
+      return React.createElement(React.Fragment, null,
+        React.createElement('style', null, APPROVAL_GROUP_CSS),
+        actions
+          ? React.createElement('form', { className: 'cp-ap', 'aria-busy': busy ? 'true' : undefined, onSubmit: (ev) => {
+            ev?.preventDefault?.(); if (!busy && joined.ok) picks.approve(sessionId, offer, ns);
+          } },
+          React.createElement('div', { className: 'cp-ap-rows', role: 'group', 'aria-label': t('approve.group') },
+            group.map((option) => {
+              const on = ns.includes(option.n);
+              return React.createElement('label', { key: option.n, className: 'cp-ap-row' },
+                React.createElement('input', { type: 'checkbox', checked: on, disabled: busy, 'data-composer-plus-approval': String(option.n),
+                  onChange: (ev) => { const next = ev?.target?.checked === true; setNs((old) => (next ? [...new Set([...old, option.n])].sort((a, b) => a - b) : old.filter((n) => n !== option.n))); } }),
+                React.createElement('span', { className: 'cp-ap-text' }, textOf(option)));
+            })),
+          React.createElement('div', { className: 'cp-ap-foot' },
+            React.createElement('button', { type: 'submit', className: 'cp-ap-go', 'data-composer-plus-approve': marker, disabled: busy || !joined.ok }, t('approve.button')),
+            why === null ? null : React.createElement('span', { className: 'cp-ap-why', role: 'status' }, why)))
+          : React.createElement('div', { className: 'cp-ap-rows', role: 'group', 'aria-label': t('approve.group') }, group.map((option) => React.createElement('p', { key: option.n, className: 'cp-ap-text cp-cs-sentence' }, textOf(option)))));
+    }
 
     /** Turn duration: how long the finished AI reply took, in the hover info row under the reply (dsh's
      * `conversation.chat.assistant-actions` slot). Hours, minutes and seconds, as dsh's own run duration.
@@ -3661,9 +3788,11 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
       const stacked = React.useSyncExternalStore(offers?.subscribe ?? noSubscribe, () => offers?.hasStack(sessionId) === true);
       if (shown === undefined || !shown.empty || stacked) return null;
       const { offer, state } = shown;
+      const { group, singles } = approvalChoices(offer.options);
       return React.createElement('div', { className: 'cp-op', role: 'group', 'aria-label': t('approve.group'), 'data-composer-plus-approve': String(seq) },
         React.createElement('style', null, OPTION_PICKS_CSS),
-        offer.options.map((option) => React.createElement('button', {
+        group.length < 2 ? null : React.createElement(ApprovalGroup, { key: `g:${offer.seq}:${offer.latest}:${group.map((o) => o.n).join(',')}:${group.map((o) => o.text).join('\0')}`, sessionId, offer, picks, t, state, marker: String(seq) }),
+        singles.map((option) => React.createElement('button', {
           key: option.n, type: 'button', className: 'cp-op-btn', title: option.text, disabled: state.busy, 'data-recommended': '',
           onClick: () => { picks.pick(sessionId, offer, option.n); },
         }, React.createElement('strong', null, t('approve.button')), React.createElement('span', { className: 'cp-op-n' }, option.label))),

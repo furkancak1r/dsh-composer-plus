@@ -12,9 +12,10 @@ import assert from 'node:assert/strict'; import { readFileSync } from 'node:fs';
 import { approveSection, ASSISTANT_SECTION, APPROVE_SECTION, assistantNewsNote } from '../index.js';
 
 // 1. The prompt rule and the news note.
-assert.match(APPROVE_SECTION, /A reply without an `onay` block keeps the button of the newest block until the user's next message\./);
+assert.match(APPROVE_SECTION, /The newest answer that has `onay` blocks holds the pending approvals; a newer reply without a block keeps those blocks, also in the Assistant chat\./);
 // Review 1: no wording that asks for the block in every reply.
-assert.match(APPROVE_SECTION, /When several approvals are pending, put them in one sentence in one block \(only the newest block gets a button\)\./);
+assert.match(APPROVE_SECTION, /When two or more safe approvals are pending, write each sentence in its own block/);
+assert.match(APPROVE_SECTION, /The newest answer that has `onay` blocks holds the pending approvals; a newer reply without a block keeps those blocks, also in the Assistant chat\./);
 assert.doesNotMatch(APPROVE_SECTION, /in your newest reply/, 'no "block in your newest reply" (the model read it as "in every reply")');
 const prompt = approveSection(['DEMO']);
 assert.match(prompt, /Never bundle a live deploy/);
