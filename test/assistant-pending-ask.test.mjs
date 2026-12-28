@@ -198,16 +198,18 @@ try {
   }
   // Error report 2026-12-28 (H1): a delegated task and an automation that end without an answer are told, never `[quiet]`
   // only. No alert: `[quiet]`, a denied step (it is told as open), work in the background, a message that still waits in
-  // the queue, and an ordinary chat.
+  // the queue, a turn that reached the output limit, and an ordinary chat.
   {
     const { ASSISTANT_NEWS_NO_REPLY } = await import('../index.js'); // dynamic: a missing export fails here, not the import
     assert.equal(typeof ASSISTANT_NEWS_NO_REPLY, 'string');
     const longTitle = 'Gece denetimi '.repeat(40).trim();
+    let kind = 'completed'; let queue;
     const run = async (id, task, ...log) => {
       clock += 1000; if (task !== undefined) tasks.set(id, { title: id === 's-none-long' ? longTitle : id, project: 'acme', ...task });
       const before = steers.length; n = 0;
       const agent = newAgent(id, { cwd: '/demo/acme' }, [ev('turn/start', {}), ...log.map((make) => make())]);
-      emit('session/event', agent.session, { type: 'turn/end', data: { reason: { kind: 'completed' } } });
+      agent.inbox.nextTurn = queue;
+      emit('session/event', agent.session, { type: 'turn/end', data: { reason: { kind } } });
       await until(() => steers.length === before + 1, `the ${id} note`);
       return told();
     };
@@ -229,6 +231,34 @@ try {
     const rpcMsg = (id) => () => ev('user/message', { content: [{ type: 'text', text: 'x' }], source: { kind: 'user', rpcId: id } });
     assert.ok(!asks(await run('s-none-more', { rpc: ['r1', 'r2'] }, rpcMsg('r1'))), 'its next message waits in the queue');
     assert.ok(asks(await run('s-none-more', { rpc: ['r2'] }, rpcMsg('r2'))), 'the last message ended without an answer');
+    queue = [{ id: 'mine' }];
+    assert.ok(!asks(await run('s-none-queued', {}, () => um('audit it'))), 'a message that you wrote waits in its queue');
+    queue = undefined; kind = 'max-tokens';
+    assert.ok(!asks(await run('s-none-max', undefined, () => um('audit it', 'schedule'))), 'the output limit is no silent end');
+    kind = 'completed';
+    // The note waits while Damon works, and tells the state of the moment when it goes: the answer of a later turn, no
+    // alert for a chat that runs again, and the alert for a chat that did not go on.
+    const held = async (id, task, then) => {
+      clock += 1000; if (task) tasks.set(id, { title: id, project: 'acme' });
+      n = 0; me.status = 'running'; const before = steers.length;
+      const agent = newAgent(id, { cwd: '/demo/acme' }, [ev('turn/start', {}), um('audit it', task ? 'user' : 'schedule')]);
+      const turn = (reason, ...log) => { agent.events.push(...log, ev('turn/end', { reason: { kind: reason } })); };
+      turn('completed'); emit('session/event', agent.session, agent.events.at(-1));
+      await pause(5 * timing.batch); assert.equal(steers.length, before, 'Damon works: no note yet');
+      then(agent, turn); me.status = 'idle'; emit('agent/status', { agent: me, status: 'idle' });
+      await until(() => steers.length === before + 1, `the ${id} note`);
+      return told();
+    };
+    for (const isTask of [true, false]) {
+      const answered = await held(`s-held-answer-${isTask}`, isTask, (agent, turn) => turn('completed', ev('turn/start', {}), am('Denetim bitti.\n**ORTA bulgu:** rate limit eksik.')));
+      assert.match(answered, /: finished\. Last reply: "Denetim bitti\./); assert.ok(!asks(answered), 'a later turn gave the answer');
+      assert.ok(answered.includes(FINDING), 'the finding of the later answer is told');
+    }
+    assert.ok(!asks(await held('s-held-runs', true, (agent) => { agent.status = 'running'; })), 'the chat runs again');
+    const denied = await held('s-held-denied', true, (agent, turn) => turn('completed', ev('turn/start', {}), ev('approval/asked', { id: 'h1', toolName: 'bash', reason: 'Auto review denied tool "bash": live host.' }), ev('approval/decided', { id: 'h1', outcome: 'rejected' })));
+    assert.match(denied, /Open for the user: "\[denied\] bash/); assert.ok(!asks(denied), 'a later turn has an open question');
+    assert.ok(asks(await held('s-held-stopped', true, (agent, turn) => turn('aborted', ev('turn/start', {}), am('Half a sen')))), 'a later turn that you stopped is no answer');
+    assert.ok(asks(await held('s-held-none', true, () => {})), 'the chat did not go on');
     assert.ok(!assistantNewsNote([{ id: 'c', title: 'Chat', project: 'p', at: 0, kind: 'finished', reply: '' }]).includes(ASSISTANT_NEWS_NO_REPLY), 'an ordinary chat');
     const named = assistantNewsNote([{ id: 'c', title: longTitle, project: 'p', at: 0, kind: 'finished', reply: '', noReply: true, task: true }]);
     assert.ok(named.includes(`- ${JSON.stringify(longTitle)} (project "p", chat c, your delegated task): ended without an answer.`), 'a long title stays whole');

@@ -20,9 +20,11 @@ Goal: correct four problems on `fix/composer-alerts-approval-queue-tests` (base 
 ## Record of phase 1 (done)
 
 - The Host marks a delegated task or an automation as `noReply` when its turn ends `completed` with no text, no open question, no queued message of the task and no work in the background (a running job or subagent of that chat). `[quiet]` is a text, so it gives no alert.
-- The panel shows such a task as a problem with the line "Ended without an answer" (13 languages). The news note says "ended without an answer." and asks Damon for one line that names the task. A later answer removes the mark.
-- A subagent that called `send_message` or `structured_output` counts as answered.
+- The panel shows such a task as a problem with the line "Ended without an answer" (13 languages). For a delegated chat or an automation, the news note says "ended without an answer." and asks Damon for one line that names the task. A subagent and a direct desktop handover show only the card.
+- A later turn that completes with an answer ends the alert. The panel reads this from the log and does not change the stored row, so a rollback of that answer shows the alert again.
+- A subagent counts as answered only when its `send_message` or `structured_output` call succeeded.
 - Limit: the check covers a turn that ENDS. A delivered message whose turn never starts or never ends gives no alert. The error report proposes a separate check for that case.
+- Limit: when a job or a subagent of the chat still runs at the turn end and then ends without an answer, only the card says so. No news line follows.
 - Red with the old behavior, green now: `assistant-status`, `assistant-pending-ask`, `assistant-todos-client`. `npm test` on Node 26.15.1: 232 of 232.
 - Tether: no code change. The gap is in `tether/FEATURES.md`.
 
@@ -50,6 +52,7 @@ The three parts that were open are done in `2365259c`:
 - Rejected: a message between dsh's `inbox.claim` and the `agent/pre-step` hook. A fixed-timing run made this moment two times, and the message started each time.
 - Not corrected. A correction changes the tool gate of the queue or the start time of the message, and both need a decision of the owner. Proposal: when a message of the user comes into the review turn, the queue releases its own block, and the normal permission checks stay. The start time does not change.
 - `QUEUE_RACE=1` fails until the product is corrected. CI does not run it. Not run on 0.3.0-rc.5.
+- An earlier attempt of the `QUEUE_RACE=1` check ended at its time limit while it waited for the review turn. The cause is not verified.
 
 ### Tests
 
@@ -60,9 +63,32 @@ The three parts that were open are done in `2365259c`:
 - Both tests are in the CI browser job and in `SMOKE` of `test/browser-inventory.test.mjs`. The browser jobs of main run `52325668327` took about 5 minutes of the 25-minute limit. The new job time in CI is not verified.
 - `npm test` on Node 26.15.1: 232 of 232, exit 0.
 
-## State at this checkpoint (after phase 4)
+## Record of phase 5 (open: push, branch CI, merge, main CI)
 
-Phases 1, 3 and 4 are committed on the branch. Phase 2 is open. Phase 5 is not started: no Node 22 run, no review round, no push, no branch CI and no merge. Not checked: whether origin/main moved past `06868ce1`. The turn ended at the limit of about 150 tool calls that the owner set.
+- Before the review: `test:all` on Node 22.24.0 at `37738792`: 232 of 232.
+- The one review round is used: P0 0, P1 0, P2 1, P3 4, P4 6. The findings come from the code, not from runs. Start no second round.
+
+| Finding | Result |
+| --- | --- |
+| P2: a note that waits (Damon works, or the gap) kept the alert of a chat that went on meanwhile | Corrected. The note reads the state when it goes. A message in the chat's queue gives no alert. Tests in `assistant-pending-ask` |
+| P3: a job or a subagent that ends later without an answer gives no news line | Recorded as a limit of phase 1, in the code and in `docs/features.json` |
+| P3: the texts promised a chat line for each task | Corrected in `STATUS_SECTION` and in 13 languages |
+| P3: many `queueIgnored` lines pushed the cards away | Corrected: the box scrolls and takes the keyboard focus. Test in `assistant-todos-client` |
+| P3: a failed attempt of the command itself showed no reason | Corrected. Test in `assistant-queue-start` |
+| P4: a read of the panel changed the stored row | Corrected. Test in `assistant-status` |
+| P4: a refused `send_message` or `structured_output` counted as an answer | Corrected. Test in `assistant-status` |
+| P4: the reasons were read before the queue ledger was loaded | Corrected. No test of its own |
+| P4: two copies of the check for a running job | One function, `jobRuns` |
+| P4: a turn that reached the output limit got the alert | Corrected. Tests in `assistant-pending-ask` and `assistant-status` |
+| P4: two doc comments one after the other | Joined |
+
+- After the corrections: `npm test` on Node 26.15.1 and `scripts/test.mjs` on Node 22.24.0, 232 of 232 each. `browser-dismiss-task` and `browser-assistant-todos`, headless: PASS on 0.2.1-rc.2 and on 0.3.0-rc.5.
+- Not verified: that the new tests are red with the code of `37738792`. They ran only with the corrected code.
+- origin/main was still `06868ce1` after the last fetch.
+- Browser job time before this branch (main run `52325668327`): 4 min 30 s on 0.2.1-rc.2, 4 min 59 s on 0.3.0-rc.5.
+- The turn ended here at the limit of about 150 tool calls that the owner set.
+
+## Phase 2 (open, blocked)
 
 Phase 2 is blocked: Auto review refused the tool `apply_patch` for the red test of this phase in `test/approve-button.test.mjs`. Its reason: the patch adds a test that expects a specific guard behavior. The call was not sent again, and the work was not done in another way. No file of phase 2 changed. It needs the explicit approval of the owner in the chat.
 
@@ -86,11 +112,12 @@ Phase 2 is blocked: Auto review refused the tool `apply_patch` for the red test 
 
 ### Next step
 
-1. Phase 5: `scripts/test.mjs` on Node 22 (`/opt/homebrew/opt/node@22/bin/node`, from an earlier record in this file), then exactly one review round on the final diff, the corrections with tests, and the record of the findings here.
-2. `git fetch origin main`, push of the branch, the five CI jobs, the merge into main, and main CI by job.
-3. Phase 2 only after the approval of the owner, and before the review starts: write the red test first, then the shared module and the generated fragment.
-4. The product fault of phase 4 only after the decision of the owner.
-5. At the end, delete `~/Library/Caches/cp-alerts-queue-tests-1228` (made by this task, with the kept home of one failed test run).
+1. Prove the new tests red: export `37738792` into `~/Library/Caches/cp-alerts-queue-tests-1228/old-code` (made by this task, empty), copy the four changed test files into its `test/`, and run them there. Do not change the product code for this.
+2. Push the branch without force and wait for the five CI jobs on the last commit. Read the time of the two browser jobs.
+3. Fetch main. When it moved, merge it into the branch by hand and wait for the five jobs again. Then merge into main, push main, and read main CI by job. No commit on the branch after the merge.
+4. Phase 2 only after the approval of the owner, on a new branch, because the review round of this branch is used: write the red test first, then the shared module and the generated fragment.
+5. The product fault of phase 4 only after the decision of the owner.
+6. At the end, delete `~/Library/Caches/cp-alerts-queue-tests-1228` (made by this task, with the kept home of one failed test run).
 
 ## Allowed paths
 

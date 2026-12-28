@@ -1477,7 +1477,10 @@ const cardsOf = (tr, g) => find(tr, (n) => n.t === 'li' && n.p.className === 'cp
     assert.match(text(first), /Haftalık stok raporunu hazırla.*…/); assert.ok(text(first).length < 200, 'a long title is cut');
     assert.equal(first.p.title, longText, 'the whole title is in the tooltip');
     assert.match(text(first), /"name":"Damon"/); assert.match(text(second), /"item":"Tried item"/);
-    assert.equal(find(tr, (n) => n.p?.className === 'cp-st-ignored')[0].p.role, 'status', 'a screen reader hears it');
+    const box = find(tr, (n) => n.p?.className === 'cp-st-ignored')[0];
+    assert.equal(box.p.role, 'status', 'a screen reader hears it'); assert.equal(box.p.tabIndex, 0, 'the keyboard can scroll it');
+    const css = find(tr, (n) => n.t === 'style')[0].c[0];
+    assert.match(css, /\.cp-st-ignored\{max-height:\d+px;overflow-y:auto\}/, 'many lines scroll in their own box'); assert.match(css, /\.cp-st-ignored:focus-visible,[^{}]*\{outline:/);
     assert.equal(find(tr, (n) => n.p?.className === 'cp-cs-fixed' && lines(n).length === 2).length, 1, 'above the part that scrolls, so a folded panel shows it too');
   }
   // An item that you removed takes its line away before the next read, and bad data from the Host shows nothing.

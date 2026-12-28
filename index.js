@@ -14904,11 +14904,20 @@ export const newsFinding = (text) => /Auto review (?:denied|refused|rejected)|(?
  * no text, no open question and no work in the background (`noReply`) closes the note with this sentence. `[quiet]` is a
  * text, so a quiet turn does not count. */
 export const ASSISTANT_NEWS_NO_REPLY = 'This news has a task that ended without an answer: do not reply with only `[quiet]`. Write one short line that names the task and says that it ended without an answer. Do not say that the task is done.';
+/** The answer of the chat's newest turn that ended `completed`, or ''. A later turn that you stopped does not count, but
+ * a later rollback of the answer does. `own`: the chat's own events. */
+const completedReply = (own) => {
+  const end = own.findLastIndex((e) => e?.type === 'turn/end' && e.data?.reason?.kind === 'completed');
+  return lastReply([...own.slice(0, end + 1), ...own.slice(end + 1).filter((e) => e?.type === 'user/message')]);
+};
+/** True while a background job of the chat runs (dsh's list also gives the jobs without an owner). */
+function jobRuns(get, id) {
+  try { return (get('jobs')?.list?.(id) ?? []).some((j) => j?.owner === id && (j.status === 'running' || j.status === 'stopping')); } catch { return false; /* no jobs service */ }
+}
 /** True while a chat whose turn ended still works: one of its background jobs runs (dsh's jobs), or a subagent below it. */
 function chatWorks(get, id) {
-  let jobs = []; let list = [];
-  try { jobs = get('jobs')?.list?.(id) ?? []; } catch { /* no jobs service */ }
-  if (jobs.some((j) => j?.owner === id && (j.status === 'running' || j.status === 'stopping'))) return true;
+  if (jobRuns(get, id)) return true;
+  let list = [];
   try { list = get('agents')?.list?.() ?? []; } catch { /* no agents service */ }
   return list.some((a) => {
     const seen = new Set();
@@ -14919,8 +14928,8 @@ function chatWorks(get, id) {
     return false;
   });
 }
-/** The note for the assistant: one line per chat (newest first, at most `max`), marked as data. */
-/** `cards`: the status panel (Assistant to-do list) is on, so its cards show the news; else the chat says it. */
+/** The note for the assistant: one line per chat (newest first, at most `max`), marked as data.
+ * `cards`: the status panel (Assistant to-do list) is on, so its cards show the news; else the chat says it. */
 export function assistantNewsNote(items, max = ASSISTANT_NEWS.max, { cards = true } = {}) {
   // Each late scheduled round shows, first and outside the cap: its key counts as told after the wake.
   const shown = [...items.filter((n) => n.late), ...items.filter((n) => !n.late).sort((a, b) => b.at - a.at).slice(0, max)];
@@ -15445,7 +15454,7 @@ export function installAssistantBot(ctx, home, assistant, { dir = join(home, 'st
       // A running assistant says the news after this turn (a newer item of the same chat wins).
       if (agent.status === 'running') { for (const n of items) if (!pending.has(n.id)) pending.set(n.id, n); afterIdle = true; return; }
       lastWake = now();
-      notes.set(agent.id, assistantNewsNote(items, timing.max, { cards: panel() }));
+      notes.set(agent.id, assistantNewsNote(items.map(asNow), timing.max, { cards: panel() }));
       wakeWithContinue(agent, NEWS_SOURCE);
       noteLate(items.filter((n) => n.late));
     } catch (error) { notes.delete(agent?.id); hold(items, error?.message ?? error); } finally { for (const n of items) if (n.late) lateBusy.delete(n.late); }
@@ -15485,8 +15494,25 @@ export function installAssistantBot(ctx, home, assistant, { dir = join(home, 'st
     rows.delete(id); rows.set(id, { title: task.title, project: task.project, projectId: task.projectId, branch: task.branch, started: Number.isFinite(turn) ? Math.max(turn, at) : at, ended: now(), state, result: headLine(quietReply(result) ? '' : result, STATUS_LIMITS.result), ...(state === 'done' && result === '' ? { noReply: true } : {}) });
     while (rows.size > ASSISTANT_TASKS_MAX) rows.delete(rows.keys().next().value);
   };
-  /** `{noReply: true}` for the news of a turn that ended without an answer and does not go on (see ASSISTANT_NEWS_NO_REPLY). */
-  const unanswered = (id, full, ask) => (full === '' && ask.ask === undefined && !chatWorks(get, id) ? { noReply: true } : {});
+  /** True while the chat goes on after its turn end: a message waits in its queue, or its background work runs. */
+  const goesOn = (id) => live(id)?.inbox?.nextTurn?.length > 0 || chatWorks(get, id);
+  /** `{noReply: true}` for the news of a turn that ended without an answer and does not go on (see ASSISTANT_NEWS_NO_REPLY).
+   * ponytail: judged at the turn end. When the chat goes on then and its job or subagent ends later without an answer, only
+   * the panel's card says so, and no news line follows. Upgrade: judge the task again when its last job or subagent ends. */
+  const unanswered = (id, full, ask, reason) => (reason?.kind === 'completed' && full === '' && ask.ask === undefined && !goesOn(id) ? { noReply: true } : {});
+  /** A news item as it is when the note is written: a note can wait (Damon works, the gap). An item without an answer loses
+   * its mark when its chat goes on by then, and shows the answer or the question that a later turn gave. */
+  function asNow(item) {
+    if (!item.noReply) return item;
+    const { noReply, ...rest } = item;
+    const agent = live(item.id);
+    if (agent?.status === 'running' || goesOn(item.id)) return rest;
+    const inherited = Number.isSafeInteger(agent?.session?.inheritedEventCount) && agent.session.inheritedEventCount > 0 ? agent.session.inheritedEventCount : 0;
+    const full = completedReply(eventsOf(agent).slice(inherited));
+    const reply = cutEnd(full, item.task ? timing.taskReply ?? ASSISTANT_NEWS.taskReply : timing.reply);
+    const ask = askNow(agent, inherited, reply);
+    return full === '' && ask.ask === undefined ? item : { ...rest, reply, ...ask, ...(newsFinding(full) ? { finding: true } : {}) };
+  }
   const stalled = new Map(); // chat id → {session, reply} of a task turn that an AIProxy outage stopped
   // The outage feature does not continue the chat: its turn's error is the task's result after all. A chat that runs or
   // moved on (you or a queued message continued it) keeps the task: its next turn end counts (a later turn end of the
@@ -15558,7 +15584,7 @@ export function installAssistantBot(ctx, home, assistant, { dir = join(home, 'st
           const full = lastReply(own); const reply = cutEnd(full, timing.taskReply ?? ASSISTANT_NEWS.taskReply);
           const ask = askNow(agent, inherited, reply);
           // Another message of the task still waits in the chat's queue: the chat goes on, so its end is judged later.
-          add(session, { kind: 'finished', reply, ...ask, ...(left.length === 0 ? unanswered(session.id, full, ask) : {}), ...(newsFinding(full) ? { finding: true } : {}), ...info });
+          add(session, { kind: 'finished', reply, ...ask, ...(left.length === 0 ? unanswered(session.id, full, ask, reason) : {}), ...(newsFinding(full) ? { finding: true } : {}), ...info });
         }
         return;
       }
@@ -15581,7 +15607,7 @@ export function installAssistantBot(ctx, home, assistant, { dir = join(home, 'st
           return !own.slice(own.findLastIndex((e) => e.type === 'turn/start') + 1).some((e) => e.type === 'approval/decided' && e.data?.outcome !== 'allowed-once' && e.data?.outcome !== 'cancelled');
         };
         if (quiet()) { if (pending.get(session.id)?.kind === 'waiting') pending.delete(session.id); return; }
-        add(session, { kind: 'finished', reply, ...ask, ...(auto ? unanswered(session.id, full, ask) : {}), ...(newsFinding(full) ? { finding: true } : {}), ...info });
+        add(session, { kind: 'finished', reply, ...ask, ...(auto ? unanswered(session.id, full, ask, reason) : {}), ...(newsFinding(full) ? { finding: true } : {}), ...info });
       } else if (pending.get(session.id)?.kind === 'waiting') pending.delete(session.id); // the wait ended with the turn
       return;
     }
@@ -17747,8 +17773,7 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
      * (`busyLogs`), so a poll every 5 s does not scan idle logs again (review 1). */
     const busyOf = (id, live, log) => {
       if (live === undefined) return undefined;
-      let jobs = []; try { jobs = get('jobs')?.list?.(id) ?? []; } catch { /* no jobs service */ }
-      if (jobs.some((j) => j?.owner === id && (j.status === 'running' || j.status === 'stopping'))) return 'running';
+      if (jobRuns(get, id)) return 'running';
       const kept = busyLogs.get(id);
       if (kept?.length === log.length) return kept.state;
       const own = log.slice(Number.isSafeInteger(live.session?.inheritedEventCount) ? live.session.inheritedEventCount : 0);
@@ -17804,13 +17829,15 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
       // The chat works or waits again after its task ended: a turn that you started in it, a background job, its question.
       const live = get('agents')?.get?.(id);
       let log = []; try { log = live?.session?.snapshotEvents?.() ?? []; } catch { /* no log */ }
+      // A later turn of the chat that completed with an answer ends the alert (its job or subagent ended, or you asked
+      // again). A read does not change the stored row.
+      const answer = t.noReply ? completedReply(log.slice(Number.isSafeInteger(live?.session?.inheritedEventCount) ? live.session.inheritedEventCount : 0)) : '';
+      const noReply = t.noReply === true && answer === '';
       const state = live?.status === 'running' ? (waitingOf(log) ? 'waiting' : 'running') : busyOf(id, live, log)
-        ?? (t.noReply && lastReply(log) === '' && chatWorks(get, id) ? 'running' : undefined);
+        ?? (noReply && chatWorks(get, id) ? 'running' : undefined);
       if (state !== undefined) { tasks.unshift({ id, title: cutEnd(String(t.title ?? t.project ?? id), 120), started: turnOf(log, t.started), state, chat: true, ...where(t) }); continue; }
-      // A later turn of the chat gave the answer (its job or subagent ended, or you asked again): the alert goes.
-      const answer = t.noReply ? lastReply(log) : '';
-      if (answer !== '') { delete t.noReply; t.result = headLine(quietReply(answer) ? '' : answer, STATUS_LIMITS.result); }
-      closed.push({ id, title: cutEnd(String(t.title ?? t.project ?? id), 120), state: t.noReply ? 'failed' : t.state, started: t.started, ended: t.ended, chat: true, ...(t.result === '' ? {} : { result: t.result }), ...(t.noReply ? { noReply: true } : {}) });
+      const result = answer === '' ? t.result : headLine(quietReply(answer) ? '' : answer, STATUS_LIMITS.result);
+      closed.push({ id, title: cutEnd(String(t.title ?? t.project ?? id), 120), state: noReply ? 'failed' : t.state, started: t.started, ended: t.ended, chat: true, ...(result === '' ? {} : { result }), ...(noReply ? { noReply: true } : {}) });
     }
     // After the open tasks, newest end first with the ended subagent tasks. A dismissed card (its task id and end time:
     // todo_list_remove with task, the panel's Gördüm or Gizle) is left out for every reader (each browser, Tether).
@@ -18056,7 +18083,8 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
   /** The items that the user's newest commands (Queue: or a handover, in the turn of the newest message) name and that the
    * queue does not start, because each item gets one attempt: [{ id, text, reason }]. `reviewed`: the backlog review ended
    * without work. `attempted`: a tool call or a desktop handover was made. Only for display: it reads the chat's log and the
-   * ledger, changes nothing and starts nothing. A withdrawn message and the attempt of the command itself do not count. */
+   * ledger, changes nothing and starts nothing. A withdrawn message does not count. The attempt of the command itself counts
+   * only when it failed: its turn ended and no chat or subagent came from it. */
   function ignoredCommands(id) {
     const agent = enabled() && id === assistant.id?.() ? get('agents')?.get?.(id) : undefined;
     if (!agent || !assistant.isAssistant(agent)) return [];
@@ -18071,7 +18099,8 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
       if (!human(event) || !commandPrefix(textBlocks(event.data.content).trim())) continue;
       for (const { key } of requested(event, list)) {
         const effect = state.effects[effectKey(id, key)];
-        if (!effect || (effect.call !== undefined && effect.seq > event.seq)) { found.delete(key); continue; }
+        const failed = effect?.state === 'uncertain' && !effect.child && !effect.sessionId && events.some(e => e.type === 'turn/end' && e.seq > effect.seq);
+        if (!effect || (effect.call !== undefined && effect.seq > event.seq && !failed)) { found.delete(key); continue; }
         if ((gone ??= withdrawn(events))(event.seq)) continue;
         const item = list.find(i => fingerprint(i) === key);
         found.set(key, { id: item.id, text: item.text, reason: effect.call === undefined && effect.requestId === undefined ? 'reviewed' : 'attempted' });
@@ -18730,11 +18759,12 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
         }
         const found = await status(asked, request.signal, query.get('refresh') === '1');
         const lang = query.get('lang') ?? '';
+        const own = assistant.isAssistant(get('agents')?.get?.(asked));
+        if (own) await queueReady; // the saved attempts are read: the reasons and the scope tokens need them
         const result = view(asked);
         const ignored = ignoredCommands(asked);
         if (ignored.length > 0) result.queueIgnored = ignored;
-        if (desktopRequest(ctx, request) && assistant.isAssistant(get('agents')?.get?.(asked))) {
-          await queueReady;
+        if (own && desktopRequest(ctx, request)) {
           result.items = result.items.map(item => {
             const grant = scope(asked, item);
             return grant && !state.effects[grant.key] ? { ...item, scopeToken: grant.token } : item;
@@ -19641,7 +19671,7 @@ export function scopeSuggestions(items, projects) {
 export const STATUS_SECTION = `# Assistant status panel (Composer Plus)
 The status panel of this chat is a stack of cards above the chat, one card per topic: Approval (the newest \`onay\` block and the items that start with "Onay:"; its Approve button is in this card, not under your answer; without a block that has its button, the "Onay:" items show nothing), Problem ("Sorun:" items and failed tasks), For you ("Senden:" items and items of owner "agent" that wait for the user), Running (your tasks and the other items of owner "agent"; also a task that waits for the user, because you relay its approvals and questions in this chat), Done today (tasks that ended today) and the user's own notes (items of owner "user" without a mark). An item and a task (the subagent description or the chat title) with the same words show as one card: use the same words for both.
 - The panel also has a decision queue: the approval, each "For you" card and a choice, one at a time. When the user must choose between options, end that answer with a bold line "Seçenekler:" (English: "Options:") and a numbered list of 2 to 9 short items right under it: each item becomes a button in the queue and under your answer.
-- News rule (a subagent result, a note about a chat, an automation, an interim report, a review round, a finished task): do not write it in the chat. Update the to-do list (the cards change by themselves; do not call status_summary_set for news), then reply with only \`[quiet]\` and write no other text in that turn, also not next to a tool call (the chat hides such a turn and it sends no notification). Write one line in the chat only when the news brings a new approval (with its \`onay\` block), a new error or risk on a live system, or a security finding or an Auto review refusal. Exception: when the work that ended is a task that the user asked for in this chat, it is not news. Write its result in its own reply. The first line of that reply is the result in bold. Do not add the result to a reply about another topic, and do not reply with only \`[quiet]\`. A sub-step, an interim report or a review round that you started is still news. When the same turn also has a new approval or a live risk, put its line after the bold result line. This rule comes before the News rule above and before general instructions (for example in AGENTS.md) that ask you to report progress. A request of the user in this chat comes before this rule.
+- News rule (a subagent result, a note about a chat, an automation, an interim report, a review round, a finished task): do not write it in the chat. Update the to-do list (the cards change by themselves; do not call status_summary_set for news), then reply with only \`[quiet]\` and write no other text in that turn, also not next to a tool call (the chat hides such a turn and it sends no notification). Write one line in the chat only when the news brings a new approval (with its \`onay\` block), a new error or risk on a live system, or a security finding or an Auto review refusal. Also write one line when the note says that a task ended without an answer: name the task. Exception: when the work that ended is a task that the user asked for in this chat, it is not news. Write its result in its own reply. The first line of that reply is the result in bold. Do not add the result to a reply about another topic, and do not reply with only \`[quiet]\`. A sub-step, an interim report or a review round that you started is still news. When the same turn also has a new approval or a live risk, put its line after the bold result line. This rule comes before the News rule above and before general instructions (for example in AGENTS.md) that ask you to report progress. A request of the user in this chat comes before this rule.
 - The panel shows a summary of the projects only when the user asks for it. Call status_summary_set only in three cases: a note says that the user clicked "Get summary", the user asks for a summary in the chat, or a scheduled task asks for it (for example the morning summary). Then give one short text per project (1 or 2 sentences each, at most ${STATUS_LIMITS.projects} projects) and write at most one sentence in the chat. Do not call it for background news or a finished task.`;
 const headLine = (text, max) => cutEnd(String(text ?? '').trim().split('\n').find((l) => l.trim() !== '')?.trim() ?? '', max);
 const STATUS_TRANSLATED = 500;
@@ -19666,8 +19696,8 @@ export function parseStatusLines(answer, count) {
  * catalog events found so far: dsh's log only grows and keeps its event objects, so a read whose log still has the last
  * scanned event at its place reads only the new events (the panel reads a long assistant chat every 5 s while it runs).
  * Another log (another chat, or dsh loaded the chat again) is read again from its start. A task that ended without an
- * answer (no text, no message to Damon, no structured result) is failed with `noReply: true`, or running while
- * `works(id)` says that its background work goes on. */
+ * answer (no text, and no send_message or structured_output call that succeeded) is failed with `noReply: true`, or
+ * running while `works(id)` says that its background work goes on. */
 export async function statusTasks(events, inherited, agentOf, { logOf = async () => [], since = 0, now = Date.now(), max = STATUS_LIMITS.tasks, ended: done = new Map(), scan = {}, works = () => false } = {}) {
   const from = Number.isSafeInteger(inherited) && inherited > 0 ? inherited : 0;
   if (scan.from !== from || !(scan.length <= events.length) || (scan.length > 0 && events[scan.length - 1] !== scan.last)) {
@@ -19701,8 +19731,12 @@ export async function statusTasks(events, inherited, agentOf, { logOf = async ()
     const settled = running ? (waitingOf(log) ? 'waiting' : 'running') : open || reason === 'aborted' || reason === 'interrupted' ? 'stopped'
       : reason === 'error' ? 'failed' : end === undefined ? (child === undefined ? 'stopped' : 'running') : 'done';
     const reply = lastReply(log);
-    // ponytail: each send_message call counts as an answer, also one to another agent. Upgrade: compare its target with the parent.
-    const empty = settled === 'done' && reply === '' && !log.slice(log.lastIndexOf(start) + 1).some((x) => x.type === 'tool/call' && (x.data?.name === 'send_message' || x.data?.name === 'structured_output'));
+    // ponytail: each send_message that succeeded counts as an answer, also one to another agent. Upgrade: compare its
+    // target with the parent.
+    const turn = log.slice(log.lastIndexOf(start) + 1);
+    const sent = new Set(turn.filter((x) => x.type === 'tool/call' && (x.data?.name === 'send_message' || x.data?.name === 'structured_output')).map((x) => x.data.callId));
+    const delivered = turn.some((x) => x.type === 'tool/result' && x.data?.message?.isError !== true && sent.has(x.data?.message?.toolCallId ?? x.data?.message?.source?.callId));
+    const empty = settled === 'done' && reason === 'completed' && reply === '' && !delivered;
     const goesOn = empty && works(d.childId); const noReply = empty && !goesOn;
     const state = goesOn ? 'running' : noReply ? 'failed' : settled;
     const started = Number.isFinite(d.childCreatedAt) ? d.childCreatedAt : Number.isFinite(e.time) ? e.time : now;

@@ -215,7 +215,7 @@ try {
   // why (queueIgnored): "reviewed" when the backlog review ended without work, "attempted" when a tool call was made.
   {
     const h = await makeHarness('ignored');
-    const { agent, add, toggle, request, begin, finish, dispatch, markers } = h;
+    const { agent, add, toggle, request, begin, finish, attempt, argsFor, dispatch, markers } = h;
     const ignored = async () => (await (await h.todos.fetch(new Request('http://dsh.internal' + ASSISTANT_TODOS_PATH + '?sessionId=damon'))).json()).queueIgnored;
     const effects = async () => JSON.parse(await readFile(join(h.home, 'storages/dsh-composer-plus/assistant-auto-queue.json'), 'utf8')).effects;
     assert.deepEqual(await toggle(), { on: true });
@@ -262,6 +262,14 @@ try {
     assert.equal(await ignored(), undefined, 'the item is gone');
     request('Queue: Tried item');
     assert.equal((await ignored()).length, 1);
+    // The command's own attempt gives no subagent and its turn ends: nothing more starts, so the reason shows.
+    const failing = await add('Failing item');
+    request('Queue: Failing item');
+    await begin();
+    assert.equal((await attempt('subagent', argsFor(failing, 'Failing item'))).gate, 'allow');
+    assert.equal(await ignored(), undefined, 'the attempt can still succeed');
+    finish();
+    assert.deepEqual(await ignored(), [{ id: failing, text: 'Failing item', reason: 'attempted' }], 'the failed attempt of the command itself');
     await toggle(false);
     assert.equal(await ignored(), undefined, 'the queue is off');
     await pause(400);

@@ -582,18 +582,32 @@ try {
     assert.deepEqual(await states('s-late'), [['failed', true, undefined]], 'the job ended and no answer came');
     agents.get('s-late').session.snapshotEvents().push(ev(2, 'turn/start', {}, clock), reply(3, 'Denetim bitti.\nayrıntı'), ev(4, 'turn/end', { reason: done }, clock));
     assert.deepEqual(await states('s-late'), [['done', undefined, 'Denetim bitti.']], 'a later answer clears the alert');
+    // The state is read from the log each time, so the stored row keeps its mark. A turn that you stopped changes nothing,
+    // and a rollback of the answer shows the alert again.
+    assert.equal(assistant.endedTasks.get('s-late').noReply, true, 'a read does not change the stored row');
+    agents.get('s-late').session.snapshotEvents().push(ev(5, 'turn/start', {}, clock), reply(6, 'Yarım'), ev(7, 'turn/end', { reason: { kind: 'aborted', reason: { kind: 'user' } } }, clock));
+    assert.deepEqual(await states('s-late'), [['done', undefined, 'Denetim bitti.']], 'a stopped turn after the answer');
+    agents.get('s-late').session.snapshotEvents().push({ ...ev(8, 'user/message', { source: { kind: 'dsh-rewind' }, content: [] }, clock), sourceEventSeqs: [3] });
+    assert.deepEqual(await states('s-late'), [['failed', true, undefined]], 'the answer is withdrawn');
+    await task('s-cut', done);
+    agents.get('s-cut').session.snapshotEvents().push(ev(2, 'turn/start', {}, clock), reply(3, 'Yarım'), ev(4, 'turn/end', { reason: { kind: 'aborted', reason: { kind: 'user' } } }, clock));
+    assert.deepEqual(await states('s-cut'), [['failed', true, undefined]], 'a later turn that you stopped is no answer');
     const kid = newAgent('s-kid', { cwd: '/demo/acme-web', origin: 'subagent', parentSession: 's-parent' }); kid.status = 'running';
     await task('s-parent', done);
     assert.deepEqual((await rowsOf('s-parent')).map((t) => [t.state, t.noReply]), [['running', undefined]], 'its subagent runs');
     kid.status = 'idle';
     assert.deepEqual(await states('s-parent'), [['failed', true, undefined]], 'the subagent ended and no answer came');
-    // Damon's own subagents: the same rule, and a message to Damon or a structured result is an answer.
-    const kids = { 'k-empty': [], 'k-quiet': [reply(1, '[quiet]')], 'k-sent': [ev(1, 'tool/call', { name: 'send_message', callId: 'm' })], 'k-json': [ev(1, 'tool/call', { name: 'structured_output', callId: 'j' })], 'k-job': [] };
+    // Damon's own subagents: the same rule, and a message to Damon or a structured result is an answer when the call
+    // succeeded. The output limit is no silent end.
+    const sent = (name, isError) => [ev(1, 'tool/call', { name, callId: 'm' }), ev(1, 'tool/result', { message: { role: 'tool', toolCallId: 'm', content: [], isError } })];
+    const kids = { 'k-empty': [], 'k-quiet': [reply(1, '[quiet]')], 'k-sent': sent('send_message', false), 'k-json': sent('structured_output', false), 'k-refused': sent('send_message', true),
+      'k-lost': sent('structured_output', false).slice(0, 1), 'k-other': sent('bash', false), 'k-max': [], 'k-job': [] };
     const rows = await statusTasks(Object.keys(kids).map((id, i) => cat(i, id, id)), 0, () => undefined, { now: NOW, works: (id) => id === 'k-job',
-      logOf: async (id) => [ev(0, 'turn/start', {}), ...kids[id], ev(2, 'turn/end', { reason: done }, NOW - 10)] });
+      logOf: async (id) => [ev(0, 'turn/start', {}), ...kids[id], ev(2, 'turn/end', { reason: id === 'k-max' ? { kind: 'max-tokens' } : done }, NOW - 10)] });
     assert.deepEqual(Object.fromEntries(rows.map((t) => [t.id, [t.state, t.noReply]])),
-      { 'k-empty': ['failed', true], 'k-quiet': ['done', undefined], 'k-sent': ['done', undefined], 'k-json': ['done', undefined], 'k-job': ['running', undefined] });
-    for (const id of ['s-empty', 's-tools', 's-quiet', 's-halt', 's-denied', 's-late', 's-parent', 's-kid']) { agents.delete(id); assistant.endedTasks.delete(id); }
+      { 'k-empty': ['failed', true], 'k-quiet': ['done', undefined], 'k-sent': ['done', undefined], 'k-json': ['done', undefined], 'k-refused': ['failed', true],
+        'k-lost': ['failed', true], 'k-other': ['failed', true], 'k-max': ['done', undefined], 'k-job': ['running', undefined] });
+    for (const id of ['s-empty', 's-tools', 's-quiet', 's-halt', 's-denied', 's-late', 's-cut', 's-parent', 's-kid']) { agents.delete(id); assistant.endedTasks.delete(id); }
   }
   // dsh's quit and an AIProxy outage keep the task, but the chat does not run: the row is stopped at the chat's last
   // event (its time does not grow). The outage feature lets the chat go: failed.

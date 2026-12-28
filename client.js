@@ -4759,9 +4759,9 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       + `[${TODOS_ATTR}] code:where(:not(.cp-rc *)){font-size:11px}`
       + `[${TODOS_ATTR}] .cp-td-btn[aria-disabled="true"],[${TODOS_ATTR}] .cp-st-link[aria-disabled="true"]{opacity:.45;cursor:default}`
       + `@media (hover:hover){[${TODOS_ATTR}] .cp-td-btn:hover:not([aria-disabled="true"]),[${TODOS_ATTR}] .cp-cs-chip:hover,[${TODOS_ATTR}] .cp-td-head:hover,[${TODOS_ATTR}] .cp-td-group:hover:not([aria-disabled="true"]),[${TODOS_ATTR}] .cp-st-row:hover{background:var(--dsw-alias-interactive-bg-hover)}}`
-      + `[${TODOS_ATTR}] button:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:-2px}`
+      + `[${TODOS_ATTR}] .cp-st-ignored:focus-visible,[${TODOS_ATTR}] button:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:-2px}`
       + `[${TODOS_ATTR}] .cp-td-empty,[${TODOS_ATTR}] .cp-td-err{margin:0;padding:2px 4px 6px;color:var(--dsw-alias-label-tertiary)}[${TODOS_ATTR}] .cp-td-err{color:var(--dsw-alias-state-warn-label,#b25000)}`
-      + `[${TODOS_ATTR}] .cp-st-ignored p{margin:0;padding:2px 4px 6px;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}`
+      + `[${TODOS_ATTR}] .cp-st-ignored{max-height:120px;overflow-y:auto}[${TODOS_ATTR}] .cp-st-ignored p{margin:0;padding:2px 4px 6px;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}`
       // Refresh: the button turns, the header says "Refreshing…", the old content is dimmed in place, the summary card waits
       // on its own.
       + `@keyframes cp-st-spin{to{transform:rotate(360deg)}}@keyframes cp-st-pulse{from{opacity:.35}to{opacity:.8}}`
@@ -7720,8 +7720,9 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       const actError = state.error === null || state.errorKind === 'read' ? null : React.createElement('p', { key: 'act-error', className: 'cp-td-err', role: 'alert' }, t('todos.failed', { error: state.error }));
       // Your Queue: command named an item that the queue already tried once: why it does not start, until your next message.
       // The whole title is in the tooltip. An item that is not in the list (removed, another project) has no line.
+      // Many lines scroll in their own box, so they do not push the cards away; the keyboard can scroll it (tabIndex).
       const ignored = (state.queueIgnored ?? []).filter((i) => state.items?.some((item) => item.id === i.id));
-      const ignoredNote = ignored.length === 0 ? null : React.createElement('div', { key: 'queue-ignored', className: 'cp-st-ignored', role: 'status' }, ignored.map((i) => {
+      const ignoredNote = ignored.length === 0 ? null : React.createElement('div', { key: 'queue-ignored', className: 'cp-st-ignored', role: 'status', tabIndex: 0 }, ignored.map((i) => {
         const chars = [...i.text];
         return React.createElement('p', { key: i.id, title: i.text, 'data-composer-plus-queue-ignored': i.reason },
           t(`status.queueIgnored.${i.reason}`, { name, item: chars.length > 80 ? `${chars.slice(0, 79).join('')}…` : i.text }));
