@@ -211,6 +211,100 @@ try {
     assert.equal(markers.length, 0, 'disable cancels pending backlog');
   }
 
+  // An explicit command for an item with an earlier attempt starts nothing (one attempt per item). The status answer says
+  // why (queueIgnored): "reviewed" when the backlog review ended without work, "attempted" when a tool call was made.
+  {
+    const h = await makeHarness('ignored');
+    const { agent, add, toggle, request, begin, finish, attempt, argsFor, dispatch, markers } = h;
+    const ignored = async () => (await (await h.todos.fetch(new Request('http://dsh.internal' + ASSISTANT_TODOS_PATH + '?sessionId=damon'))).json()).queueIgnored;
+    const effects = async () => JSON.parse(await readFile(join(h.home, 'storages/dsh-composer-plus/assistant-auto-queue.json'), 'utf8')).effects;
+    assert.deepEqual(await toggle(), { on: true });
+    const long = 'Haftalık stok raporunu hazırla '.repeat(16).trim();
+    const reviewed = await add(long);
+    const tried = await add('Tried item');
+    assert.equal(await ignored(), undefined, 'no command: no reason');
+    request('Earlier conversation');
+    await begin();
+    await dispatch(tried);
+    finish();
+    assert.equal(await ignored(), undefined, 'the review alone shows no reason');
+    const before = await effects();
+    request('Queue: ' + long);
+    assert.deepEqual(await ignored(), [{ id: reviewed, text: long, reason: 'reviewed' }], 'the reason, with the whole title');
+    await pause(400);
+    assert.equal(markers.length, 0, 'the reason starts no work');
+    assert.deepEqual(await effects(), before, 'the ledger does not change');
+    assert.deepEqual(await ignored(), [{ id: reviewed, text: long, reason: 'reviewed' }], 'the reason stays after the queue dropped the command');
+    request('Kuyruk: Tried item\nQueue: ' + long);
+    assert.deepEqual(await ignored(), [{ id: tried, text: 'Tried item', reason: 'attempted' }, { id: reviewed, text: long, reason: 'reviewed' }], 'one reason for each line');
+    // Two messages in one turn: the second one does not hide the reason of the first one.
+    agent.status = 'running';
+    h.event('turn/start', {});
+    const say = text => h.event('user/message', { source: { kind: 'user', rpcId: randomUUID(), clientTimeZone: 'UTC' }, content: [{ type: 'text', text }] });
+    say('Queue: Tried item');
+    say('Thank you');
+    assert.deepEqual((await ignored()).map(i => i.id), [tried], 'a second message in the same turn keeps the reason');
+    finish();
+    // The next turn ends it, also a bare title (a review only, never a start) and a command that does start work.
+    request('Tried item');
+    assert.equal(await ignored(), undefined, 'the next message ends the reason');
+    request('Queue: ' + long);
+    const fresh = await add('Fresh item');
+    request('Queue: Fresh item');
+    assert.ok((await begin()).startsWith('Review queued to-do IDs ' + fresh + '.'), 'a command for an item without an attempt still works');
+    assert.equal(await ignored(), undefined, 'and shows no reason');
+    await dispatch(fresh);
+    finish();
+    assert.equal(await ignored(), undefined, 'also after its own attempt');
+    // The reason goes with the item and with the switch.
+    request('Queue: ' + long);
+    await h.bot.store.change(agent.id, list => todoList.remove(list, reviewed));
+    assert.equal(await ignored(), undefined, 'the item is gone');
+    request('Queue: Tried item');
+    assert.equal((await ignored()).length, 1);
+    // The command's own attempt gives no subagent and its turn ends: nothing more starts, so the reason shows.
+    const failing = await add('Failing item');
+    request('Queue: Failing item');
+    await begin();
+    assert.equal((await attempt('subagent', argsFor(failing, 'Failing item'))).gate, 'allow');
+    assert.equal(await ignored(), undefined, 'the attempt can still succeed');
+    finish();
+    assert.deepEqual(await ignored(), [{ id: failing, text: 'Failing item', reason: 'attempted' }], 'the failed attempt of the command itself');
+    await toggle(false);
+    assert.equal(await ignored(), undefined, 'the queue is off');
+    await pause(400);
+    assert.equal(markers.length, 0);
+  }
+
+  // A withdrawn command (both rollback marker kinds) and a command that a forked chat copied from its parent show no reason.
+  // Counter-checks: dsh's /compact marker withdraws nothing, and the fork's own command shows the reason again.
+  {
+    const h = await makeHarness('ignored-withdrawn');
+    const { add, toggle, request, begin, finish, markers, log, session } = h;
+    const ignored = async () => (await (await h.todos.fetch(new Request('http://dsh.internal' + ASSISTANT_TODOS_PATH + '?sessionId=damon'))).json()).queueIgnored;
+    const mark = (kind, seq) => log.push({ seq: log.length, type: 'user/message', sourceEventSeqs: [seq], data: { source: { kind } } });
+    assert.deepEqual(await toggle(), { on: true });
+    const id = await add('Reviewed item');
+    request('Earlier conversation');
+    await begin();
+    finish();
+    const reason = [{ id, text: 'Reviewed item', reason: 'reviewed' }];
+    for (const kind of ['composer-plus-rollback', 'dsh-rewind']) {
+      const command = request('Queue: Reviewed item');
+      assert.deepEqual(await ignored(), reason, `${kind}: the reason before the rollback`);
+      mark(kind, command.seq);
+      assert.equal(await ignored(), undefined, `${kind} withdraws the command and its reason`);
+    }
+    mark('compact-checkpoint', request('Queue: Reviewed item').seq);
+    assert.deepEqual(await ignored(), reason, '/compact keeps the command and its reason');
+    session.inheritedEventCount = log.length;
+    assert.equal(await ignored(), undefined, 'a fork copy of the command shows no reason');
+    request('Queue: Reviewed item');
+    assert.deepEqual(await ignored(), reason, 'the own command of the fork shows the reason');
+    await pause(400);
+    assert.equal(markers.length, 0, 'no work starts');
+  }
+
   // A. dsh 0.3 returns only the child's name ({ kind, name }), dsh 0.2 its id ({ kind, subagentId }). Both give the same
   // receipt: the child id of the catalog event of this call. A result without such an event stays uncertain.
   // Counter-check: with QUEUE_NAME_WRONG=1, the two results of dsh 0.3 have no name, so this block must fail.

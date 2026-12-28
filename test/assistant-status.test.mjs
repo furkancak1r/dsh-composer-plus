@@ -551,6 +551,74 @@ try {
     o.status = 'idle'; o.session.snapshotEvents().push(reply(3, 'Deployed.'), ev(4, 'turn/end', { reason: { kind: 'completed' } }, clock));
     assert.deepEqual((await rowsOf('s-onay')).map((t) => t.state), ['done'], 'then done again');
   }
+  // Error report 2026-12-28 (H1): a task that ended its turn without an answer showed as done, so nobody saw it. It is a
+  // failed row with `noReply` now. No such mark: `[quiet]`, a stop by the user, a denied step that waits for you, and a
+  // chat that still works (a background job or a subagent of it runs).
+  {
+    const long = 'Gece güvenlik denetimi '.repeat(20).trim();
+    const task = async (id, reason, ...log) => {
+      await assistant.tasks.add(id, { title: long, project: 'acme-web', at: clock - 60000 });
+      newAgent(id, { cwd: '/demo/acme-web' }, [ev(0, 'turn/start', {}, clock - 50000)]);
+      turnEnd(id, reason, ...log);
+    };
+    const states = async (id) => (await rowsOf(id)).map((t) => [t.state, t.noReply, t.result]);
+    const done = { kind: 'completed' };
+    await task('s-empty', done);
+    assert.deepEqual(await states('s-empty'), [['failed', true, undefined]], 'no event at all: no answer');
+    assert.ok((await rowsOf('s-empty'))[0].title.length <= 121, 'a long title is cut');
+    // A repeated read of an unchanged log does not copy it again, also for a task with the alert. A grown log is read again.
+    {
+      const emptyLog = agents.get('s-empty').session.snapshotEvents(); let copies = 0;
+      const counted = new Proxy(emptyLog, { get: (target, key, recv) => { if (key === 'slice') copies += 1; return Reflect.get(target, key, recv); } });
+      agents.get('s-empty').session.snapshotEvents = () => counted;
+      await rowsOf('s-empty'); const first = copies; await rowsOf('s-empty'); await rowsOf('s-empty');
+      assert.equal(copies, first, 'an unchanged log with the alert: no new copy');
+      emptyLog.push(ev(9, 'turn/start', {}, clock)); await rowsOf('s-empty');
+      assert.ok(copies > first, 'a grown log with the alert: read again');
+    }
+    await task('s-tools', done, ev(0, 'tool/call', { name: 'bash', callId: 'b' }), ev(0, 'tool/result', { message: { toolCallId: 'b', content: [] } }), reply(0, ' \n '));
+    assert.deepEqual(await states('s-tools'), [['failed', true, undefined]], 'only tool calls and spaces: no answer');
+    await task('s-quiet', done, reply(0, ' [Quiet]\n'));
+    assert.deepEqual(await states('s-quiet'), [['done', undefined, undefined]], '[quiet] is a correct end');
+    await task('s-halt', { kind: 'aborted', reason: { kind: 'user' } });
+    assert.deepEqual(await states('s-halt'), [['stopped', undefined, undefined]], 'you stopped it');
+    await task('s-denied', done, ev(0, 'approval/asked', { id: 'd', toolName: 'bash', reason: 'Auto review denied' }), ev(0, 'approval/decided', { id: 'd', outcome: 'rejected' }));
+    assert.deepEqual((await rowsOf('s-denied')).map((t) => [t.state, t.noReply]), [['waiting', undefined]], 'a denied step waits for you');
+    // A background job runs: working. When it ends without a newer answer, the alert shows. A later answer clears it.
+    jobsList.push({ id: 'bash-9', owner: 's-late', status: 'running' });
+    await task('s-late', done);
+    assert.deepEqual((await rowsOf('s-late')).map((t) => [t.state, t.noReply]), [['running', undefined]], 'its job runs');
+    jobsList.length = 0;
+    assert.deepEqual(await states('s-late'), [['failed', true, undefined]], 'the job ended and no answer came');
+    agents.get('s-late').session.snapshotEvents().push(ev(2, 'turn/start', {}, clock), reply(3, 'Denetim bitti.\nayrıntı'), ev(4, 'turn/end', { reason: done }, clock));
+    assert.deepEqual(await states('s-late'), [['done', undefined, 'Denetim bitti.']], 'a later answer clears the alert');
+    // The state is read from the log each time, so the stored row keeps its mark. A turn that you stopped changes nothing,
+    // and a rollback of the answer shows the alert again.
+    assert.equal(assistant.endedTasks.get('s-late').noReply, true, 'a read does not change the stored row');
+    agents.get('s-late').session.snapshotEvents().push(ev(5, 'turn/start', {}, clock), reply(6, 'Yarım'), ev(7, 'turn/end', { reason: { kind: 'aborted', reason: { kind: 'user' } } }, clock));
+    assert.deepEqual(await states('s-late'), [['done', undefined, 'Denetim bitti.']], 'a stopped turn after the answer');
+    agents.get('s-late').session.snapshotEvents().push({ ...ev(8, 'user/message', { source: { kind: 'dsh-rewind' }, content: [] }, clock), sourceEventSeqs: [3] });
+    assert.deepEqual(await states('s-late'), [['failed', true, undefined]], 'the answer is withdrawn');
+    await task('s-cut', done);
+    agents.get('s-cut').session.snapshotEvents().push(ev(2, 'turn/start', {}, clock), reply(3, 'Yarım'), ev(4, 'turn/end', { reason: { kind: 'aborted', reason: { kind: 'user' } } }, clock));
+    assert.deepEqual(await states('s-cut'), [['failed', true, undefined]], 'a later turn that you stopped is no answer');
+    const kid = newAgent('s-kid', { cwd: '/demo/acme-web', origin: 'subagent', parentSession: 's-parent' }); kid.status = 'running';
+    await task('s-parent', done);
+    assert.deepEqual((await rowsOf('s-parent')).map((t) => [t.state, t.noReply]), [['running', undefined]], 'its subagent runs');
+    kid.status = 'idle';
+    assert.deepEqual(await states('s-parent'), [['failed', true, undefined]], 'the subagent ended and no answer came');
+    // Damon's own subagents: the same rule, and a message to Damon or a structured result is an answer when the call
+    // succeeded. The output limit is no silent end.
+    const sent = (name, isError) => [ev(1, 'tool/call', { name, callId: 'm' }), ev(1, 'tool/result', { message: { role: 'tool', toolCallId: 'm', content: [], isError } })];
+    const kids = { 'k-empty': [], 'k-quiet': [reply(1, '[quiet]')], 'k-sent': sent('send_message', false), 'k-json': sent('structured_output', false), 'k-refused': sent('send_message', true),
+      'k-lost': sent('structured_output', false).slice(0, 1), 'k-other': sent('bash', false), 'k-max': [], 'k-job': [] };
+    const rows = await statusTasks(Object.keys(kids).map((id, i) => cat(i, id, id)), 0, () => undefined, { now: NOW, works: (id) => id === 'k-job',
+      logOf: async (id) => [ev(0, 'turn/start', {}), ...kids[id], ev(2, 'turn/end', { reason: id === 'k-max' ? { kind: 'max-tokens' } : done }, NOW - 10)] });
+    assert.deepEqual(Object.fromEntries(rows.map((t) => [t.id, [t.state, t.noReply]])),
+      { 'k-empty': ['failed', true], 'k-quiet': ['done', undefined], 'k-sent': ['done', undefined], 'k-json': ['done', undefined], 'k-refused': ['failed', true],
+        'k-lost': ['failed', true], 'k-other': ['failed', true], 'k-max': ['done', undefined], 'k-job': ['running', undefined] });
+    for (const id of ['s-empty', 's-tools', 's-quiet', 's-halt', 's-denied', 's-late', 's-cut', 's-parent', 's-kid']) { agents.delete(id); assistant.endedTasks.delete(id); }
+  }
   // dsh's quit and an AIProxy outage keep the task, but the chat does not run: the row is stopped at the chat's last
   // event (its time does not grow). The outage feature lets the chat go: failed.
   await assistant.tasks.add('s-kept', { title: 'Deploy', project: 'acme-web', at: clock - 60000 }); newAgent('s-kept', { cwd: '/demo/acme-web' }, [ev(0, 'turn/start', {})]);

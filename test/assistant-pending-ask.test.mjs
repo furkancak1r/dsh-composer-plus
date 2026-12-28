@@ -6,7 +6,8 @@
 // - assistantRead (chat_read): the open question is the last item; a turn that has only tool calls still shows it; a very
 //   long first message is cut, never the newest reply or the question.
 // - The news note: "waits for your answer" carries the question verbatim (at most 1500 characters); "finished" carries
-//   a denial or the reply's `onay` sentence, and says "No text reply." when the turn had none.
+//   a denial or the reply's `onay` sentence, and says "No text reply." when the turn had none. A delegated task or an
+//   automation that ended without an answer says so, and Damon must tell it (error report 2026-12-28, H1).
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -128,7 +129,8 @@ assert.ok(assistantNewsNote([{ ...approvalItem, ask: asked }, approvalItem]).inc
 //    come whole (the limit is per sentence).
 const home = await mkdtemp(join(tmpdir(), 'cp-pending-ask-'));
 try {
-  const listeners = new Map(); const agents = new Map(); const steers = [];
+  const listeners = new Map(); const agents = new Map(); const steers = []; const jobs = [];
+  const archivedIds = [];
   const on = (name, fn) => { if (!listeners.has(name)) listeners.set(name, []); listeners.get(name).push(fn); };
   const emit = (name, ...args) => { for (const fn of listeners.get(name) ?? []) fn(...args); };
   const newAgent = (id, header = {}, events = []) => {
@@ -141,7 +143,7 @@ try {
   const assistant = { ready: Promise.resolve(), isOn: () => true, id: () => 's-assistant', isAssistant: (a) => a?.id === 's-assistant',
     tasks: { get: (id) => tasks.get(id), has: (id) => tasks.has(id), add: async (id, t) => { tasks.set(id, t); }, drop: async (id) => { tasks.delete(id); } } };
   const ctx = { logger: { warn: () => {} }, on, effect: () => {}, inject: () => ({ dispose: () => {} }),
-    get: (name) => ({ agents: { get: (id) => agents.get(id) }, workspaceRegistry: { archivedSessionIds: [], list: () => [] } })[name],
+    get: (name) => ({ agents: { get: (id) => agents.get(id), list: () => [...agents.values()] }, jobs: { list: () => jobs }, workspaceRegistry: { archivedSessionIds: archivedIds, list: () => [] } })[name],
     connection: { fetch: { register: () => () => {} } }, sessionQuery: { readTitle: async (id) => ({ title: tasks.get(id)?.title }) },
     sessionController: { resolveAgent: async (id) => ({ agent: agents.get(id) }) } };
   let clock = 1_000_000;
@@ -195,6 +197,110 @@ try {
     await until(() => steers.length === before + 1, `the ${id} note`);
     assert.equal((await told()).includes(FINDING), has, `the finding sentence: ${id}`);
   }
+  // Error report 2026-12-28 (H1): a delegated task and an automation that end without an answer are told, never `[quiet]`
+  // only. No alert: `[quiet]`, a denied step (it is told as open), work in the background, a message that still waits in
+  // the queue, a turn that reached the output limit, and an ordinary chat.
+  {
+    const { ASSISTANT_NEWS_NO_REPLY } = await import('../index.js'); // dynamic: a missing export fails here, not the import
+    assert.equal(typeof ASSISTANT_NEWS_NO_REPLY, 'string');
+    const longTitle = 'Gece denetimi '.repeat(40).trim();
+    let kind = 'completed'; let queue;
+    const run = async (id, task, ...log) => {
+      clock += 1000; if (task !== undefined) tasks.set(id, { title: id === 's-none-long' ? longTitle : id, project: 'acme', ...task });
+      const before = steers.length; n = 0;
+      const agent = newAgent(id, { cwd: '/demo/acme' }, [ev('turn/start', {}), ...log.map((make) => make())]);
+      agent.inbox.nextTurn = queue;
+      emit('session/event', agent.session, { type: 'turn/end', data: { reason: { kind } } });
+      await until(() => steers.length === before + 1, `the ${id} note`);
+      return told();
+    };
+    const asks = (note) => note.includes(ASSISTANT_NEWS_NO_REPLY);
+    const empty = await run('s-none-long', {}, () => um('audit it'));
+    assert.ok(empty.includes(`(project "acme", chat s-none-long, your delegated task): ended without an answer.`), empty);
+    assert.ok(asks(empty) && empty.endsWith(ASSISTANT_NEWS_NO_REPLY), 'Damon must tell it'); assert.doesNotMatch(empty, /: finished\./);
+    const auto = await run('s-none-auto', undefined, () => um('audit it', 'schedule'));
+    assert.match(auto, /chat s-none-auto, an automation\): ended without an answer\./); assert.ok(asks(auto), 'an automation too');
+    assert.ok(!asks(await run('s-none-quiet', {}, () => um('audit it'), () => am('[quiet]'))), '[quiet] is a correct end');
+    const stop = await run('s-none-denied', {}, () => um('deploy it'), () => ev('approval/asked', { id: 'n1', toolName: 'bash', reason: 'Auto review denied tool "bash": live host.' }), () => ev('approval/decided', { id: 'n1', outcome: 'rejected' }));
+    assert.match(stop, /finished\. Open for the user: "\[denied\] bash/); assert.ok(!asks(stop), 'the denied step is told');
+    // Work that goes on after the turn end (a job, a subagent of a subagent): no alert yet. When it ends later and no
+    // answer came, one more note tells it. The log is not read while the work goes on.
+    const ALERT = /: ended without an answer\./;
+    const later = async (id, task, start) => {
+      const end = start(id);
+      assert.ok(!asks(await run(id, task, () => um('audit it', task ? 'user' : 'schedule'))), `${id}: its work runs`);
+      const agent = agents.get(id); const events = agent.session.snapshotEvents; let reads = 0; const before = steers.length;
+      agent.session.snapshotEvents = () => { reads += 1; return events(); };
+      await pause(8 * timing.batch);
+      assert.deepEqual([steers.length, reads], [before, 0], `${id}: no note and no read of the log while its work runs`);
+      return { agent, end, before };
+    };
+    const job = (id) => { const j = { owner: id, status: 'running' }; jobs.push(j); return () => { j.status = 'completed'; }; };
+    const alerted = async (id, before) => {
+      await until(() => steers.length > before, `the late note of ${id}`); const text = await told();
+      assert.ok(text.includes(`chat ${id}, `) && ALERT.test(text) && asks(text), text);
+      await pause(8 * timing.batch); assert.equal(steers.length, before + 1, `${id}: told once`);
+    };
+    for (const [id, task] of [['s-late-job', {}], ['s-late-auto', undefined]]) {
+      const w = await later(id, task, job); w.end(); await alerted(id, w.before);
+    }
+    const kid = newAgent('s-none-kid', { origin: 'subagent', parentSession: 's-none-mid' }); kid.status = 'running';
+    newAgent('s-none-mid', { origin: 'subagent', parentSession: 's-none-tree' });
+    const tree = await later('s-none-tree', {}, () => () => { kid.status = 'idle'; });
+    tree.end(); await alerted('s-none-tree', tree.before);
+    // dsh wakes the chat with the result of the job: that turn decides. With an answer, there is no alert.
+    const woken = async (id, task, ...log) => {
+      const w = await later(id, task, job); n = 50;
+      w.agent.status = 'running'; w.end(); w.agent.events.push(ev('turn/start', {}), um('job done', 'tool-jobs')); await pause(5 * timing.batch);
+      assert.equal(steers.length, w.before, `${id}: its next turn runs`);
+      w.agent.events.push(...log.map((make) => make()), ev('turn/end', { reason: { kind: 'completed' } })); w.agent.status = 'idle';
+      emit('session/event', w.agent.session, w.agent.events.at(-1)); return w.before;
+    };
+    for (const [id, task] of [['s-late-woken', {}], ['s-late-woken-auto', undefined]]) await alerted(id, await woken(id, task));
+    const quietBefore = await woken('s-late-answer', {}, () => am('Denetim bitti.'));
+    await pause(8 * timing.batch); assert.equal(steers.length, quietBefore, 'a later turn gave the answer: no alert');
+    const shelved = await later('s-late-archived', {}, job); archivedIds.push('s-late-archived'); shelved.end();
+    await pause(8 * timing.batch); assert.equal(steers.length, shelved.before, 'you archived the chat: no alert');
+    const rpcMsg = (id) => () => ev('user/message', { content: [{ type: 'text', text: 'x' }], source: { kind: 'user', rpcId: id } });
+    assert.ok(!asks(await run('s-none-more', { rpc: ['r1', 'r2'] }, rpcMsg('r1'))), 'its next message waits in the queue');
+    assert.ok(asks(await run('s-none-more', { rpc: ['r2'] }, rpcMsg('r2'))), 'the last message ended without an answer');
+    queue = [{ id: 'mine' }];
+    assert.ok(!asks(await run('s-none-queued', {}, () => um('audit it'))), 'a message that you wrote waits in its queue');
+    queue = undefined; kind = 'max-tokens';
+    assert.ok(!asks(await run('s-none-max', undefined, () => um('audit it', 'schedule'))), 'the output limit is no silent end');
+    kind = 'completed';
+    // The note waits while Damon works, and tells the state of the moment when it goes: the answer of a later turn, no
+    // alert for a chat that runs again, and the alert for a chat that did not go on.
+    const held = async (id, task, then) => {
+      clock += 1000; if (task) tasks.set(id, { title: id, project: 'acme' });
+      n = 0; me.status = 'running'; const before = steers.length;
+      const agent = newAgent(id, { cwd: '/demo/acme' }, [ev('turn/start', {}), um('audit it', task ? 'user' : 'schedule')]);
+      const turn = (reason, ...log) => { agent.events.push(...log, ev('turn/end', { reason: { kind: reason } })); };
+      turn('completed'); emit('session/event', agent.session, agent.events.at(-1));
+      await pause(5 * timing.batch); assert.equal(steers.length, before, 'Damon works: no note yet');
+      then(agent, turn); me.status = 'idle'; emit('agent/status', { agent: me, status: 'idle' });
+      await until(() => steers.length === before + 1, `the ${id} note`);
+      return told();
+    };
+    for (const isTask of [true, false]) {
+      const answered = await held(`s-held-answer-${isTask}`, isTask, (agent, turn) => turn('completed', ev('turn/start', {}), am('Denetim bitti.\n**ORTA bulgu:** rate limit eksik.')));
+      assert.match(answered, /: finished\. Last reply: "Denetim bitti\./); assert.ok(!asks(answered), 'a later turn gave the answer');
+      assert.ok(answered.includes(FINDING), 'the finding of the later answer is told');
+    }
+    assert.ok(!asks(await held('s-held-runs', true, (agent) => { agent.status = 'running'; })), 'the chat runs again');
+    const heldBefore = steers.length; agents.get('s-held-runs').status = 'idle'; await alerted('s-held-runs', heldBefore);
+    // The work ended while the note waited, and dsh did not wake the chat yet: this note has no alert, the next one has it.
+    const endJob = job('s-held-job'); const heldJob = steers.length;
+    assert.ok(!asks(await held('s-held-job', true, () => endJob())), 'its job ended only now');
+    await alerted('s-held-job', heldJob + 1);
+    const denied = await held('s-held-denied', true, (agent, turn) => turn('completed', ev('turn/start', {}), ev('approval/asked', { id: 'h1', toolName: 'bash', reason: 'Auto review denied tool "bash": live host.' }), ev('approval/decided', { id: 'h1', outcome: 'rejected' })));
+    assert.match(denied, /Open for the user: "\[denied\] bash/); assert.ok(!asks(denied), 'a later turn has an open question');
+    assert.ok(asks(await held('s-held-stopped', true, (agent, turn) => turn('aborted', ev('turn/start', {}), am('Half a sen')))), 'a later turn that you stopped is no answer');
+    assert.ok(asks(await held('s-held-none', true, () => {})), 'the chat did not go on');
+    assert.ok(!assistantNewsNote([{ id: 'c', title: 'Chat', project: 'p', at: 0, kind: 'finished', reply: '' }]).includes(ASSISTANT_NEWS_NO_REPLY), 'an ordinary chat');
+    const named = assistantNewsNote([{ id: 'c', title: longTitle, project: 'p', at: 0, kind: 'finished', reply: '', noReply: true, task: true }]);
+    assert.ok(named.includes(`- ${JSON.stringify(longTitle)} (project "p", chat c, your delegated task): ended without an answer.`), 'a long title stays whole');
+  }
   // Review of 2026-12-07 (P2-1): the forms of a finding level and of a refusal, and the negated lists.
   const { newsFinding } = await import('../index.js');
   for (const t of ['**YÜKSEK**: Yetki kontrolü yok.', 'ORTA: CSRF koruması yok.', '- ORTA: rate limit eksik.', '1. YÜKSEK: SQL injection riski.', '### KRİTİK bulgular',
@@ -227,7 +333,6 @@ try {
   assert.equal(newsFinding('Bulgular: 2 adet ORTA, KRİTİK yok.'), false, 'known miss');
   for (const t of ['No call was denied by Auto review.', 'Auto review denied no call.']) assert.equal(newsFinding(t), true, `known false hit: ${t}`);
   // P4-D: an item with a finding allows chat_read for its chat; without a finding the plain note still forbids other tools.
-  const { assistantNewsNote } = await import('../index.js');
   const plain = { id: 'a', title: 'A', project: 'p', at: 1, kind: 'finished', reply: 'ORTA: x' };
   const withFinding = assistantNewsNote([{ ...plain, finding: true }]);
   assert.match(withFinding, /Call chat_read only to read more of the chat of each line with a finding\. /);

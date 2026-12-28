@@ -1,3 +1,155 @@
+# Alerts, approval check, queue reason and two browser tests (2026-12-28; not live)
+
+Goal: correct four problems on `fix/composer-alerts-approval-queue-tests` (base `06868ce1`, equal to origin/main at the start) and put them into main. The standing approval of the owner for Composer Plus covers commits, the branch push, CI, the merge and the main push. No live copy, tag, release, npm publish, or removal of a branch or worktree. No change to the branch removal guard or another gate. No Tether code.
+
+## Phases (one at a time)
+
+1. Unanswered tasks (error report 2026-12-28, H1). A delegated task that ends its turn without an answer gets a card in the Problem tab and a news line that Damon must tell.
+2. Approval check (H6). An `onay` block that the approval parser refuses gets no Approve button, and the assistant gets the reason. One parser source serves the button and the check.
+3. `Queue: <title>` for an item that a backlog review already handled: the user sees the reason. No work starts because of this change.
+4. `browser-dismiss-task` (the cause of one failure on 0.2.1-rc.2) and `browser-status-refresh` (the DSH version comes from `package.json`). Then both go into the CI browser job when they are stable and the job time permits it.
+5. Full checks, one review round, corrections, branch CI, merge, main CI.
+
+## Cause of phase 1, read in the code
+
+- The bot listens to `turn/end` (`installAssistantBot`). A turn with the reason `completed` and no text has no `failure`, so the task is stored as `done`. An empty reply and `[quiet]` both store an empty result, so nothing shows the difference.
+- The panel puts only `failed` into the Problem tab, so the unanswered task is under Done.
+- The news line says "finished. No text reply.", and the closing rule of the note tells Damon to answer with only `[quiet]`. A task from the direct handover returns before the news.
+- Not verified: the root cause of H1 itself (why the scheduled rounds of 27 and 28 December gave no reply).
+
+## Record of phase 1 (done)
+
+- The Host marks a delegated task or an automation as `noReply` when its turn ends `completed` with no text, no open question, no queued message of the task and no work in the background (a running job or subagent of that chat). `[quiet]` is a text, so it gives no alert.
+- The panel shows such a task as a problem with the line "Ended without an answer" (13 languages). For a delegated chat or an automation, the news note says "ended without an answer." and asks Damon for one line that names the task. A subagent and a direct desktop handover show only the card.
+- A later turn that completes with an answer ends the alert. The panel reads this from the log and does not change the stored row, so a rollback of that answer shows the alert again.
+- A subagent counts as answered only when its `send_message` or `structured_output` call succeeded.
+- Limit: the check covers a turn that ENDS. A delivered message whose turn never starts or never ends gives no alert. The error report proposes a separate check for that case.
+- When a job or a subagent of the chat still runs at the turn end, the Host judges the task again when that work ends. Without an answer by then, one more news note says so (corrected after the review, see phase 5).
+- Limit: this wait is in memory, as the ended rows of the panel are. A dsh quit before the work ends loses the note and the card.
+- Red with the old behavior, green now: `assistant-status`, `assistant-pending-ask`, `assistant-todos-client`. `npm test` on Node 26.15.1: 232 of 232.
+- Tether: no code change. The gap is in `tether/FEATURES.md`.
+
+## Record of phase 3 (done)
+
+- The Host adds `queueIgnored: [{ id, text, reason }]` to the answer of `GET assistant-todos`, only when it is not empty. It covers the `Queue:` commands in the turn of the newest user message. It reads the chat log and the queue ledger, writes nothing and starts nothing.
+- `reviewed`: a backlog review handled the item and started no work. `attempted`: the queue already made its one start attempt.
+- The panel shows one line for each item, also when it is folded and on each tab, and the canvas shows it too. A title of more than 80 characters is cut, and the tooltip has the whole title. The texts are in 13 languages.
+- Red with the old behavior, green now: `assistant-queue-start` and `assistant-todos-client` (empty state, long title, bad data).
+- Corrected before the commit: the first version broke `approve-button` and `approve-tickboxes`, because their stores have no `queueIgnored`. The panel now accepts a state without this field. `npm test` on Node 26.15.1: 232 of 232. Node 22 was not run for this phase.
+
+The three parts that were open are done in `2365259c`:
+
+1. Host tests for a `Queue:` command that a rollback withdrew (both marker kinds) and for an inherited command in a forked chat.
+2. Step 8 of `test/browser-assistant-todos.mjs` checks that the panel shows the reason and that Damon does not wake. PASS on 0.2.1-rc.2 and on 0.3.0-rc.5.
+3. Documents in 13 languages, `docs/ROUTES.md`, `llms.txt`, and the gap in `tether/FEATURES.md` (the phone does not show `queueIgnored`).
+
+## Record of phase 4 (tests done, one product fault open)
+
+### Product fault: a message during a backlog review cannot use its tools
+
+- Proven with `QUEUE_RACE=1 node test/browser-dismiss-task.mjs <bin>` on 0.2.1-rc.2 (one run). The fake model holds its answer to the backlog review, the test sends `DEMO-FAILED-TASKS`, and then the model answers. The message starts, but both `subagent` calls get "Damon queue: no matching unused human delegation. Stop this review." The receipt of the queue is `uncertain` without `call`.
+- Cause in `index.js`: the `user/message` event calls `cancelReview()`, which sets `active.stopped` and keeps `active` until `turn/end`. The `tools/pre-execute` hook and the guard in `protect` thus refuse each tool of this chat until the turn ends.
+- The old failure of `browser-dismiss-task` ("timed out: two failed tasks") had the same receipt. That this moment caused it is an inference: that run did not record what the model got.
+- Rejected: a message between dsh's `inbox.claim` and the `agent/pre-step` hook. A fixed-timing run made this moment two times, and the message started each time.
+- Not corrected. A correction changes the tool gate of the queue or the start time of the message, and both need a decision of the owner. Proposal: when a message of the user comes into the review turn, the queue releases its own block, and the normal permission checks stay. The start time does not change.
+- `QUEUE_RACE=1` fails until the product is corrected. CI does not run it. Not run on 0.3.0-rc.5.
+- An earlier attempt of the `QUEUE_RACE=1` check ended at its time limit while it waited for the review turn. The cause is not verified.
+
+### Tests
+
+- `browser-dismiss-task` now starts with the auto queue off, because it does not check the queue. This removes the race from the test. It does not correct the product.
+- Step 5 of `browser-dismiss-task` checks the card of phase 1: a subagent that ends without an answer has one Problem card with "Yanıt vermeden bitti". The fake model answers with a line break only. dsh handles a response with no content as a provider error (`EMPTY_RESPONSE`), so that task fails with the error text and without `noReply`.
+- `browser-status-refresh` reads the version from `package.json` of that dsh.
+- Runs of the final tests, headless: `browser-dismiss-task` 4 of 4 on 0.2.1-rc.2 and 4 of 4 on 0.3.0-rc.5 (about 21 s each). `browser-status-refresh` 3 of 3 on each version (about 59 s each).
+- Both tests are in the CI browser job and in `SMOKE` of `test/browser-inventory.test.mjs`. The browser jobs of main run `52325668327` took about 5 minutes of the 25-minute limit. The new job time in CI is not verified.
+- `npm test` on Node 26.15.1: 232 of 232, exit 0.
+
+## Record of phase 5 (open: push, branch CI, merge, main CI)
+
+- Before the review: `test:all` on Node 22.24.0 at `37738792`: 232 of 232.
+- The one review round is used: P0 0, P1 0, P2 1, P3 4, P4 6. The findings come from the code, not from runs. Start no second round.
+
+| Finding | Result |
+| --- | --- |
+| P2: a note that waits (Damon works, or the gap) kept the alert of a chat that went on meanwhile | Corrected. The note reads the state when it goes. A message in the chat's queue gives no alert. Tests in `assistant-pending-ask` |
+| P3: a job or a subagent that ends later without an answer gives no news line | Corrected. One more note tells it. Tests in `assistant-pending-ask` |
+| P3: the texts promised a chat line for each task | Corrected in `STATUS_SECTION` and in 13 languages |
+| P3: many `queueIgnored` lines pushed the cards away | Corrected: the box scrolls and takes the keyboard focus. Test in `assistant-todos-client` |
+| P3: a failed attempt of the command itself showed no reason | Corrected. Test in `assistant-queue-start` |
+| P4: a read of the panel changed the stored row | Corrected. Test in `assistant-status` |
+| P4: a refused `send_message` or `structured_output` counted as an answer | Corrected. Test in `assistant-status` |
+| P4: the reasons were read before the queue ledger was loaded | Corrected. No test of its own |
+| P4: two copies of the check for a running job | One function, `jobRuns` |
+| P4: a turn that reached the output limit got the alert | Corrected. Tests in `assistant-pending-ask` and `assistant-status` |
+| P4: two doc comments one after the other | Joined |
+
+- After the corrections: `npm test` on Node 26.15.1 and `scripts/test.mjs` on Node 22.24.0, 232 of 232 each. `browser-dismiss-task` and `browser-assistant-todos`, headless: PASS on 0.2.1-rc.2 and on 0.3.0-rc.5.
+- Not verified: that the new tests are red with the code of `37738792`. They ran only with the corrected code.
+- origin/main was still `06868ce1` after the last fetch.
+- Browser job time before this branch (main run `52325668327`): 4 min 30 s on 0.2.1-rc.2, 4 min 59 s on 0.3.0-rc.5.
+- The turn ended here at the limit of about 150 tool calls that the owner set.
+
+### Correction of the last open P3 (after `b3e6b8f5`)
+
+- Cause: the Host judged a task only at its turn end. When a job or a subagent still ran, the item lost its mark, and nothing looked at the chat again.
+- Correction in `installAssistantBot` (`index.js`): the Host keeps such an item (`owed`) after its note. A check at each `ASSISTANT_NEWS.batch` interval (15 s) reads only the lists of agents and jobs, not a log, and runs only while an item waits. When the chat rests at two checks in a row, the Host reads its log one time. Without an answer, one more note goes to Damon.
+- No second note: a later turn gave an answer or has an open question, the chat got a new task, or the chat is archived.
+- The same step removes a repeated copy in the panel: a read of a task with `noReply` copied its unchanged log each time. `perLog` keeps the answer until the log grows.
+- Red with the product code of `b3e6b8f5`, green now: `assistant-pending-ask` ("timed out: the late note of s-late-job") and `assistant-status` ("an unchanged log with the alert: no new copy", 3 copies and not 1).
+- `npm test` on Node 26.15.1 and `scripts/test.mjs` on Node 22.24.0: 232 of 232 each.
+- `browser-dismiss-task` and `browser-assistant-todos`, headless: PASS on 0.2.1-rc.2 and on 0.3.0-rc.5. They do not check the late note. Only the unit test with a fake dsh checks it.
+- No review round looked at this correction, because the one permitted round was already used.
+- All 11 findings are corrected: P0 0, P1 0, P2 1, P3 4, P4 6.
+- origin/main was `06868ce1` at the fetch before this correction, so no merge into the branch was necessary.
+
+## Phase 2 (open, blocked)
+
+Phase 2 is blocked: Auto review refused the tool `apply_patch` for the red test of this phase in `test/approve-button.test.mjs`. Its reason: the patch adds a test that expects a specific guard behavior. The call was not sent again, and the work was not done in another way. No file of phase 2 changed. It needs the explicit approval of the owner in the chat.
+
+### Design of phase 2 (chosen, not started)
+
+- Cause: `approveRuleNote` (`index.js`) and `approvable` (`src/client/30-core.js`) never call `approvalKinds`. A removal sentence that the parser refuses thus keeps its button, and the click grants nothing.
+- Move the approval parser, with no change of its rules, from `index.js` into `src/approval-kinds.mjs`. `index.js` imports it and still exports `approvalKinds`. A new function there (for example `approvalGap(text)`) says why a removal sentence grants nothing.
+- `scripts/build-client.mjs` makes the fragment `src/client/25-approval-kinds.js` from this module. Its `--check` fails when the fragment is stale. `src/client/manifest.json` lists the fragment before `30-core.js`. `test/architecture.test.mjs` sets the rules for a fragment.
+- `approvalGap` asks only when one clause has a word for "delete" or "remove" and a strict branch or worktree word. It refuses when `approvalKinds` does not grant an asked kind, or when a name in such a clause has `*`.
+- These sentences keep their button: "dosyayı sil", "test klasöründeki geçici dosyalar silinsin", "dal main'e alınsın; yorum kaldırılsın", "feature/y dalını sil.", "… silinsin (canlı değil)", "sil ve yeniden oluştur".
+- Some sentences in the tests have a button today but grant nothing: `GOOD` and `SAFE` in `test/approve-button.test.mjs`, and the good block "(main'e alındı, canlı değil)". Change these tests. The random block test there needs the new rule too.
+- `test/fixtures/approval-blocks.json` is shared with the XCTest of Tether. Do not change its rows in a way that breaks the Swift test.
+- Then: the note for the agent (it names no product or person), one sentence in `APPROVE_SECTION`, `approveButton` in `docs/features.json` in 13 languages, `npm run build:readme`, and the gap in `tether/FEATURES.md`.
+- Difference that exists today: the client also refuses characters outside `APPROVAL_CHARS` and more than five blocks, and the Host gives no note for these two. Add a note or record it as a limit.
+
+### Findings for phase 3
+
+- When a backlog review ends, `turn/end` writes `{ state: 'uncertain', review }` without `call` for each entry that has no effect. A later `Queue: title` sets `state.pending`. `runReview` leaves out each item with an effect, clears `pending` and returns without a message.
+- An effect with neither `call` nor `requestId` means "reviewed, nothing started". Every other effect is a real attempt. The desktop handover writes an effect without `call`, but it has `requestId`.
+- Needed: a reason that the user sees, in 13 languages. No start of work, and no change of the ledger rules. Step 8 of `test/browser-assistant-todos.mjs` checks the old silent limit, so change it. This item answers "Open question for the owner" of the section about the notes counter test.
+
+### Next step
+
+1. Push the branch without force and wait for the five CI jobs on the last commit. Read the time of the two browser jobs.
+2. Fetch main. When it moved, merge it into the branch by hand and wait for the five jobs again. Then merge into main, push main, and read main CI by job. No commit on the branch after the merge. The report to the owner has the result.
+3. Phase 2 only after the approval of the owner, on a new branch, because the review round of this branch is used: write the red test first, then the shared module and the generated fragment.
+4. The product fault of phase 4 (a message during a backlog review cannot use its tools) stays open. It needs the decision of the owner and its own branch.
+5. `~/Library/Caches/cp-alerts-queue-tests-1228` (made by the earlier chat of this task) still exists.
+
+## Allowed paths
+
+`index.js`, `src/client/*.js` (then `npm run build:client`), a shared module in `src/`, `scripts/build-client.mjs`, `locales/*.json`, `docs/features.json` and the generated documents, `docs/limits/*`, `tether/FEATURES.md`, tests and fixtures in `test/`, `package.json` (`test:all`, `files`), `.github/workflows/test.yml` (browser job steps only), and this file.
+
+## Checks
+
+- Each of the phases 1 to 3 has a test that is red with the old behavior and green now, with the empty state and a long title.
+- `npm test` on Node 26 and Node 22. The touched browser tests on DSH 0.2.1-rc.2 and 0.3.0-rc.5, headless.
+- One review round on the final diff. Each finding P0 to P4 is corrected, with a test for P0 to P2. No second round.
+- Five CI jobs by name on the branch before the merge, and again on main: `test`, `test-node22`, `browser (0.2.1-rc.2)`, `browser (0.3.0-rc.5)`, `test-windows`.
+
+## Risks
+
+- A false alarm: a chat with a running background job or subagent, an open question, a denied step, a stop by the user, or `[quiet]` is not an unanswered task.
+- A valid approval sentence that contains a word for "delete" but asks for no branch or worktree removal must keep its button.
+- The queue ledger stays as it is: an item gets at most one start attempt.
+- A change of the time at which a queued user message starts needs a decision of the owner.
+
 # Notes counter browser test: cause and correction (2026-12-28; not live)
 
 Goal: find why `test/browser-assistant-todos.mjs` fails on main, correct the cause, and put the correction into main. Branch: `fix/notes-counter-browser-test`, base `6a6a1103` (origin/main). Approvals: `2026-12-28-cp-notlar-testi-1` and part 1 of `2026-12-28-notlar-auth-1`. No live copy, tag, release, npm publish, DSH restart, workflow change, or removal of a branch, folder or stash.
@@ -50,6 +202,8 @@ The run stopped with `timed out: two failed tasks`: the two subagents that the m
 ## Open question for the owner
 
 After a backlog review that starts nothing, the queue ignores an explicit `Queue: title` for the same item and gives no reason (since `2d8e91da`). A change of this behavior needs a decision of the owner. This branch does not change it.
+
+Answer (2026-12-28): the user sees the reason, and the queue still starts no work. See phase 3 of the section about alerts, approval check and queue reason.
 
 ## Review (one round, separate read-only reviewer, on `f5366507`): P0 0, P1 0, P2 0, P3 1, P4 1
 

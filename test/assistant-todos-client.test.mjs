@@ -31,6 +31,7 @@ const posts = []; const gets = []; let gate = null; let failNext = null; let dis
 // Refresh's summary request: the Host's open request time (`asked`), a refused request, a read that fails.
 let askedAt = null; let askFail = null; let missed = false; let readFail = null; let askGate = null;
 let outage; // the Host's `outage` (Resume after an AIProxy outage): {at, chats: [{id, title}]}
+let queueIgnored; // the Host's `queueIgnored` (Queue: for an item with an earlier attempt): [{id, text, reason}]
 // Get suggestions (Kararlar): the Host's cards, its open request (`suggestAsked`, `suggestMissed`, `suggestStopped`) and a
 // refused request.
 let suggestCards; let sgAskedAt = null; let sgMissed = false; let sgFail = null; let sgFailCode = 502; let sgDismissFail = false; let sgStopped = false; let stopGate = null; let stopFail = null; let sgAskGate = null;
@@ -82,6 +83,7 @@ globalThis.fetch = async (url, init) => {
     if (q.get('project') !== null) return Response.json({ project: q.get('project'), branch: 'feature/x', commits: [{ hash: 'abc1234', at: NOW - 3600000, subject: 'Fix login' }] });
     if (readFail) return Response.json({ error: readFail }, { status: 500 });
     return Response.json(q.get('sessionId') === null ? { on: switchOn } : { on: switchOn, items: switchOn ? items : [], tasks, projects, summary, outage, at: NOW,
+      ...(queueIgnored === undefined ? {} : { queueIgnored }),
       ...(askedAt === null ? {} : { asked: askedAt, ...(missed ? { missed: true } : {}) }),
       ...(suggestCards === undefined ? {} : { suggest: suggestCards }), ...(sgAskedAt === null ? {} : { suggestAsked: sgAskedAt, ...(sgMissed ? { suggestMissed: true } : {}), ...(sgStopped ? { suggestStopped: true } : {}) }) });
   }
@@ -1300,6 +1302,22 @@ const cardsOf = (tr, g) => find(tr, (n) => n.t === 'li' && n.p.className === 'cp
   assert.equal(tabPanel(tr).p['data-tab'], 'sorun', 'another new Sorun card takes it to Sorun once more');
   tasks = tasks.filter((t) => t.id !== 'c-fail2' && t.id !== 'c-fail3'); await panelProps.store.load('s-assistant'); tr = panel();
   assert.equal(tabPanel(tr).p['data-tab'], 'suruyor', 'when Sorun goes, the panel falls back to the first tab with cards and stays');
+  // Error report 2026-12-28 (H1): a task that ended without an answer opens Sorun and says why; a long title stays whole
+  // in the tooltip, and "Damon'a sor" writes the reason. A failed task without the mark has no such line.
+  {
+    const longTitle = 'Gece güvenlik denetimi '.repeat(12).trim(); const kept = tasks;
+    tasks = [...tasks, { id: 'c-none', title: longTitle, state: 'failed', noReply: true, started: NOW - 700000, ended: NOW - 80000 }, { id: 'c-bad', title: 'Crash 4', state: 'failed', started: NOW - 700000, ended: NOW - 85000 }];
+    await panelProps.store.load('s-assistant'); tr = panel();
+    assert.equal(tabPanel(tr).p['data-tab'], 'sorun', 'the alert takes the panel to Sorun');
+    const byKey = (key) => cardsOf(tr, 'sorun').find((n) => n.p['data-key'] === key);
+    assert.equal(find(byKey('c-none'), (n) => n.p?.className === 'cp-st-sub' && text(n) === 'status.task.noReply').length, 1, 'the reason on the card');
+    assert.equal(find(byKey('c-none'), (n) => n.p?.className === 'cp-cs-title')[0].p.title, longTitle, 'the whole title in the tooltip');
+    assert.doesNotMatch(text(byKey('c-bad')), /noReply/, 'another failed task');
+    composer.draft = ''; find(byKey('c-none'), (n) => n.t === 'button' && n.p['data-act'] === 'main')[0].p.onClick();
+    assert.match(composer.draft, /status\.task\.noReply/, 'the text for Damon names the reason'); assert.doesNotMatch(composer.draft, /status\.task\.failed/);
+    composer.draft = '';
+    tasks = kept; await panelProps.store.load('s-assistant'); showTab('suruyor');
+  }
   // Two windows: the other one hid Hotels after this panel read the list; this Gördüm keeps that key (it reads the list again).
   mem.set('dsh-composer-plus.status-tasks-dismissed', '[]'); rt.clear(); tr = showTab('bitti');
   mem.set('dsh-composer-plus.status-tasks-dismissed', JSON.stringify([`c-stop|${NOW - 300000}`]));
@@ -1439,6 +1457,40 @@ const cardsOf = (tr, g) => find(tr, (n) => n.t === 'li' && n.p.className === 'cp
   for (const g of ['suruyor', 'bitti']) { const t2 = showTab(g); assert.ok(cardsOf(t2, g).length > 0, `${g}: its cards show`); assert.equal(find(t2, (n) => n.p?.['data-composer-plus-outage'] !== undefined).length, 0, `an older day's outage shows nothing (${g})`); }
   showTab('suruyor');
   outage = undefined; await panelProps.store.load('s-assistant'); rt.clear(); tree = panel();
+}
+
+// A Queue: command for an item with an earlier attempt starts nothing (one attempt per item): the panel says why, on each
+// tab and in a folded panel. A long title is cut in the line and whole in its tooltip. No such command: no line.
+{
+  const savedItems = items; const longText = 'Haftalık stok raporunu hazırla '.repeat(16).trim();
+  const lines = (tr) => find(tr, (n) => n.p?.['data-composer-plus-queue-ignored'] !== undefined);
+  items = [{ id: 'b0000001', text: longText, owner: 'agent', created: NOW - 9000 }, { id: 'b0000002', text: 'Tried item', owner: 'agent', created: NOW - 8000 }];
+  await panelProps.store.load('s-assistant'); rt.clear();
+  assert.equal(lines(showTab('suruyor')).length, 0, 'no command: no line');
+  assert.equal(find(panel(), (n) => n.p?.className === 'cp-st-ignored').length, 0, 'and no empty box');
+  queueIgnored = [{ id: 'b0000001', text: longText, reason: 'reviewed' }, { id: 'b0000002', text: 'Tried item', reason: 'attempted' }];
+  await panelProps.store.load('s-assistant');
+  for (const tr of [showTab('suruyor'), showTab('notes')]) {
+    const [first, second, ...rest] = lines(tr);
+    assert.equal(rest.length, 0); assert.ok(first && second, 'one line for each item');
+    assert.match(text(first), /^status\.queueIgnored\.reviewed:/); assert.match(text(second), /^status\.queueIgnored\.attempted:/);
+    assert.match(text(first), /Haftalık stok raporunu hazırla.*…/); assert.ok(text(first).length < 200, 'a long title is cut');
+    assert.equal(first.p.title, longText, 'the whole title is in the tooltip');
+    assert.match(text(first), /"name":"Damon"/); assert.match(text(second), /"item":"Tried item"/);
+    const box = find(tr, (n) => n.p?.className === 'cp-st-ignored')[0];
+    assert.equal(box.p.role, 'status', 'a screen reader hears it'); assert.equal(box.p.tabIndex, 0, 'the keyboard can scroll it');
+    const css = find(tr, (n) => n.t === 'style')[0].c[0];
+    assert.match(css, /\.cp-st-ignored\{max-height:\d+px;overflow-y:auto\}/, 'many lines scroll in their own box'); assert.match(css, /\.cp-st-ignored:focus-visible,[^{}]*\{outline:/);
+    assert.equal(find(tr, (n) => n.p?.className === 'cp-cs-fixed' && lines(n).length === 2).length, 1, 'above the part that scrolls, so a folded panel shows it too');
+  }
+  // An item that you removed takes its line away before the next read, and bad data from the Host shows nothing.
+  items = items.slice(0, 1); queueIgnored = [{ id: 'b0000002', text: 'Tried item', reason: 'attempted' }]; await panelProps.store.load('s-assistant');
+  assert.equal(lines(panel()).length, 0, 'the item is gone');
+  for (const bad of ['x', [null, 3, { id: 'b0000001' }, { id: 'b0000001', text: longText, reason: 'other' }]]) {
+    queueIgnored = bad; await panelProps.store.load('s-assistant'); assert.equal(lines(panel()).length, 0, JSON.stringify(bad).slice(0, 20));
+  }
+  showTab('suruyor');
+  queueIgnored = undefined; items = savedItems; await panelProps.store.load('s-assistant'); rt.clear(); tree = panel();
 }
 
 // 2026-11-16 ("prosolocal ne durumda görevlerde görünmüyor"): a delegated chat's row. The panel watches the chat's live

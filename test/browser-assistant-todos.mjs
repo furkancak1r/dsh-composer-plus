@@ -21,6 +21,8 @@
 //    the button: "Decisions: 2") and 3 Running cards of the assistant, no owner groups; the arrows, Home and End move
 //    between the tabs; Enter on the panel title folds it (the tabs stay). After a reload Running shows again, Done not.
 //    The turn after "Research Rome" (a subagent and no to-do change) has the to-do nudge in its runtime context.
+//    "Queue: <title>" for an item that the backlog review already handled starts no work, and the panel says why: on each
+//    tab, in a folded panel, and until your next message.
 // 9. Issue #6: todo_list_add with waiting is a "For you" card with "Waiting for you", the reason and Reply, and the
 //    For you tab counts it. The ended subagent task is a card of the Done tab (not shown at first); Seen hides it, and
 //    it stays hidden after a reload.
@@ -740,18 +742,32 @@ try {
         // its exact title does not wake Damon again. Step 11 checks the wake for an item without an attempt.
         assert.deepEqual(wakes, [], `queue wakes with auto queue ${enabled}`);
         assert.equal(Object.values(ledger().effects).filter(e => e.state === 'uncertain').length, enabled ? 3 : 0, 'the backlog review is the one attempt of each item');
-        // Known limit (2d8e91da): the review started nothing here, but an explicit command for a reviewed item is ignored
-        // too, and the user gets no reason. When this behavior changes, change this check with it.
+        // The review started nothing here, and it was the one attempt of the item (2d8e91da): an explicit command for it
+        // does not wake Damon either, and the panel shows the reason (queueIgnored).
         if (enabled) {
+          const reason = panel.locator('[data-composer-plus-queue-ignored]');
+          assert.equal(await reason.count(), 0, 'a bare title shows no reason');
+          const receipts = JSON.stringify(ledger().effects);
           const queued = calls.length;
           await send('Queue: Draft the report');
           await until(() => calls.length > queued, 'the Queue: command reached the model');
+          await until(async () => (await reason.count()) === 1, 'the panel shows why the command started no work', 15000);
+          assert.equal(await reason.getAttribute('data-composer-plus-queue-ignored'), 'reviewed');
+          assert.equal((await reason.innerText()).trim(), 'Not started: “Draft the report”. Damon reviewed this item once and started no work. The queue tries each item only once. To start it, ask Damon in your own words.');
+          for (const g of ['notes', 'suruyor']) { await open(g); assert.equal(await reason.isVisible(), true, `the reason shows on the ${g} tab`); }
+          const head = panel.locator('.cp-td-head');
+          await head.click(); await until(async () => (await panel.getAttribute('data-open')) === 'false', 'folded with a reason', 5000);
+          assert.equal(await reason.isVisible(), true, 'the reason shows in a folded panel');
+          await head.click(); await until(async () => (await panel.getAttribute('data-open')) === 'true', 'open again with a reason', 5000);
           await pause(1000);
           assert.deepEqual(calls.slice(queued).map(c => c.newest.trim()), ['Queue: Draft the report'], 'Queue: for a reviewed item does not wake Damon');
+          assert.equal(JSON.stringify(ledger().effects), receipts, 'the reason changes no receipt');
+          await send('Thank you');
+          await until(async () => (await reason.count()) === 0, 'your next message ends the reason', 15000);
         }
       }
       assert.deepEqual(await autoQueue(false), { on: false });
-      note('Auto queue: off, no wake; on, one backlog review, and the exact title of a reviewed item does not wake Damon again');
+      note('Auto queue: off, no wake; on, one backlog review; the exact title and "Queue: <title>" of a reviewed item do not wake Damon again, and the panel shows why the command started no work');
       assert.doesNotMatch(await panel.evaluate((el) => el.textContent), /You will do|Damon will do|You do it|The assistant does it/, 'no owner groups, no owner line');
       assert.equal(await panel.locator('.cp-st-body').getByRole('button', { name: /^Give to the assistant/ }).count(), 0, 'no Give to the assistant button on the assistant\'s items');
       for (const title of ['Book flights', 'Call the bank', 'Draft the report']) {
