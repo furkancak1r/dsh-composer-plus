@@ -15,8 +15,10 @@ const root = mkdtempSync(join(tmpdir(), 'cp-content-search-'));
 const patch = readFileSync(new URL('../cordis.patch.yml', import.meta.url), 'utf8');
 assert.match(patch, /^- id: session-query-sqlite\n {2}config:\n/m, 'patches dsh\'s own row by id, without a name');
 assert.match(patch, /^ {4}journalMode: delete$/m, 'no write-ahead log next to a rebuildable index');
-const expr = (key) => {
-  const raw = patch.match(new RegExp(`^ {4}${key}: !!js (.+)$`, 'm'))?.[1];
+assert.match(patch, /^ {4}preparedSessionCacheSize: 1$/m, 'caps cold prepared-session cache to 1');
+assert.match(patch, /^- id: session-search-sqlite\n {2}disabled: !!js .+\n {2}config:\n {4}warmup: false\n {4}journalMode: delete$/m, 'patches dsh 0.4+ session-search-sqlite with warmup off and delete journal');
+const expr = (key, indent = 4) => {
+  const raw = patch.match(new RegExp(`^ {${indent}}${key}: !!js (.+)$`, 'm'))?.[1];
   assert.ok(raw, `${key} is a !!js expression`);
   return raw.startsWith('"') ? JSON.parse(raw) : raw;
 };
@@ -25,17 +27,23 @@ const home = join(root, 'home');
 const scope = { dshHomePath: (...segments) => join(home, ...segments) };
 assert.equal(evaluate(scope, expr('path')), join(home, 'cache', 'composer-plus', 'session-search.db'), 'a durable index file under the dsh home');
 const openAt = () => evaluate(scope, expr('openAt'));
+const searchDisabled = () => evaluate(scope, expr('disabled', 2));
 assert.equal(openAt(), 'first-search', 'no switch file: on, and the index opens at the first search');
+assert.equal(searchDisabled(), false, 'no switch file: dsh 0.4+ search enabled');
 const file = join(home, 'storages', 'dsh-composer-plus', 'content-search.json');
 mkdirSync(join(home, 'storages', 'dsh-composer-plus'), { recursive: true });
 writeFileSync(file, '{"on":false}');
 assert.equal(openAt(), 'never', 'switched off: dsh\'s default (titles only)');
+assert.equal(searchDisabled(), true, 'switched off: dsh 0.4+ search disabled');
 writeFileSync(file, '{"on":true}');
 assert.equal(openAt(), 'first-search');
+assert.equal(searchDisabled(), false);
 writeFileSync(file, '{broken');
 assert.equal(openAt(), 'first-search', 'a broken file does not stop dsh from starting');
+assert.equal(searchDisabled(), false, 'a broken file leaves dsh 0.4+ search enabled');
 writeFileSync(file, 'null');
 assert.equal(openAt(), 'first-search');
+assert.equal(searchDisabled(), false);
 
 // 2. The switch file: on when missing or broken, owner-only when written.
 {
@@ -50,11 +58,11 @@ assert.equal(openAt(), 'first-search');
 }
 
 // 3. Host route: default on; POST saves; `active` tells whether the running index is open.
-async function host(sessionQuery) {
+async function host(sessionQuery, sessionSearch, loader) {
   const dir = mkdtempSync(join(root, 'home-'));
   process.env.DSH_HOME = dir;
   const routes = new Map();
-  apply({ on() {}, sessionController: {}, sessionQuery, subprocess: {}, connection: { fetch: { register: (r) => routes.set(r.path, r) } } });
+  apply({ on() {}, get: (name) => (name === 'sessionSearch' ? sessionSearch : name === 'loader' ? loader : undefined), sessionController: {}, sessionQuery, subprocess: {}, connection: { fetch: { register: (r) => routes.set(r.path, r) } } });
   const call = async (body) => {
     const response = await routes.get(CONTENT_SEARCH_PATH).fetch(new Request(`http://h${CONTENT_SEARCH_PATH}`, body === undefined ? {} : { method: 'POST', body: typeof body === 'string' ? body : JSON.stringify(body) }));
     return { status: response.status, json: await response.json() };
@@ -82,6 +90,9 @@ async function host(sessionQuery) {
 }
 assert.deepEqual((await (await host({ config: { openAt: 'never' } })).call()).json, { on: true, active: false }, 'switch on, index still off: restart needed');
 assert.deepEqual((await (await host({})).call()).json, { on: true }, 'dsh does not say: no `active`');
+assert.deepEqual((await (await host({ config: { openAt: 'never' } }, { capabilities: () => ({ enabled: true }) })).call()).json, { on: true, active: true }, 'dsh 0.4+: sessionSearch capabilities enabled wins over sessionQuery openAt');
+assert.deepEqual((await (await host({ config: { openAt: 'first-search' } }, { capabilities: () => ({ enabled: false }) })).call()).json, { on: true, active: false }, 'dsh 0.4+: sessionSearch capabilities disabled wins');
+assert.deepEqual((await (await host({ config: { openAt: 'first-search' } }, undefined, { entries: () => [{ options: { id: 'session-search-sqlite' } }] })).call()).json, { on: true, active: false }, 'dsh 0.4+: disabled session-search-sqlite reports active: false even when sessionQuery openAt is first-search');
 
 // 4. Client: the Settings row is on by default, moves the Host switch, and shows when a restart applies the change.
 {

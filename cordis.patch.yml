@@ -2,14 +2,22 @@
     - id: composer-plus
       name: dsh-composer-plus
 
-# Content search: dsh's own sidebar search (Cmd+K) also finds chats by the words in their messages. dsh ships the index
-# off (`openAt: never`, `:memory:`); this later layer switches it on with a durable, owner-only file under the dsh home.
-# The index opens at the first search, not at start. Settings → Composer Plus → Content search writes
-# `storages/dsh-composer-plus/content-search.json`; `{ "on": false }` keeps dsh's default (titles only). Read at start only.
-# `journalMode: delete`: a rebuildable index needs no write-ahead log; WAL kept a second file as large as the index
-# (measured: 166 MB next to a 165 MB index) until dsh quit.
+# Content search: dsh's own sidebar search (Cmd+K) also finds chats by the words in their messages. On dsh 0.2–0.3 dsh
+# ships `session-query-sqlite` off (`openAt: never`, `:memory:`); on dsh 0.4+ sidebar search moved to
+# `session-search-sqlite` with `warmup: true`, which re-reads large logs in the background at startup. This later layer
+# keeps indexing on demand (`openAt: first-search` / `warmup: false`) with `journalMode: delete` (a rebuildable index
+# needs no write-ahead log copy; WAL kept a second file as large as the index until dsh quit), and caps cold log
+# retention (`preparedSessionCacheSize: 1`). Settings → Composer Plus → Content search writes
+# `storages/dsh-composer-plus/content-search.json`; `{ "on": false }` keeps titles-only search. Read at start only.
 - id: session-query-sqlite
   config:
     path: !!js dshHomePath('cache', 'composer-plus', 'session-search.db')
     openAt: !!js "(() => { try { return JSON.parse(process.getBuiltinModule('node:fs').readFileSync(dshHomePath('storages', 'dsh-composer-plus', 'content-search.json'), 'utf8'))?.on === false ? 'never' : 'first-search' } catch { return 'first-search' } })()"
+    journalMode: delete
+    preparedSessionCacheSize: 1
+
+- id: session-search-sqlite
+  disabled: !!js "(() => { try { return JSON.parse(process.getBuiltinModule('node:fs').readFileSync(dshHomePath('storages', 'dsh-composer-plus', 'content-search.json'), 'utf8'))?.on === false } catch { return false } })()"
+  config:
+    warmup: false
     journalMode: delete
