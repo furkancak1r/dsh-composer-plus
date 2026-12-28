@@ -8,6 +8,7 @@
 // store, each task and the Damon id, and archive the new chat. dsh's refusal to archive an active Damon chat (a turn or a
 // subagent that started after the busy checks, a background job) is a conflict (409), not a server error (500).
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -243,10 +244,69 @@ try {
   assert.equal(prompts[0].sessionId, fresh); assert.equal(prompts[0].mode, 'queue');
   assert.equal(prompts[0].content[0].text, handoffMessage('NOTE: continue the acme-web release.', sessionLink('s-damon')));
 
+  // A new chat changes the panel's reader, not its durable data.
+  assert.equal(assistant.panelId(), 's-damon');
+  assert.deepEqual(JSON.parse(await readFile(join(dir, 'assistant-todos.json'), 'utf8')).lists['s-damon'], items);
+  await assert.rejects(todos.store.change('s-damon', () => ({ list: [] })), /no longer Damon/);
+  assert.deepEqual(todos.store.of(fresh), items);
   // A second click with the old id (a page that did not update yet): refused, nothing made.
   r = await post({ sessionId: 's-damon' });
   assert.equal(r.status, 409); assert.equal(created, 8);
   assert.equal(assistant.id(), fresh);
+  const notes = { at: 17, items: [{ title: 'Check', text: 'Check status', why: 'Review', source: 'Damon' }] };
+  await todos.suggestions.set(fresh, notes);
+  const attempted = { id: 'bbbbbbbb', text: 'Check docs', owner: 'agent', created: 22 };
+  const pending = { ...attempted, id: 'cccccccc', text: 'Check links' };
+  const fingerprint = i => createHash('sha256').update(JSON.stringify([i.id, i.created, i.text])).digest('hex');
+  await todos.store.change(fresh, () => ({ list: [...items, attempted, pending] }));
+  const ledger = join(dir, 'assistant-auto-queue.json');
+  await writeFile(ledger, JSON.stringify({ on: true, claims: {}, backlog: {},
+    effects: { [fresh + '/' + fingerprint(attempted)]: { state: 'delegated' } } }));
+  // Simulate the lost chat pointer that used to leave all three panel sections empty.
+  await writeFile(join(dir, 'assistant.json'), '{}');
+  const restored = installAssistant(ctx, home, { folder, zone: 'UTC', memory });
+  await restored.ready;
+  const panel = installAssistantTodos(ctx, home, restored);
+  await panel.ready;
+  failEdit = req => req.id === 'task-check';
+  for (let n = 0; n < 2; n++) {
+    const before = created;
+    await assert.rejects(restored.ensure(), /schedule_conflict/);
+    assert.equal(created, before + 1);
+    assert.ok(archived.has('s-new-' + created), 'failed recovery must archive its new chat');
+    assert.equal(tasks.get('task-morning').target.sessionId, fresh);
+    assert.equal(off.has('s-new-' + created), false);
+  }
+  failEdit = () => false;
+  // Simulate a full/unwritable session pointer after the schedule edits succeeded.
+  const blockedWrite = join(dir, 'assistant.json.' + process.pid + '.tmp');
+  await mkdir(blockedWrite);
+  await assert.rejects(restored.ensure(), { code: 'EISDIR' });
+  await rm(blockedWrite, { recursive: true });
+  assert.equal(JSON.parse(await readFile(join(dir, 'assistant-panel.json'), 'utf8')).session, fresh);
+  assert.ok(archived.has('s-new-' + created));
+  assert.equal(tasks.get('task-morning').target.sessionId, fresh);
+  const replacement = await restored.ensure();
+  assert.notEqual(replacement, fresh);
+  assert.deepEqual(panel.store.of(replacement), [...items, attempted, pending]);
+  assert.deepEqual(panel.summaries.of(replacement), summary);
+  assert.deepEqual(panel.suggestions.of(replacement), notes);
+  assert.equal(tasks.get('task-morning').target.sessionId, replacement);
+  assert.ok(tasks.get('task-report').prompt.includes(replacement));
+  assert.equal(off.get(replacement), 123);
+  assert.deepEqual(panel.store.of(fresh), []);
+  const restarted = installAssistant(ctx, home, { folder, zone: 'UTC', memory });
+  await restarted.ready;
+  const again = installAssistantTodos(ctx, home, restarted);
+  await again.ready;
+  const saved = JSON.parse(await readFile(ledger, 'utf8'));
+  assert.deepEqual(saved.backlog[replacement], [fingerprint(pending)], 'only new work is eligible after recovery');
+  for (const old of ['s-damon', fresh]) {
+    await assert.rejects(again.store.change(old, () => ({ list: [] })), /no longer Damon/);
+    await assert.rejects(again.summaries.set(old, undefined), /no longer Damon/);
+    await assert.rejects(again.suggestions.set(old, undefined), /no longer Damon/);
+  }
+  assert.deepEqual(again.store.of(replacement), [...items, attempted, pending]);
   console.log('assistant renew checks passed');
 } finally {
   await rm(home, { recursive: true, force: true });
