@@ -1,7 +1,8 @@
 // New Damon chat (Assistant status panel, Host half) with a fake dsh. POST {sessionId} of the Damon chat: the chat's
-// model writes the handoff note; a new chat in ~/Assistant becomes the Damon chat; the to-do list, the status summary
-// and the per-chat memory off switch go to it; each active scheduled task for the old chat gets the new chat as target,
-// and the old id in an active task's prompt becomes the new id (the answer lists them); the old chat is archived
+// model writes the handoff note; a new chat in ~/Assistant becomes the Damon chat and shows the same to-do list and
+// status summary (they stay with Damon); it gets a copy of the per-chat memory off switch; each active scheduled task for
+// the old chat gets the new chat as target, and the old id in an active task's prompt becomes the new id (the answer lists
+// them); the old chat is archived
 // without stopActivity (that would delete its tasks); the note goes to the new chat last. Refused while Damon or its
 // subagent runs, for a chat that is not the Damon chat now (a second click), while a renew runs, and on a dsh whose
 // schedule service cannot move a task. All or none: a failure in a middle step and in the last step put back each

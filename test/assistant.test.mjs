@@ -983,7 +983,9 @@ gone.add('s-assistant-1'); archived.add('s-assistant-1');
 assert.equal((await call(ASSISTANT_PATH)).body.sessionId, 's-assistant-3', 'deleted → a new chat');
 assert.ok(archived.has('s-assistant-1'), 'a deleted chat is not unarchived');
 agents.delete('s-assistant-1');
-assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), { sessionId: 's-assistant-3' });
+// The first Damon chat stays the owner of the panel's data (assistant-panel.json; assistant.json has a copy).
+const third = { sessionId: 's-assistant-3', owner: 's-assistant-1', previous: [] };
+assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), third);
 assert.deepEqual(presets.at(-1), ['s-assistant-3', ASSISTANT_PRESET]);
 // The old chat's tools are gone with it; a busy chat answers 409 and keeps the saved id.
 assert.equal(agents.get('s-assistant-3').registered.size, ASSISTANT_TOOLS.length);
@@ -991,7 +993,7 @@ const busy = ctx.sessionController.resolveAgent;
 ctx.sessionController.resolveAgent = async () => ({ error: { code: 'session/agent-busy', message: 'busy' } });
 assert.equal((await call(ASSISTANT_PATH)).status, 409);
 ctx.sessionController.resolveAgent = busy;
-assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), { sessionId: 's-assistant-3' });
+assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), third);
 // A dsh store without `stat` (older): `list` still finds the saved chat, and a deleted one is still made again.
 const statOf = persistence.stat; delete persistence.stat;
 const lists = storeCalls.list;

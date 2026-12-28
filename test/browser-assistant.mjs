@@ -435,7 +435,7 @@ try {
       assert.equal(deleted.status, 200, `deleted: ${JSON.stringify(deleted.body)}`);
       const nextId = await until(async () => { const r = await api('/api/composer-plus.assistant'); return r.status === 200 && r.body.sessionId; }, 'a new assistant chat');
       assert.notEqual(nextId, assistantId, 'a deleted assistant chat is made again');
-      assert.deepEqual(JSON.parse(await readFile(join(dshHome, 'storages/dsh-composer-plus/assistant.json'), 'utf8')), { sessionId: nextId });
+      assert.deepEqual(JSON.parse(await readFile(join(dshHome, 'storages/dsh-composer-plus/assistant.json'), 'utf8')), { sessionId: nextId, owner: assistantId, previous: [] }, 'the first chat stays the owner of the panel data');
       // The new chat has no message yet, so dsh's sidebar has no row for it: the Assistant row opens it.
       await assistantRow().click();
       await until(async () => (await page.locator(`[data-conversation-session="${nextId}"]`).count()) > 0, 'the new assistant chat is open');

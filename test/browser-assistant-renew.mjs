@@ -265,10 +265,10 @@ try {
       assert.ok(seen.at(-1)?.includes('Remember: buy milk'), 'the note reads the old chat');
       await until(async () => JSON.parse(await readFile(join(dshHome, 'storages/workspace.json'), 'utf8')).global?.archivedSessionIds?.includes(old), 'the old chat is archived', 15000);
       const lists = JSON.parse(await readFile(join(dshHome, 'storages/dsh-composer-plus/assistant-todos.json'), 'utf8')).lists;
-      assert.deepEqual([lists[made.sessionId]?.map((item) => item.text), lists[old]], [['Buy milk'], undefined], 'the to-do list moved');
+      assert.deepEqual([lists[old]?.map((item) => item.text), lists[made.sessionId]], [['Buy milk'], undefined], 'the to-do list stays with Damon: its first chat is the key');
       await until(async () => (await panel.locator('button.cp-dc-open').count()) === 1, 'the new panel has the note', 20000);
       await page.mouse.move(10, 10); await shot('4-new-chat', page);
-      note('4: the subagent ended: a new Damon chat with the handoff note; the old chat is archived; the to-do list moved');
+      note('4: the subagent ended: a new Damon chat with the handoff note; the old chat is archived; its panel shows the same to-do list');
 
       // 5. Each UI language: the label, the header and the dialog fit; Escape closes it.
       const state = await context.storageState();
