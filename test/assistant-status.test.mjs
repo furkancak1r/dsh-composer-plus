@@ -566,6 +566,16 @@ try {
     await task('s-empty', done);
     assert.deepEqual(await states('s-empty'), [['failed', true, undefined]], 'no event at all: no answer');
     assert.ok((await rowsOf('s-empty'))[0].title.length <= 121, 'a long title is cut');
+    // A repeated read of an unchanged log does not copy it again, also for a task with the alert. A grown log is read again.
+    {
+      const emptyLog = agents.get('s-empty').session.snapshotEvents(); let copies = 0;
+      const counted = new Proxy(emptyLog, { get: (target, key, recv) => { if (key === 'slice') copies += 1; return Reflect.get(target, key, recv); } });
+      agents.get('s-empty').session.snapshotEvents = () => counted;
+      await rowsOf('s-empty'); const first = copies; await rowsOf('s-empty'); await rowsOf('s-empty');
+      assert.equal(copies, first, 'an unchanged log with the alert: no new copy');
+      emptyLog.push(ev(9, 'turn/start', {}, clock)); await rowsOf('s-empty');
+      assert.ok(copies > first, 'a grown log with the alert: read again');
+    }
     await task('s-tools', done, ev(0, 'tool/call', { name: 'bash', callId: 'b' }), ev(0, 'tool/result', { message: { toolCallId: 'b', content: [] } }), reply(0, ' \n '));
     assert.deepEqual(await states('s-tools'), [['failed', true, undefined]], 'only tool calls and spaces: no answer');
     await task('s-quiet', done, reply(0, ' [Quiet]\n'));

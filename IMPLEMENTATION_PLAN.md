@@ -24,7 +24,8 @@ Goal: correct four problems on `fix/composer-alerts-approval-queue-tests` (base 
 - A later turn that completes with an answer ends the alert. The panel reads this from the log and does not change the stored row, so a rollback of that answer shows the alert again.
 - A subagent counts as answered only when its `send_message` or `structured_output` call succeeded.
 - Limit: the check covers a turn that ENDS. A delivered message whose turn never starts or never ends gives no alert. The error report proposes a separate check for that case.
-- Limit: when a job or a subagent of the chat still runs at the turn end and then ends without an answer, only the card says so. No news line follows.
+- When a job or a subagent of the chat still runs at the turn end, the Host judges the task again when that work ends. Without an answer by then, one more news note says so (corrected after the review, see phase 5).
+- Limit: this wait is in memory, as the ended rows of the panel are. A dsh quit before the work ends loses the note and the card.
 - Red with the old behavior, green now: `assistant-status`, `assistant-pending-ask`, `assistant-todos-client`. `npm test` on Node 26.15.1: 232 of 232.
 - Tether: no code change. The gap is in `tether/FEATURES.md`.
 
@@ -71,7 +72,7 @@ The three parts that were open are done in `2365259c`:
 | Finding | Result |
 | --- | --- |
 | P2: a note that waits (Damon works, or the gap) kept the alert of a chat that went on meanwhile | Corrected. The note reads the state when it goes. A message in the chat's queue gives no alert. Tests in `assistant-pending-ask` |
-| P3: a job or a subagent that ends later without an answer gives no news line | Recorded as a limit of phase 1, in the code and in `docs/features.json` |
+| P3: a job or a subagent that ends later without an answer gives no news line | Corrected. One more note tells it. Tests in `assistant-pending-ask` |
 | P3: the texts promised a chat line for each task | Corrected in `STATUS_SECTION` and in 13 languages |
 | P3: many `queueIgnored` lines pushed the cards away | Corrected: the box scrolls and takes the keyboard focus. Test in `assistant-todos-client` |
 | P3: a failed attempt of the command itself showed no reason | Corrected. Test in `assistant-queue-start` |
@@ -87,6 +88,19 @@ The three parts that were open are done in `2365259c`:
 - origin/main was still `06868ce1` after the last fetch.
 - Browser job time before this branch (main run `52325668327`): 4 min 30 s on 0.2.1-rc.2, 4 min 59 s on 0.3.0-rc.5.
 - The turn ended here at the limit of about 150 tool calls that the owner set.
+
+### Correction of the last open P3 (after `b3e6b8f5`)
+
+- Cause: the Host judged a task only at its turn end. When a job or a subagent still ran, the item lost its mark, and nothing looked at the chat again.
+- Correction in `installAssistantBot` (`index.js`): the Host keeps such an item (`owed`) after its note. A check at each `ASSISTANT_NEWS.batch` interval (15 s) reads only the lists of agents and jobs, not a log, and runs only while an item waits. When the chat rests at two checks in a row, the Host reads its log one time. Without an answer, one more note goes to Damon.
+- No second note: a later turn gave an answer or has an open question, the chat got a new task, or the chat is archived.
+- The same step removes a repeated copy in the panel: a read of a task with `noReply` copied its unchanged log each time. `perLog` keeps the answer until the log grows.
+- Red with the product code of `b3e6b8f5`, green now: `assistant-pending-ask` ("timed out: the late note of s-late-job") and `assistant-status` ("an unchanged log with the alert: no new copy", 3 copies and not 1).
+- `npm test` on Node 26.15.1 and `scripts/test.mjs` on Node 22.24.0: 232 of 232 each.
+- `browser-dismiss-task` and `browser-assistant-todos`, headless: PASS on 0.2.1-rc.2 and on 0.3.0-rc.5. They do not check the late note. Only the unit test with a fake dsh checks it.
+- No review round looked at this correction, because the one permitted round was already used.
+- All 11 findings are corrected: P0 0, P1 0, P2 1, P3 4, P4 6.
+- origin/main was `06868ce1` at the fetch before this correction, so no merge into the branch was necessary.
 
 ## Phase 2 (open, blocked)
 
@@ -112,12 +126,11 @@ Phase 2 is blocked: Auto review refused the tool `apply_patch` for the red test 
 
 ### Next step
 
-1. Prove the new tests red: export `37738792` into `~/Library/Caches/cp-alerts-queue-tests-1228/old-code` (made by this task, empty), copy the four changed test files into its `test/`, and run them there. Do not change the product code for this.
-2. Push the branch without force and wait for the five CI jobs on the last commit. Read the time of the two browser jobs.
-3. Fetch main. When it moved, merge it into the branch by hand and wait for the five jobs again. Then merge into main, push main, and read main CI by job. No commit on the branch after the merge.
-4. Phase 2 only after the approval of the owner, on a new branch, because the review round of this branch is used: write the red test first, then the shared module and the generated fragment.
-5. The product fault of phase 4 only after the decision of the owner.
-6. At the end, delete `~/Library/Caches/cp-alerts-queue-tests-1228` (made by this task, with the kept home of one failed test run).
+1. Push the branch without force and wait for the five CI jobs on the last commit. Read the time of the two browser jobs.
+2. Fetch main. When it moved, merge it into the branch by hand and wait for the five jobs again. Then merge into main, push main, and read main CI by job. No commit on the branch after the merge. The report to the owner has the result.
+3. Phase 2 only after the approval of the owner, on a new branch, because the review round of this branch is used: write the red test first, then the shared module and the generated fragment.
+4. The product fault of phase 4 (a message during a backlog review cannot use its tools) stays open. It needs the decision of the owner and its own branch.
+5. `~/Library/Caches/cp-alerts-queue-tests-1228` (made by the earlier chat of this task) still exists.
 
 ## Allowed paths
 

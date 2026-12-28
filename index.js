@@ -15324,7 +15324,9 @@ export function installAssistantBot(ctx, home, assistant, { dir = join(home, 'st
   const watched = (session) => notifyOn && assistant.isOn() && isText(assistant.id()) && isText(session?.id) && session.id !== assistant.id() && isRootChat(session) && !archived(session.id);
   /** True for a turn that a schedule started (an automation), also in a chat that you started. */
   const automation = (session) => turnPrompt(live(session.id)) === 'schedule';
-  const clearAll = () => { pending.clear(); starts.clear(); for (const t of waits.values()) clearTimeout(t); waits.clear(); clearTimeout(flushTimer); flushTimer = undefined; afterIdle = false; };
+  const owed = new Map(); // chat id → told item without an answer whose chat still worked then (checkOwed)
+  let owedTimer;
+  const clearAll = () => { pending.clear(); starts.clear(); for (const t of waits.values()) clearTimeout(t); waits.clear(); clearTimeout(flushTimer); flushTimer = undefined; afterIdle = false; owed.clear(); clearTimeout(owedTimer); owedTimer = undefined; };
   const schedule = (ms) => { if (flushTimer === undefined && !closed) { flushTimer = setTimeout(flush, Math.max(0, ms)); flushTimer.unref?.(); } };
   const taskResult = (n) => n.task && n.kind !== 'waiting';
   let fastBatch = false;
@@ -15351,6 +15353,7 @@ export function installAssistantBot(ctx, home, assistant, { dir = join(home, 'st
   const add = (session, item) => {
     if (!notifyOn && !item.task) return;
     if (notifyOffFor(session)) { pending.delete(session.id); return; }
+    if (item.kind !== 'waiting') owed.delete(session.id); // this newer end is judged when its own note goes
     let workspaces = []; try { workspaces = get('workspaceRegistry')?.list?.() ?? []; } catch { /* no projects */ }
     const project = workspaces.find((w) => Array.isArray(w.sessionIds) && w.sessionIds.includes(session.id))?.title ?? projectOf(session.header?.cwd, workspaces);
     const entry = { id: session.id, title: '(untitled)', project: project ?? '(no project)', at: now(), ...item };
@@ -15454,9 +15457,11 @@ export function installAssistantBot(ctx, home, assistant, { dir = join(home, 'st
       // A running assistant says the news after this turn (a newer item of the same chat wins).
       if (agent.status === 'running') { for (const n of items) if (!pending.has(n.id)) pending.set(n.id, n); afterIdle = true; return; }
       lastWake = now();
-      notes.set(agent.id, assistantNewsNote(items.map(asNow), timing.max, { cards: panel() }));
+      const told = items.map(asNow);
+      notes.set(agent.id, assistantNewsNote(told, timing.max, { cards: panel() }));
       wakeWithContinue(agent, NEWS_SOURCE);
       noteLate(items.filter((n) => n.late));
+      for (const n of told) if (n.goesOn) owe(n);
     } catch (error) { notes.delete(agent?.id); hold(items, error?.message ?? error); } finally { for (const n of items) if (n.late) lateBusy.delete(n.late); }
   }
   ctx.on('agent/pre-step', async (payload, next) => {
@@ -15494,24 +15499,52 @@ export function installAssistantBot(ctx, home, assistant, { dir = join(home, 'st
     rows.delete(id); rows.set(id, { title: task.title, project: task.project, projectId: task.projectId, branch: task.branch, started: Number.isFinite(turn) ? Math.max(turn, at) : at, ended: now(), state, result: headLine(quietReply(result) ? '' : result, STATUS_LIMITS.result), ...(state === 'done' && result === '' ? { noReply: true } : {}) });
     while (rows.size > ASSISTANT_TASKS_MAX) rows.delete(rows.keys().next().value);
   };
-  /** True while the chat goes on after its turn end: a message waits in its queue, or its background work runs. */
-  const goesOn = (id) => live(id)?.inbox?.nextTurn?.length > 0 || chatWorks(get, id);
-  /** `{noReply: true}` for the news of a turn that ended without an answer and does not go on (see ASSISTANT_NEWS_NO_REPLY).
-   * ponytail: judged at the turn end. When the chat goes on then and its job or subagent ends later without an answer, only
-   * the panel's card says so, and no news line follows. Upgrade: judge the task again when its last job or subagent ends. */
-  const unanswered = (id, full, ask, reason) => (reason?.kind === 'completed' && full === '' && ask.ask === undefined && !goesOn(id) ? { noReply: true } : {});
-  /** A news item as it is when the note is written: a note can wait (Damon works, the gap). An item without an answer loses
-   * its mark when its chat goes on by then, and shows the answer or the question that a later turn gave. */
+  /** True while the chat goes on after a turn end: a turn runs, a message waits in its queue, or its background work runs. */
+  const goesOn = (id) => { const agent = live(id); return agent?.status === 'running' || agent?.inbox?.nextTurn?.length > 0 || chatWorks(get, id); };
+  /** `{noReply: true}` for the news of a turn that ended without an answer (see ASSISTANT_NEWS_NO_REPLY), with `worked` when
+   * the chat went on then. asNow judges it when the note goes. */
+  const unanswered = (id, full, ask, reason) => (reason?.kind === 'completed' && full === '' && ask.ask === undefined ? { noReply: true, ...(goesOn(id) ? { worked: true } : {}) } : {});
+  /** A news item as it is when the note is written: a note can wait (Damon works, the gap). An item without an answer shows
+   * the answer or the question that a later turn gave. While its chat goes on, or when its work ended only now (dsh may
+   * still wake the chat with the result), it has `goesOn` in place of its mark, and checkOwed judges it later. */
   function asNow(item) {
     if (!item.noReply) return item;
-    const { noReply, ...rest } = item;
+    const { noReply, worked, ...rest } = item;
+    if (goesOn(item.id)) return { ...rest, goesOn: true };
     const agent = live(item.id);
-    if (agent?.status === 'running' || goesOn(item.id)) return rest;
     const inherited = Number.isSafeInteger(agent?.session?.inheritedEventCount) && agent.session.inheritedEventCount > 0 ? agent.session.inheritedEventCount : 0;
     const full = completedReply(eventsOf(agent).slice(inherited));
     const reply = cutEnd(full, item.task ? timing.taskReply ?? ASSISTANT_NEWS.taskReply : timing.reply);
     const ask = askNow(agent, inherited, reply);
-    return full === '' && ask.ask === undefined ? item : { ...rest, reply, ...ask, ...(newsFinding(full) ? { finding: true } : {}) };
+    if (full === '' && ask.ask === undefined) return worked ? { ...rest, goesOn: true } : item;
+    return { ...rest, reply, ...ask, ...(newsFinding(full) ? { finding: true } : {}) };
+  }
+  /** Keep a told item whose chat still worked, and judge it again when that work ends: without an answer by then, one more
+   * note tells it. A chat must rest at two checks in a row, because dsh saves a subagent's log before it wakes the parent.
+   * A check reads only dsh's lists of agents and jobs, not a log, and it runs only while such an item waits.
+   * ponytail: in memory only, as the panel's ended rows (endedTasks), so a dsh quit before the work ends loses this note and
+   * the card. Upgrade: save both in assistant-tasks.json. */
+  function owe({ goesOn: _, ...item }) {
+    owed.set(item.id, { item, rested: false });
+    armOwed();
+  }
+  function armOwed() {
+    if (owedTimer !== undefined || closed || owed.size === 0) return;
+    owedTimer = setTimeout(checkOwed, timing.batch); owedTimer.unref?.();
+  }
+  function checkOwed() {
+    owedTimer = undefined;
+    for (const [id, entry] of owed) {
+      if (goesOn(id)) { entry.rested = false; continue; }
+      if (!entry.rested) { entry.rested = true; continue; }
+      owed.delete(id);
+      const session = live(id)?.session;
+      // A new task of this chat brings its own news. An archived chat is no news.
+      if (session === undefined || archived(id) || taskOf(session) !== undefined) continue;
+      const { at, title, ...item } = entry.item;
+      if (asNow({ ...item, noReply: true }).noReply) add(session, { ...item, noReply: true });
+    }
+    armOwed();
   }
   const stalled = new Map(); // chat id → {session, reply} of a task turn that an AIProxy outage stopped
   // The outage feature does not continue the chat: its turn's error is the task's result after all. A chat that runs or
@@ -17698,7 +17731,17 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
   ctx.on('session/event', (session, event) => { if ((event?.type === 'turn/start' || event?.type === 'turn/end') && isRootChat(session) && session?.id !== assistant.id()) projectsCache = undefined; });
   // dsh can resume a disposed continuable child (same id) and dispose it again between two reads: it changed, read it again.
   const stale = new Map(); // kept delegated chat id → {last, turn} times of its saved log (not live; read once until its next turn)
-  const busyLogs = new Map(); // delegated chat id → {length, state}: busyOf's answer from its live log of that length
+  const busyLogs = new Map(); // delegated chat id → {length, value}: busyOf's answer from its live log of that length (perLog)
+  const answerLogs = new Map(); // the same for the later answer of a task with `noReply`
+  /** `read(own events)` of a delegated chat's live log, kept until the log grows. */
+  const perLog = (kept, id, live, log, read) => {
+    const last = kept.get(id);
+    if (last?.length === log.length) return last.value;
+    const value = read(log.slice(Number.isSafeInteger(live?.session?.inheritedEventCount) ? live.session.inheritedEventCount : 0));
+    kept.delete(id); kept.set(id, { length: log.length, value });
+    if (kept.size > 2 * ASSISTANT_TASKS_MAX) kept.delete(kept.keys().next().value);
+    return value;
+  };
   ctx.on('session/event', (session, event) => { if (event?.type === 'turn/start') { ended.delete(session?.id); stale.delete(session?.id); } });
   /** Automations stay out of the panel (Furkan, 2026-11-23: "sağdaki panele otomasyonlar gelmesin"): the ids of the chats
    * in `items` (changed since `since`) whose newest turn a schedule started (turnPrompt `schedule`, the automation rule of
@@ -17774,14 +17817,10 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
     const busyOf = (id, live, log) => {
       if (live === undefined) return undefined;
       if (jobRuns(get, id)) return 'running';
-      const kept = busyLogs.get(id);
-      if (kept?.length === log.length) return kept.state;
-      const own = log.slice(Number.isSafeInteger(live.session?.inheritedEventCount) ? live.session.inheritedEventCount : 0);
-      const end = own.findLast((e) => e?.type === 'turn/end')?.data?.reason?.kind;
-      const state = (end === 'completed' || end === 'max-tokens') && (onayBlocks(lastReply(own)).length > 0 || askOf(own) !== '') ? 'waiting' : undefined;
-      busyLogs.delete(id); busyLogs.set(id, { length: log.length, state });
-      if (busyLogs.size > 2 * ASSISTANT_TASKS_MAX) busyLogs.delete(busyLogs.keys().next().value);
-      return state;
+      return perLog(busyLogs, id, live, log, (own) => {
+        const end = own.findLast((e) => e?.type === 'turn/end')?.data?.reason?.kind;
+        return (end === 'completed' || end === 'max-tokens') && (onayBlocks(lastReply(own)).length > 0 || askOf(own) !== '') ? 'waiting' : undefined;
+      });
     };
     const turnOf = (log, from) => { const turn = log.findLast((e) => e?.type === 'turn/start')?.time; return Number.isFinite(turn) ? Math.max(turn, from) : from; };
     const where = (t) => { const text = [t?.project, t?.branch].filter((x) => isText(x, 200)).join(' · '); return text === '' ? {} : { result: text }; };
@@ -17831,7 +17870,7 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
       let log = []; try { log = live?.session?.snapshotEvents?.() ?? []; } catch { /* no log */ }
       // A later turn of the chat that completed with an answer ends the alert (its job or subagent ended, or you asked
       // again). A read does not change the stored row.
-      const answer = t.noReply ? completedReply(log.slice(Number.isSafeInteger(live?.session?.inheritedEventCount) ? live.session.inheritedEventCount : 0)) : '';
+      const answer = t.noReply ? perLog(answerLogs, id, live, log, completedReply) : '';
       const noReply = t.noReply === true && answer === '';
       const state = live?.status === 'running' ? (waitingOf(log) ? 'waiting' : 'running') : busyOf(id, live, log)
         ?? (noReply && chatWorks(get, id) ? 'running' : undefined);
