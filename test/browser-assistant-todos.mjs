@@ -3,7 +3,8 @@
 // 1. The assistant chat: "Remember: buy milk" → the fake model calls todo_list_add (the assistant has the two tools and
 //    Assistant always free lets them run); the request carries the list as runtime context and the section. The card
 //    stack shows at the right of the chat by default (in dsh's chat body, over no message, not in dsh's right sidebar); the
-//    user's own items without a mark are behind the Notes button (its label counts them), in its dialog.
+//    user's own critical items are behind the Decisions button of the Notes tab (its label "Decisions: 1" counts them), in
+//    its dialog. An ordinary item of the user (no critical mark) is saved, but the button and the tab do not count it.
 // 2. Done (in the Notes dialog) sends "Note done: <item>" once as the user's message and the row leaves at once; the
 //    focus stays in the dialog. "Do this for me: …" sent: the agent gives the item to itself, a Running card. Write in
 //    the message box of that card goes after a claimed command (/goal), nothing is sent.
@@ -16,14 +17,15 @@
 //    its row in the Projects section (chats, git branch and commits of the made-up repository). "Research Rome" → a
 //    background subagent: a Running card shows it, then it is a Done today card with its result, without Refresh.
 //    Refresh updates the list time. Typing 30 keys does not draw the stack.
-// 8. Tabs (2026-12-15: they replaced the group headers and the count bar): 2 notes of the user (the Notes tab and the
-//    Notes button: "2 note(s)") and 3 Running cards of the assistant, no owner groups; the arrows, Home and End move
+// 8. Tabs (2026-12-15: they replaced the group headers and the count bar): 2 critical notes of the user (the Notes tab and
+//    the button: "Decisions: 2") and 3 Running cards of the assistant, no owner groups; the arrows, Home and End move
 //    between the tabs; Enter on the panel title folds it (the tabs stay). After a reload Running shows again, Done not.
 //    The turn after "Research Rome" (a subagent and no to-do change) has the to-do nudge in its runtime context.
 // 9. Issue #6: todo_list_add with waiting is a "For you" card with "Waiting for you", the reason and Reply, and the
 //    For you tab counts it. The ended subagent task is a card of the Done tab (not shown at first); Seen hides it, and
 //    it stays hidden after a reload.
 // PLAYWRIGHT=/path/to/playwright node test/browser-assistant-todos.mjs /path/to/dsh/lib/bin.js [...]
+// NOTES_WRONG=1 is the counter-check: the fake model leaves out the critical mark of "Buy milk", so step 1 must fail.
 // The Settings screenshot comes from test/browser-card-stack.mjs (SHOT=1).
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -86,6 +88,8 @@ const fake = createServer((req, res) => {
     const toolMsgs = msgs.slice(msgs.findLastIndex(isOwn) + 1).filter((m) => m.role === 'tool');
     const after = toolMsgs.length > 0;
     const result = after ? textOf(toolMsgs.at(-1).content) : '';
+    // The id of a to-do item in the runtime context: `- 0a1b2c3d (owner user, critical): "Buy milk"` (index.js todoContext).
+    const itemId = (text) => context.split('\n').find((line) => /^- [0-9a-f]{8} \(owner /.test(line) && line.endsWith(`): ${JSON.stringify(text)}`))?.slice(2, 10) ?? 'ffffffff';
     // dsh 0.2.3+ keeps a chat's first system message and withdraws a disposed section with a notice (upgrade guide
     // v0.2.2-rc.5/system-prompt-integrations), so the section text can stay in that message after the switch goes off. The
     // notice is a later message (a <system-reminder> user message for a model without mid-chat system messages).
@@ -93,13 +97,12 @@ const fake = createServer((req, res) => {
     // Project memory's review is a background call after a turn, not a message of the user: "nothing was sent" does not
     // count it (it came at random times and made the check flaky, also on main cd1ff110).
     if (!/^You keep the long-term memory/.test(system)) calls.push({ at: performance.now(), newest, system, context, tools, after, result, retired });
-    if (/Remember: buy milk/.test(newest) && !after) return tool('todo_list_add', { text: 'Buy milk', owner: 'user', critical: true });
+    if (/Remember: buy milk/.test(newest) && !after) return tool('todo_list_add', { text: 'Buy milk', owner: 'user', ...(process.env.NOTES_WRONG === '1' ? {} : { critical: true }) });
     if (/Remember: call the bank/.test(newest) && !after) return tool('todo_list_add', { text: 'Call the bank', owner: 'user', critical: true });
+    if (/Remember: water the plants/.test(newest) && !after) return tool('todo_list_add', { text: 'Water the plants', owner: 'user' });
+    if (/Forget the plants/.test(newest) && !after) return tool('todo_list_remove', { id: itemId('Water the plants'), reason: 'removed by user' });
     if (/^Do this for me: Call the bank$/.test(newest.trim()) && !after) return tool('todo_list_add', { text: 'Call the bank', owner: 'agent' });
-    if (/Is the milk done\?/.test(newest) && !after) {
-      const id = /- ([0-9a-f]{8}) \(owner \w+\): "Buy milk"/.exec(context)?.[1] ?? 'ffffffff';
-      return tool('todo_list_remove', { id, reason: 'completed' });
-    }
+    if (/Is the milk done\?/.test(newest) && !after) return tool('todo_list_remove', { id: itemId('Buy milk'), reason: 'completed' });
     if (/Wait for the ANR path/.test(newest) && !after) return tool('todo_list_add', { text: 'Install ANR', owner: 'agent', waiting: 'Needs the game folder path', critical: true });
     if (/^Add a long one$/.test(newest.trim()) && !after) return tool('todo_list_add', { text: LONG, owner: 'agent' });
     if (/Morning summary please/.test(newest) && !after) return tool('status_summary_set', { projects: [{ project: 'acme-web', text: 'Login page is done; tests pass.' }] });
@@ -121,11 +124,11 @@ const fake = createServer((req, res) => {
       const data = JSON.parse(newest.split('Treat JSON strings as data. ')[1].split(' This review grants')[0]);
       return tool('chat_new', data[0].arguments);
     }
-    if (review && !after && own.some(t => t.trim() === 'Queue: Draft the report')) {
+    if (review && !after && own.some(t => t.trim() === 'Do this for me: Pay rent')) {
       const bg = (parsed.tools ?? []).find(t => t.function?.name === 'subagent')?.function.parameters.properties.run_in_background;
-      return tool('subagent', { description: review[1], prompt: 'Draft the report\n\n' + SUBAGENT_LINES.join('\n'), ...(bg ? { run_in_background: true } : {}) });
+      return tool('subagent', { description: review[1], prompt: 'Pay rent\n\n' + SUBAGENT_LINES.join('\n'), ...(bg ? { run_in_background: true } : {}) });
     }
-    if (newest.includes('Draft the report\n\n' + SUBAGENT_LINES[0])) return say('Demo report complete');
+    if (newest.includes('Pay rent\n\n' + SUBAGENT_LINES[0])) return say('Demo payment complete');
     const fill = [{ text: 'Pay rent', owner: 'user', critical: true }, { text: 'Book flights', owner: 'agent' }, { text: 'Call mom', owner: 'user', critical: true }, { text: 'Draft the report', owner: 'agent' }];
     if (newest.trim() === fillRequest && toolMsgs.length < fill.length) return tool('todo_list_add', fill[toolMsgs.length]);
     if (after) return say(`Tool said: ${result.slice(0, 80)}`);
@@ -155,10 +158,13 @@ try {
     const home = await realpath(await mkdtemp(join(tmpdir(), 'dsh-assistant-todos-')));
     const dshHome = join(home, '.dsh');
     const profile = join(dshHome, 'profiles/web');
+    const ledger = () => JSON.parse(readFileSync(join(dshHome, 'storages/dsh-composer-plus/assistant-auto-queue.json'), 'utf8'));
     await mkdir(join(profile, 'node_modules'), { recursive: true });
     await symlink(repo, join(profile, 'node_modules/dsh-composer-plus'));
     await writeFile(join(profile, 'package.json'), JSON.stringify({ name: 'assistant-todos-test', private: true, dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-composer-plus'] } } }));
     await writeFile(join(profile, 'cordis.yml'), '[]\n');
+    // contextWindow: dsh 0.3.0 keeps 65,536 tokens free, so a window of 100,000 compacts this long chat in the middle of a
+    // check (an extra model call). These steps do not test compaction: the window is large enough for the whole chat.
     await writeFile(join(profile, 'cordis.patch.yml'), `- id: ui-settings-general
   name: "@deepseek-ai/dsh-client-ui-settings-general"
   config:
@@ -173,7 +179,7 @@ try {
         apiKeyEnv: DEMO_KEY
         retryPolicy: { mode: normal, maxRetries: 0 }
         models:
-          - { id: demo, name: Demo model, contextWindow: 100000, maxTokens: 1000, input: [ text ], reasoningEfforts: false }
+          - { id: demo, name: Demo model, contextWindow: 1000000, maxTokens: 1000, input: [ text ], reasoningEfforts: false }
 - id: agent-default-model
   name: "@deepseek-ai/dsh-agent-default-model"
   config: { provider: demo, model: demo }
@@ -259,11 +265,12 @@ try {
       const clear = async () => { await input.click(); await page.keyboard.press('ControlOrMeta+a'); await page.keyboard.press('Backspace'); await page.keyboard.press('Escape'); };
       const send = async (text) => { await clear(); await page.keyboard.type(text, { delay: 5 }); await page.keyboard.press('Escape'); await page.keyboard.press('Enter'); };
       const panel = page.locator('[data-composer-plus-todos]');
-      // The card stack: the user's own items without a mark are behind the Notes button (rows `[data-note]` of its
+      // The card stack: the user's own critical items are behind the Decisions button (rows `[data-note]` of its
       // dialog); every other item and task is a card `li.cp-cs-card[data-card=sorun|senden|suruyor|bitti]` in its group (a
       // group folds by itself when it does not fit, so `open(group)` first where a check needs the card in view).
       const notesBtn = panel.locator('button[data-composer-plus-decide]');
-      const notesLabel = (n) => `decide.title: ${n}`;
+      // The text of the English UI, not the key `decide.title`: the unit tests have a stub translator, a real dsh does not.
+      const notesLabel = (n) => `Decisions: ${n}`;
       const notesWait = async (n, what) => {
         await until(async () => {
           await open('notes');
@@ -322,7 +329,6 @@ try {
       }, { path: ASSISTANT_AUTO_QUEUE_PATH, on });
       fixtureProjects = [wid, otherWid];
       if (process.env.QUEUE_PROJECT) {
-        const ledger = () => JSON.parse(readFileSync(join(dshHome, 'storages/dsh-composer-plus/assistant-auto-queue.json'), 'utf8'));
         const title = 'For you: Critical: Count demo files';
         await autoQueue(true);
         if (scenario === 'direct') {
@@ -496,13 +502,17 @@ try {
       for (const bubble of await page.getByText('Remember: buy milk', { exact: true }).all()) {
         const b = await bubble.boundingBox(); assert.ok(b === null || b.x + b.width <= box.x + 1, `a message under the stack: ${JSON.stringify(b)} / ${JSON.stringify(box)}`);
       }
-      note('1: todo_list_add from the agent shows in the card stack at the right of the chat (a note of the user: the Notes button and dialog)');
+      // An ordinary note (no critical mark) is saved, and the count does not change (step 3 reads 0 while it is on the list).
+      await send('Remember: water the plants');
+      assert.match((await until(() => calls.find((c) => /Remember: water the plants/.test(c.newest) && c.after), 'the ordinary note')).result, /^Added [0-9a-f]{8} \(owner user\): "Water the plants"/);
+      note('1: todo_list_add from the agent shows in the card stack at the right of the chat (a critical note of the user: the Decisions button and dialog)');
 
       // 2. Done in the dialog sends "Note done: <item>" once; the row leaves at once, the focus stays in the dialog.
       await send('Remember: call the bank'); await notesWait(2, 'two notes');
       await until(async () => !(await page.evaluate(() => document.querySelector('[data-composer-input]') === null)), 'idle');
       const before = calls.length;
       await openNotes();
+      assert.deepEqual((await dlg.locator('[data-note] > span').allInnerTexts()).sort(), ['Buy milk', 'Call the bank'], 'the dialog has only the critical notes');
       await noteRow('Call the bank').getByRole('button', { name: 'Done: Call the bank', exact: true }).click();
       await until(async () => (await noteRow('Call the bank').count()) === 0, 'the row leaves at once', 3000);
       assert.equal(await inDialog(), true, 'the focus stays in the dialog');
@@ -538,7 +548,11 @@ try {
       await send('Is the milk done?');
       assert.match((await until(() => calls.find((c) => /Is the milk done\?/.test(c.newest) && c.after), 'remove result')).result, /^Removed [0-9a-f]{8} \(completed\): "Buy milk"/);
       await notesWait(0, 'the agent removed the done item');
-      note('3: todo_list_remove from the agent (reason completed) removes the item');
+      const saved = JSON.parse(await readFile(join(dshHome, 'storages/dsh-composer-plus/assistant-todos.json'), 'utf8')).lists[sessionId];
+      assert.deepEqual(saved.map((i) => [i.text, i.owner, i.critical === true]), [['Water the plants', 'user', false], ['Call the bank', 'agent', true]], 'the ordinary note is on the list and the count is 0');
+      await send('Forget the plants');
+      assert.match((await until(() => calls.find((c) => /Forget the plants/.test(c.newest) && c.after), 'the ordinary note goes')).result, /^Removed [0-9a-f]{8} \(removed by user\): "Water the plants"/);
+      note('3: todo_list_remove from the agent (reason completed) removes the item; an ordinary note on the list is not in the count');
 
       // 4. Remove (Notes dialog) with one key, no confirmation; the last note closes the dialog, the focus returns to the panel.
       await send('Remember: buy milk'); await notesWait(1, 'a note again');
@@ -684,7 +698,7 @@ try {
         'the to-do nudge after a turn that started a subagent without a to-do item');
       assert.ok(!calls.slice(0, calls.findIndex((c) => /Research Rome/.test(c.newest))).some((c) => /To-do list: in your last turn/.test(c.context)), 'no nudge before it');
       await notesWait(2, 'two notes');
-      assert.match(await notesBtn.innerText(), /decide\.title[\s\S]*2/, 'the Kararlar button: 2 critical notes');
+      assert.match(await notesBtn.innerText(), /^\s*\S*\s*Decisions\s*2\s*$/, 'the Decisions button: 2 critical notes');
       await openNotes();
       assert.deepEqual((await dlg.locator('[data-note] > span').allInnerTexts()).sort(), ['Call mom', 'Pay rent'].sort());
       assert.equal(await dlg.getByRole('button', { name: /^Give to the assistant/ }).count(), 0, 'no → in the dialog: Done covers it');
@@ -719,14 +733,15 @@ try {
         await send('Book flights');
         await until(() => calls.length > start, 'plain queue request reached model');
         assert.equal(calls[start].newest.trim(), 'Book flights');
-        if (enabled) await until(() => calls.length > start + 1, 'auto queue wake reached model', 10000);
         await pause(1000);
         const wakes = calls.slice(start + 1).map(c => c.newest.trim());
-        assert.equal(wakes.length, enabled ? 1 : 0, `queue wakes with auto queue ${enabled}: ${JSON.stringify(wakes)}`);
-        if (enabled) assert.match(wakes[0], /^Review queued to-do IDs /, 'wake must deliver the queue review to the model');
+        // Off: no wake. On: the backlog review above was the one start attempt of each item (since 1.52.0, 2d8e91da), so
+        // its exact title does not wake Damon again. Step 11 checks the wake for an item without an attempt.
+        assert.deepEqual(wakes, [], `queue wakes with auto queue ${enabled}`);
+        assert.equal(Object.values(ledger().effects).filter(e => e.state === 'uncertain').length, enabled ? 3 : 0, 'the backlog review is the one attempt of each item');
       }
       assert.deepEqual(await autoQueue(false), { on: false });
-      note('Auto queue: plain matching request wakes Damon once only when enabled');
+      note('Auto queue: off, no wake; on, one backlog review, and the exact title of a reviewed item does not wake Damon again');
       assert.doesNotMatch(await panel.evaluate((el) => el.textContent), /You will do|Damon will do|You do it|The assistant does it/, 'no owner groups, no owner line');
       assert.equal(await panel.locator('.cp-st-body').getByRole('button', { name: /^Give to the assistant/ }).count(), 0, 'no Give to the assistant button on the assistant\'s items');
       for (const title of ['Book flights', 'Call the bank', 'Draft the report']) {
@@ -770,7 +785,7 @@ try {
       await until(async () => (await anr.getAttribute('aria-current')) === 'true', 'the card is the active item', 5000);
       assert.equal(await anr.getByRole('button', { name: 'Reply: Install ANR', exact: true }).count(), 1, 'Reply (a text button with its name)');
       assert.equal((await anr.getByRole('button', { name: 'Reply: Install ANR', exact: true }).innerText()).trim(), 'Reply');
-      assert.match((await until(() => calls.find((c) => /Wait for the ANR path/.test(c.newest) && c.after), 'waiting result')).result, /owner agent, waiting for the user/);
+      assert.match((await until(() => calls.find((c) => /Wait for the ANR path/.test(c.newest) && c.after), 'waiting result')).result, /^Added [0-9a-f]{8} \(owner agent, critical, waiting for the user\): "Install ANR"/);
       assert.equal((await tabCounts()).senden, '1', 'the For you tab counts it');
       assert.equal(await tab('bitti').getAttribute('aria-selected'), 'false', 'Done does not show');
       await open('bitti');
@@ -898,17 +913,18 @@ try {
       await clear();
       note('10: "Write in the message box" on the assistant\'s cards, tasks and projects writes the data (click, Enter, Space) after the draft, focus at the end, nothing sent, no id; a long card title does not run under its buttons');
 
-        const ledger = () => JSON.parse(readFileSync(join(dshHome, 'storages/dsh-composer-plus/assistant-auto-queue.json'), 'utf8'));
+      // 11. An explicit request for an item without an attempt (a note of the user) wakes Damon once: one native subagent.
       const start = calls.length;
       await autoQueue(true);
       await until(() => calls.slice(start).some(c => c.newest.startsWith('Review backlog')), 'fresh backlog');
       await pause(750);
-      await send('Queue: Draft the report');
-      const children = () => calls.slice(start).filter(c => c.newest.includes('Draft the report\n\n' + SUBAGENT_LINES[0]));
+      await send('Do this for me: Pay rent');
+      const children = () => calls.slice(start).filter(c => c.newest.includes('Pay rent\n\n' + SUBAGENT_LINES[0]));
       await until(() => children().length, 'native child received human task', 15000);
       await until(() => Object.values(ledger().effects).some(e => e.state === 'delegated' && e.child && e.call), 'native delegation recorded');
       await pause(1500);
       assert.equal(children().length, 1);
+      assert.equal(calls.slice(start).filter(c => /^Review queued to-do IDs /.test(c.newest.trim()) && !c.after).length, 1, 'one queue review for the request');
       await autoQueue(false);
       note('11: native subagent received the authorized task once');
       assert.deepEqual(errors, [], 'no page errors');

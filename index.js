@@ -18361,10 +18361,14 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
     const attempt = attempts.get(exec);
     if (!attempt || result?.isError !== false || closed) return;
     const { effect } = attempt;
-    const child = result.value?.subagentId;
-    if (exec.name === 'subagent' && ['activation', 'continuable'].includes(result.value?.kind)
-      && isText(child, 128) && own(exec.agent.session).some(e => e.type === 'subagent/catalog'
-        && e.seq > effect.seq && e.data?.childId === child && e.data.mode !== 'external')) {
+    const { kind, subagentId, name } = result.value ?? {};
+    if (exec.name !== 'subagent' || !['activation', 'continuable'].includes(kind)) return;
+    // dsh 0.2 returns the child's id. dsh 0.3 returns only its name, which is unique among the children of this chat.
+    // In both versions, the child id comes from the catalog event that dsh wrote for this call.
+    const [field, value] = subagentId === undefined ? ['name', name] : ['childId', subagentId];
+    const child = isText(value, 128) ? own(exec.agent.session).find(e => e.type === 'subagent/catalog'
+      && e.seq > effect.seq && e.data?.[field] === value && e.data.mode !== 'external')?.data.childId : undefined;
+    if (isText(child, 128)) {
       Object.assign(effect, { state: 'delegated', child });
       saveQueue();
     }

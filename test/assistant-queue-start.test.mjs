@@ -211,6 +211,44 @@ try {
     assert.equal(markers.length, 0, 'disable cancels pending backlog');
   }
 
+  // A. dsh 0.3 returns only the child's name ({ kind, name }), dsh 0.2 its id ({ kind, subagentId }). Both give the same
+  // receipt: the child id of the catalog event of this call. A result without such an event stays uncertain.
+  {
+    const h = await makeHarness('result-shape');
+    const { add, toggle, request, begin, finish, attempt, argsFor, event, emit, markers } = h;
+    assert.deepEqual(await toggle(), { on: true });
+    event('subagent/catalog', { version: 3, childId: 'kid-old', mode: 'continuable', label: 'old', name: 'agent-old' });
+    const ids = {};
+    for (const text of ['First', 'Second', 'By id', 'Unknown name', 'Old name', 'External', 'No name', 'Unknown id']) ids[text] = await add(text);
+    request('Earlier conversation');
+    await begin();
+    const calls = {};
+    for (const [text, id] of Object.entries(ids)) {
+      const { exec, gate } = await attempt('subagent', argsFor(id, text));
+      assert.equal(gate, 'allow', text);
+      calls[text] = exec;
+    }
+    // Two children start at the same time, and their results come in the other order.
+    event('subagent/catalog', { version: 3, childId: 'kid-1', mode: 'continuable', label: ids.First, name: 'agent-1' });
+    event('subagent/catalog', { version: 3, childId: 'kid-2', mode: 'continuable', label: ids.Second, name: 'agent-2' });
+    event('subagent/catalog', { version: 0, childId: 'kid-3', mode: 'continuable', label: ids['By id'] });
+    event('subagent/catalog', { version: 3, childId: 'kid-4', mode: 'external', label: ids.External, name: 'agent-4' });
+    for (const [text, value] of [['Second', { name: 'agent-2' }], ['First', { name: 'agent-1' }], ['By id', { subagentId: 'kid-3' }],
+      ['Unknown name', { name: 'agent-9' }], ['Old name', { name: 'agent-old' }], ['External', { name: 'agent-4' }], ['No name', {}],
+      ['Unknown id', { subagentId: 'kid-9', name: 'agent-1' }]]) emit('tools/result', calls[text], { isError: false, value: { kind: 'activation', ...value } });
+    const { effects } = JSON.parse(await readFile(join(h.home, 'storages/dsh-composer-plus/assistant-auto-queue.json'), 'utf8'));
+    const receipt = Object.fromEntries(Object.entries(calls).map(([text, exec]) => {
+      const { state, child } = Object.values(effects).find(e => e.call === exec.callId);
+      return [text, child === undefined ? state : `${state} ${child}`];
+    }));
+    assert.deepEqual(receipt, { First: 'delegated kid-1', Second: 'delegated kid-2', 'By id': 'delegated kid-3',
+      'Unknown name': 'uncertain', 'Old name': 'uncertain', External: 'uncertain', 'No name': 'uncertain', 'Unknown id': 'uncertain' });
+    finish();
+    await pause(450);
+    assert.equal(markers.length, 0, 'delegated and uncertain items never replay');
+    await toggle(false);
+  }
+
   // A. Backlog drains in batches of at most 8, including items added while it runs, with no replay after draining.
   {
     const h = await makeHarness('backlog');

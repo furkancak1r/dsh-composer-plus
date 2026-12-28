@@ -1,3 +1,51 @@
+# Notes counter browser test: cause and correction (2026-12-28; not live)
+
+Goal: find why `test/browser-assistant-todos.mjs` fails on main, correct the cause, and put the correction into main. Branch: `fix/notes-counter-browser-test`, base `6a6a1103` (origin/main). Approvals: `2026-12-28-cp-notlar-testi-1` and part 1 of `2026-12-28-notlar-auth-1`. No live copy, tag, release, npm publish, DSH restart, workflow change, or removal of a branch, folder or stash.
+
+Acceptance: the test passes 5 of 5 on dsh 0.2.1-rc.2 and 5 of 5 on 0.3.0-rc.5, the cause has evidence, and the five CI jobs pass on main.
+
+## Causes, with evidence
+
+1. The test was wrong, not the counter. The test waited for the label `decide.title: 1`. That is the translation key, which only the stub translator of the unit tests shows. A real English dsh shows `Decisions: 1`. In the failed run, the page showed "Decisions 1" and the Host file had one critical note. Commit `2d8e91da` (1.52.0) wrote this expectation, and its plan record says that the browser test was BLOCKED at that time.
+2. The first failure hid older expectations in the same test:
+   - The auto queue check expected a second wake for an item that the backlog review had already handled. Since `2d8e91da`, a completed backlog review is the one start attempt of each item. `docs/features.json` (`assistantAutoQueue`) says the same.
+   - dsh 0.3.0-rc.5 compacted the chat in the middle of a check, because it keeps 65,536 tokens free and the fake model had a window of 100,000 tokens.
+   - The result text of a waiting item has `critical` since the same commit.
+3. The Host had one compatibility fault on dsh 0.3. The `subagent` tool of 0.2.1-rc.2 returns `{ kind, subagentId }`. The tool of 0.3.0-rc.5 returns `{ kind, name }` (`dsh-tool-subagent/lib/index.js` of both versions). The auto queue read only `subagentId`, so a delegated item kept the state `uncertain` and lost the id of its child. Step 11 of the test failed on this with the old `index.js`.
+
+## Changes
+
+- `index.js` (`tools/result` listener of the auto queue): it finds the catalog event of this call by the child id (dsh 0.2) or by the child name (dsh 0.3), and takes the child id from that event. dsh keeps the name unique among the children of a chat. A result without such an event stays `uncertain`, as before.
+- User behavior does not change: `uncertain` and `delegated` both stop a second start of the item. Only the saved receipt is now correct on dsh 0.3.
+- `test/assistant-queue-start.test.mjs`: new block for both result shapes, two children in the other order, an unknown name, a name from before the call, an external child, no name, and an unknown id.
+- `test/browser-assistant-todos.mjs`: the real English label, a new check that an ordinary note is saved but not counted, a model window of 1,000,000 tokens, the queue rule of 1.52.0, and an explicit request in step 11 for an item without an attempt. `NOTES_WRONG=1` is the counter-check: the note has no critical mark, so step 1 must fail.
+
+## Decisions
+
+- No longer timeout: the wait was not too short, the expected text was wrong.
+- The test stays manual. A CI entry needs a workflow change, and the approval does not include one.
+- No Tether change: the phone does not read this receipt.
+
+## Checks
+
+- `browser-assistant-todos`, ten separate commands, one at a time: 0.2.1-rc.2 5 of 5, 0.3.0-rc.5 5 of 5, each with exit 0. After these runs, only one extra space in the YAML of the fixture changed.
+- `NOTES_WRONG=1` on 0.3.0-rc.5: exit 1, `timed out: the Notes button counts the note`, as expected.
+- `npm test`: 232/232 on Node 26.15.1 and 232/232 on Node 22.24.0. This ran before the change of the one space.
+- PASS on both dsh versions: `browser-pdos`, `browser-assistant-renew`, `browser-suggestions`, `browser-reply-look`, `browser-card-stack`, `browser-status-canvas`, `browser-panel-narrow`, `browser-running-filter`, `browser-assistant-chat-tasks`, `browser-approval-card`, `browser-process-flow-tab`, `browser-summary-cards`.
+- `browser-status-refresh`: PASS on 0.3.0-rc.5. On 0.2.1-rc.2 it failed at step 7 on this branch and, with the same text, on main `6a6a1103`. The cause is the path of the dsh installation: the test reads the version from the folder name, and `dsh021` does not match its pattern, so the test uses the newer shape of `schedule_create`. With the same dsh below a folder with the name `dsh-real-0.2.1-rc.2`, all steps pass on this branch. This test did not change.
+- `browser-dismiss-task`: PASS on 0.3.0-rc.5. On 0.2.1-rc.2 the branch had one failure (`timed out: two failed tasks`) and then one PASS. Main `6a6a1103` had one PASS. **The cause of the one failure is not verified.** In the kept home of that run, the only queue receipt has no `call`, so the end of a backlog review wrote it and the changed code of `tools/result` did not write a receipt. Not verified: that the message of the test came during that review, and that the same failure occurs on main.
+- Not shown: the new unit test red on the old listener. No product code changes for a mutant. The evidence is step 11 of the browser test, red with the old `index.js` on 0.3.0-rc.5.
+
+## State at this checkpoint
+
+Nothing is pushed. The review, the branch CI, the merge and the main CI are open.
+
+1. Find the cause of the one `browser-dismiss-task` failure on 0.2.1-rc.2: read `cancelReview` and the start of a review in `index.js`, then run the test more times on the branch and on main. Correct it when this branch caused it.
+2. Do the one review round on the final diff (separate, read-only). Fix each finding, with a test for each P0, P1 and P2.
+3. Run `npm test` on both Node versions and `browser-assistant-todos` on both dsh versions again.
+4. Push the branch and read the five CI jobs by name. Then merge into main, push, and read the five main CI jobs by name.
+5. Empty the work folder `~/Library/Caches/cp-notes-test-1228` (it has a link `dsh-real-0.2.1-rc.2` to a dsh installation of a different task: remove only the link).
+
 # Damon panel after a chat change: branch to main (2026-12-28; not live)
 
 Goal: put the uncommitted Damon panel change of the main folder on `fix/damon-panel-chat-recovery` and into main. Then make the main folder equal to main. Approval: `2026-12-28-cp-panel-issue-2` (it follows `...-issue-1` and `...-belge-1`). No live copy, tag, release, npm publish, DSH restart, or removal of a branch, folder or stash.
@@ -38,7 +86,7 @@ All of these ran on `30b50012`, with all corrections and origin/main `4c1ce5fa`:
 
 1. Push the branch and read each CI job by name. Fetch again. When main moved, merge and test again (one move is left). Then push the branch head to main as a fast-forward and read each main CI job by name.
 2. After the main CI passed, compare the two hashes in the main folder, restore only these two files and run `git merge --ff-only origin/main`. When something differs, stop and report. Do not change `.sakana/`.
-3. These folders stay until the user types an approval for their removal: `~/Library/Caches/cp-damon-panel-1228b` and `~/Library/Caches/cp-panel-review-probe.WoYkIf` (the probe of the reviewer).
+3. This folder stays until the user types an approval for its removal: `~/Library/Caches/cp-damon-panel-1228b`. The probe folder of the reviewer (`cp-panel-review-probe.WoYkIf`) does not exist any more (checked on 2026-12-28 with `ls`).
 
 # New Damon chat: a fixed limit for the read of the old log (issue #39, 2026-12-28; not live)
 
