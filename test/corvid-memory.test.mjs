@@ -525,6 +525,103 @@ try {
     w.end();
   }
 
+  // 7j. Already-indexed Damon chat at startup: waits for assistant.ready and live session/created instead of cold-decoding
+  // via observeSession, reads live snapshotEvents (including rollback cleanup), never throws synchronously from session/created,
+  // handles live-at-startup / non-array snapshotEvents / switch-off while waiting, and still falls back cold on explicit POST.
+  {
+    const wHome = join(root, 'defer-cold-start');
+    const wDir = join(wHome, 'storages', 'dsh-composer-plus');
+    mkdirSync(join(wDir, 'corvid'), { recursive: true });
+    writeFileSync(join(wDir, 'corvid-state.json'), JSON.stringify({ chat: 'damon1', lastSeq: 2, cleanedSeq: -1, pages: 2, lastIngestAt: 1 }));
+    writeFileSync(join(wDir, 'corvid', 'fake-pages.json'), JSON.stringify(['Kullanıcı: kasa dairesi üçüncü katta duruyor', 'Kullanıcı: kasa şifresi mavi balina kelimesidir']));
+    let observed = 0;
+    const coldEvents = [kept, secret, marker(3, 'composer-plus-rollback', [2]), typed(4, 'canlı oturumdan gelen not')];
+    const w = fakeCtx([]);
+    let liveSession;
+    w.ctx.get = (name) => (name === 'sessions' ? { get: (id) => (id === 'damon1' ? liveSession : undefined) } : undefined);
+    w.ctx.sessionQuery = { observeSession: async () => { observed++; return { events: coldEvents, inheritedEventCount: 0 }; } };
+    let resolvedId;
+    let releaseReady;
+    const delayedReady = new Promise((r) => { releaseReady = r; });
+    const who = { ready: delayedReady, id: () => resolvedId, isAssistant: (a) => a?.id === 'damon1' };
+    const h = installCorvidMemory(w.ctx, wHome, who, { dir: wDir, bridgePath: fakeBridge });
+    await sleep(60);
+    assert.equal(h.isOn(), false, 'on stays false until assistant.ready settles');
+    assert.equal(observed, 0, 'no cold observeSession while assistant.ready is pending');
+    resolvedId = 'damon1';
+    releaseReady();
+    await until(async () => (await call(w.routes, { method: 'GET' })).body.available === true, 'startup refreshStats finishes');
+    await sleep(150);
+    assert.equal(observed, 0, 'already-indexed chat does not cold-call observeSession at startup');
+    const createdHandlers = w.handlers.get('session/created') ?? [];
+    assert.ok(createdHandlers.length > 0, 'listens to session/created');
+    // Unrelated session/created does not wake ingest; throwing assistant.id() never throws synchronously.
+    for (const fn of createdHandlers) fn({ id: 'other', inheritedEventCount: 0, snapshotEvents: () => [] });
+    const realId = who.id;
+    who.id = () => { throw new Error('boom'); };
+    assert.doesNotThrow(() => { for (const fn of createdHandlers) fn({ id: 'damon1', inheritedEventCount: 0, snapshotEvents: () => [] }); }, 'session/created never throws synchronously');
+    who.id = realId;
+    await sleep(100);
+    assert.equal(observed, 0, 'unrelated/throwing session/created did not cold-call observeSession');
+    // Damon opens live: ingest reads live snapshotEvents (respecting inheritedEventCount) and cleans rollbacks without observeSession.
+    const liveLog = [typed(0, 'ebeveyn kopyası'), kept, secret, marker(3, 'composer-plus-rollback', [2]), typed(4, 'canlı oturumdan gelen not')];
+    liveSession = { id: 'damon1', inheritedEventCount: 1, snapshotEvents: () => liveLog };
+    for (const fn of createdHandlers) fn(liveSession);
+    await until(async () => { const s = (await call(w.routes, { method: 'GET' })).body; return s.pages === 2 && !s.ingesting && s.lastIngestAt > 1; }, 'live session/created ingests seq 4 and removes rolled-back seq 2');
+    assert.equal(observed, 0, 'session/created used live snapshotEvents without observeSession');
+    const savedPages = JSON.parse(readFileSync(join(wDir, 'corvid', 'fake-pages.json'), 'utf8'));
+    assert.ok(savedPages.includes('Kullanıcı: canlı oturumdan gelen not'), 'live event indexed');
+    assert.ok(!savedPages.includes('Kullanıcı: kasa şifresi mavi balina kelimesidir'), 'rolled-back page removed on live path');
+    assert.ok(!savedPages.includes('Kullanıcı: ebeveyn kopyası'), 'inherited event skipped');
+    // Negative inheritedEventCount is clamped to 0 while live.
+    liveLog.push(typed(5, 'beşinci canlı not'));
+    liveSession = { id: 'damon1', inheritedEventCount: -5, snapshotEvents: () => liveLog.slice(1) };
+    await h.ingestNow();
+    assert.equal(observed, 0, 'tick while live uses live session without observeSession');
+    assert.equal((await call(w.routes, { method: 'GET' })).body.pages, 3);
+    // Non-array snapshotEvents() falls back to observeSession instead of wiping lastSeq/cleanedSeq with [].
+    liveSession = { id: 'damon1', inheritedEventCount: 0, snapshotEvents: () => null };
+    coldEvents.push(typed(5, 'beşinci canlı not'), typed(6, 'altıncı soğuk not'));
+    await call(w.routes, { body: { action: 'ingestNow' } });
+    await until(async () => { const s = (await call(w.routes, { method: 'GET' })).body; return s.pages === 4 && !s.ingesting; }, 'non-array snapshotEvents falls back to observeSession');
+    assert.equal(observed, 1, 'non-array snapshotEvents fell back to observeSession');
+    w.effects.forEach((off) => off?.());
+
+    // Switch off while waitingLive ignores subsequent session/created.
+    const wHome2 = join(root, 'defer-off-while-waiting');
+    const wDir2 = join(wHome2, 'storages', 'dsh-composer-plus');
+    mkdirSync(join(wDir2, 'corvid'), { recursive: true });
+    writeFileSync(join(wDir2, 'corvid-state.json'), JSON.stringify({ chat: 'damon1', lastSeq: 2, cleanedSeq: -1, pages: 2, lastIngestAt: 1 }));
+    writeFileSync(join(wDir2, 'corvid', 'fake-pages.json'), JSON.stringify(['Kullanıcı: kasa dairesi üçüncü katta duruyor', 'Kullanıcı: kasa şifresi mavi balina kelimesidir']));
+    let obs2 = 0;
+    const w2 = fakeCtx([]);
+    w2.ctx.sessionQuery = { observeSession: async () => { obs2++; return { events: [kept, secret, typed(3, 'yeni')], inheritedEventCount: 0 }; } };
+    installCorvidMemory(w2.ctx, wHome2, { ready: Promise.resolve(), id: () => 'damon1', isAssistant: (a) => a?.id === 'damon1' }, { dir: wDir2, bridgePath: fakeBridge });
+    await until(async () => (await call(w2.routes, { method: 'GET' })).body.available === true, 'w2 refreshStats');
+    await call(w2.routes, { body: { on: false } });
+    for (const fn of w2.handlers.get('session/created') ?? []) fn({ id: 'damon1', inheritedEventCount: 0, snapshotEvents: () => [kept, secret, typed(3, 'kapalıyken gelmemeli')] });
+    await sleep(100);
+    assert.equal(obs2, 0);
+    assert.equal((await call(w2.routes, { method: 'GET' })).body.pages, 2, 'switch off while waitingLive ignores session/created');
+    w2.effects.forEach((off) => off?.());
+
+    // Already live at startup: ingests immediately from live session without observeSession.
+    const wHome3 = join(root, 'live-at-startup');
+    const wDir3 = join(wHome3, 'storages', 'dsh-composer-plus');
+    mkdirSync(join(wDir3, 'corvid'), { recursive: true });
+    writeFileSync(join(wDir3, 'corvid-state.json'), JSON.stringify({ chat: 'damon1', lastSeq: 2, cleanedSeq: -1, pages: 2, lastIngestAt: 1 }));
+    writeFileSync(join(wDir3, 'corvid', 'fake-pages.json'), JSON.stringify(['Kullanıcı: kasa dairesi üçüncü katta duruyor', 'Kullanıcı: kasa şifresi mavi balina kelimesidir']));
+    let obs3 = 0;
+    const w3 = fakeCtx([]);
+    const liveAtBoot = { id: 'damon1', inheritedEventCount: 0, snapshotEvents: () => [kept, secret, typed(3, 'açılışta canlı not')] };
+    w3.ctx.get = (name) => (name === 'agents' ? { get: (id) => (id === 'damon1' ? { id: 'damon1', session: liveAtBoot } : undefined) } : undefined);
+    w3.ctx.sessionQuery = { observeSession: async () => { obs3++; return { events: [], inheritedEventCount: 0 }; } };
+    installCorvidMemory(w3.ctx, wHome3, { ready: Promise.resolve(), id: () => 'damon1', isAssistant: (a) => a?.id === 'damon1' }, { dir: wDir3, bridgePath: fakeBridge });
+    await until(async () => { const s = (await call(w3.routes, { method: 'GET' })).body; return s.pages === 3 && !s.ingesting; }, 'live-at-startup ingests immediately');
+    assert.equal(obs3, 0, 'live-at-startup did not call observeSession');
+    w3.effects.forEach((off) => off?.());
+  }
+
   // 8. The `forget` step of the real bridge on a real FTS5 table, with a stand-in for the package (its table and calls).
   {
     const pkg = join(root, 'pkg'); const store = join(root, 'real-store');

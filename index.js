@@ -3200,7 +3200,18 @@ function installDeleteChat(ctx, home, snapshots) {
  * `GET/POST {on}` also tells whether the running index is open (`active`; undefined when dsh does not say). */
 function installContentSearch(ctx, home) {
   const saved = mobileSwitch(join(home, 'storages', 'dsh-composer-plus', 'content-search.json'), true);
-  const active = () => { try { const openAt = ctx.sessionQuery?.config?.openAt; return typeof openAt === 'string' ? openAt !== 'never' : undefined; } catch { return undefined; } };
+  const active = () => {
+    try {
+      const enabled = ctx.get?.('sessionSearch')?.capabilities?.()?.enabled;
+      if (typeof enabled === 'boolean') return enabled;
+      const entries = ctx.get?.('loader')?.entries?.();
+      if (entries !== undefined) {
+        for (const entry of entries) if (entry?.options?.id === 'session-search-sqlite') return false;
+      }
+      const openAt = ctx.sessionQuery?.config?.openAt;
+      return typeof openAt === 'string' ? openAt !== 'never' : undefined;
+    } catch { return undefined; }
+  };
   let queue = Promise.resolve(); // one save at a time: they share a temp file name
   ctx.connection.fetch.register({
     path: CONTENT_SEARCH_PATH, methods: ['GET', 'POST'], requestBody: 'buffered',
@@ -18792,14 +18803,29 @@ export function installCorvidMemory(ctx, home, assistant, { dir = join(home, 'st
     await saveState();
     return texts.length > 0;
   };
-  const ingestNow = async () => {
+  const liveEvents = (sid, hint) => {
+    try {
+      const session = (hint?.id === sid ? hint : undefined) ?? ctx.get?.('agents')?.get?.(sid)?.session ?? ctx.get?.('sessions')?.get?.(sid);
+      if (typeof session?.snapshotEvents !== 'function') return undefined;
+      const events = session.snapshotEvents();
+      if (!Array.isArray(events)) return undefined;
+      const from = Number.isSafeInteger(session.inheritedEventCount) && session.inheritedEventCount > 0 ? session.inheritedEventCount : 0;
+      return events.slice(from);
+    } catch { return undefined; }
+  };
+  let waitingLive = false;
+  const ingestNow = async (sessionHint) => {
     if (!on || ingesting) return { started: false };
+    waitingLive = false;
     ingesting = true;
     try {
       const sid = assistant?.id?.();
       if (!sid) return { started: false }; // no Damon chat yet: nothing to index
-      if (!ctx.sessionQuery?.observeSession) throw new Error('Damon sohbeti okunamadı');
-      const own = await savedEvents(ctx.sessionQuery, sid);
+      let own = liveEvents(sid, sessionHint);
+      if (own === undefined) {
+        if (!ctx.sessionQuery?.observeSession) throw new Error('Damon sohbeti okunamadı');
+        own = await savedEvents(ctx.sessionQuery, sid);
+      }
       // New Damon chat makes the chat first and sends the handoff message (the link to the older chat) a moment later.
       if (state.chat !== sid && !own.some((e) => corvidPageText(e) !== undefined)) return { started: true, ingested: 0 };
       const gone = withdrawn(own);
@@ -18837,14 +18863,32 @@ export function installCorvidMemory(ctx, home, assistant, { dir = join(home, 'st
       ingesting = false;
     }
   };
-  /** A start, a switch-on or "index now": asks for Python and CorvidKV again. */
-  const begin = () => { missing = python = undefined; lastError = null; void refreshStats(); void ingestNow(); };
+  /** A start, a switch-on or "index now": asks for Python and CorvidKV again. At startup, an already-indexed Damon chat
+   *  waits for its live Session instead of cold-decoding its full log before the UI opens it. */
+  const begin = ({ startup = false } = {}) => {
+    missing = python = undefined; lastError = null;
+    void refreshStats();
+    const sid = assistant?.id?.();
+    if (startup && sid && state.chat === sid && state.cleanedSeq !== null && state.lastSeq !== null && liveEvents(sid) === undefined) {
+      waitingLive = true;
+      return;
+    }
+    waitingLive = false;
+    void ingestNow();
+  };
   const status = () => ({ on, available, pages, lastIngestAt, lastError, ingesting });
-  const ready = sw.read().then((value) => {
+  const ready = sw.read().then(async (value) => {
+    if (assistant?.ready) await assistant.ready.catch(() => {});
     on = value;
-    if (on) begin();
+    if (on) begin({ startup: true });
   }, () => {});
   let switching = ready;
+  ctx.on?.('session/created', (session) => {
+    if (!waitingLive || !on || missing) return;
+    try { if (session?.id !== assistant?.id?.()) return; } catch { return; }
+    waitingLive = false;
+    void ingestNow(session);
+  });
   // The turn injection: the newest own user message queries the archive; the best pages ride along as one
   // hidden note under a strict budget. A slow or failed bridge never delays or breaks the turn. A withdrawn message never
   // rides along: no note before the first check of the chat, and later the hook leaves out each page that a rollback
@@ -18895,7 +18939,12 @@ export function installCorvidMemory(ctx, home, assistant, { dir = join(home, 'st
     }
   }, { prepend: true });
   ctx.effect?.(() => {
-    const timer = setInterval(() => { if (!missing) void ingestNow(); }, CORVID_TICK_MS);
+    const timer = setInterval(() => {
+      if (missing) return;
+      const sid = assistant?.id?.();
+      if (waitingLive && sid && state.chat === sid && liveEvents(sid) === undefined) return;
+      void ingestNow();
+    }, CORVID_TICK_MS);
     timer.unref?.();
     return () => clearInterval(timer);
   }, 'dsh-composer-plus: Corvid memory');
@@ -18913,6 +18962,7 @@ export function installCorvidMemory(ctx, home, assistant, { dir = join(home, 'st
               await sw.write(body.on);
               on = body.on;
               if (on) begin();
+              else waitingLive = false;
             });
             switching = change.catch(() => {});
             await change;
