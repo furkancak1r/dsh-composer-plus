@@ -6,6 +6,8 @@ name: release
 # body with gh release edit or the file with a new commit and tag, then run it again).
 # No tag = check publish <x.y.z>-trust.<run> with npm tag "trust-check"; the plugin and "npm install" ignore it.
 # A pushed version tag (vX.Y.Z) runs the tests, publishes, then creates its GitHub release when it is missing.
+# scripts/release-gate.mjs has the two rules: npm gets a version one time, and only after each job of test.yml passed on
+# the same commit.
 on:
   release:
     types: [published]
@@ -17,10 +19,12 @@ on:
         description: Release tag (vX.Y.Z). Empty = check publish.
         required: false
 permissions:
-  contents: write
-  id-token: write
+  actions: read # the results of test.yml
+  contents: write # gh release create
+  id-token: write # npm trusted publishing
 # A published release and its tag push are two events for one tag: one run at a time per tag, the later one waits
-# (no cancellation) and then sees that npm already has the version.
+# (GitHub cancels it only when a third run for the tag starts to wait). The first run ends when npm lists the version, so
+# the later one sees it and does not publish.
 concurrency:
   group: release-${{ github.event.release.tag_name || inputs.tag || github.ref_name }}
   cancel-in-progress: false
@@ -33,30 +37,41 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: ${{ env.TAG }}
+          ref: ${{ env.TAG && format('refs/tags/{0}', env.TAG) }}
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org
       - run: git config --global user.email ci@example.com && git config --global user.name ci
+      # The gate comes from the commit of this workflow file: a manual run for an older tag uses the same rules.
+      - name: Get the release gate
+        run: |
+          git fetch --depth=1 origin "$GITHUB_WORKFLOW_SHA"
+          git show "$GITHUB_WORKFLOW_SHA:scripts/release-gate.mjs" > "$RUNNER_TEMP/release-gate.mjs"
       # What's new shows release-notes.json in the UI language: every release needs the notes in all 13 languages, and the
       # GitHub release body must be the English notes (older copies save it). v1.18.0 and older tags have no such script.
       - name: Check release notes
         if: env.TAG != '' && hashFiles('scripts/release-notes.mjs') != ''
         run: node scripts/release-notes.mjs
-      - run: npm test
+      - name: Check if npm has this version
+        id: npm
+        if: env.TAG != ''
+        run: node "$RUNNER_TEMP/release-gate.mjs" published
+      - name: Wait for the CI jobs of this commit
+        if: steps.npm.outputs.published != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node "$RUNNER_TEMP/release-gate.mjs" ci
+      # npm runs the tests again before each publish (prepublishOnly in package.json).
       - name: Publish
+        if: steps.npm.outputs.published != 'true'
         run: |
-          VERSION=$(node -p "require('./package.json').version")
           if [ -z "$TAG" ]; then
+            VERSION=$(node -p "require('./package.json').version")
             npm version "$VERSION-trust.$GITHUB_RUN_NUMBER" --no-git-tag-version
             npm publish --tag trust-check
-          elif [ "$TAG" != "v$VERSION" ]; then
-            echo "::error::tag $TAG does not match package.json version $VERSION"; exit 1
-          elif npm view "dsh-composer-plus@$VERSION" version >/dev/null 2>&1; then
-            echo "npm already has $VERSION"
           else
-            npm publish
+            node "$RUNNER_TEMP/release-gate.mjs" publish
           fi
       # After the tests and publish: a failed test or publish leaves no public GitHub release behind.
       - name: Ensure GitHub release (tag push)
@@ -66,3 +81,6 @@ jobs:
         run: |
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then exit 0; fi
           gh release create "$GITHUB_REF_NAME" assets/active.txt assets/installed.txt --target "$GITHUB_SHA" --latest --notes "$(node -p "require('./release-notes.json').notes.en")"
+      - name: Wait until npm lists the version
+        if: env.TAG != '' && steps.npm.outputs.published != 'true'
+        run: node "$RUNNER_TEMP/release-gate.mjs" listed
