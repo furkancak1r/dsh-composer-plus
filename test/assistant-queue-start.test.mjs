@@ -268,6 +268,35 @@ try {
     assert.equal(markers.length, 0);
   }
 
+  // A withdrawn command (both rollback marker kinds) and a command that a forked chat copied from its parent show no reason.
+  // Counter-checks: dsh's /compact marker withdraws nothing, and the fork's own command shows the reason again.
+  {
+    const h = await makeHarness('ignored-withdrawn');
+    const { add, toggle, request, begin, finish, markers, log, session } = h;
+    const ignored = async () => (await (await h.todos.fetch(new Request('http://dsh.internal' + ASSISTANT_TODOS_PATH + '?sessionId=damon'))).json()).queueIgnored;
+    const mark = (kind, seq) => log.push({ seq: log.length, type: 'user/message', sourceEventSeqs: [seq], data: { source: { kind } } });
+    assert.deepEqual(await toggle(), { on: true });
+    const id = await add('Reviewed item');
+    request('Earlier conversation');
+    await begin();
+    finish();
+    const reason = [{ id, text: 'Reviewed item', reason: 'reviewed' }];
+    for (const kind of ['composer-plus-rollback', 'dsh-rewind']) {
+      const command = request('Queue: Reviewed item');
+      assert.deepEqual(await ignored(), reason, `${kind}: the reason before the rollback`);
+      mark(kind, command.seq);
+      assert.equal(await ignored(), undefined, `${kind} withdraws the command and its reason`);
+    }
+    mark('compact-checkpoint', request('Queue: Reviewed item').seq);
+    assert.deepEqual(await ignored(), reason, '/compact keeps the command and its reason');
+    session.inheritedEventCount = log.length;
+    assert.equal(await ignored(), undefined, 'a fork copy of the command shows no reason');
+    request('Queue: Reviewed item');
+    assert.deepEqual(await ignored(), reason, 'the own command of the fork shows the reason');
+    await pause(400);
+    assert.equal(markers.length, 0, 'no work starts');
+  }
+
   // A. dsh 0.3 returns only the child's name ({ kind, name }), dsh 0.2 its id ({ kind, subagentId }). Both give the same
   // receipt: the child id of the catalog event of this call. A result without such an event stays uncertain.
   // Counter-check: with QUEUE_NAME_WRONG=1, the two results of dsh 0.3 have no name, so this block must fail.
