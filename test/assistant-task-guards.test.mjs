@@ -99,7 +99,8 @@ const LINES = ['When Auto review refuses a call, stop that step and do not try i
   'In the assistant folder and in the memory vault, run grep and glob only in a subfolder, never at the folder root; never read a folder named Gizli or Private.',
   'Stop a process only by the pid that you saved when you started it (kill <pid>). Never stop a process by its name or a pattern (pkill, killall).',
   'Never read, list, measure or count files under a sessions folder (~/.dsh/sessions, ~/.codex/sessions, or the .dsh/sessions folder of a test home).',
-  'On a live database, run only a plain SELECT: no SELECT ... INTO, no temporary table, no write.'];
+  'On a live database, run only a plain SELECT: no SELECT ... INTO, no temporary table, no write.',
+  'Before you start, write the finish condition of this task: one or more commands of the repository and the result that each one must give. When no command can check it, name the evidence that shows it. Do the work, run the check, repair each failure inside the approved scope, and run the check again until it passes. Stop and report when the same failure remains after three repairs, when Auto review refuses a call, or when the next step needs a new approval. Never give the user a check that you can run yourself. A repeated check is a test run, not a review round.'];
 const as = { agent: damon };
 
 // The assistant gives s-web a task; dsh runs it as a new turn with the request id (a delegated turn). s-other: a turn
@@ -109,7 +110,7 @@ turn(web, prompts.at(-1).requestId);
 turn(other, 'typed-1');
 
 await check('item 3: chat_send and chat_new append the fixed task lines once', async () => {
-  assert.deepEqual(host.TASK_LINES, LINES, 'the eleven fixed lines, in this order (2026-12-02: one file change per step; 2026-12-01: safety gate, explicit file list; 2026-12-03: no live command only to test a refusal; 2026-12-07: vault, pid, sessions folder, plain SELECT)');
+  assert.deepEqual(host.TASK_LINES, LINES, 'the twelve fixed lines, in this order (2026-12-02: one file change per step; 2026-12-01: safety gate, explicit file list; 2026-12-03: no live command only to test a refusal; 2026-12-07: vault, pid, sessions folder, plain SELECT; 2026-12-27: finish condition)');
   // The lines are in a public npm package: no name, folder or gate of one user.
   for (const word of ['~/Damon', '~/Assistant', 'Belgeler', 'Günlük', 'Hafıza', 'ZTEST', 'furkan', 'Furkan', 'Proso', 'Promes']) assert.ok(!LINES.join('\n').includes(word), `no ${word}`);
   assert.equal(prompts.at(-1).content[0].text, `Fix the footer.\n\n${LINES.join('\n')}`, 'chat_send: the fixed lines');
@@ -405,7 +406,7 @@ await check('items 4 and 10: the after_review merge line', async () => {
   // Merge of origin/main (2026-12-04): the 2026-12-02 sentences come between the merge rule and the push, so the push
   // names "the merge rule above" (not "this rule", which would read as the plan line-number sentence).
   // 2026-12-17 (Furkan's one-round rule): the push waits for the tests after the fixes of the one review round.
-  const push = 'Push the branch only after the fixes of that review round pass the tests, and only when the approval names the branch push. Then, when the repository has a GitHub Actions workflow that runs on push, wait until the branch run passes (gh run watch) before the merge into main; when it fails, fix it on the branch and do not merge.';
+  const push = 'Push the branch only after the fixes of that review round pass the tests. The approval of the merge into main also covers the commits of the branch, the review fixes, the plan record, the branch push, the CI run and the push of main. It does not cover a live deploy, a write to a live database or SAP, a release, an npm publish, the removal of a branch or folder, or a message to a person. Then, when the repository has a GitHub Actions workflow that runs on push, wait until the branch run passes (gh run watch) before the merge into main; when it fails, fix it on the branch and do not merge. When the branch push starts no run and the workflow has workflow_dispatch, start it by hand.';
   assert.ok(line.includes(push), 'item 4: the branch push and CI run, in order');
   assert.ok(!line.includes('push the branch first'), 'no push before the review');
   assert.ok(line.indexOf('A second or later review round is forbidden') < line.indexOf(push), 'the review rule comes before the push');
