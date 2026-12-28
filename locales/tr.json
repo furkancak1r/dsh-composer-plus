@@ -4665,6 +4665,8 @@
     "status.task.failed": "Hata verdi",
     "status.task.stopped": "Durduruldu",
     "status.task.noReply": "Yanıt vermeden bitti",
+    "status.queueIgnored.reviewed": "Başlamadı: “{item}”. {name} bu işi bir kez inceledi ama başlatmadı. Kuyruk her işi yalnız bir kez dener. Başlatmak için işi {name} sohbetine kendi cümlenizle yazın.",
+    "status.queueIgnored.attempted": "Yeniden başlamadı: “{item}”. {name} bu işi daha önce denedi ve kuyruk her işi yalnız bir kez dener. Önce eski çalışmaya bakın, sonra işi {name} sohbetine kendi cümlenizle yazın.",
     "status.history": "Geçmiş",
     "status.insert": "Mesaj kutusuna yaz: {item}",
     "status.insertShort": "Mesaj kutusuna yaz",

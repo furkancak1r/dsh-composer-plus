@@ -4749,6 +4749,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       + `@media (hover:hover){[${TODOS_ATTR}] .cp-td-btn:hover:not([aria-disabled="true"]),[${TODOS_ATTR}] .cp-cs-chip:hover,[${TODOS_ATTR}] .cp-td-head:hover,[${TODOS_ATTR}] .cp-td-group:hover:not([aria-disabled="true"]),[${TODOS_ATTR}] .cp-st-row:hover{background:var(--dsw-alias-interactive-bg-hover)}}`
       + `[${TODOS_ATTR}] button:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:-2px}`
       + `[${TODOS_ATTR}] .cp-td-empty,[${TODOS_ATTR}] .cp-td-err{margin:0;padding:2px 4px 6px;color:var(--dsw-alias-label-tertiary)}[${TODOS_ATTR}] .cp-td-err{color:var(--dsw-alias-state-warn-label,#b25000)}`
+      + `[${TODOS_ATTR}] .cp-st-ignored p{margin:0;padding:2px 4px 6px;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}`
       // Refresh: the button turns, the header says "Refreshing…", the old content is dimmed in place, the summary card waits
       // on its own.
       + `@keyframes cp-st-spin{to{transform:rotate(360deg)}}@keyframes cp-st-pulse{from{opacity:.35}to{opacity:.8}}`
@@ -4882,7 +4883,8 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       // POST runs) | waiting (it runs) | stopping (the stop POST runs) | done | late | stopped | error, asked, from, error,
       // stopError (the last stop failed) }). The Host keeps it open while its notes subagent runs, so the browser has no
       // time limit of its own (2026-12-15).
-      const EMPTY = Object.freeze({ items: null, tasks: [], projects: [], summary: null, outage: null, at: null, busy: false, error: null, errorKind: null, refreshing: false, ask: null, shown: false, suggest: null, sgAsk: null });
+      // `queueIgnored`: the items of your newest Queue: commands that the queue does not start again ([{ id, text, reason }]).
+      const EMPTY = Object.freeze({ items: null, tasks: [], projects: [], summary: null, outage: null, queueIgnored: [], at: null, busy: false, error: null, errorKind: null, refreshing: false, ask: null, shown: false, suggest: null, sgAsk: null });
       const waits = new Map(); // chat id → the timer of its summary wait
       const sgDismiss = new Set(); // chats whose suggestion-card delete (×) runs: a second one does nothing
       let runs = 0; // stop() count: a summary request that stop() ended does nothing when its answer comes
@@ -4953,6 +4955,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
             patch(id, { items: off ? [] : items(data) ?? [], tasks: off || !Array.isArray(data.tasks) ? [] : data.tasks, projects: off || !Array.isArray(data.projects) ? [] : data.projects,
               summary, ask: nextAsk, suggest, sgAsk: nextSg, ...(opens ? { shown: true } : {}),
               outage: off || !Number.isFinite(data.outage?.at) || !Array.isArray(data.outage?.chats) ? null : data.outage, at: Number.isFinite(data.at) ? data.at : Date.now(),
+              queueIgnored: off || !Array.isArray(data.queueIgnored) ? [] : data.queueIgnored.filter((i) => typeof i?.text === 'string' && ['reviewed', 'attempted'].includes(i.reason)),
               error: null, errorKind: null });
             if (data.translating === true) store.schedule(id); // the Host translates the result lines: read them soon
           } catch (error) { if (seqs.get(id) === mine) patch(id, { error: String(error?.message ?? error), errorKind: 'read' }); }
@@ -7703,6 +7706,14 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
         : ask?.state === 'done' && summary !== null ? `${t('status.summary')} · ${clockText(summary.at, lang)}` : '';
       const readError = state.errorKind !== 'read' ? null : React.createElement('p', { key: 'read-error', className: 'cp-td-err', role: 'alert' }, `${t('status.readFailed', { error: state.error })} `, retry(`${t('assistant.retry')}: ${t('status.refresh')}`, store.refresh, 'refresh'));
       const actError = state.error === null || state.errorKind === 'read' ? null : React.createElement('p', { key: 'act-error', className: 'cp-td-err', role: 'alert' }, t('todos.failed', { error: state.error }));
+      // Your Queue: command named an item that the queue already tried once: why it does not start, until your next message.
+      // The whole title is in the tooltip. An item that is not in the list (removed, another project) has no line.
+      const ignored = (state.queueIgnored ?? []).filter((i) => state.items?.some((item) => item.id === i.id));
+      const ignoredNote = ignored.length === 0 ? null : React.createElement('div', { key: 'queue-ignored', className: 'cp-st-ignored', role: 'status' }, ignored.map((i) => {
+        const chars = [...i.text];
+        return React.createElement('p', { key: i.id, title: i.text, 'data-composer-plus-queue-ignored': i.reason },
+          t(`status.queueIgnored.${i.reason}`, { name, item: chars.length > 80 ? `${chars.slice(0, 79).join('')}…` : i.text }));
+      }));
       // The open tab's content: only this part scrolls (the header, the Onay card and the tabs stay).
       const tabItems = tab === 'suruyor' ? runShown.map((c) => card(c)) : tab === 'notes' ? [] : cards.groups[tab].map((c) => card(c));
       const tabBody = tab === 'notes' ? [notlar] : [
@@ -7862,7 +7873,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
           React.createElement('style', null, TODOS_CSS), replyOn ? React.createElement('style', null, REPLY_CSS) : null, activeLine,
           React.createElement('h2', { id: `${headId}-canvas-h`, className: 'cp-st-sr' }, t('canvas.title')),
           React.createElement(StatusCanvas, { islands, hub: { running: runs.length, waiting: queue.length + decisionCount }, t, viewId: `${headId}-view`, sel, onSel: onSelCard, onCloseSide: closeSide,
-            bar: [back, projectFilter, globalApproval, summarizeBtn, projectsBtn, refreshBtn, renewBtn, spokenSpan], notice: [readError, actError] }),
+            bar: [back, projectFilter, globalApproval, summarizeBtn, projectsBtn, refreshBtn, renewBtn, spokenSpan], notice: [readError, ignoredNote, actError] }),
           decideDialog, decidePeek, summaryDialog, suggestDialog, renewDialog);
       }
       // The list time's hint (Furkan, 2026-11-25: the long native tooltip opened under "Liste" and covered the next rows):
@@ -7894,6 +7905,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
             summarizeText, refreshBtn, headMenu,
             spokenSpan),
           readError,
+          ignoredNote,
           projectFilter, globalApproval,
           open ? summaryCard : null,
           // The Onay card and the tabs stay in sight while the tab's content scrolls, also in a folded panel.

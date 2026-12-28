@@ -2930,6 +2930,8 @@
     "status.task.failed": "Échec",
     "status.task.stopped": "Arrêtée",
     "status.task.noReply": "Terminée sans réponse",
+    "status.queueIgnored.reviewed": "Non démarré : « {item} ». {name} a examiné cet élément une fois et n’a commencé aucun travail. La file n’essaie chaque élément qu’une seule fois. Pour le démarrer, demandez-le à {name} avec vos propres mots.",
+    "status.queueIgnored.attempted": "Non redémarré : « {item} ». {name} a déjà essayé cet élément, et la file n’essaie chaque élément qu’une seule fois. Vérifiez d’abord le travail précédent, puis demandez-le à {name} avec vos propres mots.",
     "status.history": "Historique",
     "status.insert": "Écrire dans la zone de message : {item}",
     "status.insertShort": "Écrire dans la zone de message",

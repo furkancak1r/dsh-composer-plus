@@ -18014,6 +18014,7 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
   // Only a fresh, single human text block can request a review. An exact bare
   // title is review-only. Queue: [workspaceId] title disambiguates projects.
   const handovers = ['Do this for me:', '请你来做：', 'Bunu sen yap:', 'Hazlo tú:', 'Faça isso você:', 'Fais-le toi :', 'Mach du das:', 'Сделай это ты:', 'これをやって：', '이거 네가 해 줘:', 'Kamu yang kerjakan:', 'Bạn làm việc này:', 'यह तुम करो:'];
+  const commandPrefix = line => /^(?:queue|kuyruk):\s*/iu.exec(line)?.[0] ?? handovers.find(p => line.startsWith(p + ' '));
   function rootIdentity(path) {
     try {
       if (!isAbsolute(path)) return;
@@ -18030,7 +18031,7 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
     if (lines.length > 8) return [];
     const result = [];
     for (const line of lines) {
-      const prefix = /^(?:queue|kuyruk):\s*/iu.exec(line)?.[0] ?? handovers.find(p => line.startsWith(p + ' '));
+      const prefix = commandPrefix(line);
       if (!prefix && lines.length > 1) return [];
       const raw = line.slice(prefix?.length ?? 0).trim();
       const scoped = prefix && /^\[([\w-]+)\]\s+(.+)$/u.exec(raw);
@@ -18051,6 +18052,32 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
       result.push({ key, dispatch, path, root, handover: handovers.includes(prefix), seq: event.seq, rpc: data.source.rpcId });
     }
     return result;
+  }
+  /** The items that the user's newest commands (Queue: or a handover, in the turn of the newest message) name and that the
+   * queue does not start, because each item gets one attempt: [{ id, text, reason }]. `reviewed`: the backlog review ended
+   * without work. `attempted`: a tool call or a desktop handover was made. Only for display: it reads the chat's log and the
+   * ledger, changes nothing and starts nothing. A withdrawn message and the attempt of the command itself do not count. */
+  function ignoredCommands(id) {
+    const agent = enabled() && id === assistant.id?.() ? get('agents')?.get?.(id) : undefined;
+    if (!agent || !assistant.isAssistant(agent)) return [];
+    const events = own(agent.session);
+    const human = e => e.type === 'user/message' && e.data?.source?.kind === 'user';
+    const last = events.findLastIndex(human);
+    const start = events.findLastIndex((e, n) => n < last && e.type === 'turn/start');
+    const list = store.of(id);
+    const found = new Map();
+    let gone;
+    for (const event of start < 0 ? [] : events.slice(start, last + 1)) {
+      if (!human(event) || !commandPrefix(textBlocks(event.data.content).trim())) continue;
+      for (const { key } of requested(event, list)) {
+        const effect = state.effects[effectKey(id, key)];
+        if (!effect || (effect.call !== undefined && effect.seq > event.seq)) { found.delete(key); continue; }
+        if ((gone ??= withdrawn(events))(event.seq)) continue;
+        const item = list.find(i => fingerprint(i) === key);
+        found.set(key, { id: item.id, text: item.text, reason: effect.call === undefined && effect.requestId === undefined ? 'reviewed' : 'attempted' });
+      }
+    }
+    return [...found.values()];
   }
   function current(job, agent) {
     if (!enabled() || !agent || agent.id !== job.id || assistant.id?.() !== job.id || !assistant.isAssistant(agent)
@@ -18704,6 +18731,8 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
         const found = await status(asked, request.signal, query.get('refresh') === '1');
         const lang = query.get('lang') ?? '';
         const result = view(asked);
+        const ignored = ignoredCommands(asked);
+        if (ignored.length > 0) result.queueIgnored = ignored;
         if (desktopRequest(ctx, request) && assistant.isAssistant(get('agents')?.get?.(asked))) {
           await queueReady;
           result.items = result.items.map(item => {

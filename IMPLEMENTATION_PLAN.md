@@ -26,9 +26,25 @@ Goal: correct four problems on `fix/composer-alerts-approval-queue-tests` (base 
 - Red with the old behavior, green now: `assistant-status`, `assistant-pending-ask`, `assistant-todos-client`. `npm test` on Node 26.15.1: 232 of 232.
 - Tether: no code change. The gap is in `tether/FEATURES.md`.
 
-## State at this checkpoint (after phase 1)
+## Record of phase 3 (code and unit tests done, three parts open)
 
-Phase 1 is committed in `6a359596`. Phases 2 to 5 are not started: the code was only read. Nothing is pushed, and no review round ran.
+- The Host adds `queueIgnored: [{ id, text, reason }]` to the answer of `GET assistant-todos`, only when it is not empty. It covers the `Queue:` commands in the turn of the newest user message. It reads the chat log and the queue ledger, writes nothing and starts nothing.
+- `reviewed`: a backlog review handled the item and started no work. `attempted`: the queue already made its one start attempt.
+- The panel shows one line for each item, also when it is folded and on each tab, and the canvas shows it too. A title of more than 80 characters is cut, and the tooltip has the whole title. The texts are in 13 languages.
+- Red with the old behavior, green now: `assistant-queue-start` and `assistant-todos-client` (empty state, long title, bad data).
+- Corrected before the commit: the first version broke `approve-button` and `approve-tickboxes`, because their stores have no `queueIgnored`. The panel now accepts a state without this field. `npm test` on Node 26.15.1: 232 of 232. Node 22 was not run for this phase.
+
+Open in phase 3:
+
+1. Host tests for a `Queue:` command that a rollback withdrew (`composer-plus-rollback` and `dsh-rewind`) and for an inherited command in a forked chat. Both must show no reason. Not verified by a test.
+2. Step 8 of `test/browser-assistant-todos.mjs` still checks the old silent behavior. Change it: the panel shows the reason, and Damon does not wake. The change was not run in a real dsh.
+3. Documents: `assistantAutoQueue` and the route entry in `docs/features.json` (13 languages), `npm run build:readme`, and the gap in `tether/FEATURES.md` (the phone does not show `queueIgnored`).
+
+## State at this checkpoint (after the code of phase 3)
+
+Phase 1 is committed in `6a359596`. Phase 2 is blocked, phase 3 has the open parts above, and phases 4 and 5 are not started. Nothing is pushed, and no review round ran.
+
+Phase 2 is blocked: Auto review refused the tool `apply_patch` for the red test of this phase in `test/approve-button.test.mjs`. Its reason: the patch adds a test that expects a specific guard behavior. The call was not sent again, and the work was not done in another way. No file of phase 2 changed. It needs the explicit approval of the owner in the chat.
 
 ### Design of phase 2 (chosen, not started)
 
@@ -45,7 +61,7 @@ Phase 1 is committed in `6a359596`. Phases 2 to 5 are not started: the code was 
 ### Findings for phase 3
 
 - When a backlog review ends, `turn/end` writes `{ state: 'uncertain', review }` without `call` for each entry that has no effect. A later `Queue: title` sets `state.pending`. `runReview` leaves out each item with an effect, clears `pending` and returns without a message.
-- An effect without `call` means "reviewed, nothing started". An effect with `call`, `delegated` or `admitted` is a real attempt.
+- An effect with neither `call` nor `requestId` means "reviewed, nothing started". Every other effect is a real attempt. The desktop handover writes an effect without `call`, but it has `requestId`.
 - Needed: a reason that the user sees, in 13 languages. No start of work, and no change of the ledger rules. Step 8 of `test/browser-assistant-todos.mjs` checks the old silent limit, so change it. This item answers "Open question for the owner" of the section about the notes counter test.
 
 ### Findings for phase 4
@@ -57,7 +73,9 @@ Phase 1 is committed in `6a359596`. Phases 2 to 5 are not started: the code was 
 
 ### Next step
 
-Phase 2: write the red test first, then the shared module and the generated fragment.
+1. Finish the three open parts of phase 3.
+2. Phase 4: reproduce the failure of `browser-dismiss-task` with fixed timing, then correct the version read of `browser-status-refresh`.
+3. Phase 2 only after the approval of the owner: write the red test first, then the shared module and the generated fragment.
 
 ## Allowed paths
 
@@ -129,6 +147,8 @@ The run stopped with `timed out: two failed tasks`: the two subagents that the m
 ## Open question for the owner
 
 After a backlog review that starts nothing, the queue ignores an explicit `Queue: title` for the same item and gives no reason (since `2d8e91da`). A change of this behavior needs a decision of the owner. This branch does not change it.
+
+Answer (2026-12-28): the user sees the reason, and the queue still starts no work. See phase 3 of the section about alerts, approval check and queue reason.
 
 ## Review (one round, separate read-only reviewer, on `f5366507`): P0 0, P1 0, P2 0, P3 1, P4 1
 

@@ -2930,6 +2930,8 @@
     "status.task.failed": "Falló",
     "status.task.stopped": "Detenida",
     "status.task.noReply": "Terminó sin dar una respuesta",
+    "status.queueIgnored.reviewed": "No se inició: «{item}». {name} revisó este elemento una vez y no empezó ningún trabajo. La cola intenta cada elemento una sola vez. Para iniciarlo, pídeselo a {name} con tus propias palabras.",
+    "status.queueIgnored.attempted": "No se inició de nuevo: «{item}». {name} ya intentó este elemento y la cola intenta cada elemento una sola vez. Revisa primero el trabajo anterior y luego pídeselo a {name} con tus propias palabras.",
     "status.history": "Historial",
     "status.insert": "Escribir en el cuadro de mensaje: {item}",
     "status.insertShort": "Escribir en el cuadro de mensaje",

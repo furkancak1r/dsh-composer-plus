@@ -2930,6 +2930,8 @@
     "status.task.failed": "विफल",
     "status.task.stopped": "रुका",
     "status.task.noReply": "जवाब दिए बिना खत्म हुआ",
+    "status.queueIgnored.reviewed": "शुरू नहीं हुआ: “{item}”। {name} ने इस काम को एक बार देखा, लेकिन शुरू नहीं किया। कतार हर काम को केवल एक बार आज़माती है। इसे शुरू करने के लिए {name} से अपने शब्दों में कहें।",
+    "status.queueIgnored.attempted": "दोबारा शुरू नहीं हुआ: “{item}”। {name} इस काम को पहले ही आज़मा चुका है और कतार हर काम को केवल एक बार आज़माती है। पहले पिछला काम देखें, फिर {name} से अपने शब्दों में कहें।",
     "status.history": "इतिहास",
     "status.insert": "संदेश बॉक्स में लिखें: {item}",
     "status.insertShort": "संदेश बॉक्स में लिखें",
