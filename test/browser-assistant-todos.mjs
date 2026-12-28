@@ -163,8 +163,9 @@ try {
     await symlink(repo, join(profile, 'node_modules/dsh-composer-plus'));
     await writeFile(join(profile, 'package.json'), JSON.stringify({ name: 'assistant-todos-test', private: true, dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-composer-plus'] } } }));
     await writeFile(join(profile, 'cordis.yml'), '[]\n');
-    // contextWindow: dsh 0.3.0 keeps 65,536 tokens free, so a window of 100,000 compacts this long chat in the middle of a
-    // check (an extra model call). These steps do not test compaction: the window is large enough for the whole chat.
+    // contextWindow: dsh keeps 65,536 tokens free, so a window of 100,000 leaves little space for this long chat. dsh 0.3.0
+    // compacted it in the middle of a check (an extra model call). These steps do not test compaction: the window is large
+    // enough for the whole chat.
     await writeFile(join(profile, 'cordis.patch.yml'), `- id: ui-settings-general
   name: "@deepseek-ai/dsh-client-ui-settings-general"
   config:
@@ -739,6 +740,15 @@ try {
         // its exact title does not wake Damon again. Step 11 checks the wake for an item without an attempt.
         assert.deepEqual(wakes, [], `queue wakes with auto queue ${enabled}`);
         assert.equal(Object.values(ledger().effects).filter(e => e.state === 'uncertain').length, enabled ? 3 : 0, 'the backlog review is the one attempt of each item');
+        // Known limit (2d8e91da): the review started nothing here, but an explicit command for a reviewed item is ignored
+        // too, and the user gets no reason. When this behavior changes, change this check with it.
+        if (enabled) {
+          const queued = calls.length;
+          await send('Queue: Draft the report');
+          await until(() => calls.length > queued, 'the Queue: command reached the model');
+          await pause(1000);
+          assert.deepEqual(calls.slice(queued).map(c => c.newest.trim()), ['Queue: Draft the report'], 'Queue: for a reviewed item does not wake Damon');
+        }
       }
       assert.deepEqual(await autoQueue(false), { on: false });
       note('Auto queue: off, no wake; on, one backlog review, and the exact title of a reviewed item does not wake Damon again');

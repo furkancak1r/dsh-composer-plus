@@ -8,8 +8,8 @@ Acceptance: the test passes 5 of 5 on dsh 0.2.1-rc.2 and 5 of 5 on 0.3.0-rc.5, t
 
 1. The test was wrong, not the counter. The test waited for the label `decide.title: 1`. That is the translation key, which only the stub translator of the unit tests shows. A real English dsh shows `Decisions: 1`. In the failed run, the page showed "Decisions 1" and the Host file had one critical note. Commit `2d8e91da` (1.52.0) wrote this expectation, and its plan record says that the browser test was BLOCKED at that time.
 2. The first failure hid older expectations in the same test:
-   - The auto queue check expected a second wake for an item that the backlog review had already handled. Since `2d8e91da`, a completed backlog review is the one start attempt of each item. `docs/features.json` (`assistantAutoQueue`) says the same.
-   - dsh 0.3.0-rc.5 compacted the chat in the middle of a check, because it keeps 65,536 tokens free and the fake model had a window of 100,000 tokens.
+   - The auto queue check expected a second wake for an item that the backlog review had already handled. Since `2d8e91da`, a completed backlog review is the one start attempt of each item, also when the review starts nothing. `docs/features.json` (`assistantAutoQueue`) says only that each item gets at most one start attempt. It does not say that such a review uses the attempt. See "Open question for the owner".
+   - dsh 0.3.0-rc.5 compacted the chat in the middle of a check. The fake model had a window of 100,000 tokens, and both dsh versions keep 65,536 tokens free. Not verified: why 0.2.1-rc.2 did not compact the same chat.
    - The result text of a waiting item has `critical` since the same commit.
 3. The Host had one compatibility fault on dsh 0.3. The `subagent` tool of 0.2.1-rc.2 returns `{ kind, subagentId }`. The tool of 0.3.0-rc.5 returns `{ kind, name }` (`dsh-tool-subagent/lib/index.js` of both versions). The auto queue read only `subagentId`, so a delegated item kept the state `uncertain` and lost the id of its child. Step 11 of the test failed on this with the old `index.js`.
 
@@ -19,6 +19,7 @@ Acceptance: the test passes 5 of 5 on dsh 0.2.1-rc.2 and 5 of 5 on 0.3.0-rc.5, t
 - User behavior does not change: `uncertain` and `delegated` both stop a second start of the item. Only the saved receipt is now correct on dsh 0.3.
 - `test/assistant-queue-start.test.mjs`: new block for both result shapes, two children in the other order, an unknown name, a name from before the call, an external child, no name, and an unknown id.
 - `test/browser-assistant-todos.mjs`: the real English label, a new check that an ordinary note is saved but not counted, a model window of 1,000,000 tokens, the queue rule of 1.52.0, and an explicit request in step 11 for an item without an attempt. `NOTES_WRONG=1` is the counter-check: the note has no critical mark, so step 1 must fail.
+- Step 11 sent `Queue: Draft the report` before. It now sends `Do this for me: Pay rent`, so no browser test starts work with `Queue:`. The unit tests do. Step 8 has a new check that shows the known limit: `Queue:` for a reviewed item does not wake Damon.
 
 ## Decisions
 
@@ -28,9 +29,9 @@ Acceptance: the test passes 5 of 5 on dsh 0.2.1-rc.2 and 5 of 5 on 0.3.0-rc.5, t
 
 ## Checks
 
-- `browser-assistant-todos`, ten separate commands, one at a time: 0.2.1-rc.2 5 of 5, 0.3.0-rc.5 5 of 5, each with exit 0. After these runs, only one extra space in the YAML of the fixture changed.
+- `browser-assistant-todos`, ten separate commands, one at a time: 0.2.1-rc.2 5 of 5, 0.3.0-rc.5 5 of 5, each with exit 0. After these runs, one extra space in the YAML of the fixture and the corrections of the review changed.
 - `NOTES_WRONG=1` on 0.3.0-rc.5: exit 1, `timed out: the Notes button counts the note`, as expected.
-- `npm test`: 232/232 on Node 26.15.1 and 232/232 on Node 22.24.0. This ran before the change of the one space.
+- After the corrections of the review: `browser-assistant-todos` PASS on 0.2.1-rc.2 and on 0.3.0-rc.5 (one run each, with the new `Queue:` check), and `npm test` 232/232 on Node 26.15.1 and 232/232 on Node 22.24.0.
 - PASS on both dsh versions: `browser-pdos`, `browser-assistant-renew`, `browser-suggestions`, `browser-reply-look`, `browser-card-stack`, `browser-status-canvas`, `browser-panel-narrow`, `browser-running-filter`, `browser-assistant-chat-tasks`, `browser-approval-card`, `browser-process-flow-tab`, `browser-summary-cards`.
 - `browser-status-refresh`: PASS on 0.3.0-rc.5. On 0.2.1-rc.2 it failed at step 7 on this branch and, with the same text, on main `6a6a1103`. The cause is the path of the dsh installation: the test reads the version from the folder name, and `dsh021` does not match its pattern, so the test uses the newer shape of `schedule_create`. With the same dsh below a folder with the name `dsh-real-0.2.1-rc.2`, all steps pass on this branch. This test did not change.
   This is an existing limit of the test, and this branch does not correct it.
@@ -42,18 +43,26 @@ Acceptance: the test passes 5 of 5 on dsh 0.2.1-rc.2 and 5 of 5 on 0.3.0-rc.5, t
 The run stopped with `timed out: two failed tasks`: the two subagents that the message of the test starts did not appear in 60 seconds. This is the evidence:
 
 - The only queue receipt in the kept home has no `call`. The end of a backlog review wrote it. The changed code of `tools/result` did not write a receipt in that run.
-- There is a possible cause in older code, which this branch did not change (`agent/pre-step` hook of the auto queue, commit `e6afa843c`). When a message of the user comes between the wake of a review and its first step, the hook returns a step without messages. dsh 0.2.1-rc.2 and 0.3.0-rc.5 then end that turn as `completed` and stop the driver (`turn()` in `dsh-agent-loop/lib/index.js`). In this code, nothing starts the queued message until the next wake.
+- There is a possible cause in older code, which this branch did not change (`agent/pre-step` hook of the auto queue, commit `e6afa843c`). When a message of the user comes after dsh claims the inbox for the first step of a review and before the check in the hook, the hook returns a step without messages. dsh 0.2.1-rc.2 and 0.3.0-rc.5 then end that turn as `completed` and stop the driver (`turn()` in `dsh-agent-loop/lib/index.js`). In this code, nothing starts the queued message until the next wake.
 - Not verified: that the failed run took this path. A review that ends normally writes the same receipt, and the session log of the run was not read. A test that sends a message at that moment in a real dsh is missing.
 - The correction changes when a queued message of the user starts. It needs a separate task.
 
+## Open question for the owner
+
+After a backlog review that starts nothing, the queue ignores an explicit `Queue: title` for the same item and gives no reason (since `2d8e91da`). A change of this behavior needs a decision of the owner. This branch does not change it.
+
+## Review (one round, separate read-only reviewer, on `f5366507`): P0 0, P1 0, P2 0, P3 1, P4 1
+
+- F1 (P3), fixed: the changed test hid that `Queue:` is ignored after a backlog review, and this plan said that the documents describe it. The sentence is correct now, the open question is recorded, and step 8 has a check for this limit.
+- F2 (P4), fixed: the plan and a comment gave the 65,536 free tokens as a property of dsh 0.3.0 only. Both versions have it.
+- No finding is open. A second round is forbidden.
+
 ## State at this checkpoint
 
-Nothing is pushed. The review, the branch CI, the merge and the main CI are open.
+The review and the local tests are done. When this text was committed, nothing was pushed. The branch CI and the main CI start after this commit, so their results are in the final report and on GitHub, not here.
 
-1. Do the one review round on the final diff (separate, read-only). Fix each finding, with a test for each P0, P1 and P2.
-2. Run `npm test` on both Node versions and `browser-assistant-todos` on both dsh versions again.
-3. Push the branch and read the five CI jobs by name. Then merge into main, push, and read the five main CI jobs by name.
-4. Remove the work folder `~/Library/Caches/cp-notes-test-1228` (it has a link `dsh-real-0.2.1-rc.2` to a dsh installation of a different task: remove only the link).
+1. Push the branch and read the five CI jobs by name. Then merge into main, push, and read the five main CI jobs by name.
+2. Remove the work folder `~/Library/Caches/cp-notes-test-1228` (it has a link `dsh-real-0.2.1-rc.2` to a dsh installation of a different task: remove only the link).
 
 # Damon panel after a chat change: branch to main (2026-12-28; not live)
 
