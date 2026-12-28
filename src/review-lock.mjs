@@ -4,8 +4,8 @@
 // the model reads the reason and ends the turn. It never starts a review round. Another agent's write-capable tool call
 // in the same folder marks the run as cannot-verify, so a changed tree is not attributed to the reviewer. Desktop-only
 // switch, off by default.
-// Each reviewer run is followed by its own run id: the merge waits until every started run has a final result, and every
-// one of them must pass, in whatever order they start and end.
+// Each reviewer run is followed by its own run id: the merge is denied until every started run has a recorded result, and
+// every one of them must pass, in whatever order they start and end.
 import { mkdir, readFile, realpath, rename, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 
@@ -201,8 +201,12 @@ export function installReviewLock(ctx, home, { snapshots, get, mergeKept, quietT
   });
 
   // Any write-capable tool call of another agent (not the reviewer nor its workers) in the reviewer's real folder while
-  // the review runs makes the tree comparison unattributable. Marked at call start, so a sibling's late settle cannot hide.
+  // the review runs makes the tree comparison unattributable. Marked after the inner gates decided and before the tool
+  // runs, so a sibling's late settle cannot hide. A denied or cancelled call never runs and changes no file: without this
+  // exception, the merge that the lock itself denied during a review kept the chat locked after a clean result.
   ctx.on?.('tools/pre-execute', async (exec, next) => {
+    const decision = await next();
+    if (decision?.kind === 'deny' || decision?.kind === 'cancel') return decision;
     if (runs.size > 0 && writeCapableTool(exec?.name, quietTools)) {
       const id = exec?.agent?.id;
       const cwd = folderOf(exec?.agent?.session);
@@ -215,7 +219,7 @@ export function installReviewLock(ctx, home, { snapshots, get, mergeKept, quietT
         }
       }
     }
-    return next();
+    return decision;
   }, { prepend: true });
 
   ctx.on?.('subagent/end', (info) => {

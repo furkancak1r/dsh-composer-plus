@@ -56,7 +56,15 @@ try {
     const lock = installReviewLock(ctx, home, { snapshots: store, get: (name) => (name === 'agents' ? { get: (id) => agents.get(id) } : undefined),
       mergeKept: () => chatId !== 'chat-plain', quietTools, cwdOf: (s) => s?.header?.cwd, runGit: (c, args, signal) => runGit(subprocess, c, args, signal), ...(enable ? { on: true } : {}) });
     locks.push(lock); host.lock = lock;
-    host.pre = (name, command, agent = main) => events.get('tools/pre-execute').at(-1)({ name, arguments: { command }, agent }, async () => ({ kind: 'allow' }));
+    /** One tool call through every pre-execute listener, nested as dsh runs them (cordis `waterfall`: outermost first).
+     * `inner` is the decision of the gates below this plugin. */
+    const call = (exec, inner = 'allow') => {
+      const list = [...events.get('tools/pre-execute')];
+      const next = async () => { const fn = list.shift(); return fn ? fn(exec, next) : { kind: inner }; };
+      return next();
+    };
+    host.pre = (name, command, agent = main) => call({ name, arguments: { command }, agent });
+    host.tool = (name, agent, inner) => call({ name, arguments: {}, agent }, inner);
     host.start = (runId, childId, parent = chatId) => {
       agents.set(childId, { id: childId, session: { header: { cwd, origin: 'subagent', parentSession: parent } } });
       host.emit('subagent/start', { runId, id: childId, parentSessionId: parent, local: true, provider: 'in-process' });
@@ -67,8 +75,6 @@ try {
       host.emit('subagent/end', { runId, id: runId, parentSessionId: chatId, stopReason, lastAssistantMessage: output === undefined ? undefined : [{ type: 'text', text: output }] });
       return reached(lock.settle(), `the result of ${runId} is recorded`);
     };
-    /** A tool call of `agent` through every pre-execute listener, as dsh runs it. */
-    host.tool = async (name, agent) => { for (const fn of events.get('tools/pre-execute')) await fn({ name, arguments: {}, agent }, async () => ({ kind: 'allow' })); };
     return host;
   };
 
@@ -297,7 +303,7 @@ try {
   // 17. A repeated or unknown end does not count as the end of the other reviewer.
   {
     const h = await pair('chat-pair-repeat');
-    await Promise.all([h.end('run-a', REVIEW_CLEAN), h.end('run-a', REVIEW_CLEAN)]);
+    await Promise.all([h.end('run-a', REVIEW_CLEAN), h.end('run-a', 'a second end of the same run')]);
     await h.end('run-a', REVIEW_CLEAN); await h.end('run-unknown', REVIEW_CLEAN);
     const open = await merge(h);
     assert.equal(open.kind, 'deny', 'run-b still runs'); assert.match(open.reason, /still running/);
@@ -322,6 +328,26 @@ try {
     assert.equal((await merge(h)).kind, 'allow', 'chat-one is free');
     assert.match((await h.pre('bash', 'git merge feat/x', h.agents.get('chat-two'))).reason, /still running/);
     await h.end('run-two', REVIEW_CLEAN);
+  }
+  // 20. A write-capable call that a gate denied or cancelled never ran: it does not make the open review unverifiable. An
+  // allowed call and one that asks for approval do.
+  for (const [inner, kind] of [['deny', 'allow'], ['cancel', 'allow'], ['allow', 'deny'], ['ask', 'deny']]) {
+    const h = setup({ chatId: `chat-inner-${inner}` });
+    h.start('run-inner', `child-inner-${inner}`); await h.started('run-inner');
+    assert.equal((await h.tool('write', h.main, inner)).kind, inner, 'the watch does not change the decision');
+    await h.end('run-inner', REVIEW_CLEAN);
+    const after = await merge(h);
+    assert.equal(after.kind, kind, `a call with the decision ${inner} during the review`);
+    if (kind === 'deny') assert.match(after.reason, /another agent ran a write-capable tool/);
+  }
+  // 21. The merge that the lock denied while the reviewers run does not keep the chat locked after their clean results.
+  {
+    const h = await pair('chat-pair-early-merge');
+    for (let i = 0; i < 2; i++) assert.match((await merge(h)).reason, /still running/, 'both reviewers run: denied');
+    await h.end('run-a', REVIEW_CLEAN);
+    assert.match((await merge(h)).reason, /still running/, 'run-b runs: denied');
+    await h.end('run-b', REVIEW_CLEAN);
+    assert.equal((await merge(h)).kind, 'allow', 'an early merge attempt does not lock the chat');
   }
   console.log('review lock checks passed');
 } finally { for (const lock of locks) await reached(lock.settle(), 'the open review runs end').catch(() => {}); rmSync(root, { recursive: true, force: true }); }

@@ -4,7 +4,7 @@ Refs #35, #34, #38. Approval (Furkan, Assistant chat, 2026-12-28): "composer plu
 
 ## Objective and invariants
 
-- #35: the lock follows each reviewer run by its own `runId`. The merge is free only when each started run has a final result and each one passed. It does not stay locked after the last one ends.
+- #35: the lock follows each reviewer run by its own `runId`. The merge is denied until each started run has a recorded result, and each one must pass. It does not stay locked after the last one ends.
 - #34: no wait in `test/review-lock.test.mjs` has a fixed length. Each wait is for an event, with a limit of 30 s that names what did not happen.
 - #38: a final newline does not add a line.
 - The gate is not looser: a run that is open, failed, stopped or cannot be verified does not count as a pass, and a later clean run does not clear an earlier failure.
@@ -17,6 +17,13 @@ Refs #35, #34, #38. Approval (Furkan, Assistant chat, 2026-12-28): "composer plu
 - #38: `scanInstructionText` drops the last empty item after the split. An empty file has 0 lines. The line numbers of the findings do not change.
 - `index.js` needed no change: it does not use the return value of `installReviewLock`.
 
+## Review (one round, lock-reviewer subagent, on fe8038f4): P0 0, P1 0, P2 1, P3 1, P4 1. All fixed. A second round is forbidden.
+
+- P2: a `git merge` that the lock denied during a review marked the open runs as cannot-verify. The chat stayed locked after the clean results. Cause: the write watch marked the runs before the inner gates decided. dsh runs the `tools/pre-execute` listeners nested, the outermost first (cordis `waterfall`). Fix: the watch waits for the decision of the inner gates and does not mark a run for `deny` or `cancel`, because that call never runs. `allow` and `ask` still mark it. Tests 20 and 21.
+- P3: the documents said that the merge "waits" for the results. The gate denies the command and does not wait for an open run. The 13 Limits pages, `docs/features.json`, `llms.txt` and the comment in `src/review-lock.mjs` now say so.
+- P4: test 17 did not prove the guard against a second `subagent/end`. The second end now has another text.
+- The test host now runs the listeners nested, as dsh does.
+
 ## Evidence that the new tests fail on the old code (no change of the gate)
 
 The new test text ran from stdin against the unchanged 50dd3a9e modules (blob ids compared), with only the import path replaced:
@@ -24,11 +31,13 @@ The new test text ran from stdin against the unchanged 50dd3a9e modules (blob id
 - #35: `run-a then run-b, both clean: the chat is free after the last one`, `'deny' !== 'allow'`.
 - #38: `empty file: line count`, `1 !== 0`. Direct comparison: 200 lines with a final LF or CRLF gave 201 and `longFile` before, and give 200 and no finding now. 201 lines give `longFile` in both.
 - #34: with a snapshot store that is 300 ms slower, the old test text fails with `'allow' !== 'deny'` (the CI failure), and the new test text passes. With a store that never answers, the new test stops with `not reached in 1 s: the start of run-clean is recorded` (limit set to 1 s for this check).
+- P2: tests 20 and 21 ran alone against the module text of fe8038f4 (a `data:` URL). Test 20 fails with `a call with the decision deny during the review`, test 21 with `an early merge attempt does not lock the chat`, both `'deny' !== 'allow'`. Both pass with the current module.
+- P4: with a text copy of the module without the `run.finish` guard, the test file fails with `'deny' !== 'allow'`. The file in `src/` did not change for this check.
 
 ## Checks
 
-- `node test/review-lock.test.mjs`: 10 of 10 runs exit 0. `node test/instruction-check.test.mjs`: exit 0. Both also exit 0 on Node 22.24.0.
-- `build-docs.mjs --check`, `feature-docs`, `readme`, `readme-labels`, `routes`, `architecture`, `settings-checks-client`: exit 0.
+- After the review fixes, on Node 26.15.1 and 22.24.0: `review-lock`, `instruction-check`, `build-docs.mjs --check`, `feature-docs`, `readme`, `readme-labels`, `routes` and `architecture`: exit 0.
+- Last passing full run, after the review fixes and before the merge of origin/main: `npm test` on Node 26.15.1 and `node scripts/test.mjs` on Node 22.24.0, each 228/228, exit 0.
 
 ## Known limit (as before, now in the Limits pages)
 
@@ -41,7 +50,7 @@ The new test text ran from stdin against the unchanged 50dd3a9e modules (blob id
 
 ## Open steps
 
-1. Full `npm test` on both Node versions. 2. One review-guard round and its fixes. 3. Push the branch and wait for its CI. 4. Merge only when origin/main contains 533fea6c (on 2026-12-28 it did not). 5. Main CI by job name.
+1. origin/main now contains 533fea6c (origin/main 4f65d57f): merge it into this branch and run both full test runs again. 2. Push the branch and wait for its CI. 3. Merge into main and push. 4. Main CI by job name.
 
 # CI coverage delivery: review, CI and merge (2026-12-27; not live)
 
