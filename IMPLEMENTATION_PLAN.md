@@ -1,13 +1,12 @@
-# Damon panel after a chat change: branch to main (2026-12-28; not live; IN PROGRESS)
+# Damon panel after a chat change: branch to main (2026-12-28; not live)
 
 Goal: put the uncommitted Damon panel change of the main folder on `fix/damon-panel-chat-recovery` and into main. Then make the main folder equal to main. Approval: `2026-12-28-cp-panel-issue-2` (it follows `...-issue-1` and `...-belge-1`). No live copy, tag, release, npm publish, DSH restart, or removal of a branch, folder or stash.
 
 ## State at this checkpoint
 
-- `42932b20` merges origin/main `c43e632e` (move 1 of at most 3). `test:all` has 231 commands, with `assistant-panel` and `release-gate`.
-- The one review round is done, on `42932b20`. A second round is forbidden. The commit that contains this text has the corrections for F2, F3 and F4 and a part of F1.
-- F1 and F5 are open. Do not push and do not merge into main before they are closed.
-- Nothing is pushed. The branch CI and the main CI did not start.
+- `42932b20` merges origin/main `c43e632e` (move 1 of at most 3). `30b50012` merges origin/main `4c1ce5fa` (move 2, issue #39). `test:all` has 232 commands, with `assistant-panel` and `corvid-former-chat`.
+- The one review round is done, on `42932b20`. A second round is forbidden. All five findings are fixed: F2, F3 and F4 in `d2f55395`, F1 and F5 in `c1a82d5a`.
+- When this text was committed, nothing was pushed. The branch CI and the main CI start after this commit, so their results are in the final report and on GitHub, not here.
 - At the start, the main folder had two changed files with these hashes: `index.js` `a529502e9658d2ea1317fa76a318454c8cc98cd6` and `test/assistant-renew.test.mjs` `0f61ee6e66bed5f8ca149c5e3a38c208e1718934` (the blobs of `622ae7e5`). Compare them again before the restore.
 
 ## Design
@@ -29,21 +28,17 @@ Goal: put the uncommitted Damon panel change of the main folder on `fix/damon-pa
 
 ## Checks
 
-- On `42932b20`: `npm test` on Node 26.15.1 231/231, and `node scripts/test.mjs` on Node 22.24.0 231/231.
-- On `1b7402ca` (before the merge): `browser-assistant-renew`, `browser-suggestions`, `browser-assistant-welcome` and `browser-assistant` PASS on dsh 0.2.1-rc.2 and 0.3.0-rc.5.
-- With the corrections, on Node 26.15.1: 13 focused code tests, 6 documentation tests and `node scripts/build-docs.mjs --check` end with exit 0.
-- Not run with the corrections: the full test run on Node 26 and Node 22, and each browser test.
-- `browser-assistant-todos` fails on both dsh versions (`timed out: the Notes button counts the note`). It fails in the same way on main `940a252f`, so this branch did not cause it. It is a manual test, not in CI. The cause is not verified.
+All of these ran on `30b50012`, with all corrections and origin/main `4c1ce5fa`:
+
+- `npm test`: 232/232 on Node 26.15.1 and 232/232 on Node 22.24.0, exit 0.
+- Headless browser tests, PASS on dsh 0.2.1-rc.2 and 0.3.0-rc.5: `browser-assistant-renew`, `browser-suggestions`, `browser-assistant-welcome`, `browser-assistant`, `browser-pdos` and `browser-reply-look`.
+- `browser-assistant-todos` fails on both dsh versions with exit 1: `Error: timed out: the Notes button counts the note`. It fails with the same text on main `940a252f`, so this branch did not cause it. It is a manual test, not in CI. The cause is not verified.
 
 ## Next steps
 
-1. F1: correct the route `/api/composer-plus.assistant` in `docs/features.json` and "Assistant chat: gaps" in `tether/FEATURES.md`: only tasks that still exist move, and **Delete chat** deletes them. The route can also answer 500 while a schedule edit fails.
-2. F1: add a test to `test/assistant-panel.test.mjs`: the chat and its tasks are gone, then the new chat keeps the list and has no tasks.
-3. F5: add one entry to each of the 13 `docs/limits/<lang>.md`, after the entry about the Damon row. Meaning: when dsh no longer has the Damon chat and an active scheduled task cannot change its target (dsh 0.2.0 and 0.2.1, or while dsh refuses the change), Damon does not open and shows the reason. The user deletes the active tasks of the old chat on the Automation tasks page, or clicks Damon again later. Use the app labels of each language and edit by hand.
-4. Run `npm run build:readme`, the documentation tests, the full tests on Node 26 and Node 22.24.0, and the four browser tests on both dsh versions.
-5. Push the branch and read each CI job by name. Fetch again. When main moved, merge and test again. Then push the branch head to main as a fast-forward and read each main CI job by name.
-6. After the main CI passed, compare the two hashes in the main folder, restore only these two files and run `git merge --ff-only origin/main`. When something differs, stop and report. Do not change `.sakana/`.
-7. Delete only `~/Library/Caches/cp-damon-panel-1228b`. The probe folder of the reviewer, `~/Library/Caches/cp-panel-review-probe.WoYkIf`, needs the typed approval of the user.
+1. Push the branch and read each CI job by name. Fetch again. When main moved, merge and test again (one move is left). Then push the branch head to main as a fast-forward and read each main CI job by name.
+2. After the main CI passed, compare the two hashes in the main folder, restore only these two files and run `git merge --ff-only origin/main`. When something differs, stop and report. Do not change `.sakana/`.
+3. These folders stay until the user types an approval for their removal: `~/Library/Caches/cp-damon-panel-1228b` and `~/Library/Caches/cp-panel-review-probe.WoYkIf` (the probe of the reviewer).
 
 # New Damon chat: a fixed limit for the read of the old log (issue #39, 2026-12-28; not live)
 
