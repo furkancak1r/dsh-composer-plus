@@ -20,11 +20,11 @@ Goal: put the uncommitted Damon panel change of the main folder on `fix/damon-pa
 
 ## Review (one round, separate read-only reviewer, on 42932b20): P0 0, P1 0, P2 2, P3 2, P4 1
 
-- F1 (P2), PARTLY FIXED: the documents said that scheduled tasks survive a delete of the Damon chat. `assistantTodos` (`how` in 13 languages and `llms`) is correct now. The route text, `tether/FEATURES.md` and a test are open.
+- F1 (P2), fixed with a test: the documents said that scheduled tasks survive a delete of the Damon chat. `assistantTodos` (`how` in 13 languages and `llms`), the text of the `assistant` route and `tether/FEATURES.md` are correct now. The test "Delete chat" in `test/assistant-panel.test.mjs` checks the behavior. The fact is read again in the source of dsh 0.2.1-rc.2 and 0.3.0-rc.5: `workspace/session-stop` calls `stopSessionTasks`, which deletes the active tasks of the chat.
 - F2 (P2), fixed with tests: a saved backlog with keys that the new backlog does not have made the queue answer 503 for good. `refreshBacklog` now drops it, and `runReview` starts again when its job was dropped.
 - F3 (P3), fixed with tests: `rejoin()` moves data that an older version saved under a later Damon id to the owner. A full to-do list leaves the rest in the file and logs it.
 - F4 (P3), fixed with tests: a read error of `assistant.json` or `assistant-panel.json` makes no new chat, moves no task and renames no file.
-- F5 (P4), OPEN: the Limits pages do not have the limit of dsh 0.2.0 and 0.2.1.
+- F5 (P4), fixed: each of the 13 Limits pages has the limit of dsh 0.2.0 and 0.2.1 after the entry about the Damon row. No finding is open.
 - The new tests were not shown red on the old code: the task permits no script outside the repository. The probe of the reviewer reproduced F2, F3 and the lost `move` of F4.
 
 ## Checks

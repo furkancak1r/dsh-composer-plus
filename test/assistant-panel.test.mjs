@@ -248,6 +248,24 @@ try {
     w.good('late schedule service', run, 'n1');
   }
 
+  // Delete chat: dsh deletes the active tasks of the chat with it (archiveSession with stopActivity). The new chat keeps the
+  // list and gets no task, and a task of another chat does not change.
+  {
+    const w = await world();
+    const other = { id: 't3', title: 'Task t3', prompt: 'Report to c1.', target: { kind: 'session', sessionId: 'c1' }, status: 'active', updatedAt: 'v9' };
+    w.tasks.set('t3', { ...other, target: { ...other.target } });
+    const edited = [];
+    w.edit = async (id) => { edited.push(id); };
+    const run = await w.start();
+    assert.equal(await run.assistant.ensure(), 'd1');
+    w.lose('d1');
+    for (const id of ['t1', 't2']) w.tasks.delete(id);
+    assert.equal(await run.assistant.ensure(), 'n1');
+    assert.deepEqual(run.todos.store.of('n1'), ITEMS, 'Delete chat: the to-do list stays');
+    assert.deepEqual([...w.tasks.values()], [other], 'Delete chat: no task comes back, and the task of another chat stays');
+    assert.deepEqual(edited, [], 'Delete chat: no task is changed');
+  }
+
   // "Do not use the memory in this chat" is read only when the memory has loaded its list.
   {
     const w = await world();
