@@ -26,6 +26,39 @@ Goal: correct four problems on `fix/composer-alerts-approval-queue-tests` (base 
 - Red with the old behavior, green now: `assistant-status`, `assistant-pending-ask`, `assistant-todos-client`. `npm test` on Node 26.15.1: 232 of 232.
 - Tether: no code change. The gap is in `tether/FEATURES.md`.
 
+## State at this checkpoint (after phase 1)
+
+Phase 1 is committed in `6a359596`. Phases 2 to 5 are not started: the code was only read. Nothing is pushed, and no review round ran.
+
+### Design of phase 2 (chosen, not started)
+
+- Cause: `approveRuleNote` (`index.js`) and `approvable` (`src/client/30-core.js`) never call `approvalKinds`. A removal sentence that the parser refuses thus keeps its button, and the click grants nothing.
+- Move the approval parser, with no change of its rules, from `index.js` into `src/approval-kinds.mjs`. `index.js` imports it and still exports `approvalKinds`. A new function there (for example `approvalGap(text)`) says why a removal sentence grants nothing.
+- `scripts/build-client.mjs` makes the fragment `src/client/25-approval-kinds.js` from this module. Its `--check` fails when the fragment is stale. `src/client/manifest.json` lists the fragment before `30-core.js`. `test/architecture.test.mjs` sets the rules for a fragment.
+- `approvalGap` asks only when one clause has a word for "delete" or "remove" and a strict branch or worktree word. It refuses when `approvalKinds` does not grant an asked kind, or when a name in such a clause has `*`.
+- These sentences keep their button: "dosyayı sil", "test klasöründeki geçici dosyalar silinsin", "dal main'e alınsın; yorum kaldırılsın", "feature/y dalını sil.", "… silinsin (canlı değil)", "sil ve yeniden oluştur".
+- Some sentences in the tests have a button today but grant nothing: `GOOD` and `SAFE` in `test/approve-button.test.mjs`, and the good block "(main'e alındı, canlı değil)". Change these tests. The random block test there needs the new rule too.
+- `test/fixtures/approval-blocks.json` is shared with the XCTest of Tether. Do not change its rows in a way that breaks the Swift test.
+- Then: the note for the agent (it names no product or person), one sentence in `APPROVE_SECTION`, `approveButton` in `docs/features.json` in 13 languages, `npm run build:readme`, and the gap in `tether/FEATURES.md`.
+- Difference that exists today: the client also refuses characters outside `APPROVAL_CHARS` and more than five blocks, and the Host gives no note for these two. Add a note or record it as a limit.
+
+### Findings for phase 3
+
+- When a backlog review ends, `turn/end` writes `{ state: 'uncertain', review }` without `call` for each entry that has no effect. A later `Queue: title` sets `state.pending`. `runReview` leaves out each item with an effect, clears `pending` and returns without a message.
+- An effect without `call` means "reviewed, nothing started". An effect with `call`, `delegated` or `admitted` is a real attempt.
+- Needed: a reason that the user sees, in 13 languages. No start of work, and no change of the ledger rules. Step 8 of `test/browser-assistant-todos.mjs` checks the old silent limit, so change it. This item answers "Open question for the owner" of the section about the notes counter test.
+
+### Findings for phase 4
+
+- `browser-dismiss-task`, two hypotheses, not verified. First: the wake of the auto queue for the seeded item races with the message of the test (see "Open problem" in the section about the notes counter test). Second: the fake model in `scripts/demo-card-stack.mjs` takes the review snapshot as the newest message of the user, because `isOwn` does not leave it out. Next proof: make the timing fixed and reproduce the failure.
+- When only a product change can correct it, and that change moves the start of a queued message of the user, stop and ask the owner first.
+- `browser-status-refresh` reads the version from the path. Read `package.json` of the dsh installation, as `browser-dismiss-task` does, and keep the `app.asar` case.
+- For CI, both tests must read `CP_CHROMIUM_SANDBOX` as `test/browser-pdos.mjs` does. Then change the browser job (limit 25 minutes) and `test/browser-inventory.test.mjs`. Do not rename a job (`CI_JOBS` in `scripts/release-gate.mjs`).
+
+### Next step
+
+Phase 2: write the red test first, then the shared module and the generated fragment.
+
 ## Allowed paths
 
 `index.js`, `src/client/*.js` (then `npm run build:client`), a shared module in `src/`, `scripts/build-client.mjs`, `locales/*.json`, `docs/features.json` and the generated documents, `docs/limits/*`, `tether/FEATURES.md`, tests and fixtures in `test/`, `package.json` (`test:all`, `files`), `.github/workflows/test.yml` (browser job steps only), and this file.
