@@ -1,3 +1,38 @@
+# Release: publish one time, and only after green CI (issues #36 and #37, 2026-12-28; not live)
+
+Branch: `fix/release-publish-once-ci-gate`, base main `50dd3a9e`. Approval (Furkan, 2026-12-28, Assistant chat): "composer plus dallarını mainle birleştir tüm issueları düzelt". No live copy, tag, release, npm publish, manual start of release.yml, issue comment or issue close.
+
+## Goal
+
+1. One release publishes one time. A second trigger, or a new run for the same version, ends green and does not publish again. A real publish error still fails the run.
+2. The publish step starts only when each CI job of exactly the tagged commit passed: `test`, `test-node22`, both `browser` jobs, `test-windows`. A missing, cancelled, skipped or failed job, or a state that cannot be read, stops the publish.
+
+## Evidence
+
+- #37: run 52243913284 (tag push) published 1.56.0 at 07:03:45Z, and npm answered "Your package is being processed". Run 52243913684 (release event) started at 07:03:54Z and failed at 07:09:01Z with `E409 Cannot publish over previously staged version "1.56.0"`. The registry gives 07:11:55Z as the publish time of 1.56.0. Run 51863146721 failed in the same way for 1.55.0.
+- The concurrency group existed in both runs. It did not prevent the error, because the first run ended before npm listed the version.
+- #36: release.yml ran only `npm test`. For v1.56.0, `Publish` ended at 07:03:45Z and `browser (0.3.0-rc.5)` of the tag run ended at 07:04:10Z.
+- Registry publish times of 1.52.1 to 1.56.0 are 4 to 26 minutes after npm accepted the version (`time` of the package document, compared with the run logs).
+
+## Changes
+
+- `scripts/release-gate.mjs` (Node only): `published`, `ci`, `publish`, `listed`. The file comment describes each command.
+- `.github/workflows/release.yml`: the order is notes check, npm check, `npm test`, CI gate, publish, GitHub release, wait until npm lists the version. When npm has the version, the run skips the tests, the gate and the publish. New permission: `actions: read`. Checkout uses `refs/tags/<tag>`. The gate file comes from the commit of the workflow file, so a manual run for an older tag has the same rules.
+- `test/release-gate.test.mjs` (in `test:all`): invented GitHub and npm answers, a fake `npm`, and the step order of release.yml. It compares `CI_JOBS` with the jobs of `test.yml`.
+- `AGENTS.md`, Release: the rules of the gate and the recovery steps.
+
+## Decisions
+
+- Only push runs of `test.yml` count, because a pull request run tests a merge commit. Each push run of the commit must be green, also when another one passed.
+- `publish` accepts only the exact "previously staged version" lines for this package and version. Each other error fails the run, also another E409.
+- The first run waits until npm lists the version (at most one hour). Thus the waiting run sees the version and does not test again.
+- Rejected: only a concurrency group (see the evidence), removal of one trigger (a tag push and a release from the GitHub page are both in use), and `workflow_run` (it runs the workflow file of the default branch and has no tag input).
+
+## Not verified
+
+- The changed release.yml did not run on GitHub. Its first real run is the next release: the OIDC publish, `actions: read`, `GITHUB_WORKFLOW_SHA` and the wait between two real runs are not verified.
+- Inference: the exact-version URL answers 200 at about the publish time that the registry gives. The missing evidence is a poll of that URL during a release.
+
 # CI coverage delivery: review, CI and merge (2026-12-27; not live)
 
 Goal: deliver branch `feat/extend-ci-coverage-of-composer` for issues #25, #26, #30 and #32: bring it to current main, one review-guard round, Node 22.24.0 and default Node tests, branch CI in every job, merge into main, main CI green and close those four issues. Scope excludes #24, #28, #29, #31, approval flow, vault, schedules, release, npm publish, live copy, DSH restart and removal of branches/folders. Approval onay-178 authorizes this scope with no live updates.
