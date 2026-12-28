@@ -38,6 +38,7 @@ The new test text ran from stdin against the unchanged 50dd3a9e modules (blob id
 
 - After the review fixes, on Node 26.15.1 and 22.24.0: `review-lock`, `instruction-check`, `build-docs.mjs --check`, `feature-docs`, `readme`, `readme-labels`, `routes` and `architecture`: exit 0.
 - Last passing full run, after the review fixes and before the merge of origin/main: `npm test` on Node 26.15.1 and `node scripts/test.mjs` on Node 22.24.0, each 228/228, exit 0.
+- origin/main 4f65d57f (contains 533fea6c) merged into this branch without a conflict. On the merged tree: `npm test` on Node 26.15.1 and `node scripts/test.mjs` on Node 22.24.0, each 229/229, exit 0. `index.js` and `release.yml` are equal to origin/main.
 
 ## Known limit (as before, now in the Limits pages)
 
@@ -50,7 +51,7 @@ The new test text ran from stdin against the unchanged 50dd3a9e modules (blob id
 
 ## Open steps
 
-1. origin/main now contains 533fea6c (origin/main 4f65d57f): merge it into this branch and run both full test runs again. 2. Push the branch and wait for its CI. 3. Merge into main and push. 4. Main CI by job name.
+1. Push the branch and wait for its CI. 2. Merge into main and push. 3. Main CI by job name. The final report gives the results of these steps, because this branch gets no commit after the merge into main.
 
 # CI coverage delivery: review, CI and merge (2026-12-27; not live)
 
