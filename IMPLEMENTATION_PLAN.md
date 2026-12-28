@@ -1,3 +1,36 @@
+# Damon panel after a chat change: branch to main (2026-12-28; not live; IN PROGRESS)
+
+Goal: put the uncommitted Damon panel change of the main folder on `fix/damon-panel-chat-recovery` and into main. Then make the main folder equal to main. Approvals: `2026-12-28-cp-panel-issue-1` and `2026-12-28-cp-panel-belge-1`. No live copy, tag, release, npm publish, DSH restart, or removal of a branch, folder or stash.
+
+## State at this checkpoint
+
+- `622ae7e5`: the change of the main folder, with the same two blobs. `4f7e3af1`: corrections and tests. `a72b5820`: takes the English recovery text out of `docs/features.json` until main is merged.
+- origin/main was `940a252f` at the last fetch. It contains `533fea6c`. It is NOT merged into this branch.
+- Two merges of origin/main started here, and both were stopped with `git merge --abort`. The task told the agent to resolve conflicts by hand, so this was a departure from it. No guard refused a step. The first merge had conflicts in `docs/features.json` and `package.json`, the second only in `package.json`.
+- Nothing is pushed. The review round, the branch CI and the main CI did not start.
+- The main folder still has its two changed files with the recorded hashes: `index.js` `a529502e9658d2ea1317fa76a318454c8cc98cd6` and `test/assistant-renew.test.mjs` `0f61ee6e66bed5f8ca149c5e3a38c208e1718934`.
+
+## Design
+
+- `assistant-panel.json` keeps `{owner, session, previous, move?}`. `owner` is the first Damon chat, the key of the panel data. `move` records a chat change that did not end, and the next open ends it.
+- `assistant.json` decides which chat is Damon. A damaged panel record is kept as a `.broken-<time>` copy and made again.
+- Known limit: on dsh 0.2.0 and 0.2.1 (no `schedule.edit`), or while a schedule edit fails, the recovery refuses. Damon then does not open until the active scheduled tasks of the old chat are deleted.
+- Known limit: when `assistant.json` lost its pointer, the recovery makes a new chat although the earlier chat still exists.
+
+## Checks on 4f7e3af1 (before the merge)
+
+- Node 26.15.1: `assistant-panel`, `assistant-renew` and `assistant` pass (3/3).
+- `test/browser-assistant-renew.mjs` on dsh 0.3.0-rc.5: PASS.
+- Not run: `npm test` on Node 26 and Node 22, `browser-assistant-renew` on 0.2.1-rc.2, `browser-assistant`, `browser-assistant-welcome`, `browser-assistant-todos` and `browser-suggestions`.
+
+## Next steps
+
+1. Fetch and merge origin/main. In `package.json`, keep both new tests in `test:all`: `approve-tickboxes` (main) and `assistant-panel` (this branch). In this plan, keep the sections of both sides. Resolve by hand and do not abort the merge.
+2. Add the recovery text to `assistantTodos.how` in all 13 languages, with the file edit tool only. English: "When dsh no longer has the Damon chat (for example after you delete it), the next click on Damon starts a new Damon chat with the same to-do list, summary, suggestions and active scheduled tasks. On dsh 0.2.0 and 0.2.1, delete the active scheduled tasks of the old chat first." Correct the related `llms` and route texts. Then run `npm run build:readme` and the documentation tests.
+3. Update "Assistant chat: gaps" in `tether/FEATURES.md`.
+4. Run the checks above, then the one review-guard round. Correct each finding and record it here.
+5. Push the branch, read each CI job, merge into main, read each main CI job, then make the main folder equal to main.
+
 # CI coverage delivery: review, CI and merge (2026-12-27; not live)
 
 Goal: deliver branch `feat/extend-ci-coverage-of-composer` for issues #25, #26, #30 and #32: bring it to current main, one review-guard round, Node 22.24.0 and default Node tests, branch CI in every job, merge into main, main CI green and close those four issues. Scope excludes #24, #28, #29, #31, approval flow, vault, schedules, release, npm publish, live copy, DSH restart and removal of branches/folders. Approval onay-178 authorizes this scope with no live updates.
