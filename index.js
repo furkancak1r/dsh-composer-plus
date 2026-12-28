@@ -3713,12 +3713,16 @@ Answer with the message text only: no quotes, no label, no explanation. If no ne
 
 /** One owner-only JSON settings file. `read()` answers `parse(saved value)`; no file or a broken file is
  * `parse(undefined)`, and only "no file" gives `parse` a second argument `true`. `change(mutate)` runs one write at a time
- * (they share a temp file name), merges into the newest state and replaces the file atomically. */
-function settingsStore(file, parse) {
+ * (they share a temp file name), merges into the newest state and replaces the file atomically. With `strict`, a file that
+ * exists but cannot be read now (a system error, not damaged text) makes `read()` and `change()` fail. */
+function settingsStore(file, parse, strict = false) {
   const read = async () => {
     let value;
     let missing = false;
-    try { value = JSON.parse(await readFile(file, 'utf8')); } catch (error) { missing = error.code === 'ENOENT'; }
+    try { value = JSON.parse(await readFile(file, 'utf8')); } catch (error) {
+      missing = error.code === 'ENOENT';
+      if (strict && !missing && error.code !== undefined) throw error;
+    }
     return parse(value, missing);
   };
   let queue = Promise.resolve();
@@ -13492,7 +13496,7 @@ export function installAssistant(ctx, home, { cleanup, memory, dir = join(home, 
   const isOld = async (title) => ASSISTANT_OLD_TITLES.includes(title) || (isText(title) && (await oldNames()).includes(title));
   const chatIds = (v) => Array.isArray(v) && v.every((id) => isText(id, 128));
   const saved = settingsStore(join(dir, 'assistant.json'), (v) => (isText(v?.sessionId, 128)
-    ? { sessionId: v.sessionId, ...(isText(v.owner, 128) && chatIds(v.previous) ? { owner: v.owner, previous: v.previous } : {}) } : {}));
+    ? { sessionId: v.sessionId, ...(isText(v.owner, 128) && chatIds(v.previous) ? { owner: v.owner, previous: v.previous } : {}) } : {}), true);
   let on = false;
   let assistantId; // the chat id in assistant.json
   /* The panel record: `owner` (the key of the panel's data, the first Damon chat: it stays the same when the chat changes),
@@ -13507,7 +13511,7 @@ export function installAssistant(ctx, home, { cleanup, memory, dir = join(home, 
     const valid = isText(v?.owner, 128) && isText(v.session, 128) && (v.previous === undefined || chatIds(v.previous))
       && (v.move === undefined || (chatIds(v.move?.from) && isText(v.move.to, 128)));
     return valid ? v : null;
-  });
+  }, true);
   let record = {};
   let panelSessions = new Set();
   const adopt = (next) => { record = next; panelSessions = new Set([next.owner, next.session, ...(next.previous ?? [])].filter(Boolean)); };
@@ -13535,6 +13539,10 @@ export function installAssistant(ctx, home, { cleanup, memory, dir = join(home, 
       if (v.sessionId !== undefined && JSON.stringify(pointer(record)) !== JSON.stringify(v)) await saved.change(() => pointer(record));
     } catch (error) { log(`the panel record: ${error?.message ?? error}`); }
   };
+  /* A file that cannot be read now is not a lost chat and not a damaged record: Damon does not open (no new chat, no moved
+   * task, no renamed file), and the next open reads both files again. */
+  let loaded;
+  const load = () => (loaded ??= loadPanel().catch((error) => { loaded = undefined; throw error; }));
   let fiber; let unroute; let opening;
   // chat_new (with or without branch) and chat_send: the chats that the assistant gave work to; the bot tells it when one ends its turn.
   const tasks = assistantTasks(join(dir, 'assistant-tasks.json'));
@@ -14078,7 +14086,7 @@ export function installAssistant(ctx, home, { cleanup, memory, dir = join(home, 
     return sessionId;
   };
   const save = async (id) => {
-    await loaded;
+    await load();
     const next = bound(record, id);
     // assistant.json decides which chat is Damon: when this write fails, nothing changed. It also has the copy of the
     // panel record, so a failure of the second write loses nothing: the next start writes the record again.
@@ -14143,7 +14151,7 @@ export function installAssistant(ctx, home, { cleanup, memory, dir = join(home, 
   const open = async () => {
     const registry = get('workspaceRegistry');
     await mkdir(folder, { recursive: true });
-    await loaded;
+    await load();
     const id = (await saved.read()).sessionId;
     if (isText(id) && await stored(id)) {
       if (archived().has(id)) await registry?.unarchiveSession?.(id);
@@ -14197,8 +14205,7 @@ export function installAssistant(ctx, home, { cleanup, memory, dir = join(home, 
     if (on && unroute === undefined) unroute = ctx.connection.fetch.register(route) ?? (() => {});
     else if (!on && unroute !== undefined) { const off = unroute; unroute = undefined; await Promise.resolve(off()).catch(() => {}); }
   };
-  const loaded = loadPanel();
-  const ready = loaded.then(() => sw.read()).then(apply, (error) => { log(error.message); return apply(false); });
+  const ready = load().catch((error) => log(`the panel record: ${error.message}`)).then(() => sw.read()).then(apply, (error) => { log(error.message); return apply(false); });
   ctx.effect?.(() => () => { on = false; fiber?.dispose?.(); fiber = undefined; for (const id of [...mounted.keys()]) unmount(id); }, 'dsh-composer-plus: assistant');
   // The project and chat titles after dsh's start (its project list is ready then); a profile without the signal checks at once.
   ctx.effect?.(() => {
@@ -17191,9 +17198,37 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
       .filter(id => id && !retired(id)))];
     return view;
   };
-  const store = panelStore(todoStore(join(dir, 'assistant-todos.json')), []);
-  const summaries = panelStore(summaryStore(join(dir, 'assistant-summary.json')));
-  const suggestions = panelStore(suggestionStore(join(dir, 'assistant-suggestions.json')));
+  const rawTodos = todoStore(join(dir, 'assistant-todos.json'));
+  const rawCards = [summaryStore(join(dir, 'assistant-summary.json')), suggestionStore(join(dir, 'assistant-suggestions.json'))];
+  const store = panelStore(rawTodos, []);
+  const [summaries, suggestions] = rawCards.map((raw) => panelStore(raw));
+  /** An older version (a downgrade) saves the panel under the id of the Damon chat. At the start, this data goes to the
+   * owner: first the write to the owner, then the removal, so a stop between them loses nothing.
+   * ponytail: the newest summary and the newest suggestions win as a whole; merge `seen` when repeated cards matter. */
+  const rejoin = async () => {
+    const key = assistant.panelId?.();
+    for (const id of key === undefined ? [] : assistant.panelSessions?.() ?? []) {
+      if (id === key) continue;
+      const late = rawTodos.of(id);
+      if (late.length > 0) {
+        let rest = [];
+        await rawTodos.change(key, (list) => {
+          const more = late.filter((i) => !list.some((o) => o.id === i.id || (o.projectId === i.projectId && todoKey(o.text) === todoKey(i.text))));
+          const room = TODO_LIMITS.items - list.length;
+          rest = more.slice(room);
+          return { list: [...list, ...more.slice(0, room)] };
+        });
+        await rawTodos.change(id, () => ({ list: rest }));
+        if (rest.length > 0) ctx.logger?.warn?.(`dsh-composer-plus: assistant to-do list: the list is full, ${rest.length} items of an older version stay in assistant-todos.json`);
+      }
+      for (const raw of rawCards) {
+        const value = raw.of(id);
+        if (value === undefined) continue;
+        if (!(raw.of(key)?.at >= value.at)) await raw.set(key, value);
+        await raw.set(id, undefined);
+      }
+    }
+  };
   const dismissed = dismissStore(join(dir, 'assistant-dismissed.json'));
   const midnight = () => { const d = new Date(now()); d.setHours(0, 0, 0, 0); return d.getTime(); };
   // ponytail: the same key as the panel's localStorage key. A chat task that the bot keeps (dsh's quit, an outage) takes
@@ -17582,7 +17617,10 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
     } else if (!on) { fiber?.dispose?.(); fiber = undefined; asks.clear(); suggestAsks.clear(); suggestScope.clear(); suggestions.clear(); shown.clear(); }
     mount.remount();
   };
-  const ready = Promise.all([store.ready, summaries.ready, sw.read(), dismissed.ready, suggestions.ready, assistant.ready]).then(([, , value]) => apply(value), () => apply(true));
+  const ready = Promise.all([store.ready, summaries.ready, sw.read(), dismissed.ready, suggestions.ready, assistant.ready]).then(async ([, , value]) => {
+    await rejoin().catch((error) => ctx.logger?.warn?.(`dsh-composer-plus: assistant to-do list: the data of an older version: ${error?.message ?? error}`));
+    return apply(value);
+  }, () => apply(true));
   // A Host that loads while its code on disk is the code that runs: dsh restarted, so the restart to-do of each chat goes
   // (review 4: no prompt says that the restart happened). Only the owner user item with one of the exact texts; a failed
   // write keeps it.
@@ -17854,10 +17892,15 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
     }
     return keys;
   };
-  /** Refresh `state.backlog` from the current store; true when it changed. */
+  /** Refresh `state.backlog` from the current store; true when it changed. A saved backlog job must name keys of the saved
+   * backlog (validPending), so a job of an earlier Damon chat or of an item that is gone goes too. An item that is still
+   * eligible stays in the backlog, and the next review makes a new job for it. */
   const refreshBacklog = () => {
     const next = Object.fromEntries(store.ids().map(id => [id, backlogKeys(id)]));
-    if (JSON.stringify(next) === JSON.stringify(state.backlog)) return false;
+    const job = state.pending;
+    const stale = job?.backlog === true && !job.entries.every(e => next[job.id]?.includes(e.key));
+    if (!stale && JSON.stringify(next) === JSON.stringify(state.backlog)) return false;
+    if (stale) state.pending = undefined;
     state.backlog = next;
     return true;
   };
@@ -18109,7 +18152,8 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
       if (items.length) {
         const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(STOP_WAIT_MS)]);
         const { tasks } = await status(id, signal, true, true);
-        if (controller.signal.aborted || state.pending !== pending || !current(job, agent) || agent.status !== 'idle') return;
+        if (state.pending !== pending) { again = true; return; } // the saved job went meanwhile (refreshBacklog): look again
+        if (controller.signal.aborted || !current(job, agent) || agent.status !== 'idle') return;
         if (signal.aborted || !Array.isArray(tasks)) { failed = true; return; }
         const live = itemsFor(job);
         // Panel titles are only an extra veto. The persistent ledger owns dispatch deduplication.

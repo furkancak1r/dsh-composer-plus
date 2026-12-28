@@ -1,16 +1,17 @@
 // Damon's panel and scheduled tasks when the Damon chat changes or is lost (Host half, a fake dsh, invented data):
 // a damaged, an old and an unwritable panel record; a stop in the middle of a recovery and of New Damon chat; a rollback
 // that fails; an archive that fails; two windows; a second recovery; a late memory list; a late schedule service; and the
-// auto queue's saved job after a chat change. In each case the to-do list stays visible in the Damon chat, and each
-// scheduled task is there exactly once and targets the Damon chat.
+// auto queue's saved job after a chat change; a file that cannot be read for a moment; and the data that an older version
+// saved after a downgrade. In each case the to-do list stays visible in the Damon chat, and each scheduled task is there
+// exactly once and targets the Damon chat.
 import './temp-home.mjs';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
-import { ASSISTANT_RENEW_PATH, installAssistant, installAssistantRenew, installAssistantTodos } from '../index.js';
+import { ASSISTANT_AUTO_QUEUE_PATH, ASSISTANT_RENEW_PATH, installAssistant, installAssistantRenew, installAssistantTodos } from '../index.js';
 
 const root = await mkdtemp(join(tmpdir(), 'cp-assistant-panel-'));
 const ITEMS = [{ id: 'aaaaaaaa', text: 'Karar ver: release day', owner: 'user', created: 1 }];
@@ -31,6 +32,7 @@ async function world({ saved = { sessionId: 'd1' }, lists = { d1: ITEMS } } = {}
     session: { id, header: { cwd: folder }, inheritedEventCount: 0, snapshotEvents: () => [] },
     ctx: { tools: { register: () => () => {}, restrict: () => () => {}, guard: () => {} } } });
   addAgent('d1');
+  w.addAgent = addAgent;
   let clock = 0;
   for (const id of ['t1', 't2']) tasks.set(id, { id, title: `Task ${id}`, prompt: `Report to d1 (${id}).`, target: { kind: 'session', sessionId: 'd1' }, status: 'active', updatedAt: `v${++clock}` });
   const schedule = {
@@ -81,7 +83,8 @@ async function world({ saved = { sessionId: 'd1' }, lists = { d1: ITEMS } } = {}
       const r = await routes.get(ASSISTANT_RENEW_PATH).fetch(new Request('http://x/', { method: 'POST', body: JSON.stringify({ sessionId: assistant.id() }) }));
       return { status: r.status, body: await r.json() };
     };
-    return { assistant, todos, renew };
+    const queue = async () => (await routes.get(ASSISTANT_AUTO_QUEUE_PATH).fetch(new Request('http://x/'))).status;
+    return { assistant, todos, renew, queue };
   };
   /** The state that each case must end in. */
   w.good = (what, { assistant, todos }, id) => {
@@ -280,6 +283,99 @@ try {
         assert.equal(woken.length, 0, 'Damon is not woken for an item that an earlier Damon chat started');
       }
     }
+  }
+
+  // The saved job of the auto queue goes with its chat or its item: each later start can read the queue file (200, not
+  // 503), and an item that is still on the list stays queued.
+  {
+    const item = { id: 'cccccccc', text: 'Check docs', owner: 'agent', created: 22 };
+    const key = createHash('sha256').update(JSON.stringify([item.id, item.created, item.text])).digest('hex');
+    const ledger = { on: true, claims: {}, effects: {}, backlog: { d1: [key] }, pending: { id: 'd1', marker: randomUUID(), backlog: true, entries: [{ key, dispatch: true }] } };
+    const queued = async (w) => { const { backlog, pending } = JSON.parse(await readFile(join(w.dir, 'assistant-auto-queue.json'), 'utf8')); return { backlog, pending: pending?.id }; };
+    // assistant.json is damaged, and dsh starts two times before Damon opens.
+    const damaged = await world({ saved: 'not json', lists: { d1: [item] } });
+    await damaged.put('assistant-panel.json', { owner: 'd1', session: 'd1', previous: [] });
+    await damaged.put('assistant-auto-queue.json', ledger);
+    assert.equal(await (await damaged.start()).queue(), 200, 'damaged assistant.json: the first start');
+    const second = await damaged.start();
+    assert.equal(await second.queue(), 200, 'damaged assistant.json: the second start');
+    assert.equal(await second.assistant.ensure(), 'n1');
+    assert.equal(await (await damaged.start()).queue(), 200, 'damaged assistant.json: after Damon opened');
+    assert.deepEqual((await queued(damaged)).backlog, { n1: [key] }, 'the item is queued for the new chat');
+    // The Damon chat is lost, and dsh stops before a review removes the job of the old chat.
+    const lost = await world({ lists: { d1: [item] } });
+    lost.lose('d1');
+    assert.equal(await (await lost.start()).assistant.ensure(), 'n1');
+    await lost.put('assistant-auto-queue.json', ledger);
+    assert.equal(await (await lost.start()).queue(), 200, 'lost chat: the first start');
+    assert.deepEqual(await queued(lost), { backlog: { n1: [key] }, pending: undefined }, 'the job of the old chat is gone, the item is queued');
+    assert.equal(await (await lost.start()).queue(), 200, 'lost chat: the second start');
+    // The item of the job is gone from the list, and dsh stops before a review removes the job.
+    const removed = await world();
+    await removed.put('assistant-auto-queue.json', ledger);
+    assert.equal(await (await removed.start()).queue(), 200, 'removed item: the first start');
+    assert.equal(await (await removed.start()).queue(), 200, 'removed item: the second start');
+  }
+
+  // A file that cannot be read now (here: a folder has its name, EISDIR) is not a lost chat: no new chat, no moved task and
+  // no renamed file. When the file is back, the same Damon chat opens.
+  {
+    const w = await world();
+    const run = await w.start();
+    const hide = async (name) => { await rename(join(w.dir, name), join(w.dir, `${name}.away`)); await mkdir(join(w.dir, name)); };
+    const show = async (name) => { await rm(join(w.dir, name), { recursive: true }); await rename(join(w.dir, `${name}.away`), join(w.dir, name)); };
+    const untouched = async (what) => {
+      assert.equal(w.created, 0, `${what}: no new chat`);
+      assert.equal((await readdir(w.dir)).some((name) => name.includes('.broken-')), false, `${what}: no file is called damaged`);
+    };
+    await hide('assistant.json');
+    await assert.rejects(run.assistant.ensure(), { code: 'EISDIR' });
+    await untouched('assistant.json while dsh runs');
+    w.good('assistant.json while dsh runs', run, 'd1');
+    await show('assistant.json');
+    assert.equal(await run.assistant.ensure(), 'd1');
+    // At a start. The panel record has a task move that did not end: the next good open ends it.
+    await w.put('assistant-panel.json', { owner: 'd1', session: 'd1', previous: [], move: { from: ['d1'], to: 'n9' } });
+    Object.assign(w.tasks.get('t1'), { target: { kind: 'session', sessionId: 'n9' }, prompt: 'Report to n9 (t1).' });
+    for (const name of ['assistant.json', 'assistant-panel.json']) {
+      await hide(name);
+      const next = await w.start();
+      assert.equal(next.assistant.isOn(), true, `${name} at the start: Assistant is on`);
+      await assert.rejects(next.assistant.ensure(), { code: 'EISDIR' });
+      await untouched(`${name} at the start`);
+      assert.equal(w.tasks.get('t1').target.sessionId, 'n9');
+      await show(name);
+      if (name === 'assistant.json') continue;
+      assert.equal(await next.assistant.ensure(), 'd1');
+      w.good('the files are back', next, 'd1');
+    }
+  }
+
+  // An older version ran after a recovery: it saved its panel under the ids of the Damon chats that it had (n1, then n2).
+  {
+    const later = (id, text) => ({ id, text, owner: 'user', created: 2 });
+    const suggestion = (title) => ({ title, text: 'Do it', why: 'Faster', source: 'the list' });
+    const w = await world({ saved: { sessionId: 'n2' }, lists: { d1: ITEMS, n1: [later('dddddddd', 'Added in n1')], n2: [later('eeeeeeee', ITEMS[0].text), later('ffffffff', 'Added in n2')] } });
+    w.addAgent('n2');
+    await w.put('assistant-panel.json', { owner: 'd1', session: 'n1', previous: [] });
+    await w.put('assistant-summary.json', { chats: { d1: { at: 1, projects: [{ project: 'P', text: 'old' }] }, n2: { at: 2, projects: [{ project: 'P', text: 'new' }] } } });
+    await w.put('assistant-suggestions.json', { chats: { d1: { at: 5, items: [suggestion('Newer')] }, n2: { at: 2, items: [suggestion('Older')] } } });
+    for (const what of ['the upgrade', 'the start after it']) {
+      const { todos } = await w.start();
+      // The items of the Damon chat of the moment come first: they get the free places of a list that is almost full.
+      assert.deepEqual(todos.store.of('n2').map((i) => i.text), [ITEMS[0].text, 'Added in n2', 'Added in n1'], `${what}: each item once`);
+      assert.equal(todos.summaries.of('n2').projects[0].text, 'new', `${what}: the newest summary`);
+      assert.equal(todos.suggestions.of('n2').items[0].title, 'Newer', `${what}: the newest suggestions`);
+    }
+    assert.deepEqual(Object.keys(JSON.parse(await readFile(join(w.dir, 'assistant-todos.json'), 'utf8')).lists), ['d1'], 'one list is left');
+    // A full list takes no more items: the others stay in the file.
+    const full = Array.from({ length: 100 }, (_, i) => later(String(i).padStart(8, '0'), `Item ${i}`));
+    const f = await world({ saved: { sessionId: 'n1' }, lists: { d1: full, n1: [later('dddddddd', 'One more')] } });
+    f.addAgent('n1');
+    await f.put('assistant-panel.json', { owner: 'd1', session: 'n1', previous: [] });
+    assert.equal((await f.start()).todos.store.of('n1').length, 100);
+    assert.deepEqual(JSON.parse(await readFile(join(f.dir, 'assistant-todos.json'), 'utf8')).lists.n1.map((i) => i.text), ['One more'], 'no item is lost');
+    assert.ok(f.log.some((line) => /the list is full, 1 items/.test(line)), 'the log names the items that stay');
   }
   console.log('assistant panel checks passed');
 } finally {

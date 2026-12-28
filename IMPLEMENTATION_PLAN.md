@@ -1,35 +1,49 @@
 # Damon panel after a chat change: branch to main (2026-12-28; not live; IN PROGRESS)
 
-Goal: put the uncommitted Damon panel change of the main folder on `fix/damon-panel-chat-recovery` and into main. Then make the main folder equal to main. Approvals: `2026-12-28-cp-panel-issue-1` and `2026-12-28-cp-panel-belge-1`. No live copy, tag, release, npm publish, DSH restart, or removal of a branch, folder or stash.
+Goal: put the uncommitted Damon panel change of the main folder on `fix/damon-panel-chat-recovery` and into main. Then make the main folder equal to main. Approval: `2026-12-28-cp-panel-issue-2` (it follows `...-issue-1` and `...-belge-1`). No live copy, tag, release, npm publish, DSH restart, or removal of a branch, folder or stash.
 
 ## State at this checkpoint
 
-- `622ae7e5`: the change of the main folder, with the same two blobs. `4f7e3af1`: corrections and tests. `a72b5820`: takes the English recovery text out of `docs/features.json` until main is merged.
-- origin/main was `940a252f` at the last fetch. It contains `533fea6c`. It is NOT merged into this branch.
-- Two merges of origin/main started here, and both were stopped with `git merge --abort`. The task told the agent to resolve conflicts by hand, so this was a departure from it. No guard refused a step. The first merge had conflicts in `docs/features.json` and `package.json`, the second only in `package.json`.
-- Nothing is pushed. The review round, the branch CI and the main CI did not start.
-- The main folder still has its two changed files with the recorded hashes: `index.js` `a529502e9658d2ea1317fa76a318454c8cc98cd6` and `test/assistant-renew.test.mjs` `0f61ee6e66bed5f8ca149c5e3a38c208e1718934`.
+- `42932b20` merges origin/main `c43e632e` (move 1 of at most 3). `test:all` has 231 commands, with `assistant-panel` and `release-gate`.
+- The one review round is done, on `42932b20`. A second round is forbidden. The commit that contains this text has the corrections for F2, F3 and F4 and a part of F1.
+- F1 and F5 are open. Do not push and do not merge into main before they are closed.
+- Nothing is pushed. The branch CI and the main CI did not start.
+- At the start, the main folder had two changed files with these hashes: `index.js` `a529502e9658d2ea1317fa76a318454c8cc98cd6` and `test/assistant-renew.test.mjs` `0f61ee6e66bed5f8ca149c5e3a38c208e1718934` (the blobs of `622ae7e5`). Compare them again before the restore.
 
 ## Design
 
 - `assistant-panel.json` keeps `{owner, session, previous, move?}`. `owner` is the first Damon chat, the key of the panel data. `move` records a chat change that did not end, and the next open ends it.
 - `assistant.json` decides which chat is Damon. A damaged panel record is kept as a `.broken-<time>` copy and made again.
 - Known limit: on dsh 0.2.0 and 0.2.1 (no `schedule.edit`), or while a schedule edit fails, the recovery refuses. Damon then does not open until the active scheduled tasks of the old chat are deleted.
-- Known limit: when `assistant.json` lost its pointer, the recovery makes a new chat although the earlier chat still exists.
+- Known limit: when `assistant.json` lost its pointer, the recovery makes a new chat although the earlier chat still exists. A read error of the file makes no new chat: the next open tries again.
+- When the user deletes the Damon chat, dsh also deletes its active scheduled tasks (`archiveSession` with `stopActivity: true`, read in the source of 0.2.0-rc.2, 0.2.1-rc.2 and 0.3.0-rc.5). Only tasks that still exist move to the new chat.
 
-## Checks on 4f7e3af1 (before the merge)
+## Review (one round, separate read-only reviewer, on 42932b20): P0 0, P1 0, P2 2, P3 2, P4 1
 
-- Node 26.15.1: `assistant-panel`, `assistant-renew` and `assistant` pass (3/3).
-- `test/browser-assistant-renew.mjs` on dsh 0.3.0-rc.5: PASS.
-- Not run: `npm test` on Node 26 and Node 22, `browser-assistant-renew` on 0.2.1-rc.2, `browser-assistant`, `browser-assistant-welcome`, `browser-assistant-todos` and `browser-suggestions`.
+- F1 (P2), PARTLY FIXED: the documents said that scheduled tasks survive a delete of the Damon chat. `assistantTodos` (`how` in 13 languages and `llms`) is correct now. The route text, `tether/FEATURES.md` and a test are open.
+- F2 (P2), fixed with tests: a saved backlog with keys that the new backlog does not have made the queue answer 503 for good. `refreshBacklog` now drops it, and `runReview` starts again when its job was dropped.
+- F3 (P3), fixed with tests: `rejoin()` moves data that an older version saved under a later Damon id to the owner. A full to-do list leaves the rest in the file and logs it.
+- F4 (P3), fixed with tests: a read error of `assistant.json` or `assistant-panel.json` makes no new chat, moves no task and renames no file.
+- F5 (P4), OPEN: the Limits pages do not have the limit of dsh 0.2.0 and 0.2.1.
+- The new tests were not shown red on the old code: the task permits no script outside the repository. The probe of the reviewer reproduced F2, F3 and the lost `move` of F4.
+
+## Checks
+
+- On `42932b20`: `npm test` on Node 26.15.1 231/231, and `node scripts/test.mjs` on Node 22.24.0 231/231.
+- On `1b7402ca` (before the merge): `browser-assistant-renew`, `browser-suggestions`, `browser-assistant-welcome` and `browser-assistant` PASS on dsh 0.2.1-rc.2 and 0.3.0-rc.5.
+- With the corrections, on Node 26.15.1: 13 focused code tests, 6 documentation tests and `node scripts/build-docs.mjs --check` end with exit 0.
+- Not run with the corrections: the full test run on Node 26 and Node 22, and each browser test.
+- `browser-assistant-todos` fails on both dsh versions (`timed out: the Notes button counts the note`). It fails in the same way on main `940a252f`, so this branch did not cause it. It is a manual test, not in CI. The cause is not verified.
 
 ## Next steps
 
-1. Fetch and merge origin/main. In `package.json`, keep both new tests in `test:all`: `approve-tickboxes` (main) and `assistant-panel` (this branch). In this plan, keep the sections of both sides. Resolve by hand and do not abort the merge.
-2. Add the recovery text to `assistantTodos.how` in all 13 languages, with the file edit tool only. English: "When dsh no longer has the Damon chat (for example after you delete it), the next click on Damon starts a new Damon chat with the same to-do list, summary, suggestions and active scheduled tasks. On dsh 0.2.0 and 0.2.1, delete the active scheduled tasks of the old chat first." Correct the related `llms` and route texts. Then run `npm run build:readme` and the documentation tests.
-3. Update "Assistant chat: gaps" in `tether/FEATURES.md`.
-4. Run the checks above, then the one review-guard round. Correct each finding and record it here.
-5. Push the branch, read each CI job, merge into main, read each main CI job, then make the main folder equal to main.
+1. F1: correct the route `/api/composer-plus.assistant` in `docs/features.json` and "Assistant chat: gaps" in `tether/FEATURES.md`: only tasks that still exist move, and **Delete chat** deletes them. The route can also answer 500 while a schedule edit fails.
+2. F1: add a test to `test/assistant-panel.test.mjs`: the chat and its tasks are gone, then the new chat keeps the list and has no tasks.
+3. F5: add one entry to each of the 13 `docs/limits/<lang>.md`, after the entry about the Damon row. Meaning: when dsh no longer has the Damon chat and an active scheduled task cannot change its target (dsh 0.2.0 and 0.2.1, or while dsh refuses the change), Damon does not open and shows the reason. The user deletes the active tasks of the old chat on the Automation tasks page, or clicks Damon again later. Use the app labels of each language and edit by hand.
+4. Run `npm run build:readme`, the documentation tests, the full tests on Node 26 and Node 22.24.0, and the four browser tests on both dsh versions.
+5. Push the branch and read each CI job by name. Fetch again. When main moved, merge and test again. Then push the branch head to main as a fast-forward and read each main CI job by name.
+6. After the main CI passed, compare the two hashes in the main folder, restore only these two files and run `git merge --ff-only origin/main`. When something differs, stop and report. Do not change `.sakana/`.
+7. Delete only `~/Library/Caches/cp-damon-panel-1228b`. The probe folder of the reviewer, `~/Library/Caches/cp-panel-review-probe.WoYkIf`, needs the typed approval of the user.
 
 # Release: publish one time, and only after green CI (issues #36 and #37, 2026-12-28; not live)
 
