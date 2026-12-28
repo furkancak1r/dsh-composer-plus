@@ -1,3 +1,54 @@
+# New Damon chat: a fixed limit for the read of the old log (issue #39, 2026-12-28; not live)
+
+Branch: `fix/bound-damon-log-read`, base `4f65d57f` (origin/main).
+
+## Objective
+
+When a new Damon chat starts, the work and the memory use do not grow with the size of the old log. The new chat gets the same information as before.
+
+## Invariants
+
+- The page of a message that a rollback withdrew (`composer-plus-rollback`, `dsh-rewind`) leaves the archive. A text that a kept message of one of the chats has too stays.
+- No hidden note before the first check of the chat succeeds. A read error keeps the saved position, and the next tick checks again.
+- `savedEvents` does not change: the status panel uses it too.
+- `corvid-bridge.py`, the review lock, the instruction check and the release workflow do not change.
+
+## Design
+
+1. `corvid-state.json` keeps the position of the last complete check (`checkedSeq`) and dsh's token of the saved log (`revision`). On a chat change they go to the list `older: [{chat, seq, revision}]`, newest first.
+2. The first check reads only the events of each older chat after its position. A live chat gives them with `snapshotEvents(from, to)`, 2,000 events at most in one part. The Host does other work between two parts.
+3. An older chat that is not live and has the same token is not read. Only a store with `persistenceId` (dsh 0.4) promises that a token stays valid after a restart.
+4. The logs are compared for kept messages with the same text only when a rollback gives a text to remove. At most one saved log is in memory.
+5. `goalTranscript` (the handoff note of New Damon chat, the goal check, the task board) goes from the newest event back and stops at its character limit. Its text is the same.
+
+## Rejected
+
+- Skip the comparison with kept messages: the page of a kept message with the same text ("devam et") would leave the archive.
+- Read dsh's log files directly: the format is internal and changes with the version.
+- `handle.read(offset, length)` for a saved log: dsh's JSONL store decodes the whole log for it too.
+
+## Measured (invented logs, `test/corvid-former-chat.test.mjs`)
+
+| Case | Before | After |
+| --- | --- | --- |
+| Events of the old chat that a start reads, no new rollback, log of 5,000 / 100,000 | 5,000 / 100,000 | 0 / 0 |
+| Largest read, a rollback after the last tick, log of 5,000 | 7,504 | 2,000 |
+| All reads, the same case, log of 5,000 / 30,000 | 7,504 / not measured | 10,008 / 35,008 |
+
+## Limits that stay
+
+- A rollback after the last check of the old chat: the comparison with kept messages reads the whole old log in parts, so the work grows with the log. The memory holds one part and the page texts of the withdrawn messages (about 1,200 characters each), so it grows only with the rollback. A fixed limit for the work needs a `forget` in `corvid-bridge.py` that removes one page for each withdrawn message, not every page with the text. That file is outside this task.
+- An older chat that is not live and that changed after its last check: dsh decodes its whole saved log. On dsh before 0.4 there is no token, so the newest older chat is always decoded when it is not live. A late rollback in the chats before it is not seen there.
+- The list starts at the first chat change after the update. A late rollback in a Damon chat that was already replaced before the update is not seen.
+- The handoff note still gets the list of all events from dsh (`observeSession`), and it looks through that list for rollback markers. Only the text that it makes has a limit.
+
+## Checks and checkpoint
+
+- The first version of the new test had 12 checks. On the code before the change, 10 of them failed.
+- The test now has 14 checks. The two new checks: a late rollback in an older chat of the list, and at most one saved log in memory (`WeakRef` and gc). 14 of 14 passed on Node v26.15.1 and v22.24.0.
+- Full `npm test` on the tree of the first commit: Node v26.15.1 `test:all: 230/230 passed in 142s (4 jobs)`, exit 0. Node v22.24.0 `test:all: 230/230 passed in 184s (4 jobs)`, exit 0.
+- Open: one review-guard round, branch push and CI, merge into main, main CI.
+
 # CI coverage delivery: review, CI and merge (2026-12-27; not live)
 
 Goal: deliver branch `feat/extend-ci-coverage-of-composer` for issues #25, #26, #30 and #32: bring it to current main, one review-guard round, Node 22.24.0 and default Node tests, branch CI in every job, merge into main, main CI green and close those four issues. Scope excludes #24, #28, #29, #31, approval flow, vault, schedules, release, npm publish, live copy, DSH restart and removal of branches/folders. Approval onay-178 authorizes this scope with no live updates.

@@ -4486,31 +4486,32 @@ export function passingTestRun(events, cwd, command, from = 0) {
  * their results), oldest first, the newest kept within `max` characters. Withdrawn steps are left out. */
 export function goalTranscript(events, from = 0, max = GOAL_TRANSCRIPT_MAX) {
   const hidden = withdrawn(events);
-  const parts = [];
-  for (const [i, e] of events.entries()) {
-    if (i < from || hidden(e.seq)) continue;
-    if (e.type === 'user/message') {
-      const kind = e.data?.source?.kind;
-      if (kind === 'user') parts.push(`User: ${textBlocks(e.data.content).trim()}`);
-      else if (kind === 'goal') parts.push(`[automatic goal round ${e.data.source.round ?? '?'}]`);
-    } else if (e.type === 'assistant/message') {
-      const text = textBlocks(e.data?.message?.content).trim();
-      if (text !== '') parts.push(`Agent: ${text}`);
-    } else if (e.type === 'tool/call') {
-      const args = typeof e.data?.arguments === 'string' ? e.data.arguments : JSON.stringify(e.data?.arguments ?? null);
-      parts.push(`Tool call ${e.data?.name}: ${cutEnd(args, 1000)}`);
-    } else if (e.type === 'tool/result') {
-      parts.push(`Tool result${e.data?.message?.isError === true ? ' (error)' : ''}: ${tailOf(textBlocks(e.data?.message?.content).trim(), 2000)}`);
-    }
-  }
   const out = [];
   let size = 0;
-  for (let k = parts.length - 1; k >= 0; k--) {
-    if (size + parts[k].length + 2 > max) { out.unshift('[the earlier part of the chat is left out]'); break; }
-    out.unshift(parts[k]);
-    size += parts[k].length + 2;
+  // From the newest event back: a log can be very long, and only the newest `max` characters stay.
+  for (let i = events.length - 1; i >= from; i--) {
+    const e = events[i];
+    if (hidden(e.seq)) continue;
+    let part;
+    if (e.type === 'user/message') {
+      const kind = e.data?.source?.kind;
+      if (kind === 'user') part = `User: ${textBlocks(e.data.content).trim()}`;
+      else if (kind === 'goal') part = `[automatic goal round ${e.data.source.round ?? '?'}]`;
+    } else if (e.type === 'assistant/message') {
+      const text = textBlocks(e.data?.message?.content).trim();
+      if (text !== '') part = `Agent: ${text}`;
+    } else if (e.type === 'tool/call') {
+      const args = typeof e.data?.arguments === 'string' ? e.data.arguments : JSON.stringify(e.data?.arguments ?? null);
+      part = `Tool call ${e.data?.name}: ${cutEnd(args, 1000)}`;
+    } else if (e.type === 'tool/result') {
+      part = `Tool result${e.data?.message?.isError === true ? ' (error)' : ''}: ${tailOf(textBlocks(e.data?.message?.content).trim(), 2000)}`;
+    }
+    if (part === undefined) continue;
+    if (size + part.length + 2 > max) { out.push('[the earlier part of the chat is left out]'); break; }
+    out.push(part);
+    size += part.length + 2;
   }
-  return out.join('\n\n');
+  return out.reverse().join('\n\n');
 }
 
 export const VERDICTS = ['verified', 'incorrect', 'unresolved'];
@@ -18625,6 +18626,7 @@ const CORVID_ROUTE_MS = 2500;
 const CORVID_BATCH_MS = 180000;
 const CORVID_BATCH_PAGES = 2000; // one ingest run at most (the next tick/increment continues)
 const CORVID_INITIAL_EVENTS = 6000; // the first run indexes this many newest events, then increments
+const CORVID_READ_EVENTS = 2000; // one part of a log in the rollback check
 const CORVID_INJECT_CHARS = 3000; // the hidden note's whole budget (snippets are cut to fit)
 
 /** One Damon log event as a virtual-memory page, or undefined when it carries no kept text. Guard and system
@@ -18658,16 +18660,16 @@ function corvidPageText(event) {
   return undefined;
 }
 
-/** The page texts that the rollbacks after marker `since` withdrew from `logs` (each a chat's own events). A page has
- *  only its text, so a text that a kept message has too stays (the user rolled back a message and sent it again). */
-function corvidWithdrawnPages(logs, since = -1) {
+const corvidSpans = (events) => rollbackSpans(events, [ROLLBACK_SOURCE, REWIND_SOURCE]);
+
+/** The page texts that the rollbacks after marker `since` withdrew from a chat's own events. A page has only its text, so
+ *  a text that a kept message has too stays (the user rolled back a message and sent it again). */
+function corvidWithdrawnPages(events, since) {
   const texts = new Set();
-  for (const events of logs) {
-    const spans = rollbackSpans(events, [ROLLBACK_SOURCE, REWIND_SOURCE]).filter(([, seq]) => seq > since);
-    if (spans.length > 0) for (const e of events) if (spans.some(([a, b]) => e.seq >= a && e.seq <= b)) texts.add(corvidPageText(e));
-  }
+  const spans = corvidSpans(events).filter(([, seq]) => seq > since);
+  if (spans.length > 0) for (const e of events) if (spans.some(([a, b]) => e.seq >= a && e.seq <= b)) texts.add(corvidPageText(e));
   texts.delete(undefined);
-  if (texts.size > 0) for (const events of logs) { const gone = withdrawn(events); for (const e of events) if (!gone(e.seq)) texts.delete(corvidPageText(e)); }
+  if (texts.size > 0) { const gone = withdrawn(events); for (const e of events) if (!gone(e.seq)) texts.delete(corvidPageText(e)); }
   return texts;
 }
 
@@ -18680,6 +18682,26 @@ function corvidFormerChat(events) {
     try { const id = found[1] ?? JSON.parse(Buffer.from(found[2], 'base64url').toString('utf8')); return isText(id, 128) ? id : undefined; } catch { return undefined; }
   }
   return undefined;
+}
+
+/** Reads a log `{end, at(seq), part(from, to)}` from its newest event back, one part at a time, and calls
+ *  `visit(event, hidden)`. `hidden`: a rollback after marker `since` withdrew the event. A marker comes after the messages
+ *  that it hides, so the markers of this part and of the newer parts are enough. It stops at the oldest event that such a
+ *  rollback withdrew, or as soon as `done()`. Other work of the Host runs between two parts. Gives the chat before it. */
+async function corvidReadBack(log, visit, { since = -1, done = () => false } = {}) {
+  const spans = [];
+  let low = since + 1;
+  let former;
+  for (let to = log.end; to > log.at(low) && !done();) {
+    const from = Math.max(log.at(low), to - CORVID_READ_EVENTS);
+    const part = log.part(from, to);
+    for (const span of corvidSpans(part)) if (span[1] > since) { spans.push(span); low = Math.min(low, span[0]); }
+    for (const e of part) visit(e, spans.some(([a, b]) => e.seq >= a && e.seq <= b));
+    former = corvidFormerChat(part) ?? former;
+    to = from;
+    await new Promise((resolve) => { setImmediate(resolve); });
+  }
+  return former;
 }
 
 /** Damon virtual memory (Host half): a local CorvidKV archive of the Damon chat, consulted at each of Damon's
@@ -18706,12 +18728,17 @@ export function installCorvidMemory(ctx, home, assistant, { dir = join(home, 'st
   let ingesting = false;
   // chat: the chat that lastSeq and cleanedSeq belong to. cleanedSeq: the newest rollback marker whose pages left the
   // archive (-1: checked, no marker); null until the first check of this chat succeeds.
+  // checkedSeq: the last event that a complete check of this chat read. revision: dsh's token of the saved log at that
+  // check. older: `[{chat, seq, revision}]`, the same of the Damon chats before this one, newest first.
   let state = { chat: null, lastSeq: null, cleanedSeq: null, pages: 0 };
   try {
     const saved = JSON.parse(readFileSync(stateFile, 'utf8'));
     if (plainObject(saved)) {
+      const token = (v) => (isText(v, 8192) ? v : undefined);
       if (Number.isSafeInteger(saved.lastSeq)) state.lastSeq = saved.lastSeq;
       if (isText(saved.chat, 128)) { state.chat = saved.chat; if (Number.isSafeInteger(saved.cleanedSeq)) state.cleanedSeq = saved.cleanedSeq; }
+      if (state.cleanedSeq !== null && Number.isSafeInteger(saved.checkedSeq)) { state.checkedSeq = saved.checkedSeq; state.revision = token(saved.revision); }
+      if (Array.isArray(saved.older)) state.older = saved.older.filter((o) => isText(o?.chat, 128) && Number.isSafeInteger(o.seq)).map((o) => ({ chat: o.chat, seq: o.seq, revision: token(o.revision) }));
       if (Number.isSafeInteger(saved.pages) && saved.pages >= 0) state.pages = saved.pages;
       if (Number.isSafeInteger(saved.lastIngestAt)) lastIngestAt = saved.lastIngestAt;
     }
@@ -18778,41 +18805,98 @@ export function installCorvidMemory(ctx, home, assistant, { dir = join(home, 'st
       failed(error);
     }
   };
+  const liveSession = (id, hint) => {
+    try {
+      const session = (hint?.id === id ? hint : undefined) ?? ctx.get?.('agents')?.get?.(id)?.session ?? ctx.get?.('sessions')?.get?.(id);
+      return typeof session?.snapshotEvents === 'function' ? session : undefined;
+    } catch { return undefined; }
+  };
+  /** The number of events that a fork copied from its parent: a live chat's own events start there. */
+  const ownFrom = (session) => (Number.isSafeInteger(session.inheritedEventCount) && session.inheritedEventCount > 0 ? session.inheritedEventCount : 0);
+  const liveEvents = (sid, hint) => {
+    try {
+      const session = liveSession(sid, hint);
+      const events = session?.snapshotEvents();
+      return Array.isArray(events) ? events.slice(ownFrom(session)) : undefined;
+    } catch { return undefined; }
+  };
+  /** dsh's change token of a saved chat: equal tokens mean the same log. undefined without a store that names itself
+   *  (`persistenceId`, dsh 0.4): an older dsh does not promise that a token stays valid after a restart. */
+  const revisionOf = async (id) => {
+    try {
+      const store = ctx.get?.('sessionPersistence');
+      if (!isText(store?.persistenceId, 4096)) return undefined;
+      const revision = (await store.stat(id))?.revision;
+      return isText(revision, 4000) ? `${store.persistenceId} ${revision}` : undefined;
+    } catch { return undefined; }
+  };
   /** Removes the pages of the messages that a rollback withdrew after their copy: at the first check of a chat and after
-   *  each new marker. The first check also reads the Damon chats before this one: their pages are in the same archive.
+   *  each new marker. The first check also looks at the Damon chats before this one: their pages are in the same archive.
+   *  Of a chat in `state.older` it reads only the events after its last check, and nothing when its saved log did not
+   *  change. The logs are compared only when there is a withdrawn text: it can also be a kept message there. A log can be
+   *  very long: a live chat gives it in parts, and at most one saved log is in memory.
+   *  ponytail: dsh decodes a whole saved log also for a part of it, so an older chat that is not live and that changed
+   *  after its last check still costs its size. Read a range when dsh's store can give one. Without tokens (dsh before
+   *  0.4) only the newest older chat is read again.
    *  ponytail: a later check does not read those long logs again, so a rolled-back text that is also a message of an
    *  older Damon chat ("devam et") leaves the archive too. */
   const forgetWithdrawn = async (sid, own) => {
-    const newest = rollbackSpans(own, [ROLLBACK_SOURCE, REWIND_SOURCE]).at(-1)?.[1] ?? -1;
-    if (newest === state.cleanedSeq) return false;
-    const logs = [own];
-    const seen = new Set([sid]);
-    for (let id = state.cleanedSeq === null ? corvidFormerChat(own) : undefined; id !== undefined && !seen.has(id); id = corvidFormerChat(logs.at(-1))) {
-      seen.add(id);
-      logs.push(await savedEvents(ctx.sessionQuery, id).catch((error) => {
+    const first = state.cleanedSeq === null;
+    const logOf = (events) => ({ end: events.length, last: events.at(-1)?.seq ?? -1, at: () => 0, part: (from, to) => events.slice(from, to) });
+    let saved; // the last log from dsh's store
+    const open = async (id) => {
+      if (id === sid) return logOf(own);
+      const live = liveSession(id);
+      if (Number.isSafeInteger(live?.seq)) return { end: live.seq, last: live.seq - 1, at: (seq) => Math.max(ownFrom(live), seq), part: (from, to) => live.snapshotEvents(from, to) };
+      if (saved?.id === id) return saved;
+      saved = undefined; // before the next one is read
+      saved = { id, ...logOf(await savedEvents(ctx.sessionQuery, id).catch((error) => {
         // A deleted or damaged chat has no log to compare. Another error can pass: the next tick reads it again.
         if (['SESSION_QUERY_SESSION_NOT_FOUND', 'SESSION_QUERY_CORRUPT_SESSION'].includes(error?.code)) return [];
         throw error;
-      }));
+      })) };
+      return saved;
+    };
+    // Its own function: a variable of the loops below would keep the last log in memory while the next one is read.
+    const read = async (id, visit, options) => {
+      const log = await open(id);
+      return { last: log.last, former: await corvidReadBack(log, visit, options) };
+    };
+    const texts = new Set();
+    const seen = new Set();
+    const older = state.older ?? [];
+    const checked = []; // the next `state.older`
+    for (let id = sid; id !== undefined && !seen.has(id);) {
+      seen.add(id);
+      const k = id === sid ? -1 : older.findIndex((o) => o.chat === id);
+      const known = older[k];
+      const revision = id === sid ? undefined : await revisionOf(id); // before the read, as in ingestNow
+      let former = older[k + 1]?.chat;
+      if (known !== undefined && liveSession(id) === undefined && (known.revision === undefined ? k > 0 : known.revision === revision)) checked.push({ ...known, revision });
+      else {
+        const log = await read(id, (e, hidden) => { if (hidden) texts.add(corvidPageText(e)); }, { since: known?.seq });
+        if (known === undefined) former = log.former;
+        if (id !== sid) checked.push({ chat: id, seq: log.last, revision });
+      }
+      id = first ? former : undefined;
     }
-    const texts = [...corvidWithdrawnPages(logs)];
-    if (texts.length > 0) {
-      const data = await runBridge({ op: 'forget', texts }, CORVID_BATCH_MS);
+    texts.delete(undefined);
+    // A text that a kept message has too stays. The saved log that is still in memory comes right after this chat. A Set
+    // gives also the chats that join it in the loop: the ones before the oldest known chat.
+    const all = new Set([sid, saved?.id ?? sid, ...seen]);
+    for (const id of all) {
+      if (texts.size === 0) break;
+      const { former } = await read(id, (e, hidden) => { if (!hidden) texts.delete(corvidPageText(e)); }, { done: () => texts.size === 0 });
+      if (first && former !== undefined) all.add(former);
+    }
+    const gone = [...texts];
+    saved = undefined; // a bridge call can take minutes
+    for (let i = 0; i < gone.length; i += CORVID_BATCH_PAGES) {
+      const data = await runBridge({ op: 'forget', texts: gone.slice(i, i + CORVID_BATCH_PAGES) }, CORVID_BATCH_MS);
       state.pages = pages = Math.max(0, state.pages - (Number.isSafeInteger(data.removed) ? data.removed : 0));
     }
-    state.cleanedSeq = newest;
-    await saveState();
-    return texts.length > 0;
-  };
-  const liveEvents = (sid, hint) => {
-    try {
-      const session = (hint?.id === sid ? hint : undefined) ?? ctx.get?.('agents')?.get?.(sid)?.session ?? ctx.get?.('sessions')?.get?.(sid);
-      if (typeof session?.snapshotEvents !== 'function') return undefined;
-      const events = session.snapshotEvents();
-      if (!Array.isArray(events)) return undefined;
-      const from = Number.isSafeInteger(session.inheritedEventCount) && session.inheritedEventCount > 0 ? session.inheritedEventCount : 0;
-      return events.slice(from);
-    } catch { return undefined; }
+    if (first) state.older = checked;
+    return gone.length > 0;
   };
   let waitingLive = false;
   const ingestNow = async (sessionHint) => {
@@ -18822,6 +18906,7 @@ export function installCorvidMemory(ctx, home, assistant, { dir = join(home, 'st
     try {
       const sid = assistant?.id?.();
       if (!sid) return { started: false }; // no Damon chat yet: nothing to index
+      const revision = await revisionOf(sid); // before the read: the saved log of this token has no event that the read misses
       let own = liveEvents(sid, sessionHint);
       if (own === undefined) {
         if (!ctx.sessionQuery?.observeSession) throw new Error('Damon sohbeti okunamadı');
@@ -18849,12 +18934,22 @@ export function installCorvidMemory(ctx, home, assistant, { dir = join(home, 'st
         state.pages += Math.max(0, added);
         pages = state.pages;
       }
-      if (state.chat !== sid) { state.chat = sid; state.cleanedSeq = null; }
+      if (state.chat !== sid) {
+        // The former chat's check is not lost: the first check of this chat goes on from there. A former chat without a
+        // complete check is not in the list, so its whole log is checked.
+        if (state.cleanedSeq !== null) state.older = [{ chat: state.chat, seq: state.checkedSeq ?? state.cleanedSeq, revision: state.revision }, ...(state.older ?? [])];
+        Object.assign(state, { chat: sid, cleanedSeq: null, checkedSeq: undefined, revision: undefined });
+      }
       state.lastSeq = processedSeq;
       lastIngestAt = Date.now();
       state.lastIngestAt = lastIngestAt;
+      const newest = corvidSpans(own).at(-1)?.[1] ?? -1;
+      const checked = () => Object.assign(state, { cleanedSeq: newest, checkedSeq: own.at(-1)?.seq, revision });
+      const pending = newest !== state.cleanedSeq;
+      if (!pending) checked();
       await saveState();
-      const asked = await forgetWithdrawn(sid, own);
+      let asked = false;
+      if (pending) { asked = await forgetWithdrawn(sid, own); checked(); await saveState(); }
       if (texts.length > 0 || asked || available) worked(); // no bridge call: only an older read error goes
       return { started: true, ingested: texts.length };
     } catch (error) {
@@ -18913,7 +19008,7 @@ export function installCorvidMemory(ctx, home, assistant, { dir = join(home, 'st
       if (injectedFor.get(chatId) === query) return decision;
       if (state.chat !== chatId || state.cleanedSeq === null) return decision;
       const { session } = payload.agent;
-      const lost = corvidWithdrawnPages([session.snapshotEvents().slice(session.inheritedEventCount ?? 0)], state.cleanedSeq);
+      const lost = corvidWithdrawnPages(session.snapshotEvents().slice(session.inheritedEventCount ?? 0), state.cleanedSeq);
       const data = await runBridge({ op: 'route', query, top_k: lost.size > 0 ? 20 : 3 }, CORVID_ROUTE_MS);
       const found = (Array.isArray(data?.pages) ? data.pages : [])
         .filter((p) => typeof p?.text === 'string' && p.text.trim() !== '' && !lost.has(p.text)).slice(0, 3);
