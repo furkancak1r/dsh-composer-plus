@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtemp, mkdir, rm, symlink, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { auditProject, instructionAtLines, instructionCommands, instructionImports, instructionPaths, lostRules, rulesOfSettings, INSTRUCTION_BYTES } from '../src/instruction-check.mjs';
+import { auditProject, instructionAtLines, instructionCommands, instructionImports, instructionPaths, lostRules, rulesOfSettings, scanInstructionText, INSTRUCTION_BYTES } from '../src/instruction-check.mjs';
 const root = await mkdtemp(join(tmpdir(), 'cp-instruction-check-'));
 try {
   const web = join(root, 'acme');
@@ -48,6 +48,23 @@ try {
   const big = await auditProject(web);
   assert.equal(big.overLimit, true);
   assert.ok(big.files.find((f) => f.file === 'AGENTS.md').findings.some((x) => x.kind === 'longFile' && x.max === 200));
+  // Line count (#38): a final newline ends the last line and adds none; an empty line before it still counts.
+  const rows = (n, eol) => Array(n).fill('line').join(eol);
+  for (const [name, text, lines] of [
+    ['empty file', '', 0], ['only a newline', '\n', 1], ['only a CRLF', '\r\n', 1], ['two newlines', '\n\n', 2],
+    ['200 lines, final newline', rows(200, '\n') + '\n', 200], ['200 lines, no final newline', rows(200, '\n'), 200],
+    ['200 lines and an empty line', rows(200, '\n') + '\n\n', 201],
+    ['201 lines, final newline', rows(201, '\n') + '\n', 201], ['201 lines, no final newline', rows(201, '\n'), 201],
+    ['200 CRLF lines, final newline', rows(200, '\r\n') + '\r\n', 200], ['200 CRLF lines, no final newline', rows(200, '\r\n'), 200],
+    ['201 CRLF lines, final newline', rows(201, '\r\n') + '\r\n', 201],
+  ]) {
+    const scan = scanInstructionText(text);
+    assert.equal(scan.lines, lines, `${name}: line count`);
+    assert.deepEqual(scan.findings, lines > 200 ? [{ file: 'AGENTS.md', kind: 'longFile', lines, max: 200 }] : [], `${name}: long file finding`);
+  }
+  await writeFile(join(web, 'AGENTS.md'), rows(200, '\n') + '\n');
+  const edge = (await auditProject(web)).files.find((f) => f.file === 'AGENTS.md');
+  assert.deepEqual([edge.lines, edge.findings], [200, []], 'a 200-line file on disk has no finding');
   // Lost rules: commit an instruction file and permission rules, then remove or weaken them.
   const git = (args) => execFileSync('git', ['-C', web, ...args], { encoding: 'utf8' });
   git(['init', '-q', '-b', 'main']); git(['config', 'user.email', 't@example.com']); git(['config', 'user.name', 't']);

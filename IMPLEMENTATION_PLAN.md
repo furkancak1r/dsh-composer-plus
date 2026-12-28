@@ -31,6 +31,61 @@ Goal: put the uncommitted Damon panel change of the main folder on `fix/damon-pa
 4. Run the checks above, then the one review-guard round. Correct each finding and record it here.
 5. Push the branch, read each CI job, merge into main, read each main CI job, then make the main folder equal to main.
 
+# Review lock with parallel reviewers, its test waits, and the line count (branch fix/review-lock-line-count, base main 50dd3a9e, 2026-12-28; not live)
+
+Refs #35, #34, #38. Approval (Furkan, Assistant chat, 2026-12-28): "composer plus dallarını mainle birleştir tüm issueları düzelt". Not in scope: live copy, release, tag, npm publish, issue close or comment, DSH restart, `index.js`, `.github/workflows/release.yml`.
+
+## Objective and invariants
+
+- #35: the lock follows each reviewer run by its own `runId`. The merge is denied until each started run has a recorded result, and each one must pass. It does not stay locked after the last one ends.
+- #34: no wait in `test/review-lock.test.mjs` has a fixed length. Each wait is for an event, with a limit of 30 s that names what did not happen.
+- #38: a final newline does not add a line.
+- The gate is not looser: a run that is open, failed, stopped or cannot be verified does not count as a pass, and a later clean run does not clear an earlier failure.
+
+## Cause and change
+
+- #35: each start read the last record of the chat as `sticky`. With two parallel runs, the second one read the open `pending` record of the first one and copied it over its own result. Now `runs` (one entry for each `runId`, from the start until the result is recorded) is the only source for "still running", and an earlier failure is read when a run ends. The counter `pending`, the `pending` record and the map `settling` are gone. The gate waits for the results of all ended runs of the chat, not only for the newest one. A second `subagent/end` with the same `runId` is ignored.
+- The old code also missed a failure: when run A failed after the start of run B, B did not know it. Now B reads it at its end.
+- dsh 0.4.0-rc.1 (`dsh-subagent/src/types.ts`, `manager.ts`, read from the installed app): `runId` is unique for each activation, also for a cold resume, and each start has one end. A stopped run ends with `aborted`.
+- #38: `scanInstructionText` drops the last empty item after the split. An empty file has 0 lines. The line numbers of the findings do not change.
+- `index.js` needed no change: it does not use the return value of `installReviewLock`.
+
+## Review (one round, lock-reviewer subagent, on fe8038f4): P0 0, P1 0, P2 1, P3 1, P4 1. All fixed. A second round is forbidden.
+
+- P2: a `git merge` that the lock denied during a review marked the open runs as cannot-verify. The chat stayed locked after the clean results. Cause: the write watch marked the runs before the inner gates decided. dsh runs the `tools/pre-execute` listeners nested, the outermost first (cordis `waterfall`). Fix: the watch waits for the decision of the inner gates and does not mark a run for `deny` or `cancel`, because that call never runs. `allow` and `ask` still mark it. Tests 20 and 21.
+- P3: the documents said that the merge "waits" for the results. The gate denies the command and does not wait for an open run. The 13 Limits pages, `docs/features.json`, `llms.txt` and the comment in `src/review-lock.mjs` now say so.
+- P4: test 17 did not prove the guard against a second `subagent/end`. The second end now has another text.
+- The test host now runs the listeners nested, as dsh does.
+
+## Evidence that the new tests fail on the old code (no change of the gate)
+
+The new test text ran from stdin against the unchanged 50dd3a9e modules (blob ids compared), with only the import path replaced:
+
+- #35: `run-a then run-b, both clean: the chat is free after the last one`, `'deny' !== 'allow'`.
+- #38: `empty file: line count`, `1 !== 0`. Direct comparison: 200 lines with a final LF or CRLF gave 201 and `longFile` before, and give 200 and no finding now. 201 lines give `longFile` in both.
+- #34: with a snapshot store that is 300 ms slower, the old test text fails with `'allow' !== 'deny'` (the CI failure), and the new test text passes. With a store that never answers, the new test stops with `not reached in 1 s: the start of run-clean is recorded` (limit set to 1 s for this check).
+- P2: tests 20 and 21 ran alone against the module text of fe8038f4 (a `data:` URL). Test 20 fails with `a call with the decision deny during the review`, test 21 with `an early merge attempt does not lock the chat`, both `'deny' !== 'allow'`. Both pass with the current module.
+- P4: with a text copy of the module without the `run.finish` guard, the test file fails with `'deny' !== 'allow'`. The file in `src/` did not change for this check.
+
+## Checks
+
+- After the review fixes, on Node 26.15.1 and 22.24.0: `review-lock`, `instruction-check`, `build-docs.mjs --check`, `feature-docs`, `readme`, `readme-labels`, `routes` and `architecture`: exit 0.
+- Last passing full run, after the review fixes and before the merge of origin/main: `npm test` on Node 26.15.1 and `node scripts/test.mjs` on Node 22.24.0, each 228/228, exit 0.
+- origin/main 4f65d57f (contains 533fea6c) merged into this branch without a conflict. On the merged tree: `npm test` on Node 26.15.1 and `node scripts/test.mjs` on Node 22.24.0, each 229/229, exit 0. `index.js` and `release.yml` are equal to origin/main.
+
+## Known limit (as before, now in the Limits pages)
+
+- `bash` counts as a write-capable tool. A shell call of one reviewer makes a parallel review in the same folder cannot-verify, and the merge stays blocked. This is the safe side and it was so before.
+
+## Not verified
+
+- Two parallel reviewers in a real dsh with the browser test (`test/browser-review-lock.mjs` starts one reviewer for each chat). The unit test uses the real snapshot store and a fake event bus.
+- The cause of the red CI run of #34 is an inference from the code and the slow-store run. The CI machine itself was not measured.
+
+## Open steps
+
+1. Push the branch and wait for its CI. 2. Merge into main and push. 3. Main CI by job name. The final report gives the results of these steps, because this branch gets no commit after the merge into main.
+
 # CI coverage delivery: review, CI and merge (2026-12-27; not live)
 
 Goal: deliver branch `feat/extend-ci-coverage-of-composer` for issues #25, #26, #30 and #32: bring it to current main, one review-guard round, Node 22.24.0 and default Node tests, branch CI in every job, merge into main, main CI green and close those four issues. Scope excludes #24, #28, #29, #31, approval flow, vault, schedules, release, npm publish, live copy, DSH restart and removal of branches/folders. Approval onay-178 authorizes this scope with no live updates.
@@ -15118,7 +15173,7 @@ Checkpoint: clean target at f4a40567. Risks: duplicate starts, cross-project dis
 
 Objective: chat_read (assistantRead) on a chat above EXPORT_MAX (4 MiB of message text) returns the newest `count` messages, oldest first, in the same output form. Before, it took chatTranscript's capped transcript, which keeps the oldest part, and returned the tail of that part.
 
-Approval: Furkan, 2026-12-20, token 2026-12-20-onay-6, not live. It names the merge of this Composer Plus fix into main after the test. It does not name a branch push. The standing rule (2026-12-18) needs a separate approval for a branch push.
+Approval: Furkan, 2026-12-20, token 2026-12-20-onay-6, not live. It names the merge of this Composer Plus fix into main after the test. The standing rule (2026-12-27): the approval of the merge into main also covers the commits of the branch, the review fixes, the plan record, the branch push, the CI run and the push of main. It does not cover a live deploy, a write to a live database or SAP, a release, an npm publish, the removal of a branch or folder, or a message to a person; each of those needs a separate approval.
 
 Invariants:
 - chatTranscript output does not change: the export route, sideChatOf, mergeKept and improveContext keep their behavior.
@@ -15967,3 +16022,70 @@ Last checkpoint: 1.53.0 commit on main; see chat for the full `npm test` result,
 - Durum: iki boşluk kapatıldı ve kendi kırmızı-yeşil testleriyle doğrulandı; tek review turu temiz; iki Node sürümünde tam paket yeşil; `git diff --check` temiz. Commit, dal push'u, dal CI okuması, `main` birleştirmesi, `main` push'u ve `main` CI okuması henüz yapılmadı; dört issue açık. `origin/main` beklenen `cf30735c`.
 - Sıradaki: planı ve iki dosyayı dalda commit'le, dalı push et, dal CI işlerini (`test`, `test-node22`, `browser`) ada göre oku. Üçü geçerse `origin/main` hâlâ `cf30735c` ise dalı main'e zorlamasız birleştir ve push et; main CI işlerini ada göre oku. Hepsi geçerse yalnız #24, #28, #29, #31 issue'larını kapat. Main birleştirmesinden sonra dala commit yok.
 - Not verified: CI runner'ın gerçek zamanlaması ve run kaydındaki kirlenme bayrağının o koşudaki anlık değeri doğrudan gözlenmedi; hata Node 22.24.0'da enjekte edilmiş gecikmeyle aynı satır/değerlerle yeniden üretildi. #29 gerçek GitHub Actions eşzamanlı çalışması doğrulanmadı. Eski #24 davranış testlerinin eski kodda kırmızı koşusu yok.
+
+## Onay akışı ve bitiş koşulu, 1. aşama (2026-12-27, onay-178, canlı değil)
+
+### Kapsam ve başlangıç
+- Dal `feat/approval-flow-finish-condition`, başlangıç temiz ve `HEAD = main = origin/main = 8837b3d1`. Bu aşamada yalnız yerel değişiklik ve yerel commit vardır. Furkan'ın `onay-178` onayı bu sohbette onay akışının sınırıdır: canlı kopya, Tether kodu, sürüm, yayın, npm, DSH ve dal veya klasör kaldırma yoktur. 2. aşama (review kilidi ve gönderim) ayrı gelir.
+- Amaç: tek onayın main'e giden canlı olmayan zinciri kapsaması, bitiş koşulunu görev satırlarına eklemek, `onay` bloğunda isteğe bağlı `onay-jetonu: <id>` satırına izin vermek, ajanın kendi geçici dosyalarını silebilmesi ve bunu belgelemek.
+
+### Değişen dosyalar ve davranış
+- `index.js`: `MERGE_MAIN_LINES.after_review` main'e birleştirme onayının dal commit'lerini, review düzeltmelerini, plan kaydını, dal push'unu, CI koşusunu ve main push'unu kapsadığını söyler. Canlı deploy, canlı veritabanı veya SAP yazımı, sürüm, npm publish, dal veya klasör kaldırma ve bir kişiye mesaj bu kapsamın dışında kalır. Dal push'u koşu başlatmazsa ve iş akışında `workflow_dispatch` varsa elle başlatılır. `MERGE_KEEP_START` başlangıcı ve eski CI cümleleri korunur.
+- `index.js`: `TASK_LINES` on ikinci satırı ekler: işten önce depo komutuyla ve beklenen sonuçla bitiş koşulu yazılır; komut yoksa kanıt adlandırılır; iş yapılır, kontrol koşulur, izin verilen kapsamda düzeltilir ve yeniden koşulur. Aynı hata üç düzeltmeden sonra, Auto review bir çağrıyı reddedince veya yeni onay gerekince durulur ve raporlanır. Kullanıcıya ajanın kendi çalıştırabileceği kontrol verilmez; tekrarlanan kontrol test koşusudur, review turu değildir. `SUBAGENT_LINES` aynı satırlardan türetilir.
+- `index.js`: `APPROVE_SECTION` blokta tek onay cümlesine ek olarak bir `onay-jetonu: <id>` satırına izin verir. Onay kuralının geri kalanı ve `CANLI DEPLOY` biçimi değişmez.
+- `index.js`: `ASSISTANT_SECTION` kapsam kuralından geçici dosya silme örneği çıkarılır; ajanın görevinde oluşturduğu geçici dosyaları her zaman silebileceği eklenir.
+- `test/assistant.test.mjs` ve `test/assistant-task-guards.test.mjs`: yeni tam `after_review` ve on kapsam metni ile on iki görev satırı beklenir. Eski assertion'lar gevşetilmez; `after_review` testi yeni kapsamı ve elle `workflow_dispatch` cümlesini içerir, testin eski cümle parçaları korunur.
+- `docs/features.json`: `assistant.llms` tam yeni kuralları ve bitiş koşulu maddesini içerir; `assistant.how.en` on iki satırı ve bitiş koşulunun anlamını söyler; `assistant.how` diğer 12 dilde sabit satır sayısını on ikiye günceller; `approveButton.llms` isteğe bağlı `onay-jetonu` satırını belgeler.
+- `docs/features/en.md`, diğer 12 `docs/features/<dil>.md` ve `llms.txt` yalnız `npm run build:readme` ile üretildi. `npm run build:locales` gerekmedi; `client.js`, `locales/` ve `README*` değişmedi.
+- `tether/FEATURES.md`: onay akışı ve bitiş koşulu için Host-only fark satırı eklendi. Tether kodu değişmedi; davranış Tether arayüzünde değil, yalnız Mac Host istemlerindedir.
+
+### Doğrulama
+- `node --check index.js` çıkış 0. Hedefli `node test/assistant.test.mjs`, `node test/approve-button.test.mjs`, `node test/assistant-task-guards.test.mjs`, `node test/feature-docs.test.mjs` geçti.
+- Son içerikten sonra `npm run build:readme` yalnız güncel İngilizce sayfayı yazdı; ardından tam paket `npm test` varsayılan Node `v26.15.1`: `test:all: 228/228 passed in 115s (4 jobs)`, çıkış 0. Node `v22.24.0` (`/opt/homebrew/opt/node@22/bin/node scripts/test.mjs`): `test:all: 228/228 passed in 111s (4 jobs)`, çıkış 0. Bu koşular birim ve sahte dsh paketidir; gerçek tarayıcı veya gerçek izole dsh değildir.
+- Doğrulama sonrası yalnız `tether/FEATURES.md` ve bu plan kaydı eklendi; kod, testler ve üretilen belgeler değişmedi. `tether-parity` 106 özellik geçti. Son `git diff --check` ve temiz çalışma ağacı bu kaydın commit'inden sonra okunur.
+
+### Reddedilen veya ertelenen yaklaşımlar
+- Ayrı dal push onayı koşulunu korumak: Furkan'ın yeni kapsamı birleştirme onayına canlı olmayan zinciri ekler; eski çelişkili cümle kaldırıldı, kapsam dışı liste korundu.
+- Tether kodunu veya ayrıştırıcısını değiştirmek: istek yalnız Mac onay akışıdır. `approve` bloğunun birden çok satırı zaten istemcide kabul ediliyordu; değişiklik istem metniyle sınırlıdır. Host istemlerinin Tether kopyası yoktur, fark `FEATURES.md` satırındadır.
+- Üretilen `docs/features/*.md` ve `llms.txt` dosyalarını elle düzenlemek: depo kuralı bunları `npm run build:readme` ile üretir ve `npm test` `--check` koşar. Bu yüzden kaynak `docs/features.json` düzenlendi.
+- `onay` bloğunun başka ek satırlarına izin vermek veya `onay-jetonu` biçimini genişletmek: istek isteğe bağlı kimlik satırıdır; kural yalnız böyle bir satıra izin verir. Kullanıcı yazdığı onay cümlesindeki kimlik eşleşmesi değiştirilmedi.
+- 2. aşama (review kilidi, gönderim ve main) bu aşamada yapılmadı; kapsam dışıdır.
+
+### Açık sınırlar ve sıradaki
+- `docs/features.json` içindeki Çince açıklayıcı bitiş koşulu cümlesi için bir `edit` çağrısı Auto review tarafından reddedildi; çağrı çalışmadı ve yeniden denendiğinde bu adım atlanır. Çince sayı on ikiye güncellendiği ve `llms` İngilizce kaynak yeni kuralı tam içerdiği hâlde, Çince `assistant.how.zh` metninde bitiş koşulunun ayrıntılı açıklaması yoktur. Diğer dillerde de yalnız sayı güncellendi; ayrıntılı açıklama İngilizce sayfadadır.
+- `onay-jetonu: <id>` satırının istemci ve Host tarafında kabulü önceki kısa denetimde doğrulandı; bu son istem metni değişikliğinden sonra canlı model veya tarayıcıda uçtan uca çalıştırılmadı. Yerel Auto review eklentisinin kabul ettiği kimlik biçimi salt okunur kod incelemesinde `YYYY-MM-DD-...` idi; bu sohbette eklenti değiştirilmedi ve bu biçim doğrulanmadı.
+- `tether/FEATURES.md` ve bu plan kaydı tam testlerden sonra eklendi; tam paket bunlarla yeniden koşulmadı. Bir sonraki tam koşu 2. aşamada yapılmalıdır.
+- Bu aşamada yerel commit dışında gönderim, dal CI, main birleştirmesi, canlı kopya veya yayın yapılmadı. Sıradaki: bu dosyaları açık listeyle yerel commit'le, temiz ağacı ve son commit'i doğrula; 2. aşama için ayrı onayı bekle.
+
+## Onay akışı ve bitiş koşulu, 2. aşama (2026-12-27, onay-178, canlı değil): uygulama ve tek review turu tamamlandı, 2026-12-28 birleştirme kararı güncellendi
+
+### Durum
+- Dal `feat/approval-flow-finish-condition`; 1. aşama commit'i `ddc69ff5`. 2. aşama uygulaması `b6086861631360e3a65883103ab45747d74552b0` commit'idir. Bu kayıt hazırlanırken `main` ve `origin/main` aynı `50dd3a9e4438968a5444069d006976be17f893a4` commit'indedir. 2. aşama henüz `main`e birleştirilmedi. Kapsam yalnız onay akışı ve bitiş koşulu; canlı kopya güncellenmedi.
+- 2026-12-28: `origin/main` ilerlemişti (`8837b3d1` → `50dd3a9e`; 1.56.0 ve 0.4 açılış düzeltmesi). Temiz dalda `git merge --no-edit origin/main` komutu otomatik birleştirmeyi tamamladı, çakışma çıkmadı; birleştirme commit'i `4d2f761b8b526bc9a936d38b39e72c7ae448c21e`. İki tarafın değişiklikleri korunmuş ve dal farkında yalnız bu turun onay akışı değişiklikleri kalmıştır. Dal bu birleştirmeden sonra `origin/feat/approval-flow-finish-condition` üzerine push edilmedi.
+- 2026-12-28 yerel `main` çalışma klasöründe `index.js` ve `test/assistant-renew.test.mjs` dosyalarında bu görevin dokunmadığı, sahibi doğrulanmamış değişiklikler vardı. Bu iki dosya değiştirilmedi, aşamalanmadı, teslim alınmadı veya taşınmadı. Yerel `main` güncellemesi bu çalışma klasöründe yapılamaz; uzak `origin/main` yolu kullanılır.
+- Faz 1 koduna bu ikinci aşamada dokunulmadı. 2. aşama kapsamı: `index.js`, `src/client/{10-core,20-languages,30-core,60-apply}.js`, üretilen `client.js`, 11 `locales/*.json`, `package.json`, dört mevcut onay testi, yeni `test/approve-tickboxes.test.mjs`, `docs/features.json`, on üç üretilmiş özellik sayfası, on üç elle yazılmış sınırlar sayfası, `README.md` ve on iki çevirisi, `llms.txt`, `tether/FEATURES.md` ve bu plan. Tether çalışma kodu değişmedi. `approveButton.webp` değişmedi (6380 bayt, SHA-256 `2566b9bfd9e7eb7ed4d9c220787f9731823ffe1a79f767fcc1dd2479a0e5b208`); ekran görüntüsü yakalama koşulmadı.
+- `index.js`: istem en fazla beş tek cümlelik `onay` bloğu ister; güvenli bloklarda her cümle ayrı kutudur, hepsi ilk açılışta işaretlidir, tek düğme yalnız işaretli cümleleri her biri kendi `onay-jetonu` satırıyla tek mesajda gönderir. Canlı deploy, canlı veri tabanı veya SAP yazımı, sürüm/yayın, kaldırma ve bir kişiye mesaj kendi bloğunda ve kendi düğmesiyle kalır. Her blok ve birleşik mesaj 500 karakter sınırındadır. `ASSISTANT_CALLOUTS_SECTION` aynı beş blok sınırını söyler.
+- İstemci: `approvalTokenOf`, `approvalHash`, `approvalTokenFor`, `approvalNeverJoined`, `approvalCanJoin`, `approvalJoin`, `approvalChoices`; `approvalsOf` en fazla beş blok döndürür ve mevcut `approvable` kapısını değiştirmez. `createOptionPicks.approve` boş, tekrarlı, grup dışı, hassas, geçersiz veya uzun seçimi göndermez; `pick` gruba giren tek bir güvenli bloğu doğrudan gönderemez. `ApprovalGroup` onay kutusu formu, `approve.empty`, `approve.long`, `approve.invalid` açıklamalarını kullanır. `ApproveButtons`, `ReplyCard` ve `StatusPanel` aynı grubu kullanır; tek güvenli blok ve hassas bloklar eski düğmesini korur. Alt durum kartı grubu salt okunur gösterir. Güvenlik sözcük kapısı bilerek fazla kapsayıcıdır; şüpheli cümle tek düğmesinde kalır ve bu anlamsal bir kanıt değildir.
+- Belgeler on üç dilde tamamlandı: `approveButton.how`, `assistantTodos.how`, sınır sayfaları, README SSS notları ve `tether/FEATURES.md` içinde tek Mac satırı. Bu ikinci aşamada Tether çalışma zamanı değişmedi. Çince 1. aşama ayrıntılı bitiş koşulu düzenlemesi reddedildiği için yapılmadı; ayrıntılı metin İngilizce sayfadadır.
+
+### Doğrulama
+- Son varsayılan Node sürümü `v26.15.1` tam `npm test` koşusu bu bölümün son hâliyle yeniden koşuldu; sonuç aşağıdaki Son kontroller bölümündedir. Önceki iki tam koşu: varsayılan Node `v26.15.1` çıkış 0, `test:all: 229/229 passed in 103s (4 jobs)` (yerelleştirilmiş belgelerden sonra, yenileme metni düzeltmesinden önce; ürün kodu o düzeltmeden etkilenmedi); Node `v22.24.0` tam `scripts/test.mjs` çıkış 0, `test:all: 229/229 passed in 102s (4 jobs)` (belgelerin son hâliyle). Tam paket bu iki koşuda yeşildir.
+- Hedefli Node kontrolleri geçti: `approve-tickboxes.test.mjs` (`parser, join limits, sensitive isolation, store guards, reply and card controls ok`), `approve-button.test.mjs`, `onay-no-repeat.test.mjs`, `assistant-callouts.test.mjs`, `reply-cards.test.mjs`, `status-contrast.test.mjs`, `option-picks-ui.test.mjs`, `browser-inventory.test.mjs` (`4 smoke, 114 manual, 118 total`), `locale.test.mjs`. `node scripts/build-docs.mjs --check` 28 dosyayı denetledi; `feature-docs`, `readme`, `readme-labels`, `readme-contents`, `tether-parity`, `locale` ve `git diff --check` geçti. `build-client --check`, `build-locales --check` ve `build-docs --check` review sırasında da geçti.
+- Gerçek başsız Chromium, sandbox açık, sahte model ve geçici DSH ana dizini ile son ürün kaynağı üzerinde `test/browser-approve-button.mjs` geçti (DSH `0.3.0-rc.5` ve `0.2.1-rc.2`): sıradan sohbet çok bloklu grup, hassas tek blok, hepsi işaretli, işaret kaldırma, sayfa yenilemede yeniden işaretleme, boş seçimde düğme kapalı, Space ve Enter, sahte modele bir veya iki jetonlu tek mesaj ulaşması, uzun seçim notu, 600 ve 940 px dar pencereye sığma. Aynı kaynakta mevcut `test/browser-card-stack.mjs` DSH `0.3.0-rc.5` üzerinde geçti; bu eski kart yığını akışını sınar, yeni çoklu grubun kapsamlı tarayıcı kanıtı değildir.
+- Tarayıcıda yeni çoklu onay kutusu davranışı yalnız sıradan sohbet yolunda sınandı. Damon durum panelindeki `Onay` kartı, tuval yan kartının yazarken salt okunurluğu ve yan eylemleri, canlı yanıt kartı denetimleri, `browser-status-canvas.mjs` ve `browser-approval-card.mjs` bu görevde koşulmadı; ekran görüntüsü yakalanmadı. Bu yollar için yalnız sahte React birim testi vardır. Yeni bir çoklu kutu tarayıcı betiği veya envanter satırı yoktur; `approval-browser` alt ajanı ilerleme bildirimi Auto review tarafından reddedilince durdu ve dosya değiştirmedi.
+
+### Tek review turu
+- Bağımsız `approval-review` alt ajanı bir kez, salt okunur olarak 1. aşama `ddc69ff5^..HEAD` farkını ve 2. aşama çalışma ağacı farkını inceledi. Sonuç: P0 yok, P1 yok, P2 kalmadı, P3 yalnız bu plan kaydının eskimesi (bu bölüm güncellendi), P4 yok. Reviewer yalnız statik kontrol çalıştırdı; birim ve tarayıcı testlerini kendisi koşmadı, gerçek izole dsh sınamadı. İkinci review turu başlatılmadı.
+- Review sırasında bulunan P2 belge hatası düzeltildi: metinler sayfa yenilenince işaretlerin temizlendiğini söylüyordu, oysa arayüz hepsini yeniden işaretler. `docs/features.json`, on üç sınır sayfası, üretilmiş on üç özellik sayfası ve `llms.txt` düzeltildi; eski ifade taraması 0 sonuç verdi ve `build-docs.mjs --check` geçti. Türkçe yazımlar da düzeltildi. Ürün kodunda bu turda değişiklik gerekmedi.
+- Reviewer önce jetonun cümle sırasına ve UTC gününe bağlı olmasını P3 olarak yazdı; sonra bunu geri aldı: bekleyen teklifte `option.n` sabittir, yeniden çizim veya yenileme onu değiştirmez ve yeni UTC gününde tarihli jetonun değişmesi amaçlanan davranıştır. Bu davranış değiştirilmedi. Aynı cümle, gün ve seçenek sırası aynı kimliği üretebilir; bu bir kimlik doğrulama aracı değildir. UTC tarihi yerel tarihten farklı olabilir. Reviewer kabulü bu nedenle doğrulanmış değildir.
+
+### Doğrulanmamış jeton kabulü: canlı kopya ve sürüm öncesi koşul
+- Not verified: Auto review accepts one message with several approval sentences and tokens. Prove this before the live copy or a release.
+- Yerel Auto review eklentisinin daha önce salt okunur kodu (`~/.dsh/local/auto-review-relaxed-dev/index.js`, `TOKEN_RE`, `TOKEN_ID`, `tokenSource`, `tokenApprovals`) tek bir jeton satırı kabul eder: kaynak mesajda `onay-jetonu:` tam bir kez geçmeli, satır son olmalıdır. İki cümlelik birleşik mesajda iki jeton satırı vardır; bu kaynak kuralıyla eşleşmez. Ayrıca eklenti jetonu yalnız insanın yazdığı mesajdan alır; ajanın uydurduğu jeton `NOT FOUND` sayılır. Eklenti bu görevde değiştirilmedi; jeton kabulü çözülmedi ve doğrulanmadı. İstemcinin ürettiği jetonların Otomatik inceleme tarafından kabulü gösterilmedi; gerçek izole dsh ile jeton kabulü sınanmadı. Birleştirilmiş iki cümle normal insan onayı olarak hâlâ okunabilir, ancak jeton doğrulamasının çok jetonlu satırda çalışacağı kanıtlanmadı. 2026-12-28'de Furkan bu kanıtı beklemeden onay akışı dalının `main`e birleştirilmesini istedi; birleştirmeyi bu nokta beklemez. Kanıt canlı kopya veya sürüm öncesinde gereklidir. Eklentiyi, `approvable` kapısını, durma sözcüğü kontrolünü ya da başka korumayı değiştirmek kapsam dışıdır.
+- Ret geçmişi: 1. aşamada `docs/features.json` içindeki ayrıntılı Çince bitiş koşulu düzenlemesi reddedildi; yeniden denenmedi. `~/.dsh` altında başka sohbet günlüklerini aramak reddedildi; yeniden denenmedi. Reviewer jeton doğrulamasını sahte bir Node incelemesiyle sınamak reddedildi; yeniden denenmedi. Reviewer kodu başka yoldan okumak veya sınamak için ret aşılmadı. Yalnız yukarıda adı geçen eklenti dosyası daha önce salt okunur okundu; kapsam genişletilmedi.
+
+### Son kontroller ve sıradaki
+- 2026-12-28 `origin/main` birleştirmesi sonrasında: varsayılan Node `v26.15.1` tam `npm test` çıkış 0, `test:all: 229/229 passed in 116s (4 jobs)`; Node `v22.24.0` tam `scripts/test.mjs` çıkış 0, `test:all: 229/229 passed in 107s (4 jobs)`. `git show --remerge-diff HEAD` boş çıktı: otomatik birleştirmede elle çözüm veya ek değişiklik yok; `git diff --check` geçti. `build-client --check`, `build-locales --check`, `build-docs --check` (28 dosya) ve `approve-tickboxes.test.mjs` geçti.
+- 2026-12-28 gerçek başsız Chromium, sandbox açık, sahte model ve geçici DSH ana diziniyle: `test/browser-approve-button.mjs` DSH `0.3.0-rc.5` ve `0.2.1-rc.2` üzerinde PASS; `test/browser-approval-card.mjs` aynı iki sürümde PASS; `test/browser-card-stack.mjs` DSH `0.3.0-rc.5` üzerinde PASS (bu eski kart yığını akışıdır, yeni çoklu grubun kapsamlı tarayıcı kanıtı değildir). İlk paralel `0.2.1-rc.2` onay jetonu koşusu 3207 portu kullanımda olduğu için başlamadı; yalnız yeniden koşuda PASS aldı. Tarayıcıda yeni çoklu kutu davranışı yine yalnız sıradan sohbette sınandı; Damon durum panelindeki `Onay` kartı, tuval yan kartı salt okunurluğu/yan eylemleri ve canlı yanıt kartı denetimleri için yalnız sahte React birim testi vardır. Ekran görüntüsü yakalanmadı.
+- Tek review turu (`approval-review`) tamamlandı; ikinci tur yapılmadı. Bulgular: P0 0, P1 0, P2 1 (yenileme metni düzeltildi, belgeler ve test doğrulaması geçti), P3 1 (plan kaydı güncellendi; jeton sırası/tarih notu reviewer tarafından geri alındı), P4 0. Açık bulgu yok. Review sonrasında ürün kodu, test kodu, çeviri veya belge metni değişmedi; yalnız bu plan kaydı güncellendi.
+- 2026-12-28: Furkan'ın `main`e birleştirme talebiyle jeton kabul engeli birleştirme koşulu olmaktan çıkarıldı; kanıt canlı kopya veya sürüm öncesi koşul olarak yukarıda tutuldu. Bu plan kaydı dalda commit edilir; dal push edilir ve son commit'in CI işleri okunur. Sonra `main`e birleştirme ve `main` push yapılır; yerel `main` çalışma klasöründeki korunan değişiklikler nedeniyle yerel `main` güncellenmez. Canlı kopya, sürüm, yayın, npm publish, DSH yeniden başlatma, ayar değişikliği, dal veya klasör kaldırma, review kilidi ve issue kapanışı kapsam dışıdır. `memory_remember` çağrılmadı.

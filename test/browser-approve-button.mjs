@@ -46,6 +46,10 @@ const until = async (fn, what, ms = 30000) => {
 
 const SENTENCE = (n) => `Approve: push the branch feature/login-fix-${n} of demo-app to origin.`;
 const LIVE = 'Approve: run npm publish for demo-app.';
+const MULTI_A = 'Approve: run the demo-app tests.';
+const MULTI_B = 'Approve: merge the demo-app feature branch.';
+const LONG_TICK_A = `Approve: check the demo-app layout ${'in the narrow window '.repeat(8)}for the login card.`;
+const LONG_TICK_B = `Approve: check the demo-app spacing ${'in the narrow window '.repeat(8)}for the login card.`;
 const MID = 'Onaylıyorum: Composer Plus kategori filtresi önerilen 8 kategoriyle yapılsın, sonraki sürüme girsin.';
 const LATER = 'Onaylıyorum: demo-app için feature/later dalını origin\'e push et.';
 const LONG = 'Onaylıyorum: bu turda Composer Plus Asistan iyileştirme otomasyonunu yeniden başlat; salt okunur inceleme alt ajanı, yeni bulguları tek tek doğrulasın, sorun yoksa dalı push etsin, main ile birleştirsin ve yerel kopyayı yedekleyip güncellesin.';
@@ -85,6 +89,8 @@ const fake = createServer((req, res) => {
     if (n) return say(ANSWER(SENTENCE(n)));
     if (last === 'toolong') return say(ANSWER(TOO_LONG));
     if (last === 'live') return say(ANSWER(LIVE));
+    if (last === 'multi') return say(`${ANSWER(MULTI_A)}\nAlso:\n\n${ANSWER(MULTI_B)}\nAnd this one stays separate:\n\n${ANSWER(LIVE)}\n`);
+    if (last === 'multi-long') return say(`${ANSWER(LONG_TICK_A)}\nAlso:\n\n${ANSWER(LONG_TICK_B)}\n`);
     if (last === 'long') return say(ANSWER(LONG));
     if (last === 'mid') return msgs.at(-1)?.role === 'tool' ? say('Done.') : sayThenTool(ANSWER(MID));
     // 8: a background subagent, then the `onay` answer ends the turn; the child answers later, its result starts a new turn.
@@ -319,6 +325,72 @@ try {
       assert.equal(calls.slice(before9b).find((c) => c.last === 'approve:4')?.notes, 1, 'no second note: the old one stays in the history only');
       await page.reload(); await input.waitFor(); await approve.waitFor({ timeout: 20000 });
       assert.equal(await page.getByText('Composer Plus → Approve button', { exact: false }).count(), 0, 'after a reload (the chat log is read): still no row for the note');
+
+      // 10. Two safe sentences and a sensitive one: all safe boxes ticked first; unticking changes only the sent message.
+      await typeSend('multi');
+      const group = approve.locator('form.cp-ap'); await group.waitFor({ timeout: 20000 });
+      await group.getByText(MULTI_A, { exact: true }).waitFor({ timeout: 20000 });
+      const boxes = group.locator('input[type="checkbox"]');
+      assert.equal(await boxes.count(), 2, 'one tick box per safe sentence');
+      assert.deepEqual(await boxes.evaluateAll((els) => els.map((e) => e.checked)), [true, true], 'all ticked at first');
+      assert.equal(await group.locator('button[type="submit"]').count(), 1, 'one send button');
+      assert.equal(await page.locator('.cp-op-btn').filter({ hasText: LIVE }).count(), 1, 'the publish sentence keeps its own button');
+      await boxes.nth(1).uncheck();
+      assert.equal(await boxes.nth(0).isChecked(), true);
+      const before10 = calls.length;
+      // Reload while the offer waits: the boxes come back all ticked (a selection is not kept across a page load).
+      await page.reload(); await input.waitFor();
+      await group.waitFor({ timeout: 20000 });
+      assert.deepEqual(await group.locator('input[type="checkbox"]').evaluateAll((els) => els.map((e) => e.checked)), [true, true], 'after a reload all safe boxes are ticked again');
+      await group.locator('input[type="checkbox"]').nth(1).uncheck();
+      assert.equal(await group.locator('input[type="checkbox"]').nth(0).isChecked(), true);
+      await group.locator('button[type="submit"]').click();
+      await page.locator('[data-chat-flow-kind="user"]').filter({ hasText: MULTI_A }).first().waitFor({ timeout: 20000 });
+      await until(async () => calls.slice(before10).some((c) => c.last.includes('run the demo-app tests')), 'the ticked message reaches the model', 20000);
+      const sent10 = calls.slice(before10).filter((c) => c.last.includes('run the demo-app tests'));
+      const message10 = sent10[0].last;
+      assert.ok(message10.includes(MULTI_A) && !message10.includes(MULTI_B) && !message10.includes(LIVE), 'only the ticked safe sentence went, not the unticked or sensitive one');
+      assert.equal(message10.split('\n').filter((line) => line.startsWith('onay-jetonu:')).length, 1, 'the sent sentence has its own token line');
+      await page.getByText('Done.', { exact: true }).last().waitFor({ timeout: 20000 });
+      // A new multi answer for the remaining checks: all ticked first.
+      await typeSend('multi'); await group.waitFor({ timeout: 20000 });
+      // No tick: the button is off and the note names the reason; a click sends nothing.
+      const firstBox = group.locator('input[type="checkbox"]').nth(0);
+      await firstBox.uncheck(); await group.locator('input[type="checkbox"]').nth(1).uncheck();
+      const send = group.locator('button[type="submit"]');
+      assert.equal(await send.isDisabled(), true, 'no tick: send is off');
+      assert.match(await group.locator('.cp-ap-why').innerText(), /Tick at least one sentence/);
+      const before11 = calls.length;
+      await send.evaluate((b) => b.click()); await pause(800);
+      assert.equal(calls.length, before11, 'nothing sent with no tick');
+      // Keyboard: Space ticks a box, Enter in the form submits. Both safe boxes again -> one message with two token lines.
+      await firstBox.focus(); await page.keyboard.press('Space');
+      await group.locator('input[type="checkbox"]').nth(1).focus(); await page.keyboard.press('Space');
+      assert.deepEqual(await group.locator('input[type="checkbox"]').evaluateAll((els) => els.map((e) => e.checked)), [true, true], 'Space ticks');
+      assert.equal(await send.isDisabled(), false);
+      await send.focus(); await page.keyboard.press('Enter');
+      await until(async () => calls.slice(before11).some((c) => c.last.includes(MULTI_A) && c.last.includes(MULTI_B)), 'the two ticked sentences reach the model', 20000);
+      const both = calls.slice(before11).find((c) => c.last.includes(MULTI_A) && c.last.includes(MULTI_B));
+      assert.equal(both.last.split('\n').filter((line) => line.startsWith('onay-jetonu:')).length, 2, 'each ticked sentence has its own token line');
+      // A long pair: all ticked is over the limit, the note shows the length, unticking one enables send; narrow window stays inside.
+      await typeSend('multi-long');
+      await group.waitFor({ timeout: 20000 });
+      await group.getByText(LONG_TICK_A, { exact: true }).waitFor({ timeout: 20000 });
+      assert.equal(await group.locator('input[type="checkbox"]').nth(0).isChecked(), true);
+      assert.equal(await group.locator('button[type="submit"]').isDisabled(), true, 'two long sentences together are off');
+      assert.match(await group.locator('.cp-ap-why').innerText(), /need \d+ characters including their tokens; the limit is 500/);
+      for (const width of [600, 940]) {
+        await page.setViewportSize({ width, height: 800 }); await pause(300);
+        const fit = await group.evaluate((el) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, inside: r.left >= 0 && r.right <= innerWidth, overflow: el.scrollWidth > el.clientWidth + 1 }; });
+        assert.equal(fit.inside, true, `at ${width} px the group stays in the window`);
+        assert.equal(fit.overflow, false, `at ${width} px no horizontal overflow`);
+        const rows = await group.locator('.cp-ap-row').evaluateAll((els) => els.every((e) => { const r = e.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && e.scrollWidth <= e.clientWidth + 1; }));
+        assert.equal(rows, true, `at ${width} px each row fits`);
+      }
+      await page.setViewportSize({ width: 1280, height: 800 }); await pause(200);
+      await group.locator('input[type="checkbox"]').nth(1).uncheck();
+      assert.equal(await group.locator('button[type="submit"]').isDisabled(), false, 'one long sentence fits');
+      assert.equal(await group.locator('.cp-ap-why').count(), 0, 'no warning for a fitting selection');
 
       assert.deepEqual(errors, [], 'no browser exceptions');
       passed = true;

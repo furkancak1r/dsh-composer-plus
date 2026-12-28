@@ -50,7 +50,7 @@ assert.ok(order.every((i) => i > 0), 'each box is named');
 assert.deepEqual([...order].sort((a, b) => a - b), order, 'the boxes in the owner\'s order');
 for (const m of ['[!RESULT]', '[!DETAILS]']) assert.ok(ASSISTANT_CALLOUTS_SECTION.includes(m), m);
 assert.match(ASSISTANT_CALLOUTS_SECTION, /Never put an `onay` block inside a box/);
-assert.match(ASSISTANT_CALLOUTS_SECTION, /at most one `onay` block per answer/);
+assert.match(ASSISTANT_CALLOUTS_SECTION, /at most five `onay` blocks per answer, one approval sentence in each/);
 assert.match(ASSISTANT_CALLOUTS_SECTION, /\(this is the collapsed details block\)/, 'the Assistant reply form names the same section');
 assert.doesNotMatch(ASSISTANT_CALLOUTS_SECTION, /list items/, 'no list rule of its own (a user style can have one)');
 assert.match(ASSISTANT_CALLOUTS_SECTION, /keep each box to 1 or 2 short sentences/, 'boxes fit the reply form (one bold line, at most 3 sentences)');
