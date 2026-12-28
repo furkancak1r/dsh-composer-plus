@@ -1,3 +1,48 @@
+# Review lock with parallel reviewers, its test waits, and the line count (branch fix/review-lock-line-count, base main 50dd3a9e, 2026-12-28; not live)
+
+Refs #35, #34, #38. Approval (Furkan, Assistant chat, 2026-12-28): "composer plus dallarını mainle birleştir tüm issueları düzelt". Not in scope: live copy, release, tag, npm publish, issue close or comment, DSH restart, `index.js`, `.github/workflows/release.yml`.
+
+## Objective and invariants
+
+- #35: the lock follows each reviewer run by its own `runId`. The merge is free only when each started run has a final result and each one passed. It does not stay locked after the last one ends.
+- #34: no wait in `test/review-lock.test.mjs` has a fixed length. Each wait is for an event, with a limit of 30 s that names what did not happen.
+- #38: a final newline does not add a line.
+- The gate is not looser: a run that is open, failed, stopped or cannot be verified does not count as a pass, and a later clean run does not clear an earlier failure.
+
+## Cause and change
+
+- #35: each start read the last record of the chat as `sticky`. With two parallel runs, the second one read the open `pending` record of the first one and copied it over its own result. Now `runs` (one entry for each `runId`, from the start until the result is recorded) is the only source for "still running", and an earlier failure is read when a run ends. The counter `pending`, the `pending` record and the map `settling` are gone. The gate waits for the results of all ended runs of the chat, not only for the newest one. A second `subagent/end` with the same `runId` is ignored.
+- The old code also missed a failure: when run A failed after the start of run B, B did not know it. Now B reads it at its end.
+- dsh 0.4.0-rc.1 (`dsh-subagent/src/types.ts`, `manager.ts`, read from the installed app): `runId` is unique for each activation, also for a cold resume, and each start has one end. A stopped run ends with `aborted`.
+- #38: `scanInstructionText` drops the last empty item after the split. An empty file has 0 lines. The line numbers of the findings do not change.
+- `index.js` needed no change: it does not use the return value of `installReviewLock`.
+
+## Evidence that the new tests fail on the old code (no change of the gate)
+
+The new test text ran from stdin against the unchanged 50dd3a9e modules (blob ids compared), with only the import path replaced:
+
+- #35: `run-a then run-b, both clean: the chat is free after the last one`, `'deny' !== 'allow'`.
+- #38: `empty file: line count`, `1 !== 0`. Direct comparison: 200 lines with a final LF or CRLF gave 201 and `longFile` before, and give 200 and no finding now. 201 lines give `longFile` in both.
+- #34: with a snapshot store that is 300 ms slower, the old test text fails with `'allow' !== 'deny'` (the CI failure), and the new test text passes. With a store that never answers, the new test stops with `not reached in 1 s: the start of run-clean is recorded` (limit set to 1 s for this check).
+
+## Checks
+
+- `node test/review-lock.test.mjs`: 10 of 10 runs exit 0. `node test/instruction-check.test.mjs`: exit 0. Both also exit 0 on Node 22.24.0.
+- `build-docs.mjs --check`, `feature-docs`, `readme`, `readme-labels`, `routes`, `architecture`, `settings-checks-client`: exit 0.
+
+## Known limit (as before, now in the Limits pages)
+
+- `bash` counts as a write-capable tool. A shell call of one reviewer makes a parallel review in the same folder cannot-verify, and the merge stays blocked. This is the safe side and it was so before.
+
+## Not verified
+
+- Two parallel reviewers in a real dsh with the browser test (`test/browser-review-lock.mjs` starts one reviewer for each chat). The unit test uses the real snapshot store and a fake event bus.
+- The cause of the red CI run of #34 is an inference from the code and the slow-store run. The CI machine itself was not measured.
+
+## Open steps
+
+1. Full `npm test` on both Node versions. 2. One review-guard round and its fixes. 3. Push the branch and wait for its CI. 4. Merge only when origin/main contains 533fea6c (on 2026-12-28 it did not). 5. Main CI by job name.
+
 # CI coverage delivery: review, CI and merge (2026-12-27; not live)
 
 Goal: deliver branch `feat/extend-ci-coverage-of-composer` for issues #25, #26, #30 and #32: bring it to current main, one review-guard round, Node 22.24.0 and default Node tests, branch CI in every job, merge into main, main CI green and close those four issues. Scope excludes #24, #28, #29, #31, approval flow, vault, schedules, release, npm publish, live copy, DSH restart and removal of branches/folders. Approval onay-178 authorizes this scope with no live updates.

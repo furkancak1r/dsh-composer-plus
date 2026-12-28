@@ -4,6 +4,8 @@
 // the model reads the reason and ends the turn. It never starts a review round. Another agent's write-capable tool call
 // in the same folder marks the run as cannot-verify, so a changed tree is not attributed to the reviewer. Desktop-only
 // switch, off by default.
+// Each reviewer run is followed by its own run id: the merge waits until every started run has a final result, and every
+// one of them must pass, in whatever order they start and end.
 import { mkdir, readFile, realpath, rename, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 
@@ -163,10 +165,10 @@ export function installReviewLock(ctx, home, { snapshots, get, mergeKept, quietT
 
   const agents = () => { try { return get?.('agents'); } catch { return undefined; } };
   const parents = new Map(); // child id -> direct parent id (from subagent/start; covers a child whose header lacks it)
-  const runs = new Map(); // runId -> run of a reviewer subagent
-  const reviews = new Map(); // root chat id -> latest result
-  const pending = new Map(); // root chat id -> count of reviewer runs not evaluated yet
-  const settling = new Map(); // root chat id -> promise of the end evaluation in flight
+  const runs = new Map(); // runId -> run of a reviewer subagent, from its start until its result is recorded
+  const reviews = new Map(); // root chat id -> result of its ended runs: a failure stays, else the newest pass
+  /** Waits for the results of the runs that ended (of one chat, or of all chats). A run that did not end is not awaited. */
+  const settle = async (rootId) => { await Promise.allSettled([...runs.values()].filter((run) => rootId === undefined || run.rootId === rootId).map((run) => run.finish)); };
 
   const parentOf = (id) => { let p = parents.get(id); if (p === undefined) { try { p = agents()?.get?.(id)?.session?.header?.parentSession; } catch { p = undefined; } } return typeof p === 'string' && p !== '' ? p : undefined; };
   const rootOf = (id) => { let at = id; const seen = new Set(); while (typeof at === 'string' && at !== '' && !seen.has(at)) { seen.add(at); let a; try { a = agents()?.get?.(at); } catch { a = undefined; } if (a?.session?.header?.origin !== 'subagent') return at; at = parentOf(at); } return undefined; };
@@ -184,14 +186,10 @@ export function installReviewLock(ctx, home, { snapshots, get, mergeKept, quietT
     try { child = agents()?.get?.(info.id); } catch { child = undefined; }
     try { parent = agents()?.get?.(info.parentSessionId); } catch { parent = undefined; }
     const cwd = folderOf(child?.session) ?? folderOf(parent?.session);
-    const run = { runId: info.runId, childId: info.id, rootId, cwd, realFolder: undefined, before: undefined, startError: undefined, contaminated: false, skip: false, sticky: undefined };
+    const run = { runId: info.runId, childId: info.id, rootId, cwd, realFolder: undefined, before: undefined, startError: undefined, contaminated: false, skip: false, finish: undefined };
     runs.set(info.runId, run);
     run.ready = saved.then(async () => {
       if (!on || !lockOf(rootId)) { run.skip = true; return; }
-      const prev = reviews.get(rootId);
-      run.sticky = prev && prev.pass === false ? prev : undefined;
-      pending.set(rootId, (pending.get(rootId) ?? 0) + 1);
-      reviews.set(rootId, { status: 'pending', pass: false, runId: run.runId, childId: run.childId, sticky: run.sticky });
       try {
         if (!cwd) throw new Error('the reviewer folder is unknown');
         run.realFolder = await realpath(cwd).catch(() => undefined);
@@ -223,8 +221,8 @@ export function installReviewLock(ctx, home, { snapshots, get, mergeKept, quietT
   ctx.on?.('subagent/end', (info) => {
     if (!info || typeof info.runId !== 'string') return;
     const run = runs.get(info.runId);
-    if (!run) return;
-    const finish = (async () => {
+    if (!run || run.finish) return; // the first end of a run is its result: a second one must not count for another run
+    run.finish = (async () => {
       try {
         await run.ready;
         if (run.skip) return;
@@ -244,15 +242,13 @@ export function installReviewLock(ctx, home, { snapshots, get, mergeKept, quietT
           outcome = { pass: false, status: 'snapshot-error', reason: `the folder snapshot failed: ${String(error?.message ?? error)}` };
         }
         const result = { ...outcome, runId: run.runId, childId: run.childId };
-        if (run.sticky !== undefined) { result.pass = false; result.status = run.sticky.status; result.reason = run.sticky.reason; result.blockedBy = 'an earlier review run of this chat'; }
+        // Read at the end, not at the start: a parallel run that failed meanwhile must block too.
+        const earlier = reviews.get(run.rootId);
+        if (earlier?.pass === false) { result.pass = false; result.status = earlier.status; result.reason = earlier.reason; result.blockedBy = 'an earlier review run of this chat'; }
         reviews.set(run.rootId, result);
-        pending.set(run.rootId, Math.max(0, (pending.get(run.rootId) ?? 1) - 1));
-        if (pending.get(run.rootId) === 0) pending.delete(run.rootId);
         log(`review lock ${run.rootId}: ${result.status}`);
       } finally { runs.delete(info.runId); }
     })();
-    settling.set(run.rootId, finish);
-    finish.finally(() => { if (settling.get(run.rootId) === finish) settling.delete(run.rootId); });
   });
 
   const branchAt = async (folder, signal, cache) => {
@@ -319,17 +315,16 @@ export function installReviewLock(ctx, home, { snapshots, get, mergeKept, quietT
     if (!kept) return decision;
     const cwd = folderOf(session) ?? folderOf(rootSession);
     if (!cwd) return decision;
-    if (settling.has(rootId)) await settling.get(rootId).catch(() => {});
+    await settle(rootId);
     const targets = await mergeTargetsMain(text, exec.name === 'pwsh', cwd, exec.signal);
     if (targets.length === 0) return decision;
     const what = targets[0].sub === 'push' ? 'push into main' : 'merge into main';
     const head = `Composer Plus review lock: the ${what} was stopped before it ran. `;
     const tail = ' The lock does not start a second review round. Tell the user this reason and end the turn.';
-    if ((pending.get(rootId) ?? 0) > 0) return stop(`${head}The reviewer subagent is still running or its result is not recorded yet.${tail}`);
+    if ([...runs.values()].some((run) => run.rootId === rootId && !run.skip)) return stop(`${head}The reviewer subagent is still running or its result is not recorded yet.${tail}`);
     const rec = reviews.get(rootId);
     if (rec && rec.pass === true) return decision;
     if (!rec) return stop(`${head}No reviewer subagent run is recorded for this chat.${tail}`);
-    if (rec.status === 'pending') return stop(`${head}The reviewer subagent is still running or its result is not recorded yet.${tail}`);
     const earlier = rec.blockedBy ? ` (${rec.blockedBy})` : '';
     return stop(`${head}${rec.reason ?? rec.status}${earlier}.${tail}`);
   });
@@ -348,5 +343,5 @@ export function installReviewLock(ctx, home, { snapshots, get, mergeKept, quietT
       return host.json({ on });
     },
   });
-  return { ready: saved, isOn: () => on, reviews, runs, pending, settle: (rootId) => (rootId === undefined ? Promise.all([...settling.values()]) : (settling.get(rootId) ?? Promise.resolve())).then(() => {}) };
+  return { ready: saved, isOn: () => on, reviews, runs, settle };
 }

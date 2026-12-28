@@ -28,6 +28,13 @@ provideReviewLockHost({ shellCommands, argsOf: (raw) => (typeof raw === 'string'
 const root = mkdtempSync(join(tmpdir(), 'cp-review-lock-'));
 const locks = [];
 const findings = '[P2] src/x.mjs:10 - `const a = 1` - An actionable finding.';
+const LIMIT_MS = 30000;
+/** Waits for an event, never for a fixed time. Past the limit the test fails and names what did not happen. */
+const reached = (promise, what) => {
+  let timer;
+  const limit = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`not reached in ${LIMIT_MS / 1000} s: ${what}`)), LIMIT_MS); });
+  return Promise.race([promise, limit]).finally(() => clearTimeout(timer));
+};
 try {
   const repo = join(root, 'repo'); mkdirSync(repo); git(repo, 'init', '-q', '-b', 'main');
   writeFileSync(join(repo, 'file.txt'), 'one\n'); git(repo, 'add', 'file.txt'); git(repo, 'commit', '-qm', 'init');
@@ -50,22 +57,25 @@ try {
       mergeKept: () => chatId !== 'chat-plain', quietTools, cwdOf: (s) => s?.header?.cwd, runGit: (c, args, signal) => runGit(subprocess, c, args, signal), ...(enable ? { on: true } : {}) });
     locks.push(lock); host.lock = lock;
     host.pre = (name, command, agent = main) => events.get('tools/pre-execute').at(-1)({ name, arguments: { command }, agent }, async () => ({ kind: 'allow' }));
-    host.start = (runId, childId, dir = cwd) => {
-      agents.set(childId, { id: childId, session: { header: { cwd: dir, origin: 'subagent', parentSession: chatId } } });
-      host.emit('subagent/start', { runId, id: childId, parentSessionId: chatId, local: true, provider: 'in-process' });
+    host.start = (runId, childId, parent = chatId) => {
+      agents.set(childId, { id: childId, session: { header: { cwd, origin: 'subagent', parentSession: parent } } });
+      host.emit('subagent/start', { runId, id: childId, parentSessionId: parent, local: true, provider: 'in-process' });
     };
+    /** The Host took the before snapshot of this run (or decided that the run does not count). */
+    host.started = (runId) => reached(lock.runs.get(runId).ready, `the start of ${runId} is recorded`);
     host.end = (runId, output, stopReason = 'completed') => {
       host.emit('subagent/end', { runId, id: runId, parentSessionId: chatId, stopReason, lastAssistantMessage: output === undefined ? undefined : [{ type: 'text', text: output }] });
-      return host.lock.settle();
+      return reached(lock.settle(), `the result of ${runId} is recorded`);
     };
+    /** A tool call of `agent` through every pre-execute listener, as dsh runs it. */
+    host.tool = async (name, agent) => { for (const fn of events.get('tools/pre-execute')) await fn({ name, arguments: {}, agent }, async () => ({ kind: 'allow' })); };
     return host;
   };
-  const wait = (ms = 80) => new Promise((r) => setTimeout(r, ms));
 
   // 1. Clean pass: no file change and the clear no-findings sentence lets the merge run.
   {
     const h = setup({ chatId: 'chat-clean' });
-    h.start('run-clean', 'child-clean'); await wait(80);
+    h.start('run-clean', 'child-clean'); await h.started('run-clean');
     assert.equal((await h.pre('bash', 'git merge feat/x')).kind, 'deny', 'review still running: blocked');
     await h.end('run-clean', REVIEW_CLEAN);
     assert.equal((await h.pre('bash', 'git merge feat/x')).kind, 'allow', 'clean pass allows merge');
@@ -75,7 +85,7 @@ try {
   // cancelled (a cancel aborts the turn before dsh sends the deny reason to the model).
   {
     const h = setup({ chatId: 'chat-edit' });
-    h.start('run-edit', 'child-edit'); await wait(80);
+    h.start('run-edit', 'child-edit'); await h.started('run-edit');
     writeFileSync(join(repo, 'file.txt'), 'changed by reviewer\n');
     await h.end('run-edit', REVIEW_CLEAN);
     const changed = await h.pre('bash', 'git merge feat/x');
@@ -87,7 +97,7 @@ try {
   // 3. No verdict: files unchanged, reviewer output empty.
   {
     const h = setup({ chatId: 'chat-nov' });
-    h.start('run-nov', 'child-nov'); await wait(80);
+    h.start('run-nov', 'child-nov'); await h.started('run-nov');
     await h.end('run-nov', '');
     const nov = await h.pre('bash', 'git merge feat/x');
     assert.equal(nov.kind, 'deny'); assert.match(nov.reason, /no clear verdict/);
@@ -95,7 +105,7 @@ try {
   // 4. Ambiguous verdict: two conflicting forms in the reviewer output.
   {
     const h = setup({ chatId: 'chat-amb' });
-    h.start('run-amb', 'child-amb'); await wait(80);
+    h.start('run-amb', 'child-amb'); await h.started('run-amb');
     await h.end('run-amb', `${REVIEW_CLEAN}\n${findings}`);
     const amb = await h.pre('bash', 'git merge feat/x');
     assert.equal(amb.kind, 'deny'); assert.match(amb.reason, /ambiguous verdict/);
@@ -103,10 +113,10 @@ try {
   // 5. Another agent's write-capable call during the review window: cannot verify, not "changed files".
   {
     const h = setup({ chatId: 'chat-other' });
-    h.start('run-other', 'child-other'); await wait(80);
+    h.start('run-other', 'child-other'); await h.started('run-other');
     writeFileSync(join(repo, 'file.txt'), 'changed by monkey\n');
     const monkey = { id: 'other-root', status: 'running', session: { header: { cwd: repo, origin: 'user' } } };
-    for (const fn of h.events.get('tools/pre-execute')) await fn({ name: 'write', arguments: { file_path: join(repo, 'file.txt') }, agent: monkey }, async () => ({ kind: 'allow' }));
+    await h.tool('write', monkey);
     await h.end('run-other', REVIEW_CLEAN);
     const other = await h.pre('bash', 'git merge feat/x');
     assert.equal(other.kind, 'deny'); assert.match(other.reason, /another agent ran a write-capable tool/);
@@ -115,14 +125,14 @@ try {
   // 6. Snapshot error: a broken store blocks with snapshot-error.
   {
     const h = setup({ chatId: 'chat-err', store: { snapshot: async () => { throw new Error('snapshot failed'); } } });
-    h.start('run-err', 'child-err'); await wait(80); await h.end('run-err', REVIEW_CLEAN);
+    h.start('run-err', 'child-err'); await h.started('run-err'); await h.end('run-err', REVIEW_CLEAN);
     const err = await h.pre('bash', 'git merge feat/x');
     assert.equal(err.kind, 'deny'); assert.match(err.reason, /snapshot failed/);
   }
   // 7. A findings verdict counts; a merge on another branch and a push of another branch are allowed; a push into main is blocked.
   {
     const h = setup({ chatId: 'chat-find' });
-    h.start('run-find', 'child-find'); await wait(80);
+    h.start('run-find', 'child-find'); await h.started('run-find');
     await h.end('run-find', findings);
     git(repo, 'checkout', '-q', '-b', 'feat/x');
     assert.equal((await h.pre('bash', 'git merge origin/main')).kind, 'allow', 'not on main: merge allowed');
@@ -144,7 +154,7 @@ try {
     assert.deepEqual(await (await call('POST', { on: true })).json(), { on: true });
     assert.deepEqual(await (await call('GET')).json(), { on: true });
     assert.deepEqual(await (await call('POST', { on: false })).json(), { on: false });
-    h.start('run-off', 'child-off'); await wait(80);
+    h.start('run-off', 'child-off'); await h.started('run-off');
     await h.end('run-off', '');
     assert.equal((await h.pre('bash', 'git merge feat/x')).kind, 'allow', 'switch off: no merge block');
   }
@@ -179,7 +189,7 @@ try {
   // 10. A non-completed reviewer run with a clean-looking last message does not pass.
   {
     const h = setup({ chatId: 'chat-failed' });
-    h.start('run-failed', 'child-failed'); await wait(80);
+    h.start('run-failed', 'child-failed'); await h.started('run-failed');
     await h.end('run-failed', REVIEW_CLEAN, 'error');
     const failed = await h.pre('bash', 'git merge feat/x');
     assert.equal(failed.kind, 'deny'); assert.match(failed.reason, /did not complete/);
@@ -187,7 +197,7 @@ try {
   // An empty answer from dsh may end with a non-completed stop reason (no verdict): the reason is still "no clear verdict".
   {
     const h = setup({ chatId: 'chat-nov-empty' });
-    h.start('run-nov-empty', 'child-nov-empty'); await wait(80);
+    h.start('run-nov-empty', 'child-nov-empty'); await h.started('run-nov-empty');
     await h.end('run-nov-empty', '', 'completed-empty');
     const nov = await h.pre('bash', 'git merge feat/x');
     assert.equal(nov.kind, 'deny'); assert.match(nov.reason, /no clear verdict/);
@@ -214,16 +224,104 @@ try {
     };
     const h = setup({ chatId: 'chat-window', store: gatedStore });
     h.start('run-window', 'child-window');
-    await beforeStarted;
+    await reached(beforeStarted, 'the before snapshot of run-window starts');
     const ending = h.end('run-window', REVIEW_CLEAN);
     writeFileSync(join(repo, 'file.txt'), 'changed after the reviewer ended\n');
     const monkey = { id: 'other-root-2', status: 'running', session: { header: { cwd: repo, origin: 'user' } } };
-    for (const fn of h.events.get('tools/pre-execute')) await fn({ name: 'write', arguments: { file_path: join(repo, 'file.txt') }, agent: monkey }, async () => ({ kind: 'allow' }));
+    await h.tool('write', monkey);
     releaseBefore();
     await ending;
     const late = await h.pre('bash', 'git merge feat/x');
     assert.equal(late.kind, 'deny'); assert.match(late.reason, /another agent ran a write-capable tool/);
     writeFileSync(join(repo, 'file.txt'), 'one\n');
   }
+
+  // Parallel reviewers of one chat (#35): the merge waits for the result of each started run, and each one must pass.
+  const merge = (h) => h.pre('bash', 'git merge feat/x');
+  /** A chat with the reviewers run-a and run-b, both started before one of them ends. */
+  const pair = async (chatId, store = snapshots) => {
+    const h = setup({ chatId, store });
+    h.start('run-a', `${chatId}-a`); h.start('run-b', `${chatId}-b`);
+    await h.started('run-a'); await h.started('run-b');
+    return h;
+  };
+  const orders = [['run-a', 'run-b'], ['run-b', 'run-a']];
+  // 13. Both clean, in both end orders: blocked until the last one ends, free after it.
+  for (const [first, last] of orders) {
+    const h = await pair(`chat-pair-${first}`);
+    await h.end(first, REVIEW_CLEAN);
+    const between = await merge(h);
+    assert.equal(between.kind, 'deny', `${last} still runs: blocked`); assert.match(between.reason, /still running/);
+    await h.end(last, REVIEW_CLEAN);
+    assert.equal((await merge(h)).kind, 'allow', `${first} then ${last}, both clean: the chat is free after the last one`);
+  }
+  // 14. Both end in the same step.
+  {
+    const h = await pair('chat-pair-same-step');
+    await Promise.all([h.end('run-a', REVIEW_CLEAN), h.end('run-b', findings)]);
+    assert.equal((await merge(h)).kind, 'allow', 'both end in one step and pass');
+  }
+  // 15. One fails or is stopped, first or last: the clean one does not hide it, and the reason names the failure. A later
+  // clean run (a second round) does not clear it.
+  for (const [name, output, stopReason, reason] of [
+    ['failed', REVIEW_CLEAN, 'error', /did not complete/],
+    ['stopped', undefined, 'aborted', /no clear verdict/],
+    ['stopped-text', REVIEW_CLEAN, 'aborted', /did not complete/],
+  ]) for (const [first, last] of orders) {
+    const h = await pair(`chat-pair-${name}-${first}`);
+    const end = (runId) => (runId === 'run-a' ? h.end(runId, output, stopReason) : h.end(runId, REVIEW_CLEAN));
+    await end(first);
+    assert.match((await merge(h)).reason, /still running/, `${name}, ${first} ended: ${last} still runs`);
+    await end(last);
+    const after = await merge(h);
+    assert.equal(after.kind, 'deny', `${name}, ${first} first: a clean parallel run does not hide it`); assert.match(after.reason, reason);
+    h.start('run-c', `chat-pair-${name}-${first}-c`); await h.started('run-c'); await h.end('run-c', REVIEW_CLEAN);
+    const again = await merge(h);
+    assert.equal(again.kind, 'deny', `${name}: a second round does not clear the first one`); assert.match(again.reason, /earlier review run/);
+  }
+  // 16. The late result of an old reviewer: its after snapshot is still open when the newer one is done. The merge waits
+  // for that result and reads it.
+  for (const [verdict, kind] of [[REVIEW_CLEAN, 'allow'], ['yapıldı', 'deny']]) {
+    let release; const gate = new Promise((resolve) => { release = resolve; });
+    const chatId = `chat-late-${kind}`;
+    const h = await pair(chatId, { snapshot: async (id, cwd, seq) => { if (id === `${chatId}-a` && seq === 1) await gate; return snapshots.snapshot(id, cwd, seq); } });
+    const newer = h.lock.runs.get('run-b');
+    const ending = [h.end('run-a', verdict), h.end('run-b', REVIEW_CLEAN)];
+    const asked = merge(h);
+    await reached(newer.finish, 'the result of the newer reviewer is recorded');
+    assert.deepEqual([...h.lock.runs.keys()], ['run-a'], 'the newer run is done, the old one is still followed');
+    release(); await Promise.all(ending);
+    assert.equal((await reached(asked, 'the merge decision after the late result')).kind, kind, `late ${kind} result of the old reviewer`);
+    assert.equal((await merge(h)).kind, kind);
+  }
+  // 17. A repeated or unknown end does not count as the end of the other reviewer.
+  {
+    const h = await pair('chat-pair-repeat');
+    await Promise.all([h.end('run-a', REVIEW_CLEAN), h.end('run-a', REVIEW_CLEAN)]);
+    await h.end('run-a', REVIEW_CLEAN); await h.end('run-unknown', REVIEW_CLEAN);
+    const open = await merge(h);
+    assert.equal(open.kind, 'deny', 'run-b still runs'); assert.match(open.reason, /still running/);
+    await h.end('run-b', REVIEW_CLEAN);
+    assert.equal((await merge(h)).kind, 'allow');
+  }
+  // 18. A write-capable tool call of one reviewer (a shell too) still makes the parallel review unverifiable.
+  {
+    const h = await pair('chat-pair-shell');
+    await h.tool('bash', h.agents.get('chat-pair-shell-b'));
+    await h.end('run-a', REVIEW_CLEAN); await h.end('run-b', REVIEW_CLEAN);
+    const shell = await merge(h);
+    assert.equal(shell.kind, 'deny'); assert.match(shell.reason, /another agent ran a write-capable tool/);
+  }
+  // 19. A running reviewer of another chat on the same Host does not block this chat.
+  {
+    const h = setup({ chatId: 'chat-one' });
+    h.agents.set('chat-two', { ...h.main, id: 'chat-two' });
+    h.start('run-one', 'child-one'); h.start('run-two', 'child-two', 'chat-two');
+    await h.started('run-one'); await h.started('run-two');
+    await h.end('run-one', REVIEW_CLEAN);
+    assert.equal((await merge(h)).kind, 'allow', 'chat-one is free');
+    assert.match((await h.pre('bash', 'git merge feat/x', h.agents.get('chat-two'))).reason, /still running/);
+    await h.end('run-two', REVIEW_CLEAN);
+  }
   console.log('review lock checks passed');
-} finally { for (const lock of locks) await lock.settle?.().catch(() => {}); rmSync(root, { recursive: true, force: true }); }
+} finally { for (const lock of locks) await reached(lock.settle(), 'the open review runs end').catch(() => {}); rmSync(root, { recursive: true, force: true }); }
