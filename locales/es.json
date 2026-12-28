@@ -2929,6 +2929,7 @@
     "status.task.done": "Hecha",
     "status.task.failed": "Falló",
     "status.task.stopped": "Detenida",
+    "status.task.noReply": "Terminó sin dar una respuesta",
     "status.history": "Historial",
     "status.insert": "Escribir en el cuadro de mensaje: {item}",
     "status.insertShort": "Escribir en el cuadro de mensaje",

@@ -2929,6 +2929,7 @@
     "status.task.done": "완료",
     "status.task.failed": "실패",
     "status.task.stopped": "중지됨",
+    "status.task.noReply": "답변 없이 끝났습니다",
     "status.history": "기록",
     "status.insert": "메시지 입력란에 쓰기: {item}",
     "status.insertShort": "메시지 입력란에 쓰기",

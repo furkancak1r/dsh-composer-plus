@@ -5296,7 +5296,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       if (task !== undefined) {
         // The Host names a task without a label by its chat id: no title line then.
         return [...(task.title && task.title !== task.id ? [t('status.insert.task', { title: one(task.title) })] : []),
-          t('status.insert.state', { state: `${t(`status.task.${task.state}`)} · ${span((task.ended ?? now) - task.started)}` }),
+          t('status.insert.state', { state: `${t(`status.task.${task.noReply === true ? 'noReply' : task.state}`)} · ${span((task.ended ?? now) - task.started)}` }),
           ...(task.result ? [t('status.insert.result', { result: one(task.result) })] : []),
           ...(row.outage ? [t('status.outageRow', { time: row.outage })] : [])].join('\n');
       }
@@ -7409,6 +7409,8 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
               // A Senden card says who waits ("Senden:", in the warn color) and why.
               reason == null ? null : c.group === 'senden' ? sub(React.createElement('span', { key: 'who', className: 'cp-cs-who', 'aria-hidden': true }, `${t('cards.senden')}:`), ` ${reason}`) : sub(reason),
               resumed.has(c.task?.id) ? React.createElement('span', { className: 'cp-st-sub', 'data-composer-plus-outage': 'row' }, t('status.outageRow', { time: outageTime })) : null,
+              // The task ended its turn without an answer (the Host's `noReply`; error report 2026-12-28, H1).
+              c.task?.noReply === true ? sub(t('status.task.noReply')) : null,
               c.task?.result === undefined ? null : sub(c.task.result))),
           // A Senden card shows its buttons once it is active (a click makes it active); the canvas side panel always shows them.
           c.group === 'senden' && !active && sfx === '' ? null : React.createElement('div', { className: 'cp-cs-btns' },

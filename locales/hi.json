@@ -2929,6 +2929,7 @@
     "status.task.done": "पूरा",
     "status.task.failed": "विफल",
     "status.task.stopped": "रुका",
+    "status.task.noReply": "जवाब दिए बिना खत्म हुआ",
     "status.history": "इतिहास",
     "status.insert": "संदेश बॉक्स में लिखें: {item}",
     "status.insertShort": "संदेश बॉक्स में लिखें",

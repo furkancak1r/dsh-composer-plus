@@ -2929,6 +2929,7 @@
     "status.task.done": "Готово",
     "status.task.failed": "Ошибка",
     "status.task.stopped": "Остановлено",
+    "status.task.noReply": "Завершено без ответа",
     "status.history": "История",
     "status.insert": "Написать в поле сообщения: {item}",
     "status.insertShort": "Написать в поле сообщения",

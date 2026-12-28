@@ -2929,6 +2929,7 @@
     "status.task.done": "Terminée",
     "status.task.failed": "Échec",
     "status.task.stopped": "Arrêtée",
+    "status.task.noReply": "Terminée sans réponse",
     "status.history": "Historique",
     "status.insert": "Écrire dans la zone de message : {item}",
     "status.insertShort": "Écrire dans la zone de message",

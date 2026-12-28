@@ -2929,6 +2929,7 @@
     "status.task.done": "Xong",
     "status.task.failed": "Lỗi",
     "status.task.stopped": "Đã dừng",
+    "status.task.noReply": "Đã kết thúc mà không có câu trả lời",
     "status.history": "Lịch sử",
     "status.insert": "Ghi vào ô tin nhắn: {item}",
     "status.insertShort": "Ghi vào ô tin nhắn",

@@ -2929,6 +2929,7 @@
     "status.task.done": "Selesai",
     "status.task.failed": "Gagal",
     "status.task.stopped": "Dihentikan",
+    "status.task.noReply": "Selesai tanpa memberi jawaban",
     "status.history": "Riwayat",
     "status.insert": "Tulis di kotak pesan: {item}",
     "status.insertShort": "Tulis di kotak pesan",

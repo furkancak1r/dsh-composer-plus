@@ -2929,6 +2929,7 @@
     "status.task.done": "Erledigt",
     "status.task.failed": "Fehlgeschlagen",
     "status.task.stopped": "Gestoppt",
+    "status.task.noReply": "Ohne Antwort beendet",
     "status.history": "Verlauf",
     "status.insert": "In das Nachrichtenfeld schreiben: {item}",
     "status.insertShort": "In das Nachrichtenfeld schreiben",

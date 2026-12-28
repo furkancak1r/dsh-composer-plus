@@ -1300,6 +1300,22 @@ const cardsOf = (tr, g) => find(tr, (n) => n.t === 'li' && n.p.className === 'cp
   assert.equal(tabPanel(tr).p['data-tab'], 'sorun', 'another new Sorun card takes it to Sorun once more');
   tasks = tasks.filter((t) => t.id !== 'c-fail2' && t.id !== 'c-fail3'); await panelProps.store.load('s-assistant'); tr = panel();
   assert.equal(tabPanel(tr).p['data-tab'], 'suruyor', 'when Sorun goes, the panel falls back to the first tab with cards and stays');
+  // Error report 2026-12-28 (H1): a task that ended without an answer opens Sorun and says why; a long title stays whole
+  // in the tooltip, and "Damon'a sor" writes the reason. A failed task without the mark has no such line.
+  {
+    const longTitle = 'Gece güvenlik denetimi '.repeat(12).trim(); const kept = tasks;
+    tasks = [...tasks, { id: 'c-none', title: longTitle, state: 'failed', noReply: true, started: NOW - 700000, ended: NOW - 80000 }, { id: 'c-bad', title: 'Crash 4', state: 'failed', started: NOW - 700000, ended: NOW - 85000 }];
+    await panelProps.store.load('s-assistant'); tr = panel();
+    assert.equal(tabPanel(tr).p['data-tab'], 'sorun', 'the alert takes the panel to Sorun');
+    const byKey = (key) => cardsOf(tr, 'sorun').find((n) => n.p['data-key'] === key);
+    assert.equal(find(byKey('c-none'), (n) => n.p?.className === 'cp-st-sub' && text(n) === 'status.task.noReply').length, 1, 'the reason on the card');
+    assert.equal(find(byKey('c-none'), (n) => n.p?.className === 'cp-cs-title')[0].p.title, longTitle, 'the whole title in the tooltip');
+    assert.doesNotMatch(text(byKey('c-bad')), /noReply/, 'another failed task');
+    composer.draft = ''; find(byKey('c-none'), (n) => n.t === 'button' && n.p['data-act'] === 'main')[0].p.onClick();
+    assert.match(composer.draft, /status\.task\.noReply/, 'the text for Damon names the reason'); assert.doesNotMatch(composer.draft, /status\.task\.failed/);
+    composer.draft = '';
+    tasks = kept; await panelProps.store.load('s-assistant'); showTab('suruyor');
+  }
   // Two windows: the other one hid Hotels after this panel read the list; this Gördüm keeps that key (it reads the list again).
   mem.set('dsh-composer-plus.status-tasks-dismissed', '[]'); rt.clear(); tr = showTab('bitti');
   mem.set('dsh-composer-plus.status-tasks-dismissed', JSON.stringify([`c-stop|${NOW - 300000}`]));

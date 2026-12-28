@@ -1,3 +1,49 @@
+# Alerts, approval check, queue reason and two browser tests (2026-12-28; not live)
+
+Goal: correct four problems on `fix/composer-alerts-approval-queue-tests` (base `06868ce1`, equal to origin/main at the start) and put them into main. The standing approval of the owner for Composer Plus covers commits, the branch push, CI, the merge and the main push. No live copy, tag, release, npm publish, or removal of a branch or worktree. No change to the branch removal guard or another gate. No Tether code.
+
+## Phases (one at a time)
+
+1. Unanswered tasks (error report 2026-12-28, H1). A delegated task that ends its turn without an answer gets a card in the Problem tab and a news line that Damon must tell.
+2. Approval check (H6). An `onay` block that the approval parser refuses gets no Approve button, and the assistant gets the reason. One parser source serves the button and the check.
+3. `Queue: <title>` for an item that a backlog review already handled: the user sees the reason. No work starts because of this change.
+4. `browser-dismiss-task` (the cause of one failure on 0.2.1-rc.2) and `browser-status-refresh` (the DSH version comes from `package.json`). Then both go into the CI browser job when they are stable and the job time permits it.
+5. Full checks, one review round, corrections, branch CI, merge, main CI.
+
+## Cause of phase 1, read in the code
+
+- The bot listens to `turn/end` (`installAssistantBot`). A turn with the reason `completed` and no text has no `failure`, so the task is stored as `done`. An empty reply and `[quiet]` both store an empty result, so nothing shows the difference.
+- The panel puts only `failed` into the Problem tab, so the unanswered task is under Done.
+- The news line says "finished. No text reply.", and the closing rule of the note tells Damon to answer with only `[quiet]`. A task from the direct handover returns before the news.
+- Not verified: the root cause of H1 itself (why the scheduled rounds of 27 and 28 December gave no reply).
+
+## Record of phase 1 (done)
+
+- The Host marks a delegated task or an automation as `noReply` when its turn ends `completed` with no text, no open question, no queued message of the task and no work in the background (a running job or subagent of that chat). `[quiet]` is a text, so it gives no alert.
+- The panel shows such a task as a problem with the line "Ended without an answer" (13 languages). The news note says "ended without an answer." and asks Damon for one line that names the task. A later answer removes the mark.
+- A subagent that called `send_message` or `structured_output` counts as answered.
+- Limit: the check covers a turn that ENDS. A delivered message whose turn never starts or never ends gives no alert. The error report proposes a separate check for that case.
+- Red with the old behavior, green now: `assistant-status`, `assistant-pending-ask`, `assistant-todos-client`. `npm test` on Node 26.15.1: 232 of 232.
+- Tether: no code change. The gap is in `tether/FEATURES.md`.
+
+## Allowed paths
+
+`index.js`, `src/client/*.js` (then `npm run build:client`), a shared module in `src/`, `scripts/build-client.mjs`, `locales/*.json`, `docs/features.json` and the generated documents, `docs/limits/*`, `tether/FEATURES.md`, tests and fixtures in `test/`, `package.json` (`test:all`, `files`), `.github/workflows/test.yml` (browser job steps only), and this file.
+
+## Checks
+
+- Each of the phases 1 to 3 has a test that is red with the old behavior and green now, with the empty state and a long title.
+- `npm test` on Node 26 and Node 22. The touched browser tests on DSH 0.2.1-rc.2 and 0.3.0-rc.5, headless.
+- One review round on the final diff. Each finding P0 to P4 is corrected, with a test for P0 to P2. No second round.
+- Five CI jobs by name on the branch before the merge, and again on main: `test`, `test-node22`, `browser (0.2.1-rc.2)`, `browser (0.3.0-rc.5)`, `test-windows`.
+
+## Risks
+
+- A false alarm: a chat with a running background job or subagent, an open question, a denied step, a stop by the user, or `[quiet]` is not an unanswered task.
+- A valid approval sentence that contains a word for "delete" but asks for no branch or worktree removal must keep its button.
+- The queue ledger stays as it is: an item gets at most one start attempt.
+- A change of the time at which a queued user message starts needs a decision of the owner.
+
 # Notes counter browser test: cause and correction (2026-12-28; not live)
 
 Goal: find why `test/browser-assistant-todos.mjs` fails on main, correct the cause, and put the correction into main. Branch: `fix/notes-counter-browser-test`, base `6a6a1103` (origin/main). Approvals: `2026-12-28-cp-notlar-testi-1` and part 1 of `2026-12-28-notlar-auth-1`. No live copy, tag, release, npm publish, DSH restart, workflow change, or removal of a branch, folder or stash.
