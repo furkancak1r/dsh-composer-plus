@@ -4489,7 +4489,7 @@ export function goalTranscript(events, from = 0, max = GOAL_TRANSCRIPT_MAX) {
   const out = [];
   let size = 0;
   // From the newest event back: a log can be very long, and only the newest `max` characters stay.
-  for (let i = events.length - 1; i >= from; i--) {
+  for (let i = events.length - 1; i >= 0 && !(i < from); i--) {
     const e = events[i];
     if (hidden(e.seq)) continue;
     let part;
@@ -18834,7 +18834,8 @@ export function installCorvidMemory(ctx, home, assistant, { dir = join(home, 'st
    *  each new marker. The first check also looks at the Damon chats before this one: their pages are in the same archive.
    *  Of a chat in `state.older` it reads only the events after its last check, and nothing when its saved log did not
    *  change. The logs are compared only when there is a withdrawn text: it can also be a kept message there. A log can be
-   *  very long: a live chat gives it in parts, and at most one saved log is in memory.
+   *  very long: a live chat gives it in parts, and this function holds at most one saved log (dsh's own cache can hold
+   *  more, `preparedSessionCacheSize`).
    *  ponytail: dsh decodes a whole saved log also for a part of it, so an older chat that is not live and that changed
    *  after its last check still costs its size. Read a range when dsh's store can give one. Without tokens (dsh before
    *  0.4) only the newest older chat is read again.
@@ -18872,11 +18873,14 @@ export function installCorvidMemory(ctx, home, assistant, { dir = join(home, 'st
       const known = older[k];
       const revision = id === sid ? undefined : await revisionOf(id); // before the read, as in ingestNow
       let former = older[k + 1]?.chat;
-      if (known !== undefined && liveSession(id) === undefined && (known.revision === undefined ? k > 0 : known.revision === revision)) checked.push({ ...known, revision });
+      // A chat that is not read keeps its position and its token. A new token would hide what came after that position.
+      if (known !== undefined && liveSession(id) === undefined && known.revision === revision && (revision !== undefined || k > 0)) checked.push(known);
       else {
         const log = await read(id, (e, hidden) => { if (hidden) texts.add(corvidPageText(e)); }, { since: known?.seq });
-        if (known === undefined) former = log.former;
-        if (id !== sid) checked.push({ chat: id, seq: log.last, revision });
+        // A log that no check could read before gives its link only now.
+        former = known === undefined ? log.former : former ?? log.former;
+        // No event: dsh could not read the log (deleted or damaged). Without a token it is read again when dsh gives one.
+        if (id !== sid) checked.push({ chat: id, seq: log.last, revision: log.last < 0 ? undefined : revision });
       }
       id = first ? former : undefined;
     }

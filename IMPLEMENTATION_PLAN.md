@@ -17,8 +17,8 @@ When a new Damon chat starts, the work and the memory use do not grow with the s
 
 1. `corvid-state.json` keeps the position of the last complete check (`checkedSeq`) and dsh's token of the saved log (`revision`). On a chat change they go to the list `older: [{chat, seq, revision}]`, newest first.
 2. The first check reads only the events of each older chat after its position. A live chat gives them with `snapshotEvents(from, to)`, 2,000 events at most in one part. The Host does other work between two parts.
-3. An older chat that is not live and has the same token is not read. Only a store with `persistenceId` (dsh 0.4) promises that a token stays valid after a restart.
-4. The logs are compared for kept messages with the same text only when a rollback gives a text to remove. At most one saved log is in memory.
+3. An older chat that is not live and has the same token is not read. Only a store with `persistenceId` (dsh 0.4) promises that a token stays valid after a restart. A chat gets a new token only after a read.
+4. The logs are compared for kept messages with the same text only when a rollback gives a text to remove. The plugin holds at most one saved log. dsh's own cache can hold more.
 5. `goalTranscript` (the handoff note of New Damon chat, the goal check, the task board) goes from the newest event back and stops at its character limit. Its text is the same.
 
 ## Rejected
@@ -38,16 +38,29 @@ When a new Damon chat starts, the work and the memory use do not grow with the s
 ## Limits that stay
 
 - A rollback after the last check of the old chat: the comparison with kept messages reads the whole old log in parts, so the work grows with the log. The memory holds one part and the page texts of the withdrawn messages (about 1,200 characters each), so it grows only with the rollback. A fixed limit for the work needs a `forget` in `corvid-bridge.py` that removes one page for each withdrawn message, not every page with the text. That file is outside this task.
-- An older chat that is not live and that changed after its last check: dsh decodes its whole saved log. On dsh before 0.4 there is no token, so the newest older chat is always decoded when it is not live. A late rollback in the chats before it is not seen there.
+- An older chat that is not live and that changed after its last check: dsh decodes its whole saved log. dsh keeps the last decoded logs in its cache (`preparedSessionCacheSize`: 1 in this repo, 5 by default) until the next one is decoded, so two or more can be in memory. On dsh before 0.4 there is no token, so the newest older chat is always decoded when it is not live. A late rollback in the chats before it is not seen there until dsh gives a token.
 - The list starts at the first chat change after the update. A late rollback in a Damon chat that was already replaced before the update is not seen.
 - The handoff note still gets the list of all events from dsh (`observeSession`), and it looks through that list for rollback markers. Only the text that it makes has a limit.
 
 ## Checks and checkpoint
 
 - The first version of the new test had 12 checks. On the code before the change, 10 of them failed.
-- The test now has 14 checks. The two new checks: a late rollback in an older chat of the list, and at most one saved log in memory (`WeakRef` and gc). 14 of 14 passed on Node v26.15.1 and v22.24.0.
+- The test had 14 checks at the first commit: also a late rollback in an older chat of the list, and at most one saved log that the plugin holds (`WeakRef` and gc). After the review it has 17 checks, and 17 of 17 passed.
 - Full `npm test` on the tree of the first commit: Node v26.15.1 `test:all: 230/230 passed in 142s (4 jobs)`, exit 0. Node v22.24.0 `test:all: 230/230 passed in 184s (4 jobs)`, exit 0.
-- Open: one review-guard round, branch push and CI, merge into main, main CI.
+- Branch CI of the first commit `5cff289d` (run 52291721938): `test`, `test-node22`, `test-windows`, `browser (0.2.1-rc.2)` and `browser (0.3.0-rc.5)` passed.
+- Full `npm test` after the review fixes: Node v26.15.1 `test:all: 230/230 passed in 129s (4 jobs)`, exit 0. Node v22.24.0 `test:all: 230/230 passed in 115s (4 jobs)`, exit 0.
+- Open: branch push and CI of the review fixes, merge into main, main CI.
+
+## Review (one round, done; a second round is forbidden)
+
+A separate read-only reviewer (review-guard) checked `5cff289d` against `4f65d57f`: P0 0, P1 0, P2 1, P3 1, P4 3. All five are fixed.
+
+- P2: an older chat without a token was not read but got the current token, so its late rollback was never seen. This can occur after an update to dsh 0.4 and after one failed `stat`. Now a chat that is not read keeps its old entry, and a chat without a token is read when dsh gives one. Test: "an older chat without a token gets one only after a read" (failed before the fix).
+- P3: "at most one saved log is in memory" was true only for the plugin, not for dsh's cache. The texts now say this. The cache code was read in the dsh 0.4.0-rc.1 source (`dsh-session-query/src/observation.ts`), not measured.
+- P4: a damaged chat was saved as checked with its token. Now it gets no token, and its link to the chat before it is followed after a later read. Test: "a damaged old chat that dsh can read later" (failed before the fix).
+- P4: `goalTranscript` failed for a negative `from`. No caller passes one. The test compares also -1, -100, `NaN`, `null`, 1.5 and a value after the end with the former code (failed before the fix).
+- P4: no test used the failed removal. Test: "a failed removal: no note, the position stays" (no product defect: it passed before the fixes too).
+- Not proven by the reviewer, not changed: a crash between a check and its save, a dsh format change that makes seq numbers lower, a `stat` call that never ends, a partly damaged `older` list.
 
 # CI coverage delivery: review, CI and merge (2026-12-27; not live)
 

@@ -44,7 +44,7 @@ function start(name, chats, current, { state, pages = [], persistenceId = 'store
   const dir = join(root, name);
   mkdirSync(dir, { recursive: true });
   if (state) writeFileSync(join(dir, 'corvid-state.json'), JSON.stringify(state));
-  const w = { current, pages: [...pages], forgets: [], failForget: false };
+  const w = { current, pages: [...pages], forgets: [], failForget: false, failStat: false };
   const byId = (id) => chats.find((c) => c.id === id);
   const bridge = ({ op, texts, query }) => {
     if (op === 'ingest') { const from = w.pages.length; w.pages.push(...texts); return { ok: true, from, to: w.pages.length }; }
@@ -58,7 +58,10 @@ function start(name, chats, current, { state, pages = [], persistenceId = 'store
   };
   const services = {
     agents: { get: (id) => (byId(id)?.live ? { id, session: byId(id) } : undefined) },
-    sessionPersistence: { persistenceId, stat: async (id) => (byId(id) === undefined ? undefined : { revision: `r${byId(id).seq}` }) },
+    sessionPersistence: { persistenceId, stat: async (id) => {
+      if (w.failStat) throw new Error('stat failed');
+      return byId(id) === undefined ? undefined : { revision: `r${byId(id).seq}` };
+    } },
   };
   const ctx = {
     get: (key) => services[key],
@@ -292,6 +295,7 @@ test('a rollback in an older chat after a newer Damon chat started: the next new
 });
 
 test('saved logs of older chats: the one before is no longer in memory when the next one is read', async () => {
+  // Only what the plugin holds: dsh's own cache of saved logs is not in this test.
   setFlagsFromString('--expose-gc');
   const gc = runInNewContext('gc');
   const chats = ['a', 'b', 'c', 'd'].map((id, i, ids) => new Chat(id, [...(i > 0 ? [handoff(ids[i - 1])] : []), ...filler(20), user(`sır ${id}`), marker(i > 0 ? 21 : 20)], { live: false }));
@@ -322,6 +326,68 @@ test('an empty, a deleted and a damaged old chat', async () => {
     assert.deepEqual(w.pages, [page('soru 1'), page(fresh0())], name);
     assert.equal(w.saved().cleanedSeq, -1, name);
   }
+});
+
+test('a failed removal: no note, the position stays, and the next tick removes the page', async () => {
+  const old = new Chat('old', [user('kasa dairesi üçüncü katta'), user('kasa şifresi mavi balina')]);
+  const w = start('forget-error', [old, new Chat('new', [handoff('old')])], 'old', { state: caughtUp(old), pages: [page('kasa dairesi üçüncü katta'), page('kasa şifresi mavi balina')] });
+  await w.tick();
+  old.add(marker(1));
+  w.current = 'new';
+  w.failForget = true;
+  assert.match((await w.tick()).error, /forget failed/);
+  assert.equal(await w.ask('kasa nerede acaba?'), undefined, 'no note before the check');
+  assert.deepEqual([w.saved().chat, w.saved().cleanedSeq, w.saved().older], ['new', null, [{ chat: 'old', seq: 1, revision: 'store r2' }]], 'the position of the old chat stays');
+  w.failForget = false;
+  await w.tick();
+  assert.deepEqual(w.pages, [page('kasa dairesi üçüncü katta'), page(fresh0())], 'the withdrawn page is gone, and nothing is copied twice');
+  assert.match(await w.ask('kasa nerede acaba?'), /üçüncü katta/, 'then the notes work');
+  assert.deepEqual(w.saved().older, [{ chat: 'old', seq: 2, revision: 'store r3' }], 'the check moves the position');
+  w.end();
+});
+
+test('an older chat without a token gets one only after a read: its late rollback is not lost', async () => {
+  for (const way of ['dsh-update', 'stat-error']) {
+    const a = new Chat('a', [...filler(50), user('kasa şifresi mavi balina')]);
+    const chats = [a, new Chat('b', [handoff('a')]), new Chat('c', [handoff('b')]), new Chat('d', [handoff('c')]), new Chat('e', [handoff('d')])];
+    let w = start(`token-${way}`, chats, 'a', { state: caughtUp(a), pages: [page('kasa şifresi mavi balina'), page('soru 1')], persistenceId: way === 'dsh-update' ? null : 'store' });
+    await w.tick();
+    w.current = 'b';
+    await w.tick();
+    a.live = false;
+    w.failStat = way === 'stat-error';
+    w.current = 'c';
+    await w.tick();
+    w.end();
+    assert.deepEqual(w.saved().older.find((o) => o.chat === 'a'), { chat: 'a', seq: 50 }, `${way}: checked, without a token`);
+    a.add(marker(50));
+    w = start(`token-${way}`, chats, 'd', { pages: w.pages }); // a restart, now with a token
+    await w.tick();
+    assert.ok(!w.pages.includes(page('kasa şifresi mavi balina')), `${way}: the withdrawn page is gone`);
+    assert.ok(w.pages.includes(page('soru 1')), `${way}: a kept page stays`);
+    assert.deepEqual(w.saved().older.find((o) => o.chat === 'a'), { chat: 'a', seq: 51, revision: 'store r52' }, `${way}: the token of the log that was read`);
+    const { decodes } = a;
+    w.current = 'e';
+    await w.tick();
+    w.end();
+    assert.equal(a.decodes, decodes, `${way}: then the unchanged log is not read`);
+  }
+});
+
+test('a damaged old chat that dsh can read later: its rollback is not lost', async () => {
+  // The state has no list: the chat before the damaged one is known only from the damaged log.
+  const oldest = new Chat('oldest', [user('ilk sır'), marker(0)], { live: false });
+  const old = new Chat('old', [handoff('oldest'), user('kasa şifresi mavi balina'), marker(1)], { live: false });
+  old.error = Object.assign(new Error('bad'), { code: 'SESSION_QUERY_CORRUPT_SESSION' });
+  const w = start('repaired', [oldest, old, new Chat('new', [handoff('old')]), new Chat('next', [handoff('new')])], 'new', { pages: [page('kasa şifresi mavi balina'), page('ilk sır'), page('soru 1')] });
+  assert.equal((await w.tick()).error, undefined);
+  assert.equal(w.pages.length, 4, 'nothing to read yet');
+  old.error = undefined;
+  w.current = 'next';
+  await w.tick();
+  w.end();
+  assert.deepEqual(w.pages.slice(0, 1), [page('soru 1')], 'the withdrawn pages of both chats are gone');
+  assert.deepEqual(w.saved().older.map((o) => o.chat), ['new', 'old', 'oldest']);
 });
 
 test('a very long line with a cut inside an emoji, and a rollback of more messages than one bridge call takes', async () => {
@@ -388,6 +454,7 @@ test('goalTranscript: the same text as the former code, without the text of the 
     }
     const from = rnd(events.length + 1); const max = 1 + rnd(20000);
     assert.equal(goalTranscript(events, from, max), former(events, from, max), `round ${round}`);
+    for (const odd of [-1, -100, NaN, null, 1.5, events.length + 5]) assert.equal(goalTranscript(events, odd, max), former(events, odd, max), `round ${round}, from ${odd}`);
   }
   const texts = (size) => {
     let made = 0;
