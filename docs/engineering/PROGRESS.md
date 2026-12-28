@@ -171,6 +171,7 @@ No P0 findings. Remaining limits documented in `KNOWN_LIMITATIONS.md`.
 - **Host**: `installCorvidMemory` leaves withdrawn pages out of the hidden note at once, and the next run deletes them with the new `forget` operation of `corvid-bridge.py`. A new Damon chat is copied from its start. A cut inside an emoji no longer makes SQLite refuse the batch.
 - **Live copy check**: `scripts/live-copy-check.mjs` also compares `corvid-bridge.py`.
 - **Tests**: `test/corvid-memory.test.mjs`, `test/live-copy-check.test.mjs`; `test/browser-corvid-memory.mjs` with the real `corvidkv` package passed on dsh 0.3.0-rc.2 and 0.2.2-rc.5. It did not run on dsh 0.2.0-rc.2 and 0.2.1-rc.2: not verified there.
+- **Follow-up (2026-12-28, issue #39)**: the first check of a new Damon chat no longer reads the whole log of the older chat (`test/corvid-former-chat.test.mjs`). It did not run in a real dsh: not verified there.
 - **Status**: COMPLETED. The release, the live copy and npm need a separate approval.
 
 ## U37 — Quote in reply works on the Damon reply cards (2026-12-23)

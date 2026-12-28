@@ -104,6 +104,7 @@
 - Decision: a message that a rollback withdraws after its copy does not go to the model again, and the next run deletes its page from the archive. Both markers count (`composer-plus-rollback`, `dsh-rewind`). dsh's `/compact` does not count.
 - Rules: a page has only its text, so the comparison is by text, and a page stays when a kept message has the same text. The first check of a chat also reads the Damon chats before it. No note goes to the model before that check. Until the page is deleted, or when the deletion fails, the pre-step hook leaves the page out.
 - Consequence: `corvid-bridge.py` has a `forget` operation, `corvid-state.json` keeps the chat id and the newest checked marker, and a new Damon chat is copied from its start.
+- Change (2026-12-28, issue #39): `corvid-state.json` also keeps the position of the last complete check. The first check of a new Damon chat starts there in the older chat, reads a live chat in parts, and compares the logs only when a rollback gives a text to remove.
 
 ## D27.4 — An automatic memory note is on trial first (2026-12-23)
 
