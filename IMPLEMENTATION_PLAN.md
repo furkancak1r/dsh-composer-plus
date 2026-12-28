@@ -33,18 +33,27 @@ Acceptance: the test passes 5 of 5 on dsh 0.2.1-rc.2 and 5 of 5 on 0.3.0-rc.5, t
 - `npm test`: 232/232 on Node 26.15.1 and 232/232 on Node 22.24.0. This ran before the change of the one space.
 - PASS on both dsh versions: `browser-pdos`, `browser-assistant-renew`, `browser-suggestions`, `browser-reply-look`, `browser-card-stack`, `browser-status-canvas`, `browser-panel-narrow`, `browser-running-filter`, `browser-assistant-chat-tasks`, `browser-approval-card`, `browser-process-flow-tab`, `browser-summary-cards`.
 - `browser-status-refresh`: PASS on 0.3.0-rc.5. On 0.2.1-rc.2 it failed at step 7 on this branch and, with the same text, on main `6a6a1103`. The cause is the path of the dsh installation: the test reads the version from the folder name, and `dsh021` does not match its pattern, so the test uses the newer shape of `schedule_create`. With the same dsh below a folder with the name `dsh-real-0.2.1-rc.2`, all steps pass on this branch. This test did not change.
-- `browser-dismiss-task`: PASS on 0.3.0-rc.5. On 0.2.1-rc.2 the branch had one failure (`timed out: two failed tasks`) and then one PASS. Main `6a6a1103` had one PASS. **The cause of the one failure is not verified.** In the kept home of that run, the only queue receipt has no `call`, so the end of a backlog review wrote it and the changed code of `tools/result` did not write a receipt. Not verified: that the message of the test came during that review, and that the same failure occurs on main.
-- Not shown: the new unit test red on the old listener. No product code changes for a mutant. The evidence is step 11 of the browser test, red with the old `index.js` on 0.3.0-rc.5.
+  This is an existing limit of the test, and this branch does not correct it.
+- `browser-dismiss-task`: PASS on 0.3.0-rc.5. On 0.2.1-rc.2 the branch had one failure and then four PASS (one, and later three of the five planned runs; runs 4 and 5 were not made). Main `6a6a1103` had one PASS. See "Open problem".
+- The new unit test covers the correction: `node test/assistant-queue-start.test.mjs` passes. With `QUEUE_NAME_WRONG=1` the two results of dsh 0.3 have no name, and the test fails with exit 1, because the two receipts stay `uncertain`. The product code did not change for this check. The test was not run on the old listener. Step 11 of the browser test was red with the old `index.js` on 0.3.0-rc.5.
+
+## Open problem: one failure of `browser-dismiss-task` on 0.2.1-rc.2, cause not verified
+
+The run stopped with `timed out: two failed tasks`: the two subagents that the message of the test starts did not appear in 60 seconds. This is the evidence:
+
+- The only queue receipt in the kept home has no `call`. The end of a backlog review wrote it. The changed code of `tools/result` did not write a receipt in that run.
+- There is a possible cause in older code, which this branch did not change (`agent/pre-step` hook of the auto queue, commit `e6afa843c`). When a message of the user comes between the wake of a review and its first step, the hook returns a step without messages. dsh 0.2.1-rc.2 and 0.3.0-rc.5 then end that turn as `completed` and stop the driver (`turn()` in `dsh-agent-loop/lib/index.js`). In this code, nothing starts the queued message until the next wake.
+- Not verified: that the failed run took this path. A review that ends normally writes the same receipt, and the session log of the run was not read. A test that sends a message at that moment in a real dsh is missing.
+- The correction changes when a queued message of the user starts. It needs a separate task.
 
 ## State at this checkpoint
 
 Nothing is pushed. The review, the branch CI, the merge and the main CI are open.
 
-1. Find the cause of the one `browser-dismiss-task` failure on 0.2.1-rc.2: read `cancelReview` and the start of a review in `index.js`, then run the test more times on the branch and on main. Correct it when this branch caused it.
-2. Do the one review round on the final diff (separate, read-only). Fix each finding, with a test for each P0, P1 and P2.
-3. Run `npm test` on both Node versions and `browser-assistant-todos` on both dsh versions again.
-4. Push the branch and read the five CI jobs by name. Then merge into main, push, and read the five main CI jobs by name.
-5. Empty the work folder `~/Library/Caches/cp-notes-test-1228` (it has a link `dsh-real-0.2.1-rc.2` to a dsh installation of a different task: remove only the link).
+1. Do the one review round on the final diff (separate, read-only). Fix each finding, with a test for each P0, P1 and P2.
+2. Run `npm test` on both Node versions and `browser-assistant-todos` on both dsh versions again.
+3. Push the branch and read the five CI jobs by name. Then merge into main, push, and read the five main CI jobs by name.
+4. Remove the work folder `~/Library/Caches/cp-notes-test-1228` (it has a link `dsh-real-0.2.1-rc.2` to a dsh installation of a different task: remove only the link).
 
 # Damon panel after a chat change: branch to main (2026-12-28; not live)
 

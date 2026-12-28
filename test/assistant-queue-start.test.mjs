@@ -213,7 +213,9 @@ try {
 
   // A. dsh 0.3 returns only the child's name ({ kind, name }), dsh 0.2 its id ({ kind, subagentId }). Both give the same
   // receipt: the child id of the catalog event of this call. A result without such an event stays uncertain.
+  // Counter-check: with QUEUE_NAME_WRONG=1, the two results of dsh 0.3 have no name, so this block must fail.
   {
+    const named = (name) => (process.env.QUEUE_NAME_WRONG === '1' ? {} : { name });
     const h = await makeHarness('result-shape');
     const { add, toggle, request, begin, finish, attempt, argsFor, event, emit, markers } = h;
     assert.deepEqual(await toggle(), { on: true });
@@ -233,7 +235,7 @@ try {
     event('subagent/catalog', { version: 3, childId: 'kid-2', mode: 'continuable', label: ids.Second, name: 'agent-2' });
     event('subagent/catalog', { version: 0, childId: 'kid-3', mode: 'continuable', label: ids['By id'] });
     event('subagent/catalog', { version: 3, childId: 'kid-4', mode: 'external', label: ids.External, name: 'agent-4' });
-    for (const [text, value] of [['Second', { name: 'agent-2' }], ['First', { name: 'agent-1' }], ['By id', { subagentId: 'kid-3' }],
+    for (const [text, value] of [['Second', named('agent-2')], ['First', named('agent-1')], ['By id', { subagentId: 'kid-3' }],
       ['Unknown name', { name: 'agent-9' }], ['Old name', { name: 'agent-old' }], ['External', { name: 'agent-4' }], ['No name', {}],
       ['Unknown id', { subagentId: 'kid-9', name: 'agent-1' }]]) emit('tools/result', calls[text], { isError: false, value: { kind: 'activation', ...value } });
     const { effects } = JSON.parse(await readFile(join(h.home, 'storages/dsh-composer-plus/assistant-auto-queue.json'), 'utf8'));
