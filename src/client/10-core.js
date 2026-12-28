@@ -6681,13 +6681,24 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
             React.createElement('div', { className: 'cp-rc-co-label', 'data-text-interaction-exclude': '' }, labelText[block.kind] ?? block.kind), md(block.text))
           : React.createElement('div', { key: `b${i}`, className: 'cp-rc-body' }, md(block.text))),
         ...parts.details.map((d, i) => React.createElement('details', { key: `d${i}`, className: 'cp-rc-details' }, React.createElement('summary', null, d.summary || t('callouts.details')), React.createElement('div', null, md(d.body)))),
-        ...parts.approvals.map((sentence, i) => {
-          if (stacked && offerNow?.offer.options.some((o) => o.from === card.seq && o.text === sentence)) return null;
-          const option = approve?.offer.options.find((o) => o.text === sentence);
-          return React.createElement('div', { key: `a${i}`, className: 'cp-rc-ok' }, React.createElement('p', null, sentence),
-            option === undefined ? null : React.createElement('button', { type: 'button', className: 'cp-rc-btn', 'data-primary': '', 'data-composer-plus-approve': 'reply', disabled: approve.state.busy,
-              'aria-label': `${t('approve.button')}: ${option.label}`, title: option.text, onClick: () => { read(); picks.pick(sessionId, approve.offer, option.n); } }, t('approve.button')));
-        }),
+        ...(() => {
+          const choices = approve === undefined ? [] : approvalChoices(approve.offer.options).group;
+          const out = [];
+          for (const [i, sentence] of parts.approvals.entries()) {
+            const option = approve?.offer.options.find((o) => o.text === sentence && (!o.from || o.from === card.seq));
+            if (option !== undefined && choices.includes(option)) continue;
+            if (stacked && offerNow?.offer.options.some((o) => o.from === card.seq && (o.text === sentence || o.sentence === sentence))) continue;
+            out.push(React.createElement('div', { key: `a${i}`, className: 'cp-rc-ok' }, React.createElement('p', null, sentence),
+              option === undefined ? null : React.createElement('button', { type: 'button', className: 'cp-rc-btn', 'data-primary': '', 'data-composer-plus-approve': 'reply', disabled: approve.state.busy,
+                'aria-label': `${t('approve.button')}: ${option.label}`, title: option.text, onClick: () => { read(); picks.pick(sessionId, approve.offer, option.n); } }, t('approve.button'))));
+          }
+          if (choices.length >= 2 && !stacked) {
+            const key = `g:${approve.offer.seq}:${approve.offer.latest}:${approve.offer.options.map((o) => `${o.n}:${o.from}:${o.text}`).join('\0')}`;
+            out.push(React.createElement('div', { key: 'group', className: 'cp-rc-ok cp-rc-okgroup', onClick: () => read() },
+              React.createElement(ApprovalGroup, { key, sessionId, offer: approve.offer, picks, t, state: approve.state, marker: 'reply' })));
+          }
+          return out;
+        })(),
         approve?.state.error == null || parts.approvals.length === 0 ? null : React.createElement('p', { className: 'cp-rc-err', role: 'alert' }, t('approve.failed', { error: approve.state.error })), // on the part with the button
         parts.options.length === 0 ? null : choice === undefined
           ? React.createElement('ol', { className: 'cp-rc-opts' }, parts.options.map((o) => React.createElement('li', { key: o.n, className: 'cp-rc-opt-text', ...(o.recommended ? { 'data-recommended': '' } : {}) },
@@ -7412,6 +7423,9 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       // 2026-12-23: "bekleyen onayların hepsi tam metin olarak gelsin kısaltılmış şekilde görünmesin").
       const pick = offerNow?.state ?? { busy: false, error: null };
       const approval = cards.approval;
+      const approvalChoicesNow = offer === undefined ? { group: [], singles: [] } : approvalChoices(offer.options);
+      const approvalGroup = approvalChoicesNow.group;
+      const approvalGroupKey = approvalGroup.length < 2 ? '' : `g:${offer.seq}:${offer.latest}:${offer.options.map((o) => `${o.n}:${o.from}:${o.text}`).join('\0')}`;
       const onayCardOf = (sfx = '') => (approval === null ? null : React.createElement('div', { className: 'cp-cs-card', 'data-card': 'onay', role: 'region', 'aria-labelledby': `${headId}-onay${sfx}`,
         ...(current?.kind === 'onay' ? { 'data-active': '', 'aria-current': 'true' } : {}), onClick: openCard('onay') },
         React.createElement('div', { className: 'cp-cs-line' },
@@ -7422,10 +7436,13 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
             [...(offer?.options ?? []).map((o) => o.text), ...approval.items.map((i) => i.text)].some(liveApproval) ? React.createElement('span', { className: 'cp-cs-tag' }, t('cards.live')) : null),
           // Sonra for a click too (the S key does the same): in "…" while something else waits.
           laterAct('onay').length === 0 ? null : React.createElement('span', { className: 'cp-cs-acts' }, more(`onay${sfx}`, t('cards.onay'), laterAct('onay')))),
-        ...(offer?.options ?? []).map((option) => React.createElement('div', { key: option.n, className: 'cp-cs-line' },
+        ...approvalChoicesNow.singles.map((option) => React.createElement('div', { key: option.n, className: 'cp-cs-line' },
           React.createElement('p', { className: 'cp-cs-main cp-cs-sentence' }, option.text),
           offerNow?.empty !== true || (canvas && sel === 'onay' && !sfx) ? null : React.createElement('button', { type: 'button', className: 'cp-cs-act', 'data-primary': '', disabled: pick.busy, title: option.text,
             'aria-label': `${t('approve.button')}: ${option.label}`, 'data-composer-plus-approve': 'card', onClick: () => { picks.pick(sessionId, offer, option.n); } }, t('approve.button')))),
+        approvalGroup.length < 2 ? null : React.createElement('div', { key: 'approval-group', className: 'cp-cs-line' },
+          React.createElement(ApprovalGroup, { key: approvalGroupKey, sessionId, offer, picks, t, state: pick, marker: 'card',
+            actions: offerNow?.empty === true && !(canvas && sel === 'onay' && sfx === '') })),
         pick.error === null || pick.error === undefined ? null : React.createElement('p', { className: 'cp-td-err', role: 'alert' }, t('approve.failed', { error: pick.error })),
         approval.items.length === 0 ? null : React.createElement('details', { open: true }, React.createElement('summary', { className: 'cp-st-sub' }, t('cards.topics', { count: approval.items.length })),
           React.createElement('ul', { style: { margin: 0, padding: 0 } }, approval.items.map((i) => React.createElement('li', { key: i.id, className: 'cp-cs-line' },

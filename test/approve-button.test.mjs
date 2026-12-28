@@ -1022,9 +1022,9 @@ try {
   assert.deepEqual(sentences(APPROVE_SECTION), ["Onaylıyorum: feature/x dalını origin'e push et."], 'the example in the rule is a block that the client reads');
   assert.match(APPROVE_SECTION, /Each approval sentence gets the block, also one that names a live or public target/, 'the rule: a block for each approval sentence');
   assert.doesNotMatch(APPROVE_SECTION, /no button|user types it/, 'no exception for live or public targets');
-  assert.match(APPROVE_SECTION, /Write at most one `onay` block per answer/);
-  // One button at a time (the owner, 2026-11-12: a click removes the other buttons): the pending approvals in one block.
-  assert.match(APPROVE_SECTION, /Write at most one `onay` block in the chat at a time\. When several approvals are pending, put them in one sentence in one block \(only the newest block gets a button\)\./, 'one block for the pending approvals');
+  assert.match(APPROVE_SECTION, /Write at most five `onay` blocks per answer\./, 'up to five approval sentences per answer');
+  assert.match(APPROVE_SECTION, /When two or more safe approvals are pending, write each sentence in its own block: the user sees a tick box for each sentence, all ticked first, and one button sends only the ticked sentences, one per line, each with its own `onay-jetonu` line\./, 'one tick box for each safe sentence');
+  assert.match(APPROVE_SECTION, /A live deploy, a live database or SAP write, a release or publish, a removal, or a message to a person stays in its own `onay` block with its own button; the app never joins such a block with another approval\./, 'sensitive approvals keep their own button');
   assert.match(APPROVE_SECTION, /Never repeat an unchanged request because of news, a reminder, an agent result or another user message/);
   assert.match(APPROVE_SECTION, /Reissue only for changed scope, expired consent, a new guard requirement or an explicit request to show it again/);
   // "yap" / an already-given scope is the authorization: no new `onay` block and no prettier approval card for the same
@@ -1038,7 +1038,8 @@ try {
   assert.match(APPROVE_SECTION, new RegExp(`Keep the block at most ${APPROVAL_MAX} characters, always: a longer block shows only as code, without the button\\.`), 'the length limit');
   // 2026-11-13: the old rule "all pending approvals in one block" made blocks of 1092 to 1439 characters, with no button.
   // The limit wins: the most urgent approvals that fit, and one line that says how many still wait.
-  assert.match(APPROVE_SECTION, new RegExp(`When the pending approvals do not fit in ${APPROVAL_MAX} characters, put the most urgent ones that fit in the block and write one short line outside the block that says how many approvals still wait\\. They come in your next replies\\.`), 'the limit wins over "all approvals in one block"');
+  assert.match(APPROVE_SECTION, new RegExp(`When the pending approvals do not fit in ${APPROVAL_MAX} characters together with their .onay-jetonu. lines, put the most urgent ones that fit in separate .onay. blocks and write one short line outside the blocks that says how many approvals still wait\\. They come in your next replies\\.`), 'the limit wins over "all approvals in one block"');
+  assert.match(APPROVE_SECTION, new RegExp(`The joined message of the ticked sentences and their .onay-jetonu. lines must also stay at most ${APPROVAL_MAX} characters:`), 'the joined length is explained');
   assert.doesNotMatch(APPROVE_SECTION, /put all of them in one sentence/, 'no rule that makes the block longer than the limit');
   assert.doesNotMatch(APPROVE_SECTION, /Show the `onay` block once|do not repeat the block/, 'no rule that hides a pending approval');
   assert.match(APPROVE_SECTION, /name the targets and the live or not-live scope, without file lines or script names/, 'a short sentence');
