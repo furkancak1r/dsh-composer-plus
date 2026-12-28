@@ -47,6 +47,14 @@ The reviewer named two older behaviors that are not findings of this change. Git
 
 - Before the review: full `npm test` 229/229, exit 0, on Node 22.24.0 and on Node 26.15.1.
 - After the fixes: `node test/release-gate.test.mjs` prints `release gate: ok (5 CI jobs)`, exit 0, on both Node versions.
+- origin/main `940a252f` (contains `533fea6c`) merged into the branch as `0e3daad5`. Two conflicts, resolved by hand: this file keeps the sections of both sides, and `test:all` has `approve-tickboxes` and `release-gate`. On the merged tree, the last passing full runs are `node scripts/test.mjs` on Node 22.24.0 and `npm test` on Node 26.15.1: each 230/230, exit 0.
+
+## Open steps
+
+1. Push the branch and wait for its CI.
+2. Merge into main, push main and read each main CI job by name.
+
+The final report gives the results of these steps, because the branch gets no commit after the merge into main.
 
 ## Not verified
 
