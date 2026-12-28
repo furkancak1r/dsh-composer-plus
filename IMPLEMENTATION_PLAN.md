@@ -26,7 +26,7 @@ Goal: correct four problems on `fix/composer-alerts-approval-queue-tests` (base 
 - Red with the old behavior, green now: `assistant-status`, `assistant-pending-ask`, `assistant-todos-client`. `npm test` on Node 26.15.1: 232 of 232.
 - Tether: no code change. The gap is in `tether/FEATURES.md`.
 
-## Record of phase 3 (code and unit tests done, three parts open)
+## Record of phase 3 (done)
 
 - The Host adds `queueIgnored: [{ id, text, reason }]` to the answer of `GET assistant-todos`, only when it is not empty. It covers the `Queue:` commands in the turn of the newest user message. It reads the chat log and the queue ledger, writes nothing and starts nothing.
 - `reviewed`: a backlog review handled the item and started no work. `attempted`: the queue already made its one start attempt.
@@ -34,15 +34,35 @@ Goal: correct four problems on `fix/composer-alerts-approval-queue-tests` (base 
 - Red with the old behavior, green now: `assistant-queue-start` and `assistant-todos-client` (empty state, long title, bad data).
 - Corrected before the commit: the first version broke `approve-button` and `approve-tickboxes`, because their stores have no `queueIgnored`. The panel now accepts a state without this field. `npm test` on Node 26.15.1: 232 of 232. Node 22 was not run for this phase.
 
-Open in phase 3:
+The three parts that were open are done in `2365259c`:
 
-1. Host tests for a `Queue:` command that a rollback withdrew (`composer-plus-rollback` and `dsh-rewind`) and for an inherited command in a forked chat. Both must show no reason. Not verified by a test.
-2. Step 8 of `test/browser-assistant-todos.mjs` still checks the old silent behavior. Change it: the panel shows the reason, and Damon does not wake. The change was not run in a real dsh.
-3. Documents: `assistantAutoQueue` and the route entry in `docs/features.json` (13 languages), `npm run build:readme`, and the gap in `tether/FEATURES.md` (the phone does not show `queueIgnored`).
+1. Host tests for a `Queue:` command that a rollback withdrew (both marker kinds) and for an inherited command in a forked chat.
+2. Step 8 of `test/browser-assistant-todos.mjs` checks that the panel shows the reason and that Damon does not wake. PASS on 0.2.1-rc.2 and on 0.3.0-rc.5.
+3. Documents in 13 languages, `docs/ROUTES.md`, `llms.txt`, and the gap in `tether/FEATURES.md` (the phone does not show `queueIgnored`).
 
-## State at this checkpoint (after the code of phase 3)
+## Record of phase 4 (tests done, one product fault open)
 
-Phase 1 is committed in `6a359596`. Phase 2 is blocked, phase 3 has the open parts above, and phases 4 and 5 are not started. Nothing is pushed, and no review round ran.
+### Product fault: a message during a backlog review cannot use its tools
+
+- Proven with `QUEUE_RACE=1 node test/browser-dismiss-task.mjs <bin>` on 0.2.1-rc.2 (one run). The fake model holds its answer to the backlog review, the test sends `DEMO-FAILED-TASKS`, and then the model answers. The message starts, but both `subagent` calls get "Damon queue: no matching unused human delegation. Stop this review." The receipt of the queue is `uncertain` without `call`.
+- Cause in `index.js`: the `user/message` event calls `cancelReview()`, which sets `active.stopped` and keeps `active` until `turn/end`. The `tools/pre-execute` hook and the guard in `protect` thus refuse each tool of this chat until the turn ends.
+- The old failure of `browser-dismiss-task` ("timed out: two failed tasks") had the same receipt. That this moment caused it is an inference: that run did not record what the model got.
+- Rejected: a message between dsh's `inbox.claim` and the `agent/pre-step` hook. A fixed-timing run made this moment two times, and the message started each time.
+- Not corrected. A correction changes the tool gate of the queue or the start time of the message, and both need a decision of the owner. Proposal: when a message of the user comes into the review turn, the queue releases its own block, and the normal permission checks stay. The start time does not change.
+- `QUEUE_RACE=1` fails until the product is corrected. CI does not run it. Not run on 0.3.0-rc.5.
+
+### Tests
+
+- `browser-dismiss-task` now starts with the auto queue off, because it does not check the queue. This removes the race from the test. It does not correct the product.
+- Step 5 of `browser-dismiss-task` checks the card of phase 1: a subagent that ends without an answer has one Problem card with "Yanıt vermeden bitti". The fake model answers with a line break only. dsh handles a response with no content as a provider error (`EMPTY_RESPONSE`), so that task fails with the error text and without `noReply`.
+- `browser-status-refresh` reads the version from `package.json` of that dsh.
+- Runs of the final tests, headless: `browser-dismiss-task` 4 of 4 on 0.2.1-rc.2 and 4 of 4 on 0.3.0-rc.5 (about 21 s each). `browser-status-refresh` 3 of 3 on each version (about 59 s each).
+- Both tests are in the CI browser job and in `SMOKE` of `test/browser-inventory.test.mjs`. The browser jobs of main run `52325668327` took about 5 minutes of the 25-minute limit. The new job time in CI is not verified.
+- `npm test` on Node 26.15.1: 232 of 232, exit 0.
+
+## State at this checkpoint (after phase 4)
+
+Phases 1, 3 and 4 are committed on the branch. Phase 2 is open. Phase 5 is not started: no Node 22 run, no review round, no push, no branch CI and no merge. Not checked: whether origin/main moved past `06868ce1`. The turn ended at the limit of about 150 tool calls that the owner set.
 
 Phase 2 is blocked: Auto review refused the tool `apply_patch` for the red test of this phase in `test/approve-button.test.mjs`. Its reason: the patch adds a test that expects a specific guard behavior. The call was not sent again, and the work was not done in another way. No file of phase 2 changed. It needs the explicit approval of the owner in the chat.
 
@@ -64,18 +84,13 @@ Phase 2 is blocked: Auto review refused the tool `apply_patch` for the red test 
 - An effect with neither `call` nor `requestId` means "reviewed, nothing started". Every other effect is a real attempt. The desktop handover writes an effect without `call`, but it has `requestId`.
 - Needed: a reason that the user sees, in 13 languages. No start of work, and no change of the ledger rules. Step 8 of `test/browser-assistant-todos.mjs` checks the old silent limit, so change it. This item answers "Open question for the owner" of the section about the notes counter test.
 
-### Findings for phase 4
-
-- `browser-dismiss-task`, two hypotheses, not verified. First: the wake of the auto queue for the seeded item races with the message of the test (see "Open problem" in the section about the notes counter test). Second: the fake model in `scripts/demo-card-stack.mjs` takes the review snapshot as the newest message of the user, because `isOwn` does not leave it out. Next proof: make the timing fixed and reproduce the failure.
-- When only a product change can correct it, and that change moves the start of a queued message of the user, stop and ask the owner first.
-- `browser-status-refresh` reads the version from the path. Read `package.json` of the dsh installation, as `browser-dismiss-task` does, and keep the `app.asar` case.
-- For CI, both tests must read `CP_CHROMIUM_SANDBOX` as `test/browser-pdos.mjs` does. Then change the browser job (limit 25 minutes) and `test/browser-inventory.test.mjs`. Do not rename a job (`CI_JOBS` in `scripts/release-gate.mjs`).
-
 ### Next step
 
-1. Finish the three open parts of phase 3.
-2. Phase 4: reproduce the failure of `browser-dismiss-task` with fixed timing, then correct the version read of `browser-status-refresh`.
-3. Phase 2 only after the approval of the owner: write the red test first, then the shared module and the generated fragment.
+1. Phase 5: `scripts/test.mjs` on Node 22 (`/opt/homebrew/opt/node@22/bin/node`, from an earlier record in this file), then exactly one review round on the final diff, the corrections with tests, and the record of the findings here.
+2. `git fetch origin main`, push of the branch, the five CI jobs, the merge into main, and main CI by job.
+3. Phase 2 only after the approval of the owner, and before the review starts: write the red test first, then the shared module and the generated fragment.
+4. The product fault of phase 4 only after the decision of the owner.
+5. At the end, delete `~/Library/Caches/cp-alerts-queue-tests-1228` (made by this task, with the kept home of one failed test run).
 
 ## Allowed paths
 

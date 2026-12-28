@@ -7,13 +7,19 @@
 // 3. "Damon'a sor" of the second card writes its data ("Görev: …") into the composer; it is sent. The fake model, as
 //    the prompt rule asks, starts a replacement and calls todo_list_remove with task in the same turn: the card leaves the
 //    stack, for this page and the Host (no click on Gizle).
-// 4. No page errors.
+// 4. The tabs stay where you last chose; a new Sorun card takes the panel to Sorun once.
+// 5. A subagent that ends its turn without an answer: a Sorun card that says "Yanıt vermeden bitti" (error report
+//    2026-12-28, H1). No other card says it. No page errors.
 // PLAYWRIGHT=/path/to/playwright node test/browser-dismiss-task.mjs /path/to/dsh/lib/bin.js [...]
 // SHOTS=<folder> writes the stack before and after each dismiss.
+// The auto queue is off in these steps. With it on, a backlog review of the sample to-dos can run when the test sends its
+// message, and the queue then refuses the tools of that message (a known fault of the product, open: IMPLEMENTATION_PLAN.md).
+// QUEUE_RACE=1 checks only that fault, in place of the steps above, with the queue on: the message comes while the model
+// still answers a backlog review. It FAILS until the product is corrected, so CI does not run it.
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
-import { rm } from 'node:fs/promises';
+import { rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fakeModel, demoHome, startDemo, seed, rpcOf } from '../scripts/demo-card-stack.mjs';
 const require = createRequire(import.meta.url);
@@ -24,9 +30,32 @@ const until = async (fn, what, ms = 30000) => {
   const end = Date.now() + ms;
   for (;;) { const v = await fn(); if (v) return v; if (Date.now() > end) throw Error(`timed out: ${what}`); await pause(250); }
 };
-const calls = [];
-const model = await fakeModel(calls);
-const browser = await chromium.launch({ headless: true, chromiumSandbox: true });
+const calls = []; const refusals = [];
+const model = await fakeModel(calls, 'tr', { onRequest: (body) => { for (const m of body.messages ?? []) if (m.role === 'tool' && JSON.stringify(m.content).includes('Damon queue:')) refusals.push(JSON.stringify(m.content)); } });
+const browser = await chromium.launch({ headless: true, chromiumSandbox: process.env.CP_CHROMIUM_SANDBOX !== '0' /* CI runners cannot sandbox Chromium */ });
+/** The moment of QUEUE_RACE=1: the fake model holds its answer to the review until the message is in the chat. */
+async function queueRace(bin, where, port, note) {
+  const held = Promise.withResolvers();
+  model.state.onReview = held.resolve;
+  let demo;
+  try {
+    demo = await startDemo(bin, where, port);
+    const { sessionId } = await seed(demo.url, { model });
+    const { rpc, get } = await rpcOf(demo.url);
+    const answer = await Promise.race([held.promise, pause(30000).then(() => { throw Error('timed out: a backlog review starts'); })]);
+    await rpc('session/prompt', { request: { requestId: `race-${Date.now()}`, sessionId, mode: 'queue', content: [{ type: 'text', text: 'DEMO-FAILED-TASKS' }] } });
+    answer();
+    note('race: the message came while the model answered the review');
+    await until(() => calls.some((c) => c.newest.trim() === 'DEMO-FAILED-TASKS' && c.step === 2), 'the model got the two tool results');
+    const receipts = Object.values(JSON.parse(readFileSync(join(where.dshHome, 'storages/dsh-composer-plus/assistant-auto-queue.json'), 'utf8')).effects).map((e) => `${e.state}${e.call === undefined ? ' without call' : ''}`);
+    note(`race: receipts of the queue: ${receipts.join(', ')}`);
+    assert.deepEqual([...new Set(refusals)], [], 'the queue refuses no tool of the message');
+    await until(async () => ((await get(`/api/composer-plus.assistant-todos?sessionId=${encodeURIComponent(sessionId)}`)).tasks ?? []).filter((t) => t.state === 'failed').length === 2, 'two failed tasks');
+  } finally {
+    delete model.state.onReview;
+    if (demo) { demo.child.kill('SIGTERM'); await new Promise((r) => { if (demo.child.exitCode !== null) r(); else demo.child.once('exit', r); }); }
+  }
+}
 try {
   for (const [index, bin] of process.argv.slice(2).entries()) {
     const version = JSON.parse(readFileSync(join(bin, '../../package.json'), 'utf8')).version;
@@ -34,7 +63,13 @@ try {
     const where = await demoHome(model.address().port);
     let demo; let context; let page; let passed = false; const errors = [];
     const note = (line) => console.log(`  ${line}`);
+    if (process.env.QUEUE_RACE === '1') {
+      calls.length = 0; refusals.length = 0;
+      try { await queueRace(bin, where, 3320 + index, note); console.log(`PASS dsh ${version}`); } finally { await rm(where.home, { recursive: true, force: true }); }
+      continue;
+    }
     try {
+      await writeFile(join(where.dshHome, 'storages/dsh-composer-plus/assistant-auto-queue.json'), JSON.stringify({ on: false, backlog: {}, claims: {}, effects: {} }));
       demo = await startDemo(bin, where, 3320 + index);
       const { sessionId } = await seed(demo.url, { model });
       const { rpc, get } = await rpcOf(demo.url);
@@ -143,6 +178,16 @@ try {
       await refresh();
       await until(async () => (await tab('sorun').getAttribute('aria-selected')) === 'true', 'another new Sorun card takes it to Sorun once more');
       note('4: tabs stay put on refresh; a new Sorun card switches to Sorun once');
+      // 5. A task that ends without an answer is a problem, not a finished task.
+      await rpc('session/prompt', { request: { requestId: `empty-${Date.now()}`, sessionId, mode: 'queue', content: [{ type: 'text', text: 'DEMO-EMPTY-TASK' }] } });
+      const empty = await until(async () => (await status()).tasks.find((t) => t.title === 'Günlük özet' && t.state !== 'running'), 'the task without an answer ends');
+      assert.deepEqual({ state: empty.state, noReply: empty.noReply }, { state: 'failed', noReply: true }, 'the Host marks the task without an answer');
+      const said = stack.locator('[data-card]').filter({ hasText: 'Yanıt vermeden bitti' });
+      await until(async () => (await said.count()) === 1, 'one card says Yanıt vermeden bitti');
+      assert.deepEqual([await said.getAttribute('data-card'), await said.getAttribute('data-key')], ['sorun', empty.id], 'the card is the Sorun card of that task');
+      assert.match(await said.innerText(), /Günlük özet/);
+      await shot('5-yanit-vermeden-bitti');
+      note('5: a subagent without an answer: a Sorun card with "Yanıt vermeden bitti"');
       assert.deepEqual(errors, [], 'no page errors');
       passed = true; console.log(`PASS dsh ${version}`);
     } finally {

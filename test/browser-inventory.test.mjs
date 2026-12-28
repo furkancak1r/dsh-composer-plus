@@ -8,7 +8,9 @@ const SMOKE = [
   "browser-pdos.mjs",
   "browser-assistant-renew.mjs",
   "browser-suggestions.mjs",
-  "browser-reply-look.mjs"
+  "browser-reply-look.mjs",
+  "browser-dismiss-task.mjs",
+  "browser-status-refresh.mjs"
 ];
 const DSH_VERSIONS = ['0.2.1-rc.2', '0.3.0-rc.5'];
 const MANUAL = {
@@ -46,7 +48,6 @@ const MANUAL = {
   "browser-continue-queue.mjs": "run manually per its header (PLAYWRIGHT + dsh bin); outside the time-bounded CI smoke set",
   "browser-damon-projects.mjs": "run manually per its header (PLAYWRIGHT + dsh bin); outside the time-bounded CI smoke set",
   "browser-default-workspace.mjs": "run manually per its header (PLAYWRIGHT + dsh bin); outside the time-bounded CI smoke set",
-  "browser-dismiss-task.mjs": "run manually per its header (PLAYWRIGHT + dsh bin); outside the time-bounded CI smoke set",
   "browser-audit-log.mjs": "manual on both dsh RCs: real Settings panel, policy rule, reload, a blocked tool call, audit list/export and cleanup",
   "browser-diagnostics.mjs": "manual on both dsh RCs: real Settings panel, diagnostics metadata panel, export, reload, redaction and cleanup",
   "browser-turn-duration.mjs": "manual on both dsh RCs: real chat turn, hover duration row, switch off/on and cleanup",
@@ -114,7 +115,6 @@ const MANUAL = {
   "browser-six-features.mjs": "run manually per its header (PLAYWRIGHT + dsh bin); outside the time-bounded CI smoke set",
   "browser-status-canvas.mjs": "run manually per its header (PLAYWRIGHT + dsh bin); outside the time-bounded CI smoke set",
   "browser-status-order.mjs": "run manually per its header (PLAYWRIGHT + dsh bin); outside the time-bounded CI smoke set",
-  "browser-status-refresh.mjs": "run manually per its header (PLAYWRIGHT + dsh bin); outside the time-bounded CI smoke set",
   "browser-subagent-running.mjs": "run manually per its header (PLAYWRIGHT + dsh bin); outside the time-bounded CI smoke set",
   "browser-summary-cards.mjs": "run manually per its header (PLAYWRIGHT + dsh bin); outside the time-bounded CI smoke set",
   "browser-t3code-ideas.mjs": "run manually per its header (PLAYWRIGHT + dsh bin); outside the time-bounded CI smoke set",
@@ -139,6 +139,6 @@ const dshVersions = /^        dsh: \[([^\]]+)\]$/m.exec(workflow)?.[1].split(','
 assert.deepEqual(dshVersions, DSH_VERSIONS, 'the browser job runs each dsh version in the matrix');
 assert.match(workflow, /strategy:\s*\n\s+fail-fast: false\s*\n\s+matrix:\s*\n\s+dsh:/, 'the browser matrix keeps each version result');
 assert.ok(workflow.includes('@deepseek-ai/dsh@${{ matrix.dsh }}'), 'the browser job installs the matrix dsh version');
-assert.match(readFileSync(new URL('./browser-reply-look.mjs', import.meta.url), 'utf8'),
-  /chromiumSandbox: process\.env\.CP_CHROMIUM_SANDBOX !== '0'/, 'reply-look keeps the Chromium sandbox on by default');
+for (const file of ['browser-reply-look.mjs', 'browser-dismiss-task.mjs', 'browser-status-refresh.mjs']) assert.match(readFileSync(new URL(file, import.meta.url), 'utf8'),
+  /chromiumSandbox: process\.env\.CP_CHROMIUM_SANDBOX !== '0'/, `${file} keeps the Chromium sandbox on by default`);
 console.log(`browser inventory: ok (${SMOKE.length} smoke, ${Object.keys(MANUAL).length} manual, ${onDisk.length} total)`);

@@ -200,6 +200,9 @@ export async function fakeModel(calls = [], lang = 'tr', { onRequest } = {}) {
       calls.push({ newest, step, mine: own === msgs.length - 1 });
       // Subagent children: "DEMO-DONE" ends at once, "DEMO-FAIL" fails, "DEMO-RUN" keeps running (a long wait).
       if (/^DEMO-DONE/.test(newest)) return say(newest.includes('DEMO-DONE first') ? S.done[0] : S.done[1]);
+      // "DEMO-EMPTY:" completes its turn with a line break only (test/browser-dismiss-task.mjs step 5). A response with no
+      // content at all is a provider error for dsh (EMPTY_RESPONSE), so that turn would not end as completed.
+      if (/^DEMO-EMPTY:/.test(newest)) return say('\n');
       if (/^DEMO-RUN/.test(newest)) {
         if (state.background === false) return say(S.ran);
         const t = setTimeout(() => say('Bitti.'), 6 * 3600 * 1000); req.on('close', () => clearTimeout(t)); return undefined;
@@ -209,6 +212,9 @@ export async function fakeModel(calls = [], lang = 'tr', { onRequest } = {}) {
       // Only the Damon chat's own steps (they have the to-do tools): a side request of another plugin (a memory review, a
       // title) can carry the same message without tools.
       const damonStep = (parsed.tools ?? []).some((t) => t.function?.name === 'todo_list_add');
+      // test/browser-dismiss-task.mjs (QUEUE_RACE=1): `server.state.onReview(answer)` holds the answer to the auto queue's
+      // backlog review until the test calls `answer`.
+      if (damonStep && state.onReview && newest.startsWith('Review backlog to-do IDs')) { state.onReview(() => say(S.other)); return undefined; }
       // Get suggestions' hidden note (test/browser-card-stack.mjs step 12): Damon starts one subagent, then (its result in
       // the same or a later turn) writes the cards, and replies only [quiet].
       const sgNote = msgs.findLastIndex((m) => m.role === 'user' && textOf(m.content).includes('The user clicked "Get suggestions"'));
@@ -309,6 +315,7 @@ export async function fakeModel(calls = [], lang = 'tr', { onRequest } = {}) {
       if (damonStep && newest.trim() === 'DEMO-FAILED-TASKS') {
         return step === 0 ? tools(['Derleme kontrolü', 'Rapor dışa aktarma'].map((d) => ['subagent', { description: d, prompt: `DEMO-FAIL: ${d}`, ...bg }])) : say('[quiet]');
       }
+      if (damonStep && newest.trim() === 'DEMO-EMPTY-TASK') return step === 0 ? tools([['subagent', { description: 'Günlük özet', prompt: 'DEMO-EMPTY: daily summary.', ...bg }]]) : say('[quiet]');
       // A background note (a finished subagent, Assistant news): the cards show it, so the reply is only [quiet].
       if (lastNotice) return say('[quiet]');
       // test/browser-reply-order.mjs: "DEMO-NOTE <n>" gets a short reply with its own title (one card each).
