@@ -81,24 +81,38 @@ assert.equal(shippedNotes(text({ version: '1.2.3', notes: { en: '  ', tr: 7 } })
 const odd = shippedNotes('{"version":"1.2.3","notes":{"__proto__":"P.","EN_us":"B.","x":"C.","pt-BR":"Ok."}}', '1.2.3');
 assert.deepEqual(Object.keys(odd), ['pt-BR'], 'only language ids'); assert.equal(Object.getPrototypeOf(odd), Object.prototype);
 assert.equal(shippedNotes(text({ version: '1.2.3', notes: { en: 'a'.repeat(NOTES_MAX + 9) } }), '1.2.3').en.length, NOTES_MAX);
-// The 1.55.0 release: the English notes name each changed feature: the new look of Damon replies, the Windows cleanup switch,
-// fixed PDOS error messages, blocked or cut Damon tasks that show as failed, and the CodeQL security and reliability fixes.
-// Behavior is tested elsewhere: test/reply-cards, merged-worktree-cleanup, codeql-alerts, codeql-redos, jobs-client and
-// assistant-branch-chat (.test.mjs).
+// The 1.56.0 release: the English notes name each changed feature: Instruction file check, Lost rule warning, Review lock,
+// DSH 0.4 startup stability (Content search + Damon virtual memory), and Damon replies/tasks/chat reliability fixes.
+// Behavior is tested elsewhere: test/instruction-check, review-lock, content-search, corvid-memory, reply-cards and assistant (.test.mjs).
 const en = file.notes.en;
-for (const name of ['New look of Damon\'s replies:**', 'Details**', 'Recommended**', 'Today and tasks on Windows:**', 'Clean up merged worktrees**', 'PDOS error messages:**', 'Blocked or cut Damon tasks:**', 'Security and reliability:**']) {
+for (const name of ['Instruction file check:**', 'Lost rule warning:**', 'Review lock:**', 'DSH 0.4 startup stability:**', 'Content search**', 'Damon virtual memory**', 'Damon replies, tasks and chat reliability:**']) {
   assert.ok(en.includes(`**${name}`), `the English notes name ${name.replace(/:?\*\*$/, '')}`);
 }
-assert.match(en, /GitHub alerts \(Note, Tip, Warning, Caution\) become labeled boxes/, 'the English notes say which GitHub alerts get a labeled box');
-assert.match(en, /\*\*Copy\*\* and \*\*Quote\*\* leave their labels out of the copied text/, 'the English notes say Copy and Quote leave labels out');
-assert.match(en, /\*\*Clean up merged worktrees\*\* stays off on Windows with a platform note[^\n]*It remains available on macOS and Linux/, 'the English notes say the cleanup is off on Windows and stays on macOS and Linux');
-assert.match(en, /no longer exposes internal error text to the browser[^\n]*`NOT_FOUND`, `CONFLICT` or `INVALID`[^\n]*details go to the Host log/, 'the English notes say which PDOS errors are public and where details go');
-assert.match(en, /step was blocked or a denied action stopped it, or because it hit the output limit, now shows as failed[^\n]*no longer counts as done or reports an earlier turn's reply[^\n]*next turn is told that the task failed and can ask you what to do/, 'the English notes say which Damon tasks fail and what the next turn may do');
-assert.match(en, /CodeQL fixes replace backtracking patterns with linear scans in text cleanup, version checks, outage detection and page anchors[^\n]*HTML tag stripping now handles nested and unclosed tags/, 'the English notes name the CodeQL security fixes');
-// Each translation names the cleanup feature with the app's own label for that language (bold), so the note points at the real row.
-const cleanupLabel = { en: 'Clean up merged worktrees', zh: '清理已合并的工作树', tr: 'Birleştirilen çalışma ağaçlarını temizle', es: 'Limpiar árboles de trabajo fusionados', 'pt-BR': 'Limpar árvores de trabalho mescladas', fr: 'Nettoyer les arbres de travail fusionnés', de: 'Zusammengeführte Worktrees aufräumen', ru: 'Очищать рабочие деревья после слияния', ja: 'マージ済みのワークツリーを整理', ko: '병합된 작업 트리 정리', id: 'Bersihkan worktree yang sudah digabung', vi: 'Dọn worktree đã hợp nhất', hi: 'मर्ज किए गए वर्कट्री साफ़ करें' };
+assert.match(en, /`AGENTS\.md`, `CLAUDE\.md`, `AGENTS\.local\.md` and `CLAUDE\.local\.md`[^\n]*65,536-byte limit[^\n]*`@path`/, 'the English notes describe Instruction file check');
+assert.match(en, /`HEAD`[^\n]*`AGENTS\.md` or `CLAUDE\.md`[^\n]*`\.claude`/, 'the English notes describe Lost rule warning');
+assert.match(en, /`after_review`[^\n]*`main`[^\n]*no file edits and a clear verdict/, 'the English notes describe Review lock');
+assert.match(en, /`warmup: false` and `journalMode: delete`[^\n]*`session-search-sqlite`[^\n]*`preparedSessionCacheSize: 1`[^\n]*`content-search\.json`/, 'the English notes describe the DSH 0.4 Content search fix');
+assert.match(en, /waits for the live Damon session instead of cold-decoding its full log at startup/, 'the English notes describe the Damon virtual memory startup fix');
+// Each translation names the new features with the app's own labels for that language (bold).
+const labels = {
+  en: ['Instruction file check', 'Lost rule warning', 'Review lock', 'Content search', 'Damon virtual memory'],
+  zh: ['指令文件检查', '规则丢失警告', '审查锁', '内容搜索', 'Damon 虚拟记忆'],
+  tr: ['Talimat dosyası denetimi', 'Kayıp kural uyarısı', 'İnceleme kilidi', 'İçerik araması', 'Damon sanal hafızası'],
+  es: ['Revisión de archivos de instrucciones', 'Aviso de reglas perdidas', 'Bloqueo de revisión', 'Búsqueda en el contenido', 'Memoria virtual de Damon'],
+  'pt-BR': ['Verificação de arquivos de instruções', 'Aviso de regras perdidas', 'Trava de revisão', 'Pesquisa no conteúdo', 'Memória virtual do Damon'],
+  fr: ['Vérification des fichiers d’instructions', 'Alerte de règle perdue', 'Verrou de revue', 'Recherche dans le contenu', 'Mémoire virtuelle de Damon'],
+  de: ['Prüfung der Anweisungsdateien', 'Warnung bei verlorenen Regeln', 'Review-Sperre', 'Inhaltssuche', 'Virtuelles Damon-Gedächtnis'],
+  ru: ['Проверка файлов инструкций', 'Предупреждение о потерянных правилах', 'Блокировка ревью', 'Поиск по содержимому', 'Виртуальная память Damon'],
+  ja: ['指示ファイルのチェック', '失われたルールの警告', 'レビューロック', '内容検索', 'Damon 仮想メモリ'],
+  ko: ['지침 파일 검사', '잃어버린 규칙 경고', '리뷰 잠금', '내용 검색', 'Damon 가상 메모리'],
+  id: ['Pemeriksaan berkas instruksi', 'Peringatan aturan hilang', 'Kunci tinjauan', 'Pencarian isi', 'Memori virtual Damon'],
+  vi: ['Kiểm tra tệp hướng dẫn', 'Cảnh báo quy tắc bị mất', 'Khóa rà soát', 'Tìm trong nội dung', 'Bộ nhớ ảo Damon'],
+  hi: ['निर्देश फ़ाइल जाँच', 'खोए नियम की चेतावनी', 'समीक्षा लॉक', 'कंटेंट में खोज', 'Damon वर्चुअल मेमोरी'],
+};
 for (const id of NOTES_LANGUAGES) {
-  assert.ok(file.notes[id].includes(`**${cleanupLabel[id]}**`), `${id}: the notes name the cleanup row with its app label`);
+  for (const label of labels[id]) {
+    assert.ok(file.notes[id].includes(`**${label}`), `${id}: the notes name ${label} with its app label`);
+  }
   assert.ok(file.notes[id].length > 80, `${id}: the release notes are translated`);
 }
 console.log(`release notes checks passed (${NOTES_LANGUAGES.length} languages)`);
