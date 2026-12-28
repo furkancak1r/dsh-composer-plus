@@ -49,7 +49,9 @@ When a new Damon chat starts, the work and the memory use do not grow with the s
 - Full `npm test` on the tree of the first commit: Node v26.15.1 `test:all: 230/230 passed in 142s (4 jobs)`, exit 0. Node v22.24.0 `test:all: 230/230 passed in 184s (4 jobs)`, exit 0.
 - Branch CI of the first commit `5cff289d` (run 52291721938): `test`, `test-node22`, `test-windows`, `browser (0.2.1-rc.2)` and `browser (0.3.0-rc.5)` passed.
 - Full `npm test` after the review fixes: Node v26.15.1 `test:all: 230/230 passed in 129s (4 jobs)`, exit 0. Node v22.24.0 `test:all: 230/230 passed in 115s (4 jobs)`, exit 0.
-- Open: branch push and CI of the review fixes, merge into main, main CI.
+- origin/main `c43e632e` merged into the branch. Two conflicts, resolved by hand: this file keeps the sections of both sides, and `test:all` has `corvid-former-chat` and `release-gate`. Full `npm test` on the merged tree: Node v26.15.1 `test:all: 231/231 passed in 126s (4 jobs)`, exit 0. Node v22.24.0 `test:all: 231/231 passed in 137s (4 jobs)`, exit 0.
+- Open: branch push and its CI, merge into main, main CI by job name. The final report gives these results, because the branch gets no commit after the merge into main.
+- Not verified: a run in a real dsh, and a link between this defect and the heap stops of 23 to 28 December.
 
 ## Review (one round, done; a second round is forbidden)
 
@@ -61,6 +63,126 @@ A separate read-only reviewer (review-guard) checked `5cff289d` against `4f65d57
 - P4: `goalTranscript` failed for a negative `from`. No caller passes one. The test compares also -1, -100, `NaN`, `null`, 1.5 and a value after the end with the former code (failed before the fix).
 - P4: no test used the failed removal. Test: "a failed removal: no note, the position stays" (no product defect: it passed before the fixes too).
 - Not proven by the reviewer, not changed: a crash between a check and its save, a dsh format change that makes seq numbers lower, a `stat` call that never ends, a partly damaged `older` list.
+
+# Release: publish one time, and only after green CI (issues #36 and #37, 2026-12-28; not live)
+
+Branch: `fix/release-publish-once-ci-gate`, base main `50dd3a9e`. Approval (Furkan, 2026-12-28, Assistant chat): "composer plus dallarını mainle birleştir tüm issueları düzelt". No live copy, tag, release, npm publish, manual start of release.yml, issue comment or issue close.
+
+## Goal
+
+1. One release publishes one time. A second trigger, or a new run for the same version, ends green and does not publish again. A real publish error still fails the run.
+2. The publish step starts only when each CI job of exactly the tagged commit passed: `test`, `test-node22`, both `browser` jobs, `test-windows`. A missing, cancelled, skipped or failed job, or a state that cannot be read, stops the publish.
+
+## Evidence
+
+- #37: run 52243913284 (tag push) published 1.56.0 at 07:03:45Z, and npm answered "Your package is being processed". Run 52243913684 (release event) started at 07:03:54Z and failed at 07:09:01Z with `E409 Cannot publish over previously staged version "1.56.0"`. The registry gives 07:11:55Z as the publish time of 1.56.0.
+- The release.yml of v1.56.0 had the concurrency group. It did not prevent the error, because the first run ended before npm listed the version. Run 51863146721 failed with the same E409 for 1.55.0, but the release.yml of v1.55.0 had no concurrency group: its two runs worked at the same time.
+- #36: release.yml ran only `npm test`. For v1.56.0, `Publish` ended at 07:03:45Z and `browser (0.3.0-rc.5)` of the tag run ended at 07:04:10Z.
+- Registry publish times of 1.52.1 to 1.56.0 are 4 to 26 minutes after npm accepted the version (`time` of the package document, compared with the run logs).
+
+## Changes
+
+- `scripts/release-gate.mjs` (Node only): `published`, `ci`, `publish`, `listed`. The file comment describes each command.
+- `.github/workflows/release.yml`: the order is notes check, npm check, CI gate, publish, GitHub release, wait until npm lists the version. When npm has the version, the run skips the gate and the publish. The separate `npm test` step is gone: the gate needs the `test` job of the same commit, and npm runs `npm test` before each publish (`prepublishOnly`). New permission: `actions: read`. Checkout uses `refs/tags/<tag>`. The gate file comes from the commit of the workflow file, so a manual run for an older tag has the same rules.
+- `test/release-gate.test.mjs` (in `test:all`): invented GitHub and npm answers, a fake `npm`, and the step order of release.yml. It compares `CI_JOBS` with the jobs of `test.yml`.
+- `AGENTS.md`, Release: the rules of the gate and the recovery steps.
+
+## Decisions
+
+- Only push runs of `test.yml` count, because a pull request run tests a merge commit. Each push run of the commit must be green, also when another one passed.
+- `publish` accepts only npm's exact "previously staged version" and "previously published versions" lines for this version. Each other error fails the run, also another E409, and also when npm lists the version.
+- The first run waits until npm lists the version (at most one hour). Thus the waiting run sees the version and does not test again.
+- Rejected: only a concurrency group (see the evidence), removal of one trigger (a tag push and a release from the GitHub page are both in use), and `workflow_run` (it runs the workflow file of the default branch and has no tag input).
+
+## Review (one round, separate read-only reviewer, commit `4a6a1a28` against `50dd3a9e`)
+
+Result: 8 findings, no P0, P1 or P2. All are fixed. There was no second round.
+
+1. P3, a real publish error ended green when npm listed the version: `publishOnce` no longer asks the registry. The command test refuses E403 while npm lists the version.
+2. P3, a short registry outage after a good publish made the run red: `waitForNpm` waits until its time limit and then names the last problem.
+3. P3, the workflow test searched only parts of a step: it now compares the full text of the npm check, the CI gate and the publish step.
+4. P3, `npm test` ran twice in one release: the separate step is gone (see Changes).
+5. P4, a job-level `name:` in `test.yml` was not seen: the test refuses it.
+6. P4, the text about old tags in `AGENTS.md` was true only for a manual run: corrected, with the rule for a new tag on an old commit.
+7. P4, the tests counted the waits but not their length: they now check one hour and five minutes.
+8. P4, the concurrency text of this section was wrong for 1.55.0: corrected above.
+
+The reviewer named two older behaviors that are not findings of this change. GitHub cancels a waiting run when a third run for the same tag starts to wait: the comment in release.yml now says it. The check publish with an empty tag probably fails in `prepublishOnly`, because `npm version` makes the version differ from release-notes.json: not changed here.
+
+## Checks
+
+- Before the review: full `npm test` 229/229, exit 0, on Node 22.24.0 and on Node 26.15.1.
+- After the fixes: `node test/release-gate.test.mjs` prints `release gate: ok (5 CI jobs)`, exit 0, on both Node versions.
+- origin/main `940a252f` (contains `533fea6c`) merged into the branch as `0e3daad5`. Two conflicts, resolved by hand: this file keeps the sections of both sides, and `test:all` has `approve-tickboxes` and `release-gate`. On the merged tree, the last passing full runs are `node scripts/test.mjs` on Node 22.24.0 and `npm test` on Node 26.15.1: each 230/230, exit 0.
+
+## Open steps
+
+1. Push the branch and wait for its CI.
+2. Merge into main, push main and read each main CI job by name.
+
+The final report gives the results of these steps, because the branch gets no commit after the merge into main.
+
+## Not verified
+
+- The changed release.yml did not run on GitHub. Its first real run is the next release: the OIDC publish, `actions: read`, `GITHUB_WORKFLOW_SHA` and the wait between two real runs are not verified.
+- Inference: the exact-version URL answers 200 at about the publish time that the registry gives. The missing evidence is a poll of that URL during a release.
+- The "previously published versions" line comes from the source of npm 11.21.3. The npm version of the GitHub runner is not verified. With another text, the run ends red and publishes nothing.
+- Inference: the check publish with an empty tag fails. The missing evidence is a run of it.
+
+# Review lock with parallel reviewers, its test waits, and the line count (branch fix/review-lock-line-count, base main 50dd3a9e, 2026-12-28; not live)
+
+Refs #35, #34, #38. Approval (Furkan, Assistant chat, 2026-12-28): "composer plus dallarını mainle birleştir tüm issueları düzelt". Not in scope: live copy, release, tag, npm publish, issue close or comment, DSH restart, `index.js`, `.github/workflows/release.yml`.
+
+## Objective and invariants
+
+- #35: the lock follows each reviewer run by its own `runId`. The merge is denied until each started run has a recorded result, and each one must pass. It does not stay locked after the last one ends.
+- #34: no wait in `test/review-lock.test.mjs` has a fixed length. Each wait is for an event, with a limit of 30 s that names what did not happen.
+- #38: a final newline does not add a line.
+- The gate is not looser: a run that is open, failed, stopped or cannot be verified does not count as a pass, and a later clean run does not clear an earlier failure.
+
+## Cause and change
+
+- #35: each start read the last record of the chat as `sticky`. With two parallel runs, the second one read the open `pending` record of the first one and copied it over its own result. Now `runs` (one entry for each `runId`, from the start until the result is recorded) is the only source for "still running", and an earlier failure is read when a run ends. The counter `pending`, the `pending` record and the map `settling` are gone. The gate waits for the results of all ended runs of the chat, not only for the newest one. A second `subagent/end` with the same `runId` is ignored.
+- The old code also missed a failure: when run A failed after the start of run B, B did not know it. Now B reads it at its end.
+- dsh 0.4.0-rc.1 (`dsh-subagent/src/types.ts`, `manager.ts`, read from the installed app): `runId` is unique for each activation, also for a cold resume, and each start has one end. A stopped run ends with `aborted`.
+- #38: `scanInstructionText` drops the last empty item after the split. An empty file has 0 lines. The line numbers of the findings do not change.
+- `index.js` needed no change: it does not use the return value of `installReviewLock`.
+
+## Review (one round, lock-reviewer subagent, on fe8038f4): P0 0, P1 0, P2 1, P3 1, P4 1. All fixed. A second round is forbidden.
+
+- P2: a `git merge` that the lock denied during a review marked the open runs as cannot-verify. The chat stayed locked after the clean results. Cause: the write watch marked the runs before the inner gates decided. dsh runs the `tools/pre-execute` listeners nested, the outermost first (cordis `waterfall`). Fix: the watch waits for the decision of the inner gates and does not mark a run for `deny` or `cancel`, because that call never runs. `allow` and `ask` still mark it. Tests 20 and 21.
+- P3: the documents said that the merge "waits" for the results. The gate denies the command and does not wait for an open run. The 13 Limits pages, `docs/features.json`, `llms.txt` and the comment in `src/review-lock.mjs` now say so.
+- P4: test 17 did not prove the guard against a second `subagent/end`. The second end now has another text.
+- The test host now runs the listeners nested, as dsh does.
+
+## Evidence that the new tests fail on the old code (no change of the gate)
+
+The new test text ran from stdin against the unchanged 50dd3a9e modules (blob ids compared), with only the import path replaced:
+
+- #35: `run-a then run-b, both clean: the chat is free after the last one`, `'deny' !== 'allow'`.
+- #38: `empty file: line count`, `1 !== 0`. Direct comparison: 200 lines with a final LF or CRLF gave 201 and `longFile` before, and give 200 and no finding now. 201 lines give `longFile` in both.
+- #34: with a snapshot store that is 300 ms slower, the old test text fails with `'allow' !== 'deny'` (the CI failure), and the new test text passes. With a store that never answers, the new test stops with `not reached in 1 s: the start of run-clean is recorded` (limit set to 1 s for this check).
+- P2: tests 20 and 21 ran alone against the module text of fe8038f4 (a `data:` URL). Test 20 fails with `a call with the decision deny during the review`, test 21 with `an early merge attempt does not lock the chat`, both `'deny' !== 'allow'`. Both pass with the current module.
+- P4: with a text copy of the module without the `run.finish` guard, the test file fails with `'deny' !== 'allow'`. The file in `src/` did not change for this check.
+
+## Checks
+
+- After the review fixes, on Node 26.15.1 and 22.24.0: `review-lock`, `instruction-check`, `build-docs.mjs --check`, `feature-docs`, `readme`, `readme-labels`, `routes` and `architecture`: exit 0.
+- Last passing full run, after the review fixes and before the merge of origin/main: `npm test` on Node 26.15.1 and `node scripts/test.mjs` on Node 22.24.0, each 228/228, exit 0.
+- origin/main 4f65d57f (contains 533fea6c) merged into this branch without a conflict. On the merged tree: `npm test` on Node 26.15.1 and `node scripts/test.mjs` on Node 22.24.0, each 229/229, exit 0. `index.js` and `release.yml` are equal to origin/main.
+
+## Known limit (as before, now in the Limits pages)
+
+- `bash` counts as a write-capable tool. A shell call of one reviewer makes a parallel review in the same folder cannot-verify, and the merge stays blocked. This is the safe side and it was so before.
+
+## Not verified
+
+- Two parallel reviewers in a real dsh with the browser test (`test/browser-review-lock.mjs` starts one reviewer for each chat). The unit test uses the real snapshot store and a fake event bus.
+- The cause of the red CI run of #34 is an inference from the code and the slow-store run. The CI machine itself was not measured.
+
+## Open steps
+
+1. Push the branch and wait for its CI. 2. Merge into main and push. 3. Main CI by job name. The final report gives the results of these steps, because this branch gets no commit after the merge into main.
 
 # CI coverage delivery: review, CI and merge (2026-12-27; not live)
 

@@ -97,8 +97,9 @@ export function instructionAtLines(text) {
 /** Full text scan: commands, imports, `@` lines and length. Path checks need the project folder and are done by auditProject. */
 export function scanInstructionText(text, { file = 'AGENTS.md', scripts } = {}) {
   const findings = [];
-  const lines = String(text).split(/\r?\n/).length;
-  const lineOf = (needle) => { const i = String(text).split(/\r?\n/).findIndex((l) => l.includes(needle)); return i < 0 ? undefined : i + 1; };
+  const rows = String(text).split(/\r?\n/);
+  const lines = rows.length - (rows.at(-1) === '' ? 1 : 0); // a final newline ends the last line, it does not start one
+  const lineOf = (needle) => { const i = rows.findIndex((l) => l.includes(needle)); return i < 0 ? undefined : i + 1; };
   if (lines > INSTRUCTION_LINE_MAX) findings.push({ file, kind: 'longFile', lines, max: INSTRUCTION_LINE_MAX });
   for (const name of instructionCommands(text)) if (scripts !== undefined && !scripts.has(name)) findings.push({ file, kind: 'missingScript', name, line: lineOf(name) });
   for (const name of instructionImports(text)) findings.push({ file, kind: 'deadImport', name, line: lineOf(name), _import: true });
