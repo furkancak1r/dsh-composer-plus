@@ -9,29 +9,51 @@ Branch: `fix/release-publish-once-ci-gate`, base main `50dd3a9e`. Approval (Furk
 
 ## Evidence
 
-- #37: run 52243913284 (tag push) published 1.56.0 at 07:03:45Z, and npm answered "Your package is being processed". Run 52243913684 (release event) started at 07:03:54Z and failed at 07:09:01Z with `E409 Cannot publish over previously staged version "1.56.0"`. The registry gives 07:11:55Z as the publish time of 1.56.0. Run 51863146721 failed in the same way for 1.55.0.
-- The concurrency group existed in both runs. It did not prevent the error, because the first run ended before npm listed the version.
+- #37: run 52243913284 (tag push) published 1.56.0 at 07:03:45Z, and npm answered "Your package is being processed". Run 52243913684 (release event) started at 07:03:54Z and failed at 07:09:01Z with `E409 Cannot publish over previously staged version "1.56.0"`. The registry gives 07:11:55Z as the publish time of 1.56.0.
+- The release.yml of v1.56.0 had the concurrency group. It did not prevent the error, because the first run ended before npm listed the version. Run 51863146721 failed with the same E409 for 1.55.0, but the release.yml of v1.55.0 had no concurrency group: its two runs worked at the same time.
 - #36: release.yml ran only `npm test`. For v1.56.0, `Publish` ended at 07:03:45Z and `browser (0.3.0-rc.5)` of the tag run ended at 07:04:10Z.
 - Registry publish times of 1.52.1 to 1.56.0 are 4 to 26 minutes after npm accepted the version (`time` of the package document, compared with the run logs).
 
 ## Changes
 
 - `scripts/release-gate.mjs` (Node only): `published`, `ci`, `publish`, `listed`. The file comment describes each command.
-- `.github/workflows/release.yml`: the order is notes check, npm check, `npm test`, CI gate, publish, GitHub release, wait until npm lists the version. When npm has the version, the run skips the tests, the gate and the publish. New permission: `actions: read`. Checkout uses `refs/tags/<tag>`. The gate file comes from the commit of the workflow file, so a manual run for an older tag has the same rules.
+- `.github/workflows/release.yml`: the order is notes check, npm check, CI gate, publish, GitHub release, wait until npm lists the version. When npm has the version, the run skips the gate and the publish. The separate `npm test` step is gone: the gate needs the `test` job of the same commit, and npm runs `npm test` before each publish (`prepublishOnly`). New permission: `actions: read`. Checkout uses `refs/tags/<tag>`. The gate file comes from the commit of the workflow file, so a manual run for an older tag has the same rules.
 - `test/release-gate.test.mjs` (in `test:all`): invented GitHub and npm answers, a fake `npm`, and the step order of release.yml. It compares `CI_JOBS` with the jobs of `test.yml`.
 - `AGENTS.md`, Release: the rules of the gate and the recovery steps.
 
 ## Decisions
 
 - Only push runs of `test.yml` count, because a pull request run tests a merge commit. Each push run of the commit must be green, also when another one passed.
-- `publish` accepts only the exact "previously staged version" lines for this package and version. Each other error fails the run, also another E409.
+- `publish` accepts only npm's exact "previously staged version" and "previously published versions" lines for this version. Each other error fails the run, also another E409, and also when npm lists the version.
 - The first run waits until npm lists the version (at most one hour). Thus the waiting run sees the version and does not test again.
 - Rejected: only a concurrency group (see the evidence), removal of one trigger (a tag push and a release from the GitHub page are both in use), and `workflow_run` (it runs the workflow file of the default branch and has no tag input).
+
+## Review (one round, separate read-only reviewer, commit `4a6a1a28` against `50dd3a9e`)
+
+Result: 8 findings, no P0, P1 or P2. All are fixed. There was no second round.
+
+1. P3, a real publish error ended green when npm listed the version: `publishOnce` no longer asks the registry. The command test refuses E403 while npm lists the version.
+2. P3, a short registry outage after a good publish made the run red: `waitForNpm` waits until its time limit and then names the last problem.
+3. P3, the workflow test searched only parts of a step: it now compares the full text of the npm check, the CI gate and the publish step.
+4. P3, `npm test` ran twice in one release: the separate step is gone (see Changes).
+5. P4, a job-level `name:` in `test.yml` was not seen: the test refuses it.
+6. P4, the text about old tags in `AGENTS.md` was true only for a manual run: corrected, with the rule for a new tag on an old commit.
+7. P4, the tests counted the waits but not their length: they now check one hour and five minutes.
+8. P4, the concurrency text of this section was wrong for 1.55.0: corrected above.
+
+The reviewer named two older behaviors that are not findings of this change. GitHub cancels a waiting run when a third run for the same tag starts to wait: the comment in release.yml now says it. The check publish with an empty tag probably fails in `prepublishOnly`, because `npm version` makes the version differ from release-notes.json: not changed here.
+
+## Checks
+
+- Before the review: full `npm test` 229/229, exit 0, on Node 22.24.0 and on Node 26.15.1.
+- After the fixes: `node test/release-gate.test.mjs` prints `release gate: ok (5 CI jobs)`, exit 0, on both Node versions.
 
 ## Not verified
 
 - The changed release.yml did not run on GitHub. Its first real run is the next release: the OIDC publish, `actions: read`, `GITHUB_WORKFLOW_SHA` and the wait between two real runs are not verified.
 - Inference: the exact-version URL answers 200 at about the publish time that the registry gives. The missing evidence is a poll of that URL during a release.
+- The "previously published versions" line comes from the source of npm 11.21.3. The npm version of the GitHub runner is not verified. With another text, the run ends red and publishes nothing.
+- Inference: the check publish with an empty tag fails. The missing evidence is a run of it.
 
 # CI coverage delivery: review, CI and merge (2026-12-27; not live)
 

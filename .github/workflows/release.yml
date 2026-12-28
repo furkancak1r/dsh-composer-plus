@@ -23,7 +23,8 @@ permissions:
   contents: write # gh release create
   id-token: write # npm trusted publishing
 # A published release and its tag push are two events for one tag: one run at a time per tag, the later one waits
-# (no cancellation). The first run ends when npm lists the version, so the later one sees it and does not publish.
+# (GitHub cancels it only when a third run for the tag starts to wait). The first run ends when npm lists the version, so
+# the later one sees it and does not publish.
 concurrency:
   group: release-${{ github.event.release.tag_name || inputs.tag || github.ref_name }}
   cancel-in-progress: false
@@ -56,13 +57,12 @@ jobs:
         id: npm
         if: env.TAG != ''
         run: node "$RUNNER_TEMP/release-gate.mjs" published
-      - run: npm test
-        if: steps.npm.outputs.published != 'true'
       - name: Wait for the CI jobs of this commit
         if: steps.npm.outputs.published != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: node "$RUNNER_TEMP/release-gate.mjs" ci
+      # npm runs the tests again before each publish (prepublishOnly in package.json).
       - name: Publish
         if: steps.npm.outputs.published != 'true'
         run: |

@@ -14,6 +14,7 @@ const URL_OF = (id) => `https://github.test/runs/${id}`;
 
 // The gate names exactly the jobs of test.yml: a new or renamed job must come into the gate too.
 const testYml = read('.github/workflows/test.yml');
+assert.doesNotMatch(testYml, /^    name:/m, 'a job-level name: replaces the job id in the GitHub answer: write that name in CI_JOBS and in this check');
 const versions = /^        dsh: \[([^\]]+)\]$/m.exec(testYml)[1].split(',').map((v) => v.trim().replaceAll("'", ''));
 const jobNames = [...testYml.split(/^jobs:$/m)[1].matchAll(/^  ([\w-]+):$/gm)].flatMap(([, id]) => (id === 'browser' ? versions.map((v) => `browser (${v})`) : [id]));
 assert.deepEqual([...CI_JOBS].sort(), jobNames.sort(), 'CI_JOBS is the job list of test.yml');
@@ -26,7 +27,7 @@ const run = (id, jobs = green, extra = {}) => ({ id, head_sha: SHA, event: 'push
 
 /** Runs waitForCi on a list of polls. Each poll is the list of runs; the last one repeats. */
 async function ci(polls, { answer } = {}) {
-  const seen = { urls: [], sleeps: 0, headers: new Set(), logs: [] };
+  const seen = { urls: [], sleeps: 0, ms: 0, headers: new Set(), logs: [] };
   let runs = [];
   let poll = -1;
   const fetch = async (url, { headers }) => {
@@ -39,7 +40,7 @@ async function ci(polls, { answer } = {}) {
     runs = polls[Math.min(poll, polls.length - 1)];
     return Response.json({ total_count: runs.length, workflow_runs: runs.map(({ jobs, ...x }) => x) });
   };
-  const result = await waitForCi({ api: 'https://api.test', repo: 'o/r', sha: SHA, headers: { authorization: 'Bearer SECRET' }, fetch, sleep: async () => { seen.sleeps += 1; }, log: (line) => seen.logs.push(line) })
+  const result = await waitForCi({ api: 'https://api.test', repo: 'o/r', sha: SHA, headers: { authorization: 'Bearer SECRET' }, fetch, sleep: async (ms) => { seen.sleeps += 1; seen.ms += ms; }, log: (line) => seen.logs.push(line) })
     .then((passed) => ({ passed: passed.map((x) => x.id) }), (error) => ({ error: error.message }));
   return { ...result, ...seen };
 }
@@ -70,9 +71,9 @@ assert.deepEqual([waited.passed, waited.sleeps], [[1], 3], 'no run yet, no job y
 assert.match(waited.logs[0], /no test run for this commit/); assert.match(waited.logs[2], /test-windows: in_progress/);
 assert.match((await ci([[working], [run(1, swap('test-windows', done('test-windows', 'cancelled')), { conclusion: 'cancelled' })]])).error, /test-windows: cancelled/, 'running, then cancelled');
 const stuck = await ci([[working]]);
-assert.match(stuck.error, /^CI is not complete on a+: test-windows: in_progress/, 'a run that never ends stops the publish'); assert.equal(stuck.sleeps, 120);
+assert.match(stuck.error, /^CI is not complete on a+: test-windows: in_progress/, 'a run that never ends stops the publish'); assert.equal(stuck.ms, 3_600_000, 'after one hour');
 const none = await ci([[]]);
-assert.match(none.error, /no test run for this commit/, 'a commit without a test run stops the publish'); assert.equal(none.sleeps, 10);
+assert.match(none.error, /no test run for this commit/, 'a commit without a test run stops the publish'); assert.equal(none.ms, 300_000, 'after five minutes');
 assert.match((await ci([[run(1, green, { head_sha: 'b'.repeat(40) })]])).error, /no test run/, 'a run of another commit does not count');
 assert.match((await ci([[run(1, green, { event: 'pull_request' })]])).error, /no test run/, 'a pull request run tests a merge commit: it does not count');
 assert.deepEqual(ciVerdict([]), { failed: [], open: ['no test run for this commit'] });
@@ -100,7 +101,7 @@ assert.match((await ci([[run(1)]], { answer: () => new Response('x', { status: 4
 const V = '1.56.0';
 const REGISTRY = 'https://registry.npmjs.org/dsh-composer-plus';
 const npm = (...answers) => {
-  const io = { urls: [], sleeps: 0, log: () => {}, sleep: async () => { io.sleeps += 1; }, fetch: async (url) => { io.urls.push(url); return answers[Math.min(io.urls.length, answers.length) - 1](); } };
+  const io = { urls: [], waits: [], log: () => {}, sleep: async (ms) => { io.waits.push(ms); }, fetch: async (url) => { io.urls.push(url); return answers[Math.min(io.urls.length, answers.length) - 1](); } };
   return io;
 };
 const has = () => Response.json({ version: V, gitHead: SHA });
@@ -118,25 +119,29 @@ const STAGED = ['npm notice Publishing to https://registry.npmjs.org/ with tag l
   `npm error 409 Conflict - PUT ${REGISTRY} - Cannot publish over previously staged version "${V}".`, 'npm error A complete log of this run can be found in: /x/debug-0.log', ''].join('\n');
 assert.equal(isAccepted(STAGED, V), true); assert.equal(isAccepted(STAGED.replaceAll('\n', '\r\n'), V), true);
 assert.equal(isAccepted(STAGED, '1.56'), false, 'another version'); assert.equal(isAccepted(STAGED, '1x56.0'), false);
-const publish = (code, stderr, ...answers) => { let calls = 0; const io = npm(...answers); return publishOnce({ version: V, npmPublish: async () => { calls += 1; return { code, stderr }; }, ...io }).then((text) => ({ text, calls }), (error) => ({ error: error.message, calls })); };
-assert.deepEqual(await publish(0, '', down), { text: `npm accepted ${V}`, calls: 1 });
-assert.deepEqual(await publish(1, STAGED, not), { text: `npm accepted ${V} before this run: nothing published`, calls: 1 }, 'the second trigger ends green');
-assert.deepEqual(await publish(1, `npm error You cannot publish over the previously published versions: ${V}.`, has), { text: `npm already has ${V}: nothing published`, calls: 1 }, 'listed while this run tested');
-// A real publish error stays an error, and there is no second publish.
+const LISTED = `npm error You cannot publish over the previously published versions: ${V}.\nnpm error A complete log of this run can be found in: /x/debug-0.log\n`;
+const publish = (code, stderr) => { let calls = 0; return publishOnce({ version: V, npmPublish: async () => { calls += 1; return { code, stderr }; } }).then((text) => ({ text, calls }), (error) => ({ error: error.message, calls })); };
+assert.deepEqual(await publish(0, ''), { text: `npm accepted ${V}`, calls: 1 });
+assert.deepEqual(await publish(1, STAGED), { text: `npm already has ${V}: nothing published`, calls: 1 }, 'the second trigger ends green');
+assert.deepEqual(await publish(1, LISTED), { text: `npm already has ${V}: nothing published`, calls: 1 }, 'listed while this run tested');
+// A real publish error stays an error, and there is no second publish. (The command test below repeats this while npm
+// lists the version: that must not hide the error.)
 for (const stderr of ['npm error code E403\nnpm error 403 Forbidden', 'npm error code ENEEDAUTH', 'npm error code 1\nnpm error command sh -c npm test', '',
   `npm error code E409\nnpm error 409 Conflict - PUT ${REGISTRY} - Failed to save packument.`,
-  STAGED.replace(V, '1.55.0'), STAGED.replace('E409', 'E403'), STAGED.replace('dsh-composer-plus', 'other-package')]) {
-  assert.deepEqual(await publish(1, stderr, not), { error: 'npm publish failed (exit 1)', calls: 1 }, stderr);
+  STAGED.replace(V, '1.55.0'), STAGED.replace('E409', 'E403'), STAGED.replace('dsh-composer-plus', 'other-package'), LISTED.replace(V, '1.55.0'), `x ${LISTED}`]) {
+  assert.deepEqual(await publish(1, stderr), { error: 'npm publish failed (exit 1)', calls: 1 }, stderr);
 }
-assert.match((await publish(1, 'npm error code E500', down)).error, /cannot read/, 'an error and an unread registry');
-assert.match((await publish(null, '', not)).error, /npm publish failed/, 'npm stopped by a signal');
+assert.match((await publish(null, '')).error, /npm publish failed/, 'npm stopped by a signal');
 
 // The run ends only when npm lists the version, so that a run that waits for it sees the version.
 const later = npm(not, not, has);
-assert.equal((await waitForNpm({ version: V, ...later })).version, V); assert.equal(later.sleeps, 2);
+assert.equal((await waitForNpm({ version: V, ...later })).version, V); assert.deepEqual(later.waits, [30_000, 30_000]);
+// The publish is done: an outage of the registry is only a reason to wait, not a red run.
+const outage = npm(not, not, down, down, down, down, has);
+assert.equal((await waitForNpm({ version: V, ...outage })).version, V); assert.equal(outage.urls.length, 7, 'one read for each wait');
 const never = npm(not);
-await assert.rejects(waitForNpm({ version: V, ...never }), /does not list it after one hour/); assert.equal(never.sleeps, 120);
-await assert.rejects(waitForNpm({ version: V, ...npm(down) }), /cannot read/);
+await assert.rejects(waitForNpm({ version: V, ...never }), /did not list it in time \(1\.56\.0 is not listed yet\)/); assert.equal(never.waits.reduce((a, b) => a + b, 0), 3_600_000, 'after one hour');
+await assert.rejects(waitForNpm({ version: V, ...npm(down) }), /did not list it in time \(cannot read .*HTTP 503\)/, 'the last problem is named');
 
 // --- The commands as release.yml runs them: a copy of the script outside the repository, in the folder of the tag ---
 const dir = mkdtempSync(join(tmpdir(), 'cp-release-gate-'));
@@ -185,8 +190,8 @@ globalThis.fetch = async (url, { headers } = {}) => {
   assert.deepEqual(gate('publish'), { code: 0, out: `npm accepted ${V}\n`, calls: 'publish\n', output: '' });
   const second = gate('publish', { NPM_ERR: STAGED });
   assert.equal(second.code, 0, 'the second trigger ends green'); assert.equal(second.calls, 'publish\n');
-  assert.match(second.out, /^npm accepted 1\.56\.0 before this run: nothing published$/m); assert.match(second.out, /^npm error code E409$/m, "npm's own lines stay in the log");
-  const refused = gate('publish', { NPM_ERR: 'npm error code E403\n' });
+  assert.match(second.out, /^npm already has 1\.56\.0: nothing published$/m); assert.match(second.out, /^npm error code E409$/m, "npm's own lines stay in the log");
+  const refused = gate('publish', { NPM_ERR: 'npm error code E403\n', answers: onNpm(head) });
   assert.equal(refused.code, 1); assert.match(refused.out, /npm error code E403/, "npm's own error is in the log"); assert.match(refused.out, /::error::npm publish failed \(exit 1\)/);
   const wrongTag = gate('publish', { TAG: 'v1.55.0' });
   assert.deepEqual([wrongTag.code, wrongTag.calls], [1, ''], 'a wrong tag publishes nothing'); assert.match(wrongTag.out, /tag v1\.55\.0 does not match package\.json version 1\.56\.0/);
@@ -197,13 +202,19 @@ globalThis.fetch = async (url, { headers } = {}) => {
 const workflow = read('.github/workflows/release.yml');
 const steps = workflow.split(/^    steps:$/m)[1].split(/^      - /m).slice(1);
 const at = (text) => { const found = steps.flatMap((step, i) => (step.includes(text) ? [i] : [])); assert.equal(found.length, 1, `one step has ${text}`); return found[0]; };
-const order = ['git show "$GITHUB_WORKFLOW_SHA:scripts/release-gate.mjs"', 'node scripts/release-notes.mjs', 'release-gate.mjs" published', 'run: npm test', 'release-gate.mjs" ci', 'release-gate.mjs" publish\n', 'gh release create "$GITHUB_REF_NAME"', 'release-gate.mjs" listed'].map(at);
-assert.deepEqual(order, [...order].sort((a, b) => a - b), 'notes, npm check, tests, CI gate, publish, GitHub release, npm list');
-const NOT_YET = "if: steps.npm.outputs.published != 'true'";
-for (const i of order.slice(3, 6)) assert.ok(steps[i].includes(NOT_YET), `skipped when npm has the version: ${steps[i]}`);
-assert.ok(steps[order[2]].includes('id: npm\n'));
+const order = ['git show "$GITHUB_WORKFLOW_SHA:scripts/release-gate.mjs"', 'node scripts/release-notes.mjs', 'release-gate.mjs" published', 'release-gate.mjs" ci', 'release-gate.mjs" publish\n', 'gh release create "$GITHUB_REF_NAME"', 'release-gate.mjs" listed'].map(at);
+assert.deepEqual(order, [...order].sort((a, b) => a - b), 'notes, npm check, CI gate, publish, GitHub release, npm list');
+// The complete text of the steps that decide: one more condition or "|| true" could start a publish without green CI.
+const plain = (step) => step.replace(/^ *#.*\n/gm, '').trimEnd().split('\n').map((line) => line.replace(/^ {8}/, ''));
+assert.deepEqual(plain(steps[order[2]]), ['name: Check if npm has this version', 'id: npm', "if: env.TAG != ''", 'run: node "$RUNNER_TEMP/release-gate.mjs" published']);
+assert.deepEqual(plain(steps[order[3]]), ['name: Wait for the CI jobs of this commit', "if: steps.npm.outputs.published != 'true'", 'env:', '  GH_TOKEN: ${{ github.token }}', 'run: node "$RUNNER_TEMP/release-gate.mjs" ci']);
+assert.deepEqual(plain(steps[order[4]]), ['name: Publish', "if: steps.npm.outputs.published != 'true'", 'run: |', '  if [ -z "$TAG" ]; then',
+  "    VERSION=$(node -p \"require('./package.json').version\")", '    npm version "$VERSION-trust.$GITHUB_RUN_NUMBER" --no-git-tag-version', '    npm publish --tag trust-check',
+  '  else', '    node "$RUNNER_TEMP/release-gate.mjs" publish', '  fi']);
 assert.doesNotMatch(workflow, /continue-on-error|always\(\)|failure\(\)|cancelled\(\)|npm view/, 'no step runs after a failed gate');
-assert.deepEqual(steps.filter((step) => /^\s*npm publish/m.test(step)).length, 1, 'only the check publish calls npm directly'); assert.match(steps[order[5]], /npm publish --tag trust-check/);
+assert.equal(steps.filter((step) => /^\s*npm publish/m.test(step)).length, 1, 'only the check publish calls npm directly');
+assert.equal(JSON.parse(read('package.json')).scripts.prepublishOnly, 'npm test', 'npm runs the tests before each publish: release.yml has no test step of its own');
+assert.doesNotMatch(workflow + read('scripts/release-gate.mjs'), /ignore-scripts/, 'no publish without these tests');
 assert.match(workflow, /^permissions:\n  actions: read [^\n]*\n  contents: write [^\n]*\n  id-token: write [^\n]*\n(?!  )/m, 'only the permissions that the steps use');
 assert.ok(workflow.includes("ref: ${{ env.TAG && format('refs/tags/{0}', env.TAG) }}"), 'the tag, not a branch with the same name');
 console.log(`release gate: ok (${CI_JOBS.length} CI jobs)`);

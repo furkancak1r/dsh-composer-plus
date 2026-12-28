@@ -16,11 +16,11 @@ const POLL_MS = 30_000;
 const POLLS = 120; // one hour: npm's publish time of 1.52.1 to 1.56.0 is 4 to 26 minutes after it accepted them
 const POLLS_WITHOUT_RUN = 10; // five minutes: GitHub creates the test run together with the push
 
-/** The JSON answer, or undefined for 404. After three failed tries it throws: an unread state is never an answer.
+/** The JSON answer, or undefined for 404. After the last failed try it throws: an unread state is never an answer.
  *  The error names only a status or an error code, because the message of a header error contains the token. */
-async function readJson(url, { fetch, sleep, headers }) {
+async function readJson(url, { fetch, sleep, headers, tries = 3 }) {
   let problem;
-  for (let attempt = 0; attempt < 3; attempt += 1) {
+  for (let attempt = 0; attempt < tries; attempt += 1) {
     if (attempt > 0) await sleep(10_000);
     try {
       const response = await fetch(url, { headers, signal: AbortSignal.timeout(30_000) });
@@ -77,31 +77,35 @@ export async function npmVersion(version, io) {
   return record;
 }
 
-/** npm's refusal of a version that it accepted before and does not list yet (run 52243913684). Only these exact lines:
- *  each other error, also another E409, stays an error. */
+/** npm's two refusals of a version that it has: it lists the version since this run looked (check of the npm client), or
+ *  it accepted the version before and does not list it yet (run 52243913684). Only these exact lines: each other error,
+ *  also another E409, stays an error. */
 export function isAccepted(stderr, version) {
   const lines = stderr.split(/\r?\n/);
-  return lines.includes('npm error code E409')
-    && lines.includes(`npm error 409 Conflict - PUT ${PACKAGE_URL} - Cannot publish over previously staged version "${version}".`);
+  return lines.includes(`npm error You cannot publish over the previously published versions: ${version}.`)
+    || (lines.includes('npm error code E409')
+      && lines.includes(`npm error 409 Conflict - PUT ${PACKAGE_URL} - Cannot publish over previously staged version "${version}".`));
 }
 
 /** Publishes, or finds that npm has the version already. */
-export async function publishOnce({ version, npmPublish, ...io }) {
+export async function publishOnce({ version, npmPublish }) {
   const { code, stderr } = await npmPublish();
   if (code === 0) return `npm accepted ${version}`;
-  if (isAccepted(stderr, version)) return `npm accepted ${version} before this run: nothing published`;
-  // npm can list the version while this run tests. Then the npm client stops with its own error text.
-  if (await npmVersion(version, io) !== undefined) return `npm already has ${version}: nothing published`;
+  if (isAccepted(stderr, version)) return `npm already has ${version}: nothing published`;
   throw new Error(`npm publish failed (exit ${code})`);
 }
 
-/** Resolves when npm lists the version. */
+/** Resolves when npm lists the version. npm accepted it before, so a registry that does not answer is only a reason to
+ *  wait: a red run after a good publish would be a false alarm. */
 export async function waitForNpm({ version, ...io }) {
   for (let poll = 0; ; poll += 1) {
-    const record = await npmVersion(version, io);
-    if (record !== undefined) return record;
-    if (poll >= POLLS) throw new Error(`npm accepted ${version} but does not list it after one hour: open ${PACKAGE_URL}/${version}, then run the workflow again`);
-    io.log(`waiting for npm: ${version} is not listed yet`);
+    let state = `${version} is not listed yet`;
+    try {
+      const record = await npmVersion(version, { ...io, tries: 1 });
+      if (record !== undefined) return record;
+    } catch (error) { state = error.message; }
+    if (poll >= POLLS) throw new Error(`npm accepted ${version} but did not list it in time (${state}): open ${PACKAGE_URL}/${version}, then run the workflow again`);
+    io.log(`waiting for npm: ${state}`);
     await io.sleep(POLL_MS);
   }
 }
@@ -135,7 +139,7 @@ async function main(command, env) {
     const runs = await waitForCi({ api: env.GITHUB_API_URL, repo: env.GITHUB_REPOSITORY, sha, headers, ...io });
     console.log(`CI passed on ${sha}: ${runs.map((run) => run.html_url).join(', ')}`);
   } else if (command === 'publish') {
-    console.log(await publishOnce({ version, npmPublish: runNpmPublish, ...io }));
+    console.log(await publishOnce({ version, npmPublish: runNpmPublish }));
   } else if (command === 'listed') {
     listed(await waitForNpm({ version, ...io }));
   } else throw new Error(`unknown command ${command}`);
