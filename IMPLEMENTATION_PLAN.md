@@ -4,10 +4,12 @@ Goal: the branch and worktree removal guard does not refuse a read-only branch l
 
 Approval of the owner (typed in the Assistant chat, 2026-12-29): "Onaylıyorum (canlı değil): Composer Plus dal kaldırma koruması, salt okunur dal listesine ve ajanın kendi geçici dosyalarının tam yolla temizliğine doğrudan izin versin; testler, tek review, düzeltmeler, dal push'u, CI ve main dahil". It does not cover the live copy, a release, an npm publish, a live database write, or the removal of a branch or folder.
 
+Second approval of the owner (typed in the Assistant chat, 2026-12-29; it names the document): "Onaylıyorum (canlı değil): Composer Plus dal kaldırma koruması ajanın kendi geçici klasörünü temizlemesine izin versin, İngilizce belgesi bunu anlatsın (docs/features.json, llms.txt); testler, tek review, düzeltmeler, dal push'u, CI ve main dahil".
+
 ## Acceptance criteria
 
 1. A plain read-only command passes without an approval: `git branch` with `--show-current`, `--list`, `-a`, `-r`, `-vv`, `--merged`, `--no-merged` or `--contains`, `git for-each-ref`, `git worktree list`.
-2. One plain removal command with a literal absolute path passes when this agent created that temporary file or folder in this chat. When the origin is not proven, the guard refuses as before.
+2. One plain removal command with a literal absolute path passes when this agent created that temporary folder in this chat. When the origin is not proven, the guard refuses as before.
 3. Each real removal still needs the approval: `git branch -D`, `push --delete`, `worktree remove --force`, a repository folder, user data, `..`, a symlink, a variable, a loop, `$(...)`, a chained command.
 4. No other gate changes, and the guard does not become stricter for a path that passes now.
 5. A test shows each permitted form and each refused form.
@@ -16,11 +18,13 @@ Finish condition: `node test/removal-guard.test.mjs` and `npm test` exit 0, one 
 
 ## Design
 
-- Item 1: first measure with test rows. Change code only for a form that a row shows as refused.
-- Item 2: only when the guard would refuse, and only in the `bash` tool: one `rm`, `rmdir` or `unlink` with one literal absolute path.
-- Proof of origin, from the agent's own events (after the fork offset, not withdrawn, no error): a `write` result that says "Created file", a plain `mkdir <path>` without `-p`, or the output of a plain `mktemp`.
-- The creation time of the file on the disk must be in the time of that call. Thus a later file with the same name is not the proven one.
-- The path must be in a temporary or cache folder. It must have no symlink part, must not be in a repository or hold one at any depth, and must not hold the chat folder.
+- Item 1 (read-only commands): the test rows of `READ_FORMS` show that the guard already permits each form. The code did not change for them.
+- Item 2 (`ownTempFolder` in `index.js`): it runs only when the guard cannot read a `bash` call (`odd`) and found no branch and no worktree removal. A single file and a folder that the guard can read passed before, so they need no new rule.
+- Permitted form: one plain `rm` with only `-r`, `-R` and `-f`, and one literal absolute path to a folder. `plainWords` (taken out of `routineRemoval`, with the same rules) refuses each variable, substitution, glob, escape, pipe, redirect and chain.
+- Proof of origin, from the agent's own events (after the fork offset, not withdrawn, no error, not in the background): a plain `mkdir <path>` without `-p`, or `mktemp -d` with this path as its output.
+- The birth time of the folder on the disk must be in the time of that call. Thus a later folder with the same name is not the proven one.
+- The folder must be below `~/Library/Caches`, `/tmp`, `/var/tmp` or the system temporary folder, with no symlink below that scratch folder. It must not be in a repository, must not hold a repository or a `.worktrees` folder at any depth, and must not hold the working folder of the command.
+- The search in the folder stops at 50000 entries (`OWN_TEMP_ENTRIES`). A larger folder keeps the refusal.
 - Each doubt or error keeps the refusal.
 
 Allowed paths: `index.js`, `test/removal-guard.test.mjs`, `tether/FEATURES.md`, the `llms` text of the guard in `docs/features.json` with the generated `llms.txt`, and this file.
@@ -29,6 +33,12 @@ Allowed paths: `index.js`, `test/removal-guard.test.mjs`, `tether/FEATURES.md`, 
 
 - A too wide permission lets a real removal run. The permission is thus one closed form, and each part of the check refuses when it cannot read something.
 - A file that another person put in the agent's own temporary folder is removed with the folder. The guard cannot see who wrote it.
+
+## Checkpoint (2026-12-29)
+
+- Commit f0bdb6ee: the guard, its tests and this plan. `node test/removal-guard.test.mjs` exits 0.
+- The English `llms` text in `docs/features.json`, the generated `llms.txt` and one row in `tether/FEATURES.md` describe the new permission. The other language texts did not change.
+- Open: `npm test`, one review round, the corrections, the branch push with its CI, the merge into main with its CI.
 
 ---
 
