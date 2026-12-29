@@ -3738,6 +3738,14 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
       const offered = offer !== undefined && (seq === undefined || offer.seq === seq) && (state.busy || picks.open(sessionId, offer));
       return offered ? { offer, state, empty } : undefined;
     }
+    /** What the reply itself shows of the chat's offer: all of it, or, while a card stack shows in the chat, only what the
+     * stack leaves out (excluded projects, offerPart). So an approval that you asked for always has one button. */
+    function useReplyPart(offers, sessionId, shown) {
+      const subscribe = offers?.subscribe ?? noSubscribe;
+      const stacked = React.useSyncExternalStore(subscribe, () => offers?.hasStack?.(sessionId) === true);
+      const names = React.useSyncExternalStore(subscribe, () => offers?.excludedOf?.(sessionId));
+      return stacked ? offerPart(shown, names, true) : shown;
+    }
     /** Options only as buttons (Furkan, 2026-11-23): while the buttons show, dsh's numbered list of the same answer is
      * hidden (the buttons hold each item: its first line as the label, the whole item as the tooltip). The heading stays.
      * When the buttons go (a draft, a run, a pick), the list shows again; the chat log and dsh's Copy keep it.
@@ -3757,11 +3765,10 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
     };
     function OptionPicks(props) {
       const { sessionId, seq, picks, t } = props;
-      const shown = useAnswerOffer(props, parseOptions);
-      const stacked = React.useSyncExternalStore(props.offers?.subscribe ?? noSubscribe, () => props.offers?.hasStack(sessionId) === true);
+      const shown = useReplyPart(props.offers, sessionId, useAnswerOffer(props, parseOptions));
       const answerKey = props.useChat((chat) => answerKeyOf(chat, shown?.empty ? shown.offer.seq : undefined));
       const uid = React.useId?.() ?? `${sessionId}-${seq}`;
-      if (shown === undefined || !shown.empty || stacked) return null;
+      if (shown === undefined || !shown.empty) return null;
       const { offer, state } = shown;
       // While the list is hidden, an item longer than its label (more lines, cut, Markdown) is the button's description too.
       const more = (option) => answerKey !== null && option.text !== option.label;
@@ -3783,10 +3790,9 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
      * lines as it needs; its "Approve" label stays on one line. */
     function ApproveButtons(props) {
       const { sessionId, seq, picks, t, offers } = props;
-      const shown = useAnswerOffer(props, parseApprovals);
       // The Damon chat's card stack holds the buttons (its Onay card): none under the reply, one button on screen.
-      const stacked = React.useSyncExternalStore(offers?.subscribe ?? noSubscribe, () => offers?.hasStack(sessionId) === true);
-      if (shown === undefined || !shown.empty || stacked) return null;
+      const shown = useReplyPart(offers, sessionId, useAnswerOffer(props, parseApprovals));
+      if (shown === undefined || !shown.empty) return null;
       const { offer, state } = shown;
       const { group, singles } = approvalChoices(offer.options);
       return React.createElement('div', { className: 'cp-op', role: 'group', 'aria-label': t('approve.group'), 'data-composer-plus-approve': String(seq) },
@@ -3881,9 +3887,9 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
       // The chat's offer for the Onay card (the Damon chat's card stack reads it), also while the composer has text.
       React.useEffect(() => { offers?.set(sessionId, shown); }, [sessionId, shown?.offer, shown?.state, shown?.empty]);
       React.useEffect(() => () => offers?.set(sessionId, undefined), [sessionId]);
-      const stacked = React.useSyncExternalStore(offers?.subscribe ?? noSubscribe, () => offers?.hasStack(sessionId) === true);
-      // With a card stack, the sentence stays in the reply as gray text: the button is in the Onay card.
-      const marks = props.useChat((chat) => JSON.stringify(onayMarks(chat, shown?.empty && !stacked ? shown.offer : undefined)));
+      // With a card stack, the sentence stays in the reply as gray text: the button is in the Onay card (useReplyPart).
+      const own = useReplyPart(offers, sessionId, shown);
+      const marks = props.useChat((chat) => JSON.stringify(onayMarks(chat, own?.empty ? own.offer : undefined)));
       const anchor = React.useRef(null);
       React.useLayoutEffect(() => {
         const root = anchor.current?.closest('[data-conversation-session]');

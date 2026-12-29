@@ -129,8 +129,9 @@
             id === 'assistantFree' && assistantFreeSwitch !== undefined && isOn(enabled, id) ? React.createElement(AssistantFreeNote, { store: assistantFreeSwitch, t }) : null,
             id === 'assistantNotify' && assistantNotifySwitch !== undefined ? React.createElement(MobileStatus, { mobile: assistantNotifySwitch, t, prefix: 'assistantNotify' }) : null,
             id === 'assistantNotify' && assistantNotifySwitch !== undefined && primitives.Menu !== undefined && isOn(enabled, id) ? React.createElement(AssistantNotifyScope, { store: assistantNotifySwitch, t }) : null,
-            // The project list is the Host's choice, not the scope menu's: it shows without Menu too (an older dsh).
-            id === 'assistantNotify' && notifyProjects !== undefined && isOn(enabled, id) ? React.createElement(AssistantNotifyProjects, { store: notifyProjects, t }) : null,
+            // The project list is the Host's choice, not the scope menu's: it shows without Menu too (an older dsh), and
+            // while news is off (an excluded project is also out of the panel and the queue).
+            id === 'assistantNotify' && notifyProjects !== undefined ? React.createElement(AssistantNotifyProjects, { store: notifyProjects, t }) : null,
             id === 'assistantAutoQueue' && assistantAutoQueueSwitch !== undefined ? React.createElement(MobileStatus, { mobile: assistantAutoQueueSwitch, t, prefix: 'assistantAutoQueue' }) : null,
             id === 'assistantTodos' && assistantTodosSwitch !== undefined ? React.createElement(MobileStatus, { mobile: assistantTodosSwitch, t, prefix: 'todos' }) : null,
             // Also while the panel is off: a task that is on keeps its weekday turns, so its switch must stay reachable.
