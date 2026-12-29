@@ -490,6 +490,29 @@ try {
   assert.equal((await post({ sessionId: 's-a', action: 'suggestStop' })).status, 409, 'stop: 409 while off');
   assert.equal(damon.registered.has('status_suggestions_set'), false, 'the tool leaves with the switch');
   await sw(true); r = await get(); assert.equal(r.body.suggest, undefined); assert.equal(r.body.suggestAsked, undefined);
+  // The tool waits for the list of the excluded projects. The switch-off or Stop during that wait: no late card is saved.
+  {
+    const lateCards = { suggestions: [{ title: 'Geç gelen kart', text: 'x', why: 'y', source: 'z' }] };
+    const during = async (action) => {
+      const { refresh } = assistant.excluded; let go;
+      assistant.excluded.refresh = () => new Promise((res) => { go = res; });
+      const late = tool.execute(lateCards, { agent: damon }).then(() => undefined, (error) => error);
+      assistant.excluded.refresh = refresh;
+      await action(); go();
+      return late;
+    };
+    const saved = () => JSON.parse(readFileSync(cardsFile, 'utf8'));
+    let error = await during(() => sw(false));
+    assert.deepEqual(saved(), { chats: {} }, 'switch-off during the wait: no late card on the disk');
+    assert.equal(error?.status, 409); assert.match(error.message, /switched the to-do list off/);
+    // A call that dsh started before the switch-off, but that runs after it.
+    await assert.rejects(tool.execute(lateCards, { agent: damon }), (e) => e.status === 409 && /switched the to-do list off/.test(e.message));
+    await sw(true); assert.equal((await get()).body.suggest, undefined, 'the switch comes on without the late card');
+    await post({ sessionId: 's-a', action: 'suggest' });
+    error = await during(async () => assert.deepEqual((await post({ sessionId: 's-a', action: 'suggestStop' })).body, { stopped: true }));
+    assert.deepEqual(saved(), { chats: {} }, 'Stop during the wait: no late card on the disk');
+    assert.equal(error?.status, 409); assert.match(error.message, /stopped/);
+  }
   // The cards file cannot be written: the switch still goes off, and the log names the reason.
   await mkdir(`${cardsFile}.${process.pid}.tmp`); warned.length = 0;
   assert.deepEqual(await sw(false), { status: 200, body: { on: false } }, 'a failed write does not keep the switch on');

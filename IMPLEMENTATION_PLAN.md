@@ -1,3 +1,28 @@
+# Suggestion cards: no late card after the switch-off or Stop (branch fix/assistant-suggestions-off-race, base main 51d62286, 2026-12-29; not live)
+
+Goal: when the user switches the to-do list off while Damon saves suggestion cards, no card stays in `assistant-suggestions.json`.
+
+Approval of the owner (this chat, 2026-12-29): first confirm the fault with a test, correct it on a new branch, one review round, merge into main and push. It does not cover the live copy, a release, an npm publish, or the removal of a branch or worktree.
+
+## Cause
+
+- `status_suggestions_set` checked the request, then waited for `excluded.refresh()` (a file read), then wrote the cards. It did not check the switch at all.
+- A switch-off during that wait cleared the file first. The tool then wrote the new cards. The cards came back when the user switched the list on again.
+- Stop had the same fault: the tool checked `stopped` only before the wait.
+
+## Change
+
+- The wait is now before all checks, and the tool also checks the switch. No other wait is between the checks and the write.
+- A write that is in the queue before the switch-off is not a problem: the clear comes after it in the same queue.
+
+## Evidence
+
+- The new check in `assistant-suggest` holds the wait open, switches the list off (or stops the request), and then lets the tool continue. On the code of main, it is red on Node 26.15.1 and Node 22.24.0, for the switch-off and for Stop: the late card is in the file.
+
+## Not verified
+
+- How frequently the fault occurs with the real file read. The removal guard refused the command that measured it, and the step stopped there.
+
 # Assistant to-do list: the switch-off waits until the saved suggestions are gone (branch fix/assistant-suggestions-late-write, base main 16420614, 2026-12-29; not live)
 
 Goal: `assistant-status` and `assistant-suggest` must not fail with `ENOTEMPTY` when they remove their temporary folder.
@@ -36,12 +61,9 @@ Approval of the owner (this chat, 2026-12-29): correct the fault on a new branch
 ## Review (one round, on `27b795bf`)
 
 - P0 0, P1 0, P2 0, P3 0, P4 3. All three are text findings, and all three are corrected: the comment of `apply` (a failed write also settles the promise), the log text (the file can be empty already), and the effect for the user in this plan.
-- Outside this change, open: `status_suggestions_set` waits before its write and does not check the switch again. When the switch goes off during that wait, the new cards stay in the file. The reviewer read this in the code and did not run it. The fault is older than this branch.
+- Outside this change: `status_suggestions_set` waits before its write and does not check the switch again. When the switch goes off during that wait, the new cards stay in the file. The section above corrects it.
 
-## Open steps
-
-1. Push the branch and get five green CI jobs.
-2. Merge into main, push main, and get five green CI jobs. The branch gets no commit after the merge, so the final report gives these results.
+State: done. The branch CI (`a11386fc`) and the CI of main (`51d62286`) gave five green jobs each.
 
 # Release 1.57.0 (branch chore/release-composer-plus-1-57-0, base main 16420614, main 19345519 merged in, 2026-12-29)
 
