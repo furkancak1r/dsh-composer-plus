@@ -124,4 +124,26 @@ assert.equal(render(), null, 'nothing while the Host has no route');
   chip.c[1].p.onClick(); await tick(); await tick();
   assert.deepEqual(sent.at(-1).patterns[1], { pattern: '*.pem', mode: 'write' });
 }
+// A list that mounts because its switch went on reads the Host at once (RuleList's effect). The Host answers that read
+// before it saved the switch: the read must not win over the answer of the change (the switch showed off, the Host had on).
+for (const [route, field] of [[PROTECTED_ROUTE, 'patterns'], [BLOCKED_ROUTE, 'rules']]) {
+  let host = { on: false, [field]: [] }; let save; let fail = false; let reads = 0;
+  globalThis.fetch = async (url, init) => {
+    if (init?.method !== 'POST') { reads += 1; return Response.json(host); }
+    await new Promise((r) => { save = r; });
+    if (fail) return Response.json({ error: 'disk full' }, { status: 500 });
+    host = { ...host, ...JSON.parse(init.body) };
+    return Response.json(host);
+  };
+  const s = createRules(route, field); await s.refresh(); assert.equal(s.getSnapshot().on, false);
+  const change = s.setOn(true); assert.equal(s.getSnapshot().on, true, 'shown at once');
+  const read = s.refresh(); await tick();
+  assert.equal(s.getSnapshot().on, true, 'a read during the change does not put the old state back');
+  save(); await change; await read;
+  assert.deepEqual([host.on, s.getSnapshot().on], [true, true], 'the switch shows what the Host saved');
+  reads = 0; await s.refresh(); assert.equal(reads, 1, 'a read after the change asks the Host again');
+  // A refused change keeps its reason: the read of the mounted list does not hide it.
+  fail = true; const refused = s.setOn(false); const late = s.refresh(); await tick(); save(); await refused; await late;
+  assert.deepEqual([s.getSnapshot().on, s.getSnapshot().error], [true, 'disk full']);
+}
 console.log('blocked commands client checks passed');

@@ -10138,12 +10138,16 @@ const approvalGap = (text) => {
       const view = state.open
         ? React.createElement('div', { className: 'cp-rn', 'data-composer-plus-reject-note': '' },
           React.createElement('style', null, REJECT_NOTE_CSS),
+          // No `value`: with it, React also writes the text into the element's child node on each key (`defaultValue`), and
+          // that child change made the browser check the chat's `:has()` rules again (6 to 8 ms of style work per key at
+          // CPU ×4 on dsh 0.3.0-rc.5, about 1 ms without). Each path that clears `text` also removes the field.
           React.createElement('textarea', {
-            autoFocus: true, value: text, maxLength: REJECT_NOTE_MAX, readOnly: state.busy, placeholder: t('rejectNote.placeholder'), 'aria-label': t('rejectNote.placeholder'),
+            autoFocus: true, maxLength: REJECT_NOTE_MAX, readOnly: state.busy, placeholder: t('rejectNote.placeholder'), 'aria-label': t('rejectNote.placeholder'),
             onChange: (event) => setText(event.currentTarget.value),
             onKeyDown: (event) => {
               if (event.nativeEvent?.isComposing || event.keyCode === 229) return;
-              if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); store.close(ask.key); setText(''); }
+              // While the note goes out, Esc keeps it: the field stays, and a retry after a failure needs the text.
+              if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); if (!state.busy) { store.close(ask.key); setText(''); } }
               else if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); event.stopPropagation(); send(); }
             },
           }),
@@ -10151,7 +10155,9 @@ const approvalGap = (text) => {
           React.createElement('div', { className: 'cp-rn-row' },
             React.createElement(primitives.Button, { variant: 'outline', disabled: state.busy, onClick: () => { store.close(ask.key); setText(''); } }, t('rejectNote.cancel')),
             React.createElement(primitives.Button, { variant: 'primary', disabled: state.busy || text.trim() === '', onClick: send }, t('rejectNote.send'))))
-        : React.createElement(primitives.Button, { variant: 'outline', title: t('rejectNote.title'), style: { order: -1 }, 'data-composer-plus-approval-action': '', onClick: () => store.open(ask.key) }, t('rejectNote.button'));
+        // The new field is empty, so `text` must be too: the store can close the field from outside (the same chat in a second
+        // view), and then the old note is still in `text`.
+        : React.createElement(primitives.Button, { variant: 'outline', title: t('rejectNote.title'), style: { order: -1 }, 'data-composer-plus-approval-action': '', onClick: () => { setText(''); store.open(ask.key); } }, t('rejectNote.button'));
       return createPortal(view, host, `reject-note-${ask.key}`);
     }
 
@@ -13859,7 +13865,8 @@ a.cpi-btn{text-decoration:none;color:var(--dsw-alias-state-business-primary,#3b6
 
     /** A switch that the Host half keeps (Mobile connect, Resume after restart): one state for every window, saved under the
      * dsh home. State: the Host's answer (`{ on, … }`), or `restart: true` while the Host half is older than this client (its
-     * route is missing until dsh restarts). Only the newest answer counts. */
+     * route is missing until dsh restarts). Only the newest answer counts, and no read starts while a change runs: the Host
+     * can answer that read before it saved the change, and the old state would then win over the answer of the change. */
     const MOBILE_ROUTE = '/api/composer-plus.mobile';
     const RESUME_ROUTE = '/api/composer-plus.resume';
     /** Resume after an AIProxy outage: the Host does all of it; the client moves its switch and reports dsh's UI language. */
@@ -13871,6 +13878,7 @@ a.cpi-btn{text-decoration:none;color:var(--dsw-alias-state-business-primary,#3b6
     function createMobile(route = MOBILE_ROUTE, parse = (data) => data) {
       let state = {};
       let seq = 0;
+      let changes = 0; // running `post` calls
       const listeners = new Set();
       const set = (next) => { state = next; for (const fn of [...listeners]) fn(); return state; };
       const call = async (init, fallback) => {
@@ -13887,13 +13895,14 @@ a.cpi-btn{text-decoration:none;color:var(--dsw-alias-state-business-primary,#3b6
       return {
         getSnapshot: () => state,
         subscribe: (fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; },
-        refresh: () => call(undefined, state),
+        refresh: () => (changes > 0 ? Promise.resolve(state) : call(undefined, state)),
         /** Sends one setting (`body`) and shows `pending` at once; a refused or failed change puts the state back and keeps
          * the reason. The newest answer wins. */
         post(body, pending) {
           const before = state;
           set({ ...state, ...pending, error: undefined, restart: undefined });
-          return call({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }, before);
+          changes += 1;
+          return call({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }, before).finally(() => { changes -= 1; });
         },
         /** Moves the switch at once. */
         setOn(on) { return this.post({ on }, { on }); },

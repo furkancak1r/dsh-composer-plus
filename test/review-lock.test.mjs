@@ -42,11 +42,11 @@ try {
   const quietTools = new Set(['read', 'grep', 'glob']);
   /** A fresh Host with one after_review root chat `chatId` in `cwd`. */
   const setup = ({ chatId, cwd = repo, store = snapshots, switchOnFile = true, enable = true } = {}) => {
-    const events = new Map(); const routes = new Map(); const agents = new Map(); const cancelled = [];
-    const ctx = { logger: { warn: () => {} },
+    const events = new Map(); const routes = new Map(); const agents = new Map(); const cancelled = []; const warnings = [];
+    const ctx = { logger: { warn: (text) => { warnings.push(text); } },
       on: (name, fn, opts) => { const list = events.get(name) ?? []; if (opts?.prepend) list.unshift(fn); else list.push(fn); events.set(name, list); },
       connection: { fetch: { register: (r) => routes.set(r.path, r) } } };
-    const host = { ctx, events, routes, agents, cancelled, emit: (name, ...args) => { for (const fn of events.get(name) ?? []) fn(...args); } };
+    const host = { ctx, events, routes, agents, cancelled, warnings, emit: (name, ...args) => { for (const fn of events.get(name) ?? []) fn(...args); } };
     const main = { id: chatId, status: 'running', session: { header: { cwd, origin: 'user' },
       snapshotEvents: () => [{ seq: 1, type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text: 'Merge after review.' }] } }] } };
     main.cancel = (cause) => { cancelled.push(cause); };
@@ -348,6 +348,34 @@ try {
     assert.match((await merge(h)).reason, /still running/, 'run-b runs: denied');
     await h.end('run-b', REVIEW_CLEAN);
     assert.equal((await merge(h)).kind, 'allow', 'an early merge attempt does not lock the chat');
+  }
+  // 22. dsh 0.2.1-rc.2 sends no `parentSessionId` with the lifecycle events: only runId, provider, id and local. The
+  // parent is then in the header of the child. The run counts as strictly as with the newer event.
+  {
+    const event = (runId, id) => ({ runId, id, local: true, provider: 'in-process' });
+    const startOld = (h, runId, childId, parent) => {
+      h.agents.set(childId, { id: childId, session: { header: { cwd: repo, origin: 'subagent', ...(parent ? { parentSession: parent } : {}) } } });
+      h.emit('subagent/start', event(runId, childId));
+    };
+    for (const [name, output, kind] of [['clean', REVIEW_CLEAN, 'allow'], ['vague', 'yapıldı', 'deny']]) {
+      const chatId = `chat-old-${name}`; const h = setup({ chatId });
+      startOld(h, 'run-old', `child-old-${name}`, chatId);
+      assert.ok(h.lock.runs.has('run-old'), 'the run is followed without parentSessionId'); await h.started('run-old');
+      assert.match((await merge(h)).reason, /still running/);
+      // A worker of the reviewer is not a review: its clean text does not count, and its end does not open the lock.
+      startOld(h, 'run-old-worker', `child-old-${name}-worker`, `child-old-${name}`);
+      assert.equal(h.lock.runs.has('run-old-worker'), false, 'a nested worker is not a reviewer run');
+      await h.end('run-old', output);
+      assert.equal((await merge(h)).kind, kind, `${name} result of a run without parentSessionId`);
+    }
+    // A child whose parent is unknown is nobody's reviewer: it gives no pass, so the merge stays denied. The log names it.
+    const h = setup({ chatId: 'chat-old-unknown' });
+    startOld(h, 'run-unknown-parent', 'child-unknown-parent');
+    h.emit('subagent/start', event('run-unknown-child', 'child-not-in-agents'));
+    assert.equal(h.lock.runs.size, 0);
+    assert.deepEqual(h.warnings.filter((w) => /parent chat of subagent \S+ is unknown/.test(w)).map((w) => /subagent (\S+) is/.exec(w)[1]),
+      ['child-unknown-parent', 'child-not-in-agents'], 'the log names each run that is not recorded');
+    assert.match((await merge(h)).reason, /No reviewer subagent run is recorded/);
   }
   console.log('review lock checks passed');
 } finally { for (const lock of locks) await reached(lock.settle(), 'the open review runs end').catch(() => {}); rmSync(root, { recursive: true, force: true }); }

@@ -233,6 +233,9 @@ try {
       const perKey = ((await styleTime()) - style0) * 1000 / 20;
       await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 }); await cdp.detach();
       assert.ok(perKey < 5, `style work per key press in the note: ${perKey.toFixed(2)} ms (limit 5 ms)`);
+      // The cause of 6 to 8 ms per key on dsh 0.3.0-rc.5: React wrote the text into the element's child node on each key.
+      // This check does not depend on the load of the machine.
+      assert.deepEqual(await field.evaluate((el) => [el.value, el.childNodes.length]), [NOTE.slice(0, 20), 0], 'the text is in the field, and no key changed the page tree');
       await field.fill(NOTE);
       if (index === 0 && process.env.SHOT) {
         await page.mouse.move(1000, 100); await pause(400);

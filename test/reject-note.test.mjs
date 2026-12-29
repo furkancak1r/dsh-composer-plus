@@ -127,6 +127,7 @@ const ask = (sessionId = 'S', { kind = 'approval' } = {}) => {
   out = view.render();
   const field = out.portal.c.find((x) => x?.t === 'textarea');
   assert.ok(field, 'the field shows'); assert.equal(field.p.autoFocus, true); assert.equal(field.p.maxLength, REJECT_NOTE_MAX);
+  assert.ok(!('value' in field.p) && !('defaultValue' in field.p), 'React does not write the text into the page on each key (slow typing on dsh 0.3.0-rc.5)');
   assert.equal(out.portal.p['data-composer-plus-reject-note'], '');
   const buttons = () => out.portal.c.at(-1).c;
   assert.equal(buttons()[1].p.disabled, true, 'Reject is off for an empty note');
@@ -175,6 +176,16 @@ const ask = (sessionId = 'S', { kind = 'approval' } = {}) => {
   out.portal.c.at(-1).c[1].p.onClick(); await flush(); out = v3.render();
   assert.equal(out.portal.c.find((x) => x?.t === 'p').c[0], 'rejectNote.rejectFailed:{"error":"gone"}');
 
+  // Esc while the note goes out keeps it: after a failure the field shows the text, and Reject sends that text.
+  let fail; const slow = createRejectNote(() => new Promise((_, reject) => { fail = reject; }));
+  const w = ask('S'); snap = new Map([['S', { pendingInteraction: w }]]);
+  const v6 = mount(RejectNote, { sessionId: 'S', useSessionStatus, store: slow, t });
+  v6.render(); out = v6.render(); out.portal.p.onClick(); out = v6.render();
+  fieldNow().p.onChange({ currentTarget: { value: 'note' } }); out = v6.render();
+  fieldNow().p.onKeyDown(ev('Enter')); out = v6.render(); assert.equal(fieldNow().p.readOnly, true);
+  fieldNow().p.onKeyDown(ev('Escape')); fail(new Error('busy')); await flush(); out = v6.render();
+  assert.equal(buttons()[1].p.disabled, false, 'the note is still there for the retry');
+
   // No button: another chat's request, a question, an answered request, no card in the DOM.
   // A request of another chat (a subagent's) in this chat's status: its card may be on screen, the note would go to the
   // wrong chat. The first render finds the host, the second would show the button.
@@ -198,8 +209,21 @@ const ask = (sessionId = 'S', { kind = 'approval' } = {}) => {
   snap = new Map([['S', { pendingInteraction: { ...e, answer: e.answer, get answerable() { return true; } } }]]);
   v5.render(); out = v5.render(); // the effect (if it reran) cleared the note and closed the field: the second render shows it
   assert.equal(out.portal.t, 'div', 'same key: the field stays open');
-  assert.equal(out.portal.c.find((x) => x?.t === 'textarea').p.value, 'kept', 'same key: the note stays');
-  v5.unmount(); assert.equal(store.of(e.key).open, false, 'unmount closes the field');
+  // Same field element (no new React key), and the note that you typed is the one that goes out.
+  out.portal.c.at(-1).c[1].p.onClick(); await flush();
+  assert.deepEqual(steers.at(-1), ['S', 'kept'], 'same key: the note stays');
+  // A closed field starts empty: the next one is a new element, and the old text does not go out.
+  const f = ask('S'); snap = new Map([['S', { pendingInteraction: f }]]);
+  v5.render(); out = v5.render(); out.portal.p.onClick(); out = v5.render();
+  assert.equal(out.portal.c.at(-1).c[1].p.disabled, true, 'a new request starts with an empty note');
+  // The field of this view closes from outside (a second view of the chat shares the store) while a note is in it: the next
+  // field of the same request is empty, and Reject does not send the old note.
+  out.portal.c.find((x) => x?.t === 'textarea').p.onChange({ currentTarget: { value: 'old note' } }); out = v5.render();
+  assert.equal(out.portal.c.at(-1).c[1].p.disabled, false);
+  store.close(f.key); out = v5.render(); assert.equal(out.portal.t, 'Button', 'closed from outside');
+  out.portal.p.onClick(); out = v5.render();
+  assert.equal(out.portal.c.at(-1).c[1].p.disabled, true, 'the same request starts again with an empty note');
+  v5.unmount(); assert.equal(store.of(f.key).open, false, 'unmount closes the field');
 }
 
 // --- The feature through plugin.apply ---

@@ -87,11 +87,12 @@ try {
     agentDefaultModel: { currentSelection: () => ({ provider: 'chat', model: 'big' }) },
     permissionPresets: { names: ['workspace-write'], set: (session, name) => presets.push([session.id, name]) },
     sessionPersistence: { stat: async (id) => (agents.has(id) ? { header: { id } } : undefined) } };
+  const running = []; // the disposers of the fake dsh that runs
   const ctx = {
     logger: { warn: () => {} },
     get: (name) => services[name],
     on: (name, fn) => { if (!listeners.has(name)) listeners.set(name, []); listeners.get(name).push(fn); },
-    effect: () => {},
+    effect: (run) => { running.push(run()); },
     inject: (deps, setup) => { setup({ systemPrompt: { section: () => {}, context: () => {} } }); return { dispose: () => {} }; },
     connection: { fetch: { register: (route) => { routes.set(route.path, route); return async () => { routes.delete(route.path); }; } } },
     sessionQuery: {
@@ -109,6 +110,22 @@ try {
   // The memory off switch of a chat (installMemory's chatOff).
   const off = new Map([['s-damon', 123]]);
   const memory = { chatOff: { of: (id) => off.get(id), set: async (id, time) => { if (time === undefined) off.delete(id); else off.set(id, time); } } };
+  /** End the fake dsh of `host` (installAssistant), before the next start and before the test removes the folder. The
+   * disposers stop the auto queue's timer. They do not stop the write of assistant-projects.json: the first excluded.rule()
+   * that sees a new project starts it, and the Host does not wait for it. It put the file in the folder during the removal
+   * (ENOTEMPTY). So ask for the rule here, and wait until the file has each project. Then no write is left. */
+  const stop = async (host) => {
+    for (const end of running.splice(0).reverse()) end?.();
+    await host.excluded.ready;
+    host.excluded.rule();
+    const saved = async () => { try { return JSON.parse(await readFile(join(dir, 'assistant-projects.json'), 'utf8')); } catch (error) { if (error.code === 'ENOENT') return {}; throw error; } };
+    for (const limit = Date.now() + 5000; ;) {
+      const known = await saved();
+      if (workspaces.every((w) => known[w.id]?.path === w.path)) return;
+      assert.ok(Date.now() < limit, `timed out: assistant-projects.json has only ${JSON.stringify(known)}`);
+      await new Promise((res) => setTimeout(res, 5));
+    }
+  };
   const assistant = installAssistant(ctx, home, { folder, zone: 'UTC' });
   await assistant.ready;
   const todos = installAssistantTodos(ctx, home, assistant);
@@ -264,6 +281,7 @@ try {
   const fingerprint = i => createHash('sha256').update(JSON.stringify([i.id, i.created, i.text])).digest('hex');
   await todos.store.change(fresh, () => ({ list: [...items, attempted, pending] }));
   const ledger = join(dir, 'assistant-auto-queue.json');
+  await stop(assistant);
   await writeFile(ledger, JSON.stringify({ on: true, claims: {}, backlog: {},
     effects: { [fresh + '/' + fingerprint(attempted)]: { state: 'delegated' } } }));
   // Simulate the lost chat pointer that used to leave all three panel sections empty.
@@ -299,6 +317,7 @@ try {
   assert.ok(tasks.get('task-report').prompt.includes(replacement));
   assert.equal(off.get(replacement), 123);
   assert.deepEqual(panel.store.of(fresh), []);
+  await stop(restored);
   const restarted = installAssistant(ctx, home, { folder, zone: 'UTC', memory });
   await restarted.ready;
   const again = installAssistantTodos(ctx, home, restarted);
@@ -311,6 +330,7 @@ try {
     await assert.rejects(again.suggestions.set(old, undefined), /no longer Damon/);
   }
   assert.deepEqual(again.store.of(replacement), [...items, attempted, pending]);
+  await stop(restarted);
   console.log('assistant renew checks passed');
 } finally {
   await rm(home, { recursive: true, force: true });
