@@ -1,3 +1,65 @@
+# Several approval buttons at once: a click on one keeps the others (branch fix/multiple-approval-buttons, base main ca727d96, 2026-12-29; not live)
+
+Furkan (2026-12-29): "Composer plusta şöyle bir sorun var birden fazla onay butonunu sen aynı anda çıkarttığın zaman ben birine tıkladığımda diğeri bir daha gelmiyor görebiliyorum ama sadece birine tıklayabiliyorum. Onu da bir ayar çek uygulamada da aynı şekilde çalışıyor."
+
+## Goal
+
+Each approval has its own state. A click on one approval ends only that approval. The same rule applies in Composer Plus and in Tether.
+
+## Approval
+
+The task covers the fix on this branch, one review round, the branch push, the CI runs, the merge into main and the push of main. It does not cover the live copy, a release, an npm publish, a phone installation, or the removal of a branch or worktree. Rule of the owner for this work: "No live updates. Stop on the first definitive review denial."
+
+## Cause (from the code of ca727d96; the failing tests come first)
+
+1. `turnApprovals` read only the answers after the newest user message. The sent approval is such a message, so it ended the approvals beside it. Each other message did the same.
+2. `createOptionPicks` kept one `picked` record for the whole answer. One click closed all buttons of that answer.
+3. Tether has the same two causes: `chatApprovals` (`human`) and `optionPicked` in `Core.swift`.
+4. Fence lines: a "```onay" line inside an open `onay` block does not close it. Two approvals then became one block, and its button sent the raw fence line. This agrees with the two messages of 2026-12-29.
+
+## Decisions
+
+1. Key of an approval: the id of its `onay-jetonu` line, else a hash of its sentence (NFC, white space folded). When two blocks of one answer have the same id, the sentence is the key of these blocks.
+2. Pending: the blocks of each settled answer of this chat (not of a fork's parent, not withdrawn by a rollback), minus the approvals that left.
+3. A newer answer with other blocks does not hide an older approval. This replaces the rule of 2026-11-12 ("only the newest block"). Reason: the task names four ways to leave the list, and this is not one of them. The agent must not repeat an unchanged request, so a hidden approval would not come back.
+4. An approval leaves the list in four ways:
+   - Sent: a later user message has its token line, or its sentence as whole lines. A quote ("> ") does not count. A message that a rollback withdrew still counts, so the approval does not become clickable again.
+   - Replaced: a newer block has the same key.
+   - Withdrawn: a later user message withdraws it under the Host's rule (`revokeWordOf`). The functions move to `src/approval-kinds.mjs`, so the Host and the browser use one source. The sentences of sent approvals are not read as a withdrawal. "Sorun yok" is no withdrawal.
+   - Expired: 24 hours after its answer. The 12 hours of `RELAY_WINDOW_MS` start at the user's message, not at the question. With 12 hours, an approval of the evening would lose its button before the next morning.
+5. The store keeps the sent keys of each chat, also in localStorage. dsh's queue can hold a sent message, so the chat does not show it at once. A reload in that time must not bring the button back.
+6. Tick boxes hold only the safe sentences of one answer, as before. An older answer has its own group, so no old sentence is ticked beside a new one. An unticked sentence stays pending and stays unticked.
+7. Fence lines: a "```onay" line inside an open `onay` block starts the next block. The gate also refuses each text with a fence line.
+8. While a turn runs, or after you stopped it, the pending approvals stay under the newest finished turn. A stopped answer gives no approval of its own.
+9. `approvalNeverJoined`, the 500-character limit and the limit of five blocks per answer do not change.
+10. The Host's readers of the last reply (`askNow`, `busyOf`) do not change.
+
+## Allowed paths
+
+`src/approval-kinds.mjs`, `src/client/*`, `client.js` (generated), `scripts/build-client.mjs`, `index.js`, `docs/features.json` (`llms` only) and its generated files, `tether/ios/Sources/{Core,UI}.swift`, `tether/ios/Tests/Tests.swift`, `tether/FEATURES.md`, `test/*`, `package.json` (test list), `AGENTS.md` (when a rule changes), this file.
+
+No user-visible text changes. When one must change, the work stops and the report names the text and the languages.
+
+## Finish condition
+
+1. `node test/pending-approvals.test.mjs` is red on `ca727d96` and green on this branch.
+2. `npm test` ends with exit code 0.
+3. The iOS unit tests pass: `xcodebuild -project DSHMobile.xcodeproj -scheme DSHMobile -destination 'platform=iOS Simulator,name=iPhone 17 Pro' test CODE_SIGNING_ALLOWED=NO` in `tether/ios`.
+4. `test/browser-approve-button.mjs` and `test/browser-approval-card.mjs` pass headless on dsh 0.2.1-rc.2 and 0.3.0-rc.5.
+5. The five CI jobs of the branch pass on the pushed commit, and the CI of main passes after the merge.
+
+## Risks
+
+- After the update, unsent approvals of the last 24 hours show their buttons again. Each one still needs a click.
+- An approval that the user gave in other words ("tamam yap") stays in the list until it expires.
+- When the user removes a sent approval from dsh's queue, its button does not come back.
+
+## Not verified
+
+- Whether the two messages with fence lines came from a button or from a manual copy. The test shows only that a button could send them.
+
+---
+
 # Summary window: its close does not take the focus from Refresh (branch fix/status-refresh-focus-race, base main 451e8b2b, 2026-12-29; not live)
 
 Goal: after Esc, × or a click outside closes the summary window, the focus stays on the control that the user goes to next. `test/browser-status-refresh.mjs` does not fail at "Enter keeps the focus on Refresh".
