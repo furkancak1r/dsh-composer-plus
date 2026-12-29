@@ -145,10 +145,18 @@ await ask({ sessionId: 's1', text: 'Run' }); assert.equal(calls.at(-1).model, 'n
 await writeFile(settingsFile, JSON.stringify({ on: true })); assert.deepEqual((await call(COMPLETE_PATH, 'GET')).data, { on: true });
 
 // A newer request for the same chat stops the older call; another chat is not touched.
+// Wait for the model call itself: on a loaded computer a fixed time can end before the call starts.
+const callStarted = async (count) => {
+  for (const end = Date.now() + 30_000; calls.length < count;) {
+    assert.ok(Date.now() < end, 'the model call starts');
+    await new Promise((resolve) => setTimeout(resolve, 1));
+  }
+};
 let releaseOld;
 gate = (signal) => new Promise((resolve) => { releaseOld = resolve; signal.addEventListener('abort', resolve); });
+const beforeOlder = calls.length;
 const older = ask({ sessionId: 's1', text: 'Run the t' });
-await new Promise((resolve) => setTimeout(resolve, 10));
+await callStarted(beforeOlder + 1);
 const oldSignal = calls.at(-1).signal;
 gate = () => Promise.resolve();
 const newer = await ask({ sessionId: 's1', text: 'Run the te' });
@@ -158,8 +166,9 @@ assert.equal(newer.status, 200);
 // The browser leaves (request aborted): the call stops.
 gate = (signal) => new Promise((resolve) => signal.addEventListener('abort', resolve));
 const leaving = new AbortController();
+const beforeLeaving = calls.length;
 const gone = ask({ sessionId: 's3', text: 'Fix the' }, leaving.signal);
-await new Promise((resolve) => setTimeout(resolve, 10));
+await callStarted(beforeLeaving + 1);
 leaving.abort();
 await gone.catch(() => {});
 assert.equal(calls.at(-1).signal.aborted, true, 'an aborted request stops its call');
