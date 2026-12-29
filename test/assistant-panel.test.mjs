@@ -413,4 +413,3 @@ try {
   for (const w of worlds) w.stop();
   await rm(root, { recursive: true, force: true });
 }
-process.exit(0); // the stopped moves stay open

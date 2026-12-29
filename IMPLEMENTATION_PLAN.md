@@ -2,7 +2,7 @@
 
 Goal: `test/assistant-panel.test.mjs` must not fail when it removes its temporary folder. Main CI run 52464142517, attempt 1, job `test-node22` (Node v22.24.0) failed there: all checks passed, then `ENOTEMPTY` on `rmdir`, 232 of 233 tests passed.
 
-The standing approval of the owner covers commits, one review round, the branch push, CI, the merge and the main push. No live copy, release, npm publish, or removal of a branch or worktree. No product code and no Tether code changes.
+The standing approval of the owner covers commits, one review round, the branch push, CI, the merge and the main push. It does not cover the live copy, a release, an npm publish, or the removal of a branch or worktree. This branch changes no product code and no Tether code.
 
 ## Cause
 
@@ -25,7 +25,9 @@ The standing approval of the owner covers commits, one review round, the branch 
 | Before the change | 66 of 160 failed (51 ENOTEMPTY, 15 queue check) | 91 of 160 failed (79 ENOTEMPTY, 12 queue check) |
 | Disposers only | 28 of 200 failed (0 ENOTEMPTY, 28 queue check) | 14 of 200 failed (0 ENOTEMPTY, 14 queue check) |
 | Full change | 0 of 200 failed | 0 of 200 failed |
-| Full change without the disposers (temporary copy, deleted) | 65 of 200 failed (49 ENOTEMPTY, 16 queue check) | not run |
+| Full change without the disposers and with the 503 check relaxed (temporary copy, deleted) | 65 of 200 failed (49 ENOTEMPTY, 16 queue check) | not run |
+
+With the 503 check, the test always fails without the disposers, also without load. The reviewer measured this (2 of 2 runs).
 
 ## Other tests with the same pattern (not changed)
 
@@ -38,10 +40,24 @@ The standing approval of the owner covers commits, one review round, the branch 
 
 - A direct trace of the late write. The removal guard refused the command with the file system hook, and that step stopped there. The code and the counts above name the writer.
 - The cause of the failures in `assistant-status` and `assistant-suggest`.
+- The cause of one red run of `npm test` on Node 26 after the review corrections: `assistant.test.mjs` and `blocked-commands.test.mjs` failed (231 of 233, 262 s). This branch does not change these two files or the code that they test. The output filter did not show the error text. Probable cause (inference): both tests have fixed time limits, and the load average of the Mac was about 30. Each test then passed 3 of 3 runs alone.
 
 ## Checks
 
 - `npm test` on Node 26.15.1: 233 of 233. `scripts/test.mjs` on Node 22.24.0: 233 of 233.
+- After the review corrections, the load run was repeated: 0 of 200 failed on Node 22.24.0 and 0 of 200 on Node 26.15.1.
+- After the review corrections, the full suite was repeated: 233 of 233 on Node 22.24.0. On Node 26.15.1, the first run had the two failures above, and the second run passed 233 of 233.
+
+## Review (one round on 47089985: P0 0, P1 0, P2 0, P3 1, P4 2; all corrected)
+
+1. P3: the evidence table did not say that the temporary copy had a relaxed 503 check. The row now says it.
+2. P4: one sentence about the approval had no verb. It is corrected.
+3. P4: `process.exit(0)` at the end of the test was not necessary, and its comment gave a wrong reason. The line is deleted. The test now ends by itself, so a timer that stays open is no longer hidden.
+
+## Open steps
+
+1. Branch push, CI, merge into main, main CI.
+2. A separate task for `assistant-status` and `assistant-suggest`.
 
 # Memory log: a measurement of the JS heap (branch feat/heap-memory-log, base main 16af43c8, 2026-12-29; not live)
 
