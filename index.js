@@ -17952,8 +17952,8 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
   let state = { on: false, backlog: {}, claims: {}, effects: {} };
   let timer, checking, waking, active, closed = false, failures = 0;
   let yielded; // the job whose review stepped back, because a message came before the model got it
-  // ponytail: in memory only. When dsh ends between the two reviews, an agent item comes back with the backlog, and a
-  // user item needs its command again.
+  // ponytail: in memory only. When dsh ends between the two reviews, an agent item comes back with the backlog. A user
+  // item, and an item whose text looks like a live deploy (backlogKeys leaves it out), needs its command again.
   let parked = []; // explicit jobs that wait until a newer command is done: the user typed during their review
   const folderWaitMs = 500; // a deferred project task checks a busy folder again at this interval (never wakes Damon)
   const enabled = () => !closed && state.on && on && assistant.isOn?.() === true;
@@ -18037,9 +18037,10 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
   };
   /** The generation of a run: a message that the user typed during the run does not change it. */
   const epochOf = run => generation - (run.typed ?? 0);
-  function stopQueue() {
+  /** `keepParked`: the review of a newer command ended before the model got it. The older commands still wait. */
+  function stopQueue(keepParked = false) {
     cancelReview();
-    parked = [];
+    if (!keepParked) parked = [];
     if (closed) return;
     state.pending = undefined;
     state.backlog = {};
@@ -18581,7 +18582,8 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
       const again = run ? run.released !== undefined : finished !== undefined && finished === yielded;
       active = waking = undefined;
       if (!enabled()) return;
-      if (event.data?.reason?.kind !== 'completed') { stopQueue(); return; }
+      // `blocked`: a pre-step hook refused the turn, for example because the item of the review is gone. Nobody stopped it.
+      if (event.data?.reason?.kind !== 'completed') { stopQueue(event.data?.reason?.kind === 'blocked'); return; }
       // A completed turn that did not call any tool for a backlog job (the model only reviewed it) must not wake the
       // same backlog again on every idle: record the attempt as uncertain and drop those entries from the queue.
       if (finished?.backlog) {
@@ -18594,7 +18596,8 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
         const keep = (state.backlog[id] ?? []).filter(key => !finished.entries.some(entry => entry.key === key));
         if (keep.length !== (state.backlog[id] ?? []).length) { state.backlog[id] = keep; changed = true; }
         if (changed) saveQueue();
-      } else if (again && finished.entries.some(e => e.dispatch && state.effects[effectKey(id, e.key)] === undefined)) {
+      } else if (again && !run.stopped && finished.entries.some(e => e.dispatch && state.effects[effectKey(id, e.key)] === undefined)) {
+        // A stopped run does not come back: the queue went off, or another chat sent a message.
         putBack(finished);
         saveQueue();
       }

@@ -1041,6 +1041,46 @@ try {
     await u.toggle(false);
   }
 
+  // After the message, the queue goes off and on, or another chat sends a message: both end the command, so its review does
+  // not come again. dsh writes turn/end synchronously, so the saved queue shows at once whether the command came back.
+  for (const how of ['off-on', 'sent']) {
+    const h = await makeHarness(`typed-explicit-${how}`);
+    await h.add('My note', {}, 'user');
+    h.request('Do this for me: My note');
+    await h.begin();
+    h.event('user/message', typed('Please list the files.'));
+    if (how === 'sent') h.event('user/message', { ...typed('A sent message'), source: { kind: 'user', rpcId: randomUUID() } });
+    else for (const on of [false, true]) await h.toggle(on);
+    h.finish();
+    const saved = JSON.parse(await readFile(join(h.home, 'storages/dsh-composer-plus/assistant-auto-queue.json'), 'utf8'));
+    assert.equal(saved.on, true);
+    assert.equal(saved.pending, undefined, `${how}: the command is over`);
+    await h.toggle(false);
+  }
+
+  // The item of the newer command goes away before the model gets its review: dsh ends that turn as blocked. The older
+  // command, which waits for the newer one, is not lost. Its review comes after the next completed turn.
+  {
+    const h = await makeHarness('typed-parked-blocked');
+    const older = await h.add('Older', {}, 'user');
+    const newer = await h.add('Newer', {}, 'user');
+    h.request('Do this for me: Older');
+    await h.begin();
+    h.event('user/message', typed('Do this for me: Newer'));
+    h.finish();
+    await h.waitWake(2);
+    h.agent.status = 'running';
+    h.event('turn/start', {});
+    await h.bot.store.change('damon', list => todoList.remove(list, newer));
+    assert.deepEqual(await h.step(h.markers.splice(0)), { kind: 'reject' });
+    h.finish('blocked');
+    h.request('Thank you.');
+    assert.ok((await h.begin()).startsWith(`Review queued to-do IDs ${older}.`), 'the older command');
+    await h.dispatch(older);
+    h.finish();
+    await h.toggle(false);
+  }
+
   // The message comes before the review enters the chat: the review steps back, and the next one supplies the same calls.
   {
     const { h, start, supplies, settled } = await reviewing('typed-first', ['First', 'Second']);

@@ -59,15 +59,17 @@ Approval of the owner (Assistant chat, 2026-12-29, valid until 20:00 Istanbul ti
 - Green after the change: `npm test` on Node 26.15.1, 232 of 232. `QUEUE_RACE=1` of `browser-dismiss-task` passed on 0.2.1-rc.2 and 0.3.0-rc.5: no receipt, and the next review came.
 - 2026-12-29 09:10: the sentence about a typed message is in `docs/features.json` (`llms` and 13 languages), and the pages are generated. `tether/FEATURES.md` has no change: its row stays correct.
 - Final code with the documents: `npm test` 232 of 232 on Node 26.15.1 and 232 of 232 on Node 22. `browser-dismiss-task` without `QUEUE_RACE` passed on 0.2.1-rc.2 and 0.3.0-rc.5.
-- Last checkpoint: code, tests and documents are complete on the branch. The review did not start. Nothing is pushed or merged.
-- Last passing command: `perl -e 'alarm 1800; exec @ARGV' /opt/homebrew/opt/node@22/bin/node scripts/test.mjs`.
+- 2026-12-29 09:50: the one review round is done (a separate read-only reviewer, diff `16af43c8` to `787da78d`). No second round follows. Findings: P0 0, P1 0, P2 0, P3 1, P4 2. All three are corrected, none is open:
+  - P3, corrected with a test: `turn/end` put an explicit command back also when its run was stopped (the queue went off and on, or another chat sent a message after the typed one). A stopped run now does not come back.
+  - P4, corrected with a test: when dsh ended the review of a newer command as `blocked`, the older command in `parked` was lost. `stopQueue` now keeps `parked` for this reason. dsh writes `blocked` when a pre-step hook rejects the turn (read in 0.2.1-rc.2 and 0.3.0-rc.5).
+  - P4, corrected: the comment at `parked` was false for an item whose text looks like a live deploy. That item also needs its command again.
+- The two tests are red on the code of `787da78d` (temporary test copies, deleted): `off-on` and `sent` with "the command is over", and `typed-parked-blocked` with "0 !== 2". They are green after the correction. `npm test` on Node 26.15.1: 232 of 232.
 
 Open steps, in this order:
 
-1. One review round on the diff from `16af43c8` to the branch. Correct each finding P0 to P4, add a test for each P0 to P2, run the tests. Record the count and each status here, then commit.
-2. `git fetch`. If origin/main moved, merge it into the branch and resolve conflicts by hand.
-3. Push the branch and read the five CI jobs on the last commit.
-4. Merge into main, push main, and read the five main CI jobs. The approval ends at 20:00 Istanbul time.
+1. Merge origin/main into the branch (it moved to `a7ed83db`, `feat/heap-memory-log`), resolve conflicts by hand, and run the tests again.
+2. Push the branch and read the five CI jobs on the last commit.
+3. Merge into main, push main, and read the five main CI jobs. The approval ends at 20:00 Istanbul time. The result of these steps is in the report of the chat, because the branch gets no commit after the merge.
 
 ## Not verified
 
