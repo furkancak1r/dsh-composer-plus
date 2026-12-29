@@ -7,8 +7,10 @@
 // 3. Context: right sidebar → Context lists the parts of the chat's context with tokens (Your messages, Tool results …).
 // 4. Continue in a new chat: right-click the chat → Continue in a new chat… → the note (fake model) → edit → Start new
 //    chat → a new chat opens whose first message is the edited note and a dsh-session: link.
-// 5. Switching each feature off removes its item / page; no page errors.
+// 5. Switching each feature off removes its item / page; no page errors. Switched on again with a late save (700 ms), each
+//    switch shows what the Host saved.
 // PLAYWRIGHT=/path/to/playwright node test/browser-harness-ideas.mjs /path/to/dsh/lib/bin.js [...]
+// PLUGIN=/path/to/another/checkout runs that Composer Plus instead of this one (for a comparison with an older client).
 // 1b. Blocked commands: Settings → Blocked commands adds `npm publish` (block) and `git push --force` (ask first); the
 //    agent's `npm publish` is denied, its `git push --force` is refused with the reason (this dsh runs with Full access,
 //    whose approval policy is never, so dsh cannot ask).
@@ -20,12 +22,14 @@ import { spawn, execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdtemp, mkdir, writeFile, symlink, rm, realpath, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const require = createRequire(import.meta.url);
 if (!process.env.PLAYWRIGHT || process.argv.length < 3) throw Error('Set PLAYWRIGHT and pass one or more dsh CLI entry paths');
 const { chromium } = require(process.env.PLAYWRIGHT);
 const repo = fileURLToPath(new URL('..', import.meta.url));
+const plugin = resolve(process.env.PLUGIN || repo);
+await stat(join(plugin, 'client.js')); // a wrong PLUGIN fails here with its path
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const until = async (fn, what, ms = 30000) => {
   const end = Date.now() + ms;
@@ -96,14 +100,14 @@ const shot = async (page, home, name, loc, pad = 12, from = undefined) => {
   console.log(`  shot: assets/features/${name}.webp ${(await stat(out)).size} bytes`);
 };
 
-const browser = await chromium.launch({ channel: 'chrome', headless: true, chromiumSandbox: true });
+const browser = await chromium.launch({ channel: 'chrome', headless: true, chromiumSandbox: process.env.CP_CHROMIUM_SANDBOX !== '0' /* CI runners cannot sandbox Chromium */ });
 try {
   for (const bin of process.argv.slice(2)) {
     seen.length = 0; results.clear();
     const home = await realpath(await mkdtemp(join(tmpdir(), 'dsh-harness-ideas-')));
     const profile = join(home, 'profiles/web');
     await mkdir(join(profile, 'node_modules'), { recursive: true });
-    await symlink(repo, join(profile, 'node_modules/dsh-composer-plus'));
+    await symlink(plugin, join(profile, 'node_modules/dsh-composer-plus'));
     await writeFile(join(profile, 'package.json'), JSON.stringify({ name: 'harness-ideas-test', private: true, dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-composer-plus'] } } }));
     await writeFile(join(profile, 'cordis.yml'), '[]\n');
     await writeFile(join(profile, 'cordis.patch.yml'), `- id: ui-settings-general
@@ -305,7 +309,17 @@ try {
       assert.equal(await page.getByText('Continue in a new chat…').count(), 0, 'switched off: no menu item'); await page.keyboard.press('Escape');
       assert.equal(await contextPage.count(), 0, 'switched off: no Context page');
       await settings();
+      // The change reaches the Host late: the rule list mounts at once and must not bring the old state back with its own read
+      // (the switch showed off while the Host had on).
+      const slow = (u) => /\/api\/composer-plus\.(protected-files|blocked-commands)$/.test(u.pathname);
+      await page.route(slow, async (route) => { if (route.request().method() === 'POST') await pause(700); await route.continue(); });
       await setSwitch('Continue in a new chat', true); await setSwitch('Context breakdown', true); await setSwitch('Protected files', true); await setSwitch('Blocked commands', true);
+      await pause(1200); // both changes and each read have their answers
+      for (const [label, path] of [['Protected files', 'protected-files'], ['Blocked commands', 'blocked-commands']]) {
+        assert.equal((await page.evaluate(async (p) => (await fetch(`/api/composer-plus.${p}`)).json(), path)).on, true, `the Host has ${label} on`);
+        assert.equal(await page.locator('[data-composer-plus-settings]').getByRole('switch', { name: label, exact: true }).getAttribute('aria-checked'), 'true', `the ${label} switch shows what the Host saved`);
+      }
+      await page.unroute(slow);
       await page.locator('[data-composer-plus-blocked]').getByText('npm publish', { exact: true }).waitFor({ timeout: 10000 });
       await back();
       assert.deepEqual(errors, [], 'no page errors');

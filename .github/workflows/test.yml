@@ -53,6 +53,7 @@ jobs:
           node test/browser-reply-look.mjs "$BIN"
           node test/browser-dismiss-task.mjs "$BIN"
           node test/browser-status-refresh.mjs "$BIN"
+          node test/browser-harness-ideas.mjs "$BIN"
 
   test-windows:
     runs-on: windows-latest

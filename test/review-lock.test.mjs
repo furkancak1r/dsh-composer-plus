@@ -349,5 +349,31 @@ try {
     await h.end('run-b', REVIEW_CLEAN);
     assert.equal((await merge(h)).kind, 'allow', 'an early merge attempt does not lock the chat');
   }
+  // 22. dsh 0.2.1-rc.2 sends no `parentSessionId` with the lifecycle events: only runId, provider, id and local. The
+  // parent is then in the header of the child. The run counts as strictly as with the newer event.
+  {
+    const event = (runId, id) => ({ runId, id, local: true, provider: 'in-process' });
+    const startOld = (h, runId, childId, parent) => {
+      h.agents.set(childId, { id: childId, session: { header: { cwd: repo, origin: 'subagent', ...(parent ? { parentSession: parent } : {}) } } });
+      h.emit('subagent/start', event(runId, childId));
+    };
+    for (const [name, output, kind] of [['clean', REVIEW_CLEAN, 'allow'], ['vague', 'yapıldı', 'deny']]) {
+      const chatId = `chat-old-${name}`; const h = setup({ chatId });
+      startOld(h, 'run-old', `child-old-${name}`, chatId);
+      assert.ok(h.lock.runs.has('run-old'), 'the run is followed without parentSessionId'); await h.started('run-old');
+      assert.match((await merge(h)).reason, /still running/);
+      // A worker of the reviewer is not a review: its clean text does not count, and its end does not open the lock.
+      startOld(h, 'run-old-worker', `child-old-${name}-worker`, `child-old-${name}`);
+      assert.equal(h.lock.runs.has('run-old-worker'), false, 'a nested worker is not a reviewer run');
+      await h.end('run-old', output);
+      assert.equal((await merge(h)).kind, kind, `${name} result of a run without parentSessionId`);
+    }
+    // A child whose parent is unknown is nobody's reviewer: the merge stays denied.
+    const h = setup({ chatId: 'chat-old-unknown' });
+    startOld(h, 'run-unknown-parent', 'child-unknown-parent');
+    h.emit('subagent/start', event('run-unknown-child', 'child-not-in-agents'));
+    assert.equal(h.lock.runs.size, 0);
+    assert.match((await merge(h)).reason, /No reviewer subagent run is recorded/);
+  }
   console.log('review lock checks passed');
 } finally { for (const lock of locks) await reached(lock.settle(), 'the open review runs end').catch(() => {}); rmSync(root, { recursive: true, force: true }); }

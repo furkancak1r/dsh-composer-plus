@@ -10,7 +10,8 @@ const SMOKE = [
   "browser-suggestions.mjs",
   "browser-reply-look.mjs",
   "browser-dismiss-task.mjs",
-  "browser-status-refresh.mjs"
+  "browser-status-refresh.mjs",
+  "browser-harness-ideas.mjs"
 ];
 const DSH_VERSIONS = ['0.2.1-rc.2', '0.3.0-rc.5'];
 const MANUAL = {
@@ -59,7 +60,6 @@ const MANUAL = {
   "browser-five-features.mjs": "run manually per its header (PLAYWRIGHT + dsh bin); outside the time-bounded CI smoke set",
   "browser-goal-check.mjs": "run manually per its header (PLAYWRIGHT + dsh bin); outside the time-bounded CI smoke set",
   "browser-grant-ttl.mjs": "run manually per its header (PLAYWRIGHT + dsh bin); outside the time-bounded CI smoke set",
-  "browser-harness-ideas.mjs": "run manually per its header (PLAYWRIGHT + dsh bin); outside the time-bounded CI smoke set",
   "browser-header-fit.mjs": "run manually per its header (PLAYWRIGHT + dsh bin); outside the time-bounded CI smoke set",
   "browser-history.mjs": "run manually per its header (PLAYWRIGHT + dsh bin, or a running dsh web URL); outside the time-bounded CI smoke set",
   "browser-idle-cpu.mjs": "performance measurement for local runs, not a CI gate",
@@ -139,6 +139,6 @@ const dshVersions = /^        dsh: \[([^\]]+)\]$/m.exec(workflow)?.[1].split(','
 assert.deepEqual(dshVersions, DSH_VERSIONS, 'the browser job runs each dsh version in the matrix');
 assert.match(workflow, /strategy:\s*\n\s+fail-fast: false\s*\n\s+matrix:\s*\n\s+dsh:/, 'the browser matrix keeps each version result');
 assert.ok(workflow.includes('@deepseek-ai/dsh@${{ matrix.dsh }}'), 'the browser job installs the matrix dsh version');
-for (const file of ['browser-reply-look.mjs', 'browser-dismiss-task.mjs', 'browser-status-refresh.mjs']) assert.match(readFileSync(new URL(file, import.meta.url), 'utf8'),
+for (const file of ['browser-reply-look.mjs', 'browser-dismiss-task.mjs', 'browser-status-refresh.mjs', 'browser-harness-ideas.mjs']) assert.match(readFileSync(new URL(file, import.meta.url), 'utf8'),
   /chromiumSandbox: process\.env\.CP_CHROMIUM_SANDBOX !== '0'/, `${file} keeps the Chromium sandbox on by default`);
 console.log(`browser inventory: ok (${SMOKE.length} smoke, ${Object.keys(MANUAL).length} manual, ${onDisk.length} total)`);

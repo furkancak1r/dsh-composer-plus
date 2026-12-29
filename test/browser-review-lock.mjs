@@ -50,7 +50,9 @@ const fake = createServer((req, res) => {
       if (!state) { unexpected.push('unknown child case: ' + newest.slice(0, 120)); say('Finished.'); return; }
       state.childCalls += 1;
       const results = msgs.filter((m) => m.role === 'tool');
-      if (state.edit && results.length === 0) { tool('write', state.edit); return; }
+      // dsh 0.2.1-rc.2 refuses to overwrite a file that the agent did not read, so the reviewer reads it first.
+      if (state.edit && results.length === 0) { tool('read', { file_path: state.edit.file_path }); return; }
+      if (state.edit && results.length === 1) { tool('write', state.edit); return; }
       state.childToolResults = results.map(textOf);
       say(state.verdict);
       await pause(50);

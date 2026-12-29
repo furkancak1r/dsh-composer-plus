@@ -56,6 +56,83 @@ On the merged content (`bf6ccaa2`), the full suite gave 236 of 236 on Node 26.15
 
 ---
 
+# Red browser tests on main (branch fix/failing-browser-tests, base main 07c1022b, 2026-12-29; not live)
+
+Rules of Furkan for this work: "Bir ajan main'de kırmızı test bildirirse aynı gün bir düzeltme dalı başlat. Kırmızı testi "acil
+değil" diye bırakma." and "kararsız bir test yalnız süre bütçesi yükseltilerek geçiştirilmez; ölçüm kararlı hâle getirilir ve
+neden kanıtla gösterilir."
+
+## Goal
+Correct the cause of three red browser tests: `browser-review-lock` (dsh 0.2.1-rc.2), `browser-t3code-ideas` (dsh 0.3.0-rc.5) and
+`browser-harness-ideas` (dsh 0.3.0-rc.5, one time).
+
+## Acceptance criteria
+- Each test has a cause with evidence from the same dsh version, and a correction at that cause.
+- No limit is raised and no step is skipped only to get green.
+- A cause without proof has the text "not verified" and names the missing evidence.
+
+Finish condition: each of the three tests passes 5 times in a row on dsh 0.2.1-rc.2 and on 0.3.0-rc.5, `npm test` ends with exit 0,
+one review round is done and its findings are corrected, and the CI jobs pass on the last commit of the branch and on main.
+
+Allowed paths: `src/review-lock.mjs`, `src/client/*` and `client.js` (generated), `index.js`, the three browser tests, their unit
+tests, `package.json` (test list), `.github/workflows/test.yml` with `test/browser-inventory.test.mjs`, and this file.
+
+## Findings and corrections
+1. `browser-review-lock` on 0.2.1-rc.2 had two causes.
+   - Product: the lock read `parentSessionId` of the `subagent/start` event. dsh 0.2.1-rc.2 does not send this field
+     (`SubagentRunInfo` has only `runId`, `provider`, `id` and `local`), so no reviewer run was recorded. The lock now reads the
+     parent from the header of the child chat. An unknown parent stays unrecorded, so the merge stays denied. The new case in
+     `test/review-lock.test.mjs` is red on the old code.
+   - Test: the fake reviewer wrote `README.md` without a read. dsh 0.2.1-rc.2 refuses that write, so the file did not change. The
+     fake reviewer now reads the file first.
+2. `browser-t3code-ideas` on 0.3.0-rc.5 (6.65 ms of style work per key, limit 5 ms) had a product cause.
+   - The note field of the reject card was a controlled textarea. React also wrote `defaultValue` on each key, which changes the
+     child text node. The browser then checked the `:has()` rules of the chat again: 292 elements per key on 0.3.0-rc.5 and 161 on
+     0.2.1-rc.2.
+   - Style work per key, CPU ×4, load 3.3 to 7:
+
+     | Field | 0.3.0-rc.5 | 0.2.1-rc.2 |
+     | --- | --- | --- |
+     | Old note field | 6.4 to 7.8 ms | 3.6 to 4.1 ms |
+     | Plain textarea | 0.4 to 0.9 ms | 0.4 to 0.9 ms |
+     | Plain textarea with a `defaultValue` write, all features off | 5.6 ms | 3.4 ms |
+     | Corrected note field | 0.66 to 1.36 ms | 0.62 to 1.07 ms |
+
+   - An idle window used 0.05 to 0.2 ms, so the measurement is valid. The limit of 5 ms did not change.
+   - The textarea now has no `value`, and the state follows `onChange`. Esc does nothing while the note goes out, so a retry keeps
+     the text. The browser test also checks that the field has no child node. This check does not depend on the load.
+3. `browser-harness-ideas` on 0.3.0-rc.5 had a product cause.
+   - `createMobile` counted only the newest call. A list that mounts when its switch goes on started a GET during the POST. The Host
+     answered the GET with the old state, and the client then dropped the answer of the POST. The Host had on, the switch showed off.
+   - `refresh()` now starts no read while a POST runs. The browser test delays the POST by 700 ms and compares the Host with the
+     switch. With the client of `07c1022b` (`PLUGIN=` option of the test) it is red on 0.3.0-rc.5, and with the correction it is green.
+
+## Evidence (2026-12-29, 1-minute load at the start)
+- `browser-review-lock`: green on 0.2.1-rc.2 (15:29, load 8.0) and on 0.3.0-rc.5 (15:31, load 6.6).
+- `browser-harness-ideas`: green on both versions (15:34, load 6.4). Red with the old client on 0.3.0-rc.5 (15:33, load 7.5).
+- `browser-t3code-ideas`: green on both versions (15:41, load 22.6, above the start limit of 15). This run was before the last edit,
+  which empties the note when the field opens.
+- `npm test`: exit 0, 236 of 236, 162 s (15:46, load 7.2 to 12.5), on the working tree of the first commit.
+
+## CI decision
+`browser-harness-ideas` is now in the `browser` job and in SMOKE of `test/browser-inventory.test.mjs`. It takes 20 to 23 s per version
+on this Mac. `browser-t3code-ideas` (about 48 s per version) and `browser-review-lock` (about 66 s per version) stay manual. No job name
+changed, so `CI_JOBS` stays.
+
+## Not verified
+- One failure of `browser-review-lock` on 0.3.0-rc.5 (15:23, load 5.8 at the start and 81 one minute later): "Composer Plus settings
+  did not open". It did not return in the one later run. Its cause is not known. Missing evidence: a second failure with its page state,
+  or the 5 green runs.
+- The time that `browser-harness-ideas` adds in CI. Missing evidence: a CI run of this branch.
+- The typing cost of the other controlled text areas of Composer Plus. They were not measured.
+
+## Open steps
+1. Run each of the three tests 5 times in a row on both dsh versions, on the final code. Read `uptime` before each run and start only
+   below a load of 15. Only single runs exist now.
+2. Do one review round on the final diff with a separate read-only reviewer. Correct all findings and add a test for each P0, P1 and P2.
+3. Push the branch, wait for green CI, merge into main, push main and watch the CI of main.
+4. Delete the own files in `~/Library/Caches/fix-failing-browser-tests/tmp`.
+
 # The user's typed words in delegated tasks (branch fix/delegate-typed-user-message, base main 16420614, 2026-12-29; not live)
 
 Approval, typed by Furkan in the Assistant chat (2026-12-29): "Composer Plus'ta yazdığım mesaj, Damon'ın ajanlara verdiği

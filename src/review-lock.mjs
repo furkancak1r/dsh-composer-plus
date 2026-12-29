@@ -177,14 +177,17 @@ export function installReviewLock(ctx, home, { snapshots, get, mergeKept, quietT
   const lockOf = (rootId) => { try { const a = agents()?.get?.(rootId); return mergeKept(a?.session?.snapshotEvents?.() ?? []); } catch { return false; } };
 
   ctx.on?.('subagent/start', (info) => {
-    if (!info || typeof info.id !== 'string' || typeof info.parentSessionId !== 'string' || typeof info.runId !== 'string') return;
-    parents.set(info.id, info.parentSessionId);
-    const rootId = rootOf(info.parentSessionId);
+    if (!info || typeof info.id !== 'string' || typeof info.runId !== 'string') return;
+    // dsh 0.2.1-rc.2 sends no parentSessionId: the header of the child has it. An unknown parent is not a reviewer run.
+    const parentId = typeof info.parentSessionId === 'string' ? info.parentSessionId : parentOf(info.id);
+    if (parentId === undefined) return;
+    parents.set(info.id, parentId);
+    const rootId = rootOf(parentId);
     // Only a direct subagent of the after_review chat is a reviewer run; nested workers belong to it.
-    if (rootId === undefined || info.parentSessionId !== rootId) return;
+    if (rootId === undefined || parentId !== rootId) return;
     let child; let parent;
     try { child = agents()?.get?.(info.id); } catch { child = undefined; }
-    try { parent = agents()?.get?.(info.parentSessionId); } catch { parent = undefined; }
+    try { parent = agents()?.get?.(parentId); } catch { parent = undefined; }
     const cwd = folderOf(child?.session) ?? folderOf(parent?.session);
     const run = { runId: info.runId, childId: info.id, rootId, cwd, realFolder: undefined, before: undefined, startError: undefined, contaminated: false, skip: false, finish: undefined };
     runs.set(info.runId, run);
