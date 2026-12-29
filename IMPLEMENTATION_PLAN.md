@@ -40,10 +40,11 @@ After the corrections (`68f0b6ac`), the full suite gave 235 of 235 on Node 26.15
 
 Then origin/main `cca545b7` is merged. The only conflict was in this file, and both sections stay. That merge changes no client code of this branch.
 
+On the merged content (`bf6ccaa2`), the full suite gave 236 of 236 on Node 26.15.1 and on Node 22.24.0. The six browser tests of the CI job pass on this Mac on dsh 0.2.1-rc.2 and 0.3.0-rc.5 (headless, Node 26.15.1, one run each).
+
 ## Open steps
 
-1. Test the merged content again: the full suite on both Node versions, and the browser tests of the CI job.
-2. Merge into main, push main, and get five green CI jobs. The branch is not pushed, because a branch push needs its own approval. The first CI run is thus the run of main. The branch gets no commit after the merge, so the final report gives these results.
+1. Merge into main, push main, and get five green CI jobs. The branch is not pushed, because a branch push needs its own approval. The first CI run is thus the run of main. The branch gets no commit after the merge, so the final report gives these results.
 
 ## Open, not part of this branch
 
