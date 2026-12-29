@@ -132,7 +132,9 @@ The load came mostly from test runs in other worktrees and projects. This branch
 
 On the merge `dfb79265`, both tests ran again on both dsh versions, headless, one after the other (2026-12-29, 12:13 to 12:16): four times PASS, exit 0.
 
-## Last checkpoint (2026-12-29, about 12:17, main `a15ae523` in the branch)
+On the merge `ea883283`, the same four runs again (2026-12-29, until 12:27): four times PASS, exit 0.
+
+## Last checkpoint (2026-12-29, 12:27, main `51d62286` in the branch)
 
 Phases 1 to 4 are done. Phase 5 is open. Nothing is pushed.
 
@@ -156,6 +158,7 @@ Merges of main into the branch:
 - `16420614`, commit `73f880f2`: only this file had a conflict, and both sections stay. See "The red run of 229 of 234".
 - `19345519` (`fix/damon-excluded-project-leaks`), commit `ec033c00`: this file had a conflict (both sections stay), and `test:all` in `package.json` had one (`approval-parser` and `assistant-excluded` both stay). 235 of 235 on both Node versions, with the test corrections.
 - `a15ae523` (release 1.57.0), commit `dfb79265`: only this file had a conflict, and both sections stay. With the correction of `assistant-task-guards`: 235 of 235 on Node 26.15.1 (246 s) and on Node 22 (412 s), exit 0.
+- `51d62286` (`fix/assistant-suggestions-late-write`), commit `ea883283`: only this file had a conflict, and both sections stay. 235 of 235 on Node 26.15.1 (144 s) and on Node 22 (115 s), exit 0.
 
 Passed, each with exit 0:
 
@@ -191,7 +194,8 @@ Work for phase 2:
 - CI did not run on this branch.
 - The failure of `active-count` was not reproduced. Its cause is an inference.
 - Other tests also call `apply()` and delete their folder directly at the end (for example `unread`, `resume-restart` and `content-search`). They did not fail in these runs, and this branch does not change them.
-- The third correction of `test/browser-approve-button.mjs` has one passed run on each dsh version. The run on 0.2.1-rc.2 had a load of 24, and the failed run had a load of 56. The cause comes from the code of dsh, not from a run.
+- The third correction of `test/browser-approve-button.mjs` has three passed runs on each dsh version. The first passed run on 0.2.1-rc.2 had a load of 24, and the failed run had a load of 56. The cause comes from the code of dsh, not from a run.
+- CI does not run `browser-approve-button` and `browser-approval-card`: `test/browser-inventory.test.mjs` lists both as manual. Only the local runs above check them.
 - Left in `~/Library/Caches/fix-approve-button-strict-parser/tmp`: 480 `cp-quiet-*` folders and four folders of failed browser runs (`dsh-approve-nYm2gT`, `-bclJbj`, `-VzVVmO`, `-powfjE`). The approval names no folder removal, so they stay.
 - The two browser tests have no step for a removal block that the guard refuses. Only the unit tests check that case.
 - Inference: when a Damon chat starts in another window or on the phone, this window learns it only at its next read of `assistant-status`. Until then it can show a button for a sentence that the guard refuses. The guard itself still refuses the command.
