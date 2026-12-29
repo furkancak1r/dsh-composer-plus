@@ -493,6 +493,6 @@ try {
   // The cards file cannot be written: the switch still goes off, and the log names the reason.
   await mkdir(`${cardsFile}.${process.pid}.tmp`); warned.length = 0;
   assert.deepEqual(await sw(false), { status: 200, body: { on: false } }, 'a failed write does not keep the switch on');
-  assert.equal(warned.filter((x) => x.includes('the saved suggestions stay')).length, 1, `one warning: ${warned}`);
+  assert.equal(warned.filter((x) => x.includes('the saved suggestions could not be cleared')).length, 1, `one warning: ${warned}`);
 } finally { await rm(root, { recursive: true, force: true }); }
 console.log('assistant-suggest: ok');

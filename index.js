@@ -17940,7 +17940,7 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
     }
   });
   const switched = new Set(); // Morning summary follows this switch
-  /** Off: the promise settles after the saved suggestions are gone, so the switch does not answer before that write. */
+  /** Off: the promise settles when the write that removes the saved suggestions ends or fails, so the switch does not answer before it. */
   const apply = (next) => {
     on = next;
     let cleared;
@@ -17954,7 +17954,7 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
       });
     } else if (!on) {
       fiber?.dispose?.(); fiber = undefined; asks.clear(); suggestAsks.clear(); suggestScope.clear(); shown.clear();
-      cleared = suggestions.clear().catch((error) => ctx.logger?.warn?.(`dsh-composer-plus: assistant to-do list: the saved suggestions stay: ${error?.message ?? error}`));
+      cleared = suggestions.clear().catch((error) => ctx.logger?.warn?.(`dsh-composer-plus: assistant to-do list: the saved suggestions could not be cleared: ${error?.message ?? error}`));
     }
     mount.remount();
     return cleared;

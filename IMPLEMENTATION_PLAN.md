@@ -8,7 +8,7 @@ Approval of the owner (this chat, 2026-12-29): correct the fault on a new branch
 
 - `POST {on: false}` of the to-do list called `apply(false)`, and that called `suggestions.clear()`. Nothing waited for its promise.
 - `clear()` makes the folder, writes a temporary file and renames it to `assistant-suggestions.json`. The route answered before these steps. The test then removed its folder during the write.
-- Effect for the user: when dsh ended directly after the switch-off, the old cards stayed on the disk. A failed write gave no message.
+- Effect for the user: when dsh ended directly after the switch-off, the old cards stayed on the disk until the next dsh start. No card shows while the switch is off. A failed write gave no message.
 
 ## Change
 
@@ -31,6 +31,12 @@ Approval of the owner (this chat, 2026-12-29): correct the fault on a new branch
 
 - `assistant-suggest`, `-status`, `-todos`, `-morning`, `-panel`, `-renew`, `-queue-start` and `-queue-dispatch` pass on Node 22.24.0 and Node 26.15.1.
 - Full suite before the review: `npm test` on Node 26.15.1 gave 233 of 233, and `scripts/test.mjs` on Node 22.24.0 gave 233 of 233.
+- origin/main `19345519` is merged (`27b795bf`). On that commit, the full suite gave 234 of 234 on Node 26.15.1 and on Node 22.24.0.
+
+## Review (one round, on `27b795bf`)
+
+- P0 0, P1 0, P2 0, P3 0, P4 3. All three are text findings, and all three are corrected: the comment of `apply` (a failed write also settles the promise), the log text (the file can be empty already), and the effect for the user in this plan.
+- Outside this change, open: `status_suggestions_set` waits before its write and does not check the switch again. When the switch goes off during that wait, the new cards stay in the file. The reviewer read this in the code and did not run it. The fault is older than this branch.
 
 # Excluded projects do not reach Damon or his panel (2026-12-29; not live)
 
