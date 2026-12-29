@@ -41,6 +41,8 @@ jobs:
       - run: git config --global user.email ci@example.com && git config --global user.name ci
       # The Ubuntu mirror sent these packages at 27.5 kB/s in one run (13 minutes). They replace packages of the runner
       # image, so the key has the image version. release.yml must not use a cache (test/release-gate.test.mjs).
+      # Limit of both caches: the first job of a new image writes them, and no later job changes them. A package that only
+      # a newer Playwright or dsh needs comes from apt or npm in each job until the next image.
       - id: image
         run: echo "key=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
       - id: debs
@@ -62,9 +64,10 @@ jobs:
             echo "The system packages came from the cache"
           else
             sudo apt-get update
+            sudo apt-get --fix-broken install -y # a dpkg that failed above can leave packages without their dependencies
             npx playwright install-deps chromium
             mkdir -p ~/debs
-            cp /var/cache/apt/archives/*.deb ~/debs || echo "The runner image has all system packages"
+            cp /var/cache/apt/archives/*.deb ~/debs || rm -rf ~/debs # no cache is better than a part of the packages
           fi
           npx playwright install --only-shell chromium
       - name: Browser smoke tests (test/browser-inventory.test.mjs)

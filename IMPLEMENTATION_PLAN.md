@@ -37,6 +37,23 @@ Runs: 52548636121, 52546944293, 52518855132, 52515195659, 52514098828, 524969101
 
 Only the two newest runs (`ca727d96`, `17d3dba5`) have 7 browser scripts. The logs of the older runs that were read show 6. The smoke step with 7 scripts took 340 s and 342 s on 0.3.0-rc.5, and 293 s and 270 s on 0.2.1-rc.2.
 
+## Before, with the same 7 browser scripts (7 green first-attempt runs)
+
+This is the comparison for the time after the change. Runs: 52619053820 (main `395f891e`), 52617876911, 52616854130, 52616266544, 52615050657, 52548636121, 52546944293. The time of a run is from `createdAt` to `updatedAt`.
+
+| Item | Median (s) | Range (s) |
+| --- | --- | --- |
+| Whole run | 396 | 360 to 1285 |
+| browser (0.3.0-rc.5) | 389 | 353 to 1275 |
+| its install step | 64 | 47 to 926 |
+| its smoke step | 315 | 294 to 342 |
+| browser (0.2.1-rc.2) | 366 | 327 to 379 |
+| its install step | 60 | 46 to 68 |
+| its smoke step | 293 | 270 to 309 |
+| test | 138 | 126 to 177 |
+| test-node22 | 124 | 114 to 166 |
+| test-windows | 21 | 18 to 28 |
+
 ## Cause
 
 - The browser jobs set the length of the run, and their smoke step is about 80 % of it: seven scripts run one after the other.
@@ -46,8 +63,8 @@ Only the two newest runs (`ca727d96`, `17d3dba5`) have 7 browser scripts. The lo
 ## Decisions
 
 1. Split the seven scripts into four parts for each dsh version. This comes first, before the caches, because the smoke step is the largest part of the time. The parts run on separate runners and not in parallel on one runner: two scripts use port 3277, and status-refresh has limits of 100 ms and 1000 ms. assistant-renew alone takes 82 s, so more parts do not help. The four parts take about 82, 87, 85 and 88 s on 0.3.0-rc.5 (sums of the times above). Three parts take up to 121 s.
-2. `test/browser-inventory.test.mjs` proves that each smoke script runs exactly one time for each dsh version. `CI_JOBS` changes in the same commit.
-3. Keep the system packages (.deb files) in a cache, because more browser jobs also mean more chances for a slow apt download. The key has the version of the runner image: the packages replace packages of that image. On a cache hit, `playwright install-deps --dry-run` proves that no package is missing. Otherwise the step uses apt, as before.
+2. `test/browser-inventory.test.mjs` proves that the shell text of the parts runs each smoke script exactly one time for each dsh version. It also refuses an `if:`, a `continue-on-error:`, an `exclude:` and an `include:` in the browser job. `CI_JOBS` changes in the same commit.
+3. Keep the system packages (.deb files) in a cache, because more browser jobs also mean more chances for a slow apt download. The key has the version of the runner image: the packages replace packages of that image. On a cache hit, `playwright install-deps --dry-run` proves that no package is missing. Otherwise the step uses apt: `--fix-broken install` first repairs what a failed `dpkg` left. The Playwright documentation says that operating system dependencies are not cacheable. This cache holds only the downloaded files, and each job installs them again with `dpkg`.
 4. Keep the npm downloads in a cache. npm still asks the registry for the newest matching versions, so the tested versions do not change. The task suggested the lock file as the key, but this repository has no lock file. The key has the dsh version and the image version. This change goes out again when the measurement shows no win.
 5. Install only the headless shell (`--only-shell`). No smoke script starts the full Chrome for Testing: four use the default headless shell, and three use `channel: 'chrome'` of the runner image.
 6. No cache of the browser: its download takes about 8 s, and the Playwright documentation advises against it.
@@ -58,12 +75,12 @@ Safety of the cache: a cache of a pull request has the scope `refs/pull/.../merg
 
 | No. | Level | Place | Finding | State |
 | --- | --- | --- | --- | --- |
-| 1 | P3 | `.github/workflows/test.yml:61-65` | A `dpkg -i` that stops in the middle can leave packages without their dependencies. `apt-get install` then stops with "Unmet dependencies", so the fallback stays red until the next image. | open |
-| 2 | P3 | `test/browser-inventory.test.mjs:141` | The test runs the shell text of the workflow with the real `PATH`. A later `rm` or `curl` in these steps would run on the developer's Mac and in the publish job. | open |
-| 3 | P4 | `.github/workflows/test.yml:67` | `cp ... \|\| echo` hides each copy failure, so an incomplete folder can go into the cache. | open |
-| 4 | P4 | `test/browser-inventory.test.mjs:147-151` | The test does not see an `if:`, a `continue-on-error:` or an `exclude:` of the browser job, or a renamed `id: debs`. | open |
-| 5 | P4 | `.github/workflows/test.yml:46-55` | A cache with an exact key match is not written again. A package that a newer Playwright needs comes from apt in each job until the next image. | open |
-| 6 | P4 | this file, decisions 3 and 6 | The Playwright documentation also says that operating system dependencies are not cacheable. Decision 3 does not name this. | open |
+| 1 | P3 | `.github/workflows/test.yml:61-65` | A `dpkg -i` that stops in the middle can leave packages without their dependencies. `apt-get install` then stops with "Unmet dependencies", so the fallback stays red until the next image. | corrected: `apt-get --fix-broken install -y` runs before `install-deps`; the test has the line |
+| 2 | P3 | `test/browser-inventory.test.mjs:141` | The test runs the shell text of the workflow with the real `PATH`. A later `rm` or `curl` in these steps would run on the developer's Mac and in the publish job. | corrected: `/bin/bash` with an empty `PATH`; a test shows that `uname` ends with 127 |
+| 3 | P4 | `.github/workflows/test.yml:67` | `cp ... \|\| echo` hides each copy failure, so an incomplete folder can go into the cache. | corrected: a failed copy removes the folder, so no cache is saved; the test has the case |
+| 4 | P4 | `test/browser-inventory.test.mjs:147-151` | The test does not see an `if:`, a `continue-on-error:` or an `exclude:` of the browser job, or a renamed `id: debs`. | corrected: the test refuses these keys, checks each step id and checks `DEBS_CACHED` |
+| 5 | P4 | `.github/workflows/test.yml:46-55` | A cache with an exact key match is not written again. A package that a newer Playwright needs comes from apt in each job until the next image. | corrected: the comment above the caches gives this limit |
+| 6 | P4 | this file, decisions 3 and 6 | The Playwright documentation also says that operating system dependencies are not cacheable. Decision 3 does not name this. | corrected: decision 3 names it |
 
 ## Not verified
 
