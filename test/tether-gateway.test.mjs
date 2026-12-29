@@ -621,8 +621,9 @@ test('reply-image: a phone that gives up before the Mac answers stops dsh\'s req
 // after `imageStallMs` without progress, and the next image comes. A slow phone that keeps reading still gets a whole
 // 20 MiB image (the Host's limit), also when that takes many times as long.
 // The two mutant rows prove that the check fails on a gateway that keeps the place of a phone that stopped (no idle
-// timer) or that cuts a slow phone that keeps reading (a total deadline of 300 + 667 ms for 20 MiB: the fast reader needs
-// less, the slow phone 2.5 s; at the cut it has read less than 8 MiB, and the socket buffers hold less than the rest).
+// timer) or that cuts a slow phone that keeps reading (a total deadline of 300 + 667 ms for 20 MiB: the slow phone needs
+// 2.5 s; at the cut it has read less than 8 MiB, and the socket buffers hold less than the rest). The second mutant has
+// only the slow phone: on a loaded Mac the fast reader also needs more than 967 ms, and the row failed there (2026-12-29).
 const stallRows = { gateway: [], 'mutant: no idle timer': [{ imageStallMs: 0 }, /the next image comes/], 'mutant: fixed deadline': [{ imageRate: 30 << 20 }, /a slow phone that keeps reading/] }
 for (const [row, [opts, fails]] of Object.entries(stallRows)) test('reply-image: a phone that stops reading frees its place; a slow, steady one gets the whole image: ' + row, async () => {
   const t = await setup({ imageStallMs: 300, ...opts })
@@ -648,8 +649,10 @@ for (const [row, [opts, fails]] of Object.entries(stallRows)) test('reply-image:
     })
     const within = (p, ms) => Promise.race([p, sleep(ms).then(() => 'no answer in ' + ms + ' ms')])
     const check = async () => {
-      get(0, 0); get(1, 0)
-      assert.deepEqual(await within(get(2), 8000), { status: 200, n: big.length }, 'the next image comes')
+      if (row !== 'mutant: fixed deadline') {
+        get(0, 0); get(1, 0)
+        assert.deepEqual(await within(get(2), 8000), { status: 200, n: big.length }, 'the next image comes')
+      }
       const at = Date.now()
       assert.deepEqual(await within(get(3, 8 << 20), 20000), { status: 200, n: big.length }, 'a slow phone that keeps reading')
       assert.ok(Date.now() - at > 6 * 300, 'it took many times the stall limit')

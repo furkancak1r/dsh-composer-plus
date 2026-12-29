@@ -3769,19 +3769,23 @@ ${row} [data-composer-plus-grants] { flex: none; white-space: nowrap; }`;
     const ASSISTANT_ID_KEY = 'dsh-composer-plus.assistant-chat-id';
     function createAssistantStatus() {
       let id = null; let seq = 0; let hint = null;
+      let has; // whether there is a Damon chat, from the newest good answer; undefined before it (an error answer is none)
       try { hint = localStorage.getItem(ASSISTANT_ID_KEY) || null; } catch { /* storage blocked: no hint */ }
       let saved = hint;
       const listeners = new Set();
       const subscribe = (fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; };
       const take = (next, save = true) => {
         if (save && next !== saved) { saved = next; try { if (next === null) localStorage.removeItem(ASSISTANT_ID_KEY); else localStorage.setItem(ASSISTANT_ID_KEY, next); } catch { /* storage blocked: this page only */ } }
-        if (next === id && hint === null) return;
+        const first = save && has === undefined;
+        if (save) has = next !== null;
+        if (next === id && hint === null && !first) return;
         id = next; hint = null;
         for (const fn of [...listeners]) fn();
       };
       const pending = new Map(); // the read of this run: five features start (and see a switch change) together
       return {
         getSnapshot: () => id,
+        has: () => has,
         subscribe,
         seat: { subscribe, getSnapshot: () => id ?? hint },
         set(next) { seq += 1; take(next); },

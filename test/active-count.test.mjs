@@ -192,6 +192,7 @@ try {
   assert.equal(later.unique.total, 22, 'unique copies: the sum over all releases'); assert.equal(later.unique.change, 10, 'new copies since the last run');
   assert.equal(later.total, 160, 'the daily total is separate');
 } finally {
-  rmSync(root, { recursive: true, force: true });
+  // At exit: a late write of the Host (apply() in part 5) can make a delete at this moment fail with ENOTEMPTY.
+  process.on('exit', () => rmSync(root, { recursive: true, force: true }));
 }
 console.log('active count checks passed');
