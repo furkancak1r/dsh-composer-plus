@@ -1,3 +1,72 @@
+# The user's typed words in delegated tasks (branch fix/delegate-typed-user-message, base main 16420614, 2026-12-29; not live)
+
+Approval, typed by Furkan in the Assistant chat (2026-12-29): "Composer Plus'ta yazdığım mesaj, Damon'ın ajanlara verdiği
+görevlere ve devir notuna aynen eklensin; kod, testler, tek review ve düzeltmeleri, plan kaydı, commit, dal push'u, CI, main
+ve main push'u dahil". It is "canlı değil": the live copy does not change in this work.
+
+## Goal
+When Damon delegates a task that comes from a message of the user, the worker reads the typed words exactly. Damon's own
+text stays, and the worker can see that it is a note of Damon and can correct it with evidence.
+
+## Acceptance criteria
+- A chat_new or chat_send task has the typed message, unchanged, in a marked block.
+- A subagent task that comes from a typed message and does not have it gets a clear refusal. The corrected call passes.
+- A turn without a typed message (news, automation, queue) works as before. A task on an earlier request, or a second task in
+  the same turn, gets no false refusal.
+- A typed approval in the block is never a relayed approval and never a permission to merge. The checks for approvals, main,
+  removal and live deploy stay as strict as before.
+- Long messages, length limits, answers to question cards and excluded projects have a defined behavior and a test.
+- The handover note has the last typed request, unchanged. The link stays last.
+- The approval card stays readable.
+
+Finish condition: `npm test` passes, the touched browser tests pass headless on dsh 0.2.1-rc.2 and 0.3.0-rc.5, one review round
+is done and its findings are corrected, and the CI jobs `test`, `test-node22`, `browser (0.2.1-rc.2)`, `browser (0.3.0-rc.5)` and
+`test-windows` pass on the last commit of the branch and on main.
+
+## Design
+- `src/user-words.mjs` has the markers and the text functions. The Host compares the text between the markers with the messages
+  that the user typed. Markers around other text are refused, so Damon cannot present its own text as the user's words.
+- chat_new and chat_send: the Host adds the block after the note and the task lines. The checks and the 8,000 limit read only
+  the note, so the title, the branch name and the slash commands do not change.
+- subagent: the Host cannot change the prompt, so it refuses the call and shows the exact block to add.
+- subagent_fork and send_message: the same refusal in a turn with a typed message. In dsh 0.3 a fork does not see the turn
+  that runs, so it does not have the message either.
+- Queue calls keep their exact arguments: no block and no refusal.
+- An answer to an open question card gets no block, because it gets no task lines. Words that Damon wrote in it stay.
+- A merge into main in the words makes `merge_main` necessary. This rule is only stricter: the words never give a permission.
+- A project whose news the user switched off for Damon: chat_send and chat_new work there as before, so a task there has the
+  words as any other task.
+- Readers of Host messages (approval, removal, merge line) leave the block out.
+- Handover: the last typed message goes between the note and the link.
+
+## Limits
+- Images and files of the typed message are not in the block.
+- 50,000 characters for each message in a chat, 4,000 in a subagent prompt. A longer message keeps its start and its end, with
+  the count of the characters that are left out.
+- Not verified: the prompt size limit of dsh.
+
+## Phases
+1. [ ] Module, Host changes and unit tests: written, and the tests pass. One item in `index.js` is open (see State).
+2. [x] Feature texts and limits pages (13 languages), `llms.txt`, `tether/FEATURES.md`.
+3. [ ] Full test suite, touched browser tests, one review round and its corrections.
+4. [ ] Branch push, CI, merge into main, main push, main CI.
+
+## State (2026-12-29, 11:45; nothing is pushed or merged)
+- `npm test`: the first run passed 231 of 234 at a load average of about 180. `complete` failed on an abort check 10 ms after
+  the start of a call, `blocked-commands` and `assistant` failed on a time limit. Each of the three passed alone, and the
+  second full run passed 234 of 234. This branch does not change the code that the three checks measure.
+- Open defect in `index.js`: `chat_send` reads the state of the question card of the target two times, and the merge gate runs
+  between the two reads. When a card opens or closes in that moment, the gate checks other words than the words that go. Correct
+  it and add a test before the review round, the push and the merge.
+- Auto review denied one `edit` of `index.js`. After that, Composer Plus refused one `apply_patch` of the same file, because it
+  locks a file after a denial. The lock opens with a new prompt in the task chat. No acceptance criterion needs the denied edit.
+- Not run yet: the browser tests on dsh 0.2.1-rc.2 and 0.3.0-rc.5, the review round and CI.
+- Next: a new prompt in the task chat, the correction of the open defect with its test, `npm test`, the browser tests, then one
+  review round and phase 4.
+
+## Allowed paths
+`src/user-words.mjs`, `index.js`, `test/`, `package.json`, `docs/`, `README*.md`, `llms.txt`, `tether/FEATURES.md` and this file.
+
 # Assistant panel test: ENOTEMPTY at the end (branch fix/assistant-panel-temp-cleanup, base main a7ed83db, 2026-12-29; not live)
 
 Goal: `test/assistant-panel.test.mjs` must not fail when it removes its temporary folder. Main CI run 52464142517, attempt 1, job `test-node22` (Node v22.24.0) failed there: all checks passed, then `ENOTEMPTY` on `rmdir`, 232 of 233 tests passed.

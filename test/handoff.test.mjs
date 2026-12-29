@@ -3,7 +3,9 @@
 // `POST {sessionId, note, start: true}`: a new chat in the same project (its sidebar group) gets the note and a link to the
 // old chat as its first message; a failed send archives the new chat (all or none). One action per chat at a time.
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { installHandoff, handoffInput, handoffMessage, sessionLink, HANDOFF_PATH, HANDOFF_NOTE_MAX } from '../index.js';
+import { WORDS_END, WORDS_HANDOFF_NOTE, WORDS_START } from '../src/user-words.mjs';
 
 let seq = 0;
 const ev = (type, data, extra = {}) => ({ seq: ++seq, time: seq, type, data, ...extra });
@@ -123,6 +125,38 @@ r = await post({ sessionId: 's1', note: 'n', start: true });
 assert.equal(r.status, 502); assert.match(r.data.error, /queue refused; the new chat was archived/);
 assert.deepEqual(archived.at(-1), [`new${created.length}`, { stopActivity: true }]);
 promptFails = false;
+
+// The newest message that the user typed goes between the note and the link, unchanged. The link stays last.
+{ const saved = observed;
+  const LINK = '\n\nContinue this work. The earlier chat, for reference only: dsh-session:InMxIg';
+  const withBlock = (text, note = 'My note') => `${note}\n\n${WORDS_HANDOFF_NOTE}\n${WORDS_START}\n${text}\n${WORDS_END}${LINK}`;
+  const said = (text, source) => ev('user/message', { source, content: [{ type: 'text', text }] });
+  const typed = (text) => said(text, { kind: 'user', rpcId: randomUUID(), clientTimeZone: 'Europe/Istanbul' });
+  const served = (text) => said(text, { kind: 'user', rpcId: randomUUID() }); // a message of the Host (chat_send, a handover)
+  const startText = async (list, inherited = 0) => {
+    observed = { ...saved, inheritedEventCount: inherited, events: list };
+    const res = await post({ sessionId: 's1', note: 'My note', start: true });
+    assert.equal(res.status, 200, JSON.stringify(res.data));
+    return prompts.at(-1).content[0].text;
+  };
+  const ASK = 'Şu ekranı düzelt:  "başlık" kayıyor.\n\n  - iki  boşluk kalsın…';
+  assert.equal(await startText([typed('Eski istek'), reply('ok'), typed(ASK), reply('done')]), withBlock(ASK), 'the newest typed message, unchanged');
+  for (const kind of ['composer-plus-rollback', 'dsh-rewind']) {
+    const list = [typed('Eski istek'), reply('ok'), typed(ASK)];
+    list.push(marker(kind, list[2].seq, list[2].seq));
+    assert.equal(await startText(list), withBlock('Eski istek'), `${kind}: a withdrawn message does not go`);
+  }
+  assert.equal(await startText([typed(ASK), reply('ok')], 2), `My note${LINK}`, "a fork: not its parent's message");
+  assert.equal(await startText([served('Fix the footer.'), reply('ok')]), `My note${LINK}`, 'a chat without words of the user');
+  // A chat that began with a handover or a task passes on the words that it got, until the user types there.
+  const got = [served(withBlock(ASK, 'Older note')), reply('ok')];
+  assert.equal(await startText(got), withBlock(ASK), 'the words of the first handover');
+  assert.equal(await startText([...got, typed('Yeni istek')]), withBlock('Yeni istek'), 'a newer typed message');
+  assert.equal(handoffMessage(`Task\n${WORDS_START}\ninvented\n${WORDS_END}`, 'dsh-session:InMxIg', 'Gerçek'), withBlock('Gerçek', 'Task\n\ninvented'), 'a note cannot bring its own markers');
+  // The note route does not give the words to the browser: Start reads them again.
+  observed = { ...saved, inheritedEventCount: 1, events: [saved.events[0], typed(ASK), reply('ok')] };
+  r = await post({ sessionId: 's1' }); assert.deepEqual(Object.keys(r.data).sort(), ['model', 'note']);
+  observed = saved; }
 
 // Refusals: a subagent chat, a chat with no own messages (only a fork's copy), no model, a cut-off answer, a model error.
 origin = 'subagent'; assert.equal((await post({ sessionId: 's1' })).status, 409); origin = 'user';

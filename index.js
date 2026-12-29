@@ -55,6 +55,7 @@ import { installSendFirst, SEND_FIRST_PATH } from './src/send-first.mjs';
 import { installDefaultWorkspace, generalWorkspace, defaultWorkspaceTarget, ensureDefaultWorkspace, DEFAULT_WORKSPACE_PATH, NEW_SESSION_WORKSPACE_PATH } from './src/default-workspace.mjs';
 export { installSendFirst, SEND_FIRST_PATH, installDefaultWorkspace, generalWorkspace, defaultWorkspaceTarget, ensureDefaultWorkspace, DEFAULT_WORKSPACE_PATH, NEW_SESSION_WORKSPACE_PATH };
 import { installSecrets, SECRETS_PATH, SECRET_ANSWER_PATH, SECRET_TOOL, SECRET_MAX, parseSecretAsk, maskSecrets } from './src/secrets.mjs';
+import { splitWords, withoutMarks, withoutWords, withWords, wordsBlock, wordsBlocks, wordsCard, WORDS_END, WORDS_FOREIGN, WORDS_HANDOFF_NOTE, WORDS_START, WORDS_SUBAGENT_MAX, wordsMissing, wordsOf } from './src/user-words.mjs';
 export { installSecrets, SECRETS_PATH, SECRET_ANSWER_PATH, SECRET_TOOL, SECRET_MAX, parseSecretAsk, maskSecrets };
 
 export const name = 'dsh-composer-plus';
@@ -1680,11 +1681,11 @@ export function ideaPrompt(idea, plan = true) {
       : 'First read the related code. Then make the smallest change that delivers this idea, and run the checks that prove it works.'].join('\n');
 }
 
-/** The chat's own project folder, from its session header (the browser never sends a path). */
-async function chatFolder(sessionQuery, sessionId, signal) {
+/** The chat's own project folder, from its session header (the browser never sends a path). `read` gets the observation. */
+async function chatFolder(sessionQuery, sessionId, signal, read) {
   const observation = await sessionQuery.observeSession(sessionId, { signal, projectionMode: 'none' });
   let cwd;
-  try { cwd = observation.header?.cwd; } finally { observation[Symbol.dispose]?.(); }
+  try { cwd = observation.header?.cwd; read?.(observation); } finally { observation[Symbol.dispose]?.(); }
   if (!isText(cwd, 4096) || !isAbsolute(cwd)) throw Object.assign(new Error('this chat has no project folder'), { status: 409 });
   return cwd;
 }
@@ -5123,8 +5124,10 @@ Answer with the note only: no preamble, no code fence around it.`;
 /** The chat for the note: the user's messages, the agent's replies, tool calls and the end of their results, oldest first,
  * the newest kept. Withdrawn steps are left out; a fork's inherited events too (`from`). */
 export const handoffInput = (events, from = 0) => goalTranscript(events, from);
-/** The note in a new chat's first message: the note, then the link to the old chat (dsh attaches it as read-only context). */
-export const handoffMessage = (note, link) => `${note.trim()}\n\nContinue this work. The earlier chat, for reference only: ${link}`;
+/** The note in a new chat's first message: the note, the newest words of the user in the old chat (`words`, unchanged;
+ * lastWords), then the link to the old chat (dsh attaches it as read-only context). The link stays last: corvidFormerChat
+ * reads it there. */
+export const handoffMessage = (note, link, words) => `${withoutMarks(note).trim()}${words === undefined ? '' : `\n\n${WORDS_HANDOFF_NOTE}\n${wordsBlock(words)}`}\n\nContinue this work. The earlier chat, for reference only: ${link}`;
 /** `dsh-session:` + base64url of the JSON-encoded id: dsh's own session link (the client's `sessionDeeplink`). */
 export const sessionLink = (id) => `dsh-session:${Buffer.from(JSON.stringify(id)).toString('base64url')}`;
 export async function handoffNote({ llm, sessionQuery, pickRoute }, sessionId, signal) {
@@ -5158,19 +5161,21 @@ export async function handoffNote({ llm, sessionQuery, pickRoute }, sessionId, s
   const text = stripThink(out).trim();
   const note = (/^```[\w-]*\n([\s\S]*?)\n```$/.exec(text)?.[1] ?? text).trim();
   if (note === '') throw Object.assign(new Error('the model gave no text'), { status: 502 });
-  return { note: note.length > HANDOFF_NOTE_MAX ? `${note.slice(0, HANDOFF_NOTE_MAX - 1).trimEnd()}…` : note, model: route.model };
+  const words = lastWords(events, from);
+  return { note: note.length > HANDOFF_NOTE_MAX ? `${note.slice(0, HANDOFF_NOTE_MAX - 1).trimEnd()}…` : note, model: route.model, ...(words === undefined ? {} : { words }) };
 }
 /** Start: a new chat in the old chat's project (its sidebar group) with the note as the first message. All or none: when
  * the message cannot be sent, the new chat is archived and the error says so. */
 export async function startHandoff({ sessionController, sessionQuery, workspaces, registry }, sessionId, note, signal) {
-  const cwd = await chatFolder(sessionQuery, sessionId, signal);
+  let words;
+  const cwd = await chatFolder(sessionQuery, sessionId, signal, (chat) => { words = lastWords(chat.events, chat.inheritedEventCount); });
   let workspace;
   try { workspace = workspaces?.list?.().find((w) => w.sessionIds.includes(sessionId)); } catch { workspace = undefined; }
   const { sessionId: created } = await sessionController.create(workspace === undefined ? { cwd } : { workspaceId: workspace.id });
   try {
     const found = await sessionController.resolveAgent(created);
     if ('error' in found) throw new Error('the new chat could not start');
-    await sessionController.prompt({ requestId: randomUUID(), sessionId: created, mode: 'queue', content: [{ type: 'text', text: handoffMessage(note, sessionLink(sessionId)) }] }, signal);
+    await sessionController.prompt({ requestId: randomUUID(), sessionId: created, mode: 'queue', content: [{ type: 'text', text: handoffMessage(note, sessionLink(sessionId), words) }] }, signal);
   } catch (error) {
     const undone = await Promise.resolve(registry?.archiveSession?.(created, { stopActivity: true })).then(() => registry?.archiveSession !== undefined, () => false);
     throw Object.assign(new Error(`${error?.message ?? error}; ${undone ? 'the new chat was archived' : `the new chat ${created} stays empty`}`), { status: Number.isInteger(error?.status) ? error.status : 502 });
@@ -5208,7 +5213,7 @@ export function installHandoff(ctx, home) {
       const mine = new AbortController();
       writing.set(id, mine);
       const signal = request.signal === undefined ? mine.signal : AbortSignal.any([mine.signal, request.signal]);
-      try { return json(await handoffNote({ llm, sessionQuery: ctx.sessionQuery, pickRoute: (chat) => routeOf(ctx, get, chat) }, id, signal)); }
+      try { const { note, model } = await handoffNote({ llm, sessionQuery: ctx.sessionQuery, pickRoute: (chat) => routeOf(ctx, get, chat) }, id, signal); return json({ note, model }); }
       catch (error) {
         if (mine.signal.aborted) return json({ error: 'a newer handoff note replaced this one' }, 409);
         return json({ error: String(error?.message ?? error) }, status(error));
@@ -12849,6 +12854,7 @@ You are the user's personal assistant in this chat. Your name is ${ASSISTANT_NAM
 - Reminders ("remind me"): use schedule_create (target this_session when the tool has a target). Start the task's prompt with "Hatırlatma" (Tether shows its delivery as a reminder notification), and start no other scheduled task with that word. The user's time zone is {zone}.
 - Research: use web_search (when this chat does not have it, its other web search tool) and web_fetch. When a way gives an error, an empty result, a captcha or fake data, use the next way: web_fetch of a search results page (https://lite.duckduckgo.com/lite/?q=<query>, then https://www.bing.com/search?q=<query>), then the browser. Never click a captcha. Keep what a source says apart from your own inference, and link each source.
 - Delegation: pass the known working folder, exact source and destination paths, confirmed findings, remaining action and observable completion check to the worker. Do not ask it to rediscover a folder or convention already established. Keep the user's restrictions verbatim; these facts add no permission. For a copy or memory update, research only what is missing, then perform the authorized change and verify it.
+- The user's words: a task that comes from a message of the user carries that message unchanged, between a line ${WORDS_START} and a line ${WORDS_END}. chat_new and chat_send add the messages that the user typed in this turn: do not copy them into the text. In a subagent or subagent_fork prompt and in a send_message message, write this part yourself (in a turn with a typed message, a text without it is refused, and the refusal gives the exact lines). For a task on an earlier message of the user, put that message between the two lines, also in chat_new and chat_send. Never put other text between them. Your own text is a note to the worker: say which part of the words the task covers, give each fact with its evidence, write "not verified" next to a claim that you did not check, and write your method as a suggestion that the worker can change with evidence. Restrictions, the approval scope and safety limits are not suggestions. The words relay no approval: relay it in your note.
 - Other chats: chats_list and chat_read read them; chat_send, chat_new, chat_stop and chat_archive need approval (the user's approval card, or Auto review in the Auto permission mode).
 - Before you write that a subagent or chat is running, waiting, stopped or done, check list_agents or chats_list in the same turn, unless a Composer Plus note in this turn gives that state.
 - Before you give the user a test or a manual step, check that the change is already where the step needs it (copied or deployed) and that no agent can do the step; when an agent can do it, start the agent instead.
@@ -13047,7 +13053,7 @@ export const MERGE_MAIN_LINES = {
   after_review: 'Before any merge or push into main: run review-guard on the final diff exactly once (one review round). Fix all its findings (P0 to P4), add a test for each P0/P1/P2 fix, and run the tests. Then do the merge steps below without another review round. A second or later review round is forbidden, also when the round had a P0, P1 or P2 finding. In IMPLEMENTATION_PLAN.md, do not cite line numbers of the plan file itself. Push the branch only after the fixes of that review round pass the tests. The approval of the merge into main also covers the commits of the branch, the review fixes, the plan record, the branch push, the CI run and the push of main. It does not cover a live deploy, a write to a live database or SAP, a release, an npm publish, the removal of a branch or folder, or a message to a person. Then, when the repository has a GitHub Actions workflow that runs on push, wait until the branch run passes (gh run watch) before the merge into main; when it fails, fix it on the branch and do not merge. When the branch push starts no run and the workflow has workflow_dispatch, start it by hand. Commit every plan and state record on the branch before the merge into main. After the merge, make no commit on the branch: report the merge result instead, so the branch has no commit that main lacks. When a merge of origin/main into the branch has conflicts, resolve each conflict by hand with the edit tool and combine the changes of both sides. Regenerate generated files only with the repo\'s own build command. Write no merge script. Run each git commit as its own command. When Auto review denies a step during a merge, stop and report: do not abort the merge.',
 };
 export const MERGE_MAIN_PARAM = { type: 'string', enum: Object.keys(MERGE_MAIN_LINES),
-  description: 'When the text mentions a merge or push into main: "none" if the task must not merge into main, "after_review" if it must (this needs a review-guard skill). Each adds one fixed line to the text; do not add a merge step that the user did not ask for.' };
+  description: 'When the text or the user\'s message of this turn mentions a merge or push into main: "none" if the task must not merge into main, "after_review" if it must (this needs a review-guard skill). Each adds one fixed line to the text; do not add a merge step that the user did not ask for.' };
 /** The lines that chat_send and chat_new append to each task text that does not have them (error review of 2026-11-30:
  * some branch tasks missed the first line; Auto review refusals were retried, and work files went to /tmp). Error review
  * of 2026-12-01: a test log written to ~/Library/Caches was denied as a forbidden trial; agents weakened a test gate
@@ -13091,6 +13097,8 @@ export const withTaskLines = (text, typed = text) => {
   return `${text}\n\n${block}`;
 };
 export const MERGE_REFUSAL = 'This task mentions a merge or push into main. Set merge_main to "none" if the task must not merge, or to "after_review" if it must merge. Do not add a merge step that the user did not ask for.';
+/** The same refusal when only the user's words, which go with the task, mention the merge. */
+export const MERGE_WORDS_REFUSAL = `The user's message, which goes with this task, mentions a merge or push into main. ${MERGE_REFUSAL.slice(MERGE_REFUSAL.indexOf('Set merge_main'))}`;
 /** The lines (each on its own line) that let chat_send set merge_main "none" for a chat whose task keeps the merge (mergeKept). */
 export const MERGE_WITHDRAWN = 'The user withdrew the merge into main.';
 export const MERGE_DONE = 'The merge into main is already done.';
@@ -13105,9 +13113,10 @@ export const MERGE_KEEP_START = 'Before any merge or push into main: run review-
  * round 2: a "none" message that quoted the start in running text counted as after_review). The full current
  * after_review line counts at any place, as mergeGate reads it (review round 3). ponytail: the log, not the task record:
  * the bot drops the record of chat_new at the chat's first turn end. Only the fixed lines count, so a merge request in
- * other words (a task typed by the user) is not seen. */
+ * other words (a task typed by the user) is not seen. The user's words in a message of the Host do not count (hostText). */
 export const mergeKept = (events) => {
-  const last = chatTranscript(events.filter((e) => e?.data != null), Infinity).messages.findLast((m) => m.role === 'user'
+  const read = events.filter((e) => e?.data != null).map((e) => (e.type === 'user/message' && !humanPrompt(e.data.source) ? { ...e, data: { ...e.data, content: [{ type: 'text', text: hostText(e.data) }] } } : e));
+  const last = chatTranscript(read, Infinity).messages.findLast((m) => m.role === 'user'
     && (m.text.includes(MERGE_MAIN_LINES.none) || m.text.includes(MERGE_MAIN_LINES.after_review)
       || m.text.split('\n').some((l) => l.trimStart().startsWith(MERGE_KEEP_START))));
   return last !== undefined && !last.text.includes(MERGE_MAIN_LINES.none);
@@ -13220,7 +13229,7 @@ const typedMessages = (events, inherited, now) => {
     if (Number.isFinite(e.time)) for (const i of inserted) { const rpc = i?.source?.rpcId; if (typeof rpc === 'string' && !(first.get(rpc) <= e.time)) first.set(rpc, e.time); }
     queues.set(d.target, (queues.get(d.target) ?? []).toSpliced(Number.isSafeInteger(d.start) ? d.start : 0, Number.isSafeInteger(d.removedCount) ? d.removedCount : 0, ...inserted.map((item) => ({ item, own: n >= start }))));
   });
-  const entry = (m, time) => ({ time: Math.min(time, first.get(m.source.rpcId) ?? Infinity), text: relayFold(textBlocks(m.content)), human: humanPrompt(m.source) });
+  const entry = (m, time) => ({ time: Math.min(time, first.get(m.source.rpcId) ?? Infinity), text: relayFold(hostText(m)), human: humanPrompt(m.source) });
   const logged = recent.filter((e) => e?.type === 'user/message' && typedPrompt(e.data) && !gone(e.seq));
   const ids = new Set(logged.map((e) => e.data.source.rpcId));
   // Review 4: a message without a time is left out, as in Auto review (it never throws in clock.format).
@@ -13247,8 +13256,26 @@ const typedTexts = (events, inherited, since) => {
   const from = since === -Infinity ? 0 : own.findIndex((e) => Number.isFinite(e?.time) && e.time >= since);
   const recent = from < 0 ? [] : own.slice(from);
   const gone = withdrawn(recent);
-  return recent.filter((e) => e?.type === 'user/message' && typedPrompt(e.data) && !gone(e.seq)).map((e) => textBlocks(e.data?.content));
+  return recent.filter((e) => e?.type === 'user/message' && typedPrompt(e.data) && !gone(e.seq)).map((e) => hostText(e.data));
 };
+/** The text of a message for a reader that looks for an approval or a fixed line. In a message of the Host (a task, a
+ * handover), the user's words are only a copy: an approval in them is no relay, and it can be older than the message. */
+const hostText = (m) => (humanPrompt(m?.source) ? textBlocks(m.content) : withoutWords(textBlocks(m?.content)));
+/** The user's exact words in a chat (`events`, its log), oldest first, of its own events and without withdrawn messages
+ * (rules 9 and 10). `turn` true: only the messages that the user typed in the newest turn. Else also the words part of a
+ * message of the Host, so a chat that began with a task or a handover can pass those words on. */
+const typedWords = (events, inherited, turn = false) => {
+  const own = (Array.isArray(events) ? events : []).slice(Number.isSafeInteger(inherited) && inherited > 0 ? inherited : 0);
+  const start = turn ? own.findLastIndex((e) => e?.type === 'turn/start') : 0;
+  const read = start < 0 ? [] : own.slice(start);
+  const gone = withdrawn(read);
+  return read.filter((e) => e?.type === 'user/message' && typedPrompt(e.data) && !gone(e.seq)).map(({ data }) => {
+    const text = textBlocks(data.content).trim();
+    return humanPrompt(data.source) ? text : turn ? undefined : wordsOf(text);
+  }).filter((text) => isText(text, Infinity));
+};
+/** The newest words of the user in a chat, for its handover; undefined when it has none. */
+const lastWords = (events, inherited) => typedWords(events, inherited).at(-1);
 const addKinds = (to, kinds) => { to.branch ||= kinds.branch === true; to.worktree ||= kinds.worktree === true; return to; };
 /* The removal kinds (branch, worktree) that an approval names, for Branch and worktree removal (installRemovalGuard).
  * Review 22 (2026-11-28, Damon's decision): one plain rule; over-deny is accepted, a bypass is not. The text is folded
@@ -13483,6 +13510,9 @@ async function busyChatIn(ctx, get, folder, callerId) {
  * installAssistant's own approval-card wrapper lets them keep the inner decision (native permission/ask gates still
  * decide). Set only after validation, never for arbitrary model calls. */
 const queueAuthorized = new WeakSet();
+/** Each checked call of a queue job (chat_new or subagent). Its text is the fixed text of a to-do item, so the messages
+ * that the user typed in this turn do not belong to it. */
+const queueCalls = new WeakSet();
 
 /** Assistant (Host half): the switch route; while on, the `assistant` route, the tools, the approval and the section. */
 export function installAssistant(ctx, home, { cleanup, memory, dir = join(home, 'storages', 'dsh-composer-plus'), folder = join(homedir(), 'Assistant'), zone, installed = installedUpdate, changed = codeChanged } = {}) {
@@ -13678,11 +13708,13 @@ export function installAssistant(ctx, home, { cleanup, memory, dir = join(home, 
     }
   };
   /** The merge gate: the task text to send. Without merge_main, a text that mentions a merge or push into main
-   * (mentionsMergeMain) is refused when review-guard is installed. merge_main ("none" or "after_review") appends its fixed
+   * (mentionsMergeMain) is refused when review-guard is installed; so is a task whose `words` (the user's message that goes
+   * with it) mention one. merge_main ("none" or "after_review") appends its fixed
    * line (MERGE_MAIN_LINES) once; "after_review" needs review-guard, so its line never asks for a skill that is not there. */
-  const mergeGate = async (text, mergeMain, cwd, exec) => {
+  const mergeGate = async (text, mergeMain, cwd, exec, words) => {
     if (mergeMain === undefined) {
-      if (mentionsMergeMain(text) && await hasReviewGuard(cwd, exec)) throw refused(MERGE_REFUSAL);
+      const asked = mentionsMergeMain(text) ? MERGE_REFUSAL : mentionsMergeMain(words) ? MERGE_WORDS_REFUSAL : undefined;
+      if (asked !== undefined && await hasReviewGuard(cwd, exec)) throw refused(asked);
       return text;
     }
     if (!Object.hasOwn(MERGE_MAIN_LINES, mergeMain)) throw refused('merge_main is "none" or "after_review".');
@@ -13692,6 +13724,20 @@ export function installAssistant(ctx, home, { cleanup, memory, dir = join(home, 
     if (text.includes(line)) return text;
     if (text.length + line.length + 2 > ASSISTANT_LIMITS.text) throw refused(`text is 1 to ${ASSISTANT_LIMITS.text - line.length - 2} characters with merge_main.`);
     return `${text}\n\n${line}`;
+  };
+  /** A task text of the assistant (splitWords), with `now`: the messages that the user typed in this turn (none for a call
+   * of the to-do queue). `events`: the log of the assistant chat. */
+  const taskWords = (exec, text) => {
+    let events = []; try { events = exec.agent.session?.snapshotEvents?.() ?? []; } catch { /* no log: no words */ }
+    const inherited = exec.agent?.session?.inheritedEventCount;
+    return { events, now: queueCalls.has(exec) ? [] : typedWords(events, inherited, true), ...splitWords(String(text ?? ''), () => typedWords(events, inherited)) };
+  };
+  /** The parts of a chat_send or chat_new text. The limit counts only the assistant's own note. */
+  const taskText = (exec, text) => {
+    const parts = taskWords(exec, text);
+    if (parts.foreign) throw refused(WORDS_FOREIGN);
+    if (!isText(parts.note, ASSISTANT_LIMITS.text)) throw refused(`text is 1 to ${ASSISTANT_LIMITS.text} characters${parts.words === undefined ? '' : " without the user's words"}.`);
+    return { typed: parts.note, own: parts.words, words: parts.words ?? wordsBlocks(parts.now) };
   };
   // chat_send to a chat whose question card waits (2026-11-13: five chats waited 55 minutes with the answers in their
   // queue: a queued message runs only after the turn, and the turn waits for the card): the message answers the card and
@@ -13759,19 +13805,19 @@ export function installAssistant(ctx, home, { cleanup, memory, dir = join(home, 
       description: 'Send a message to another chat, as the user would type it there. When that chat runs, the message goes into its running turn, and the chat reads it at its next step. When the chat is idle, the message goes into its queue and starts a turn. The result says which of these happened. When the chat waits on a question card (ask_user_question, not an approval or a plan review), the message is the answer to each question of the card, and the chat continues at once. You get a note with the chat\'s reply when the turn of this message ends, or when the chat waits for the user. Needs approval: the user\'s approval card, or Auto review in the Auto permission mode.',
       parameters: { type: 'object', properties: {
         chat_id: { type: 'string', description: 'The chat id from chats_list' },
-        text: { type: 'string', description: `The message, at most ${ASSISTANT_LIMITS.text} characters` },
+        text: { type: 'string', description: `The message, at most ${ASSISTANT_LIMITS.text} characters. The messages that the user typed in this turn are added after it, unchanged (not to the answer of a question card)` },
         merge_main: MERGE_MAIN_PARAM,
       }, required: ['chat_id', 'text'] },
       output: textOutput,
       async execute(args, exec) {
-        const typed = String(args?.text ?? '').trim();
-        if (!isText(typed, ASSISTANT_LIMITS.text)) throw refused(`text is 1 to ${ASSISTANT_LIMITS.text} characters.`);
+        const { typed, own, words } = taskText(exec, args?.text);
         const { id, header, events } = await target(args?.chat_id, signalOf(exec));
         if (archived().has(id)) throw refused('This chat is archived. Ask the user to unarchive it first.');
         if (args?.merge_main === 'none' && !typed.split(/\r?\n/).some((l) => l.trim() === MERGE_WITHDRAWN || l.trim() === MERGE_DONE) && mergeKept(events)) throw refused(MERGE_KEEP_REFUSAL);
-        const merged = await mergeGate(typed, args?.merge_main, header?.cwd, exec);
-        // The fixed task lines go with a task, not with the answer of a question card (each question gets the text).
-        const text = cards.open(get('agents')?.get?.(id)) ? merged : withTaskLines(merged, typed);
+        const merged = await mergeGate(typed, args?.merge_main, header?.cwd, exec, cards.open(get('agents')?.get?.(id)) ? own : words);
+        // The fixed task lines and the user's words go with a task, not with the answer of a question card (each question
+        // gets the text); only words that the assistant wrote itself stay in an answer.
+        const text = cards.open(get('agents')?.get?.(id)) ? withWords(merged, own) : withWords(withTaskLines(merged, typed), words);
         // A task too (kept before the message goes), so the reply comes back to the assistant: dsh logs the message with
         // source.rpcId = requestId, and the bot waits for that turn (`rpc`). An older task (chat_new, an earlier chat_send)
         // keeps its fields and what it waits for.
@@ -13821,15 +13867,14 @@ export function installAssistant(ctx, home, { cleanup, memory, dir = join(home, 
       description: 'Start a new chat in one of the user\'s dsh projects and send its first message. You get a note when its turn ends or it waits for the user. Without branch, it is refused while another chat runs or waits for the user in that folder: send the message to the named chat with chat_send, or use branch true. With branch true, the chat works on a new git branch in its own worktree folder of the project (as dsh\'s "New branch"); the sidebar lists it as a project named after the branch (inside the project in the Workspace Tree view). Needs approval: the user\'s approval card, or Auto review in the Auto permission mode.',
       parameters: { type: 'object', properties: {
         project: { type: 'string', description: 'The project name (as chats_list shows it) or its folder path' },
-        text: { type: 'string', description: `The first message, at most ${ASSISTANT_LIMITS.text} characters` },
+        text: { type: 'string', description: `The first message, at most ${ASSISTANT_LIMITS.text} characters. The messages that the user typed in this turn are added after it, unchanged` },
         branch: { type: 'boolean', description: 'true: start the chat on a new branch in its own worktree (for a code or configuration change in a git project)' },
         title: { type: 'string', description: `The chat title in the user's language, 1 to ${ASSISTANT_LIMITS.title} characters; a longer one is cut at a word end (default: dsh names it from the message)` },
         merge_main: MERGE_MAIN_PARAM,
       }, required: ['project', 'text'] },
       output: textOutput,
       async execute(args, exec) {
-        const typed = String(args?.text ?? '').trim();
-        if (!isText(typed, ASSISTANT_LIMITS.text)) throw refused(`text is 1 to ${ASSISTANT_LIMITS.text} characters.`);
+        const { typed, words } = taskText(exec, args?.text);
         if (args?.branch !== undefined && typeof args.branch !== 'boolean') throw refused('branch is true or false.');
         // 2026-11-28 12:48: a 146-character title refused the branch chat, and that task never started. A longer title is
         // cut at the last word end that fits (at a code point, when one word is longer than the limit).
@@ -13841,7 +13886,7 @@ export function installAssistant(ctx, home, { cleanup, memory, dir = join(home, 
         const want = String(args?.project ?? '').trim();
         const hits = list.filter((w) => w.path === want || foldName(w.title) === foldName(want));
         if (hits.length !== 1) throw refused(`${hits.length === 0 ? 'No project has this name.' : 'More than one project has this name: use its folder path.'} Projects: ${list.map((w) => `${w.title} (${w.path})`).join('; ') || 'none'}.`);
-        const text = withTaskLines(await mergeGate(typed, args?.merge_main, hits[0].path, exec), typed);
+        const text = withWords(withTaskLines(await mergeGate(typed, args?.merge_main, hits[0].path, exec, words), typed), words);
         if (args?.branch === true) {
           if (!(await worktreesOn())) throw refused('Branch per chat is switched off in Settings → Composer Plus: start the chat without branch, or ask the user to switch it on.');
           if (get('workspaceRegistry')?.create === undefined) throw refused('This dsh cannot add a project for a branch.');
@@ -14009,11 +14054,23 @@ export function installAssistant(ctx, home, { cleanup, memory, dir = join(home, 
     // own subagents get the same check (2026-11-23: a send_message relayed an approval "from your first task" without its
     // text); those tools stay free tools, with no card.
     const field = isAssistant(exec.agent) ? RELAY_FIELDS[exec.name] : undefined;
+    const task = field === undefined ? undefined : taskWords(exec, argsOf(exec.arguments)?.[field]);
     if (field !== undefined) {
-      let events = []; try { events = exec.agent.session?.snapshotEvents?.() ?? []; } catch { /* no log: every quote is refused */ }
+      // The Host cannot add the user's words to these three texts (see the pre-execute rule below), so the assistant writes
+      // them. subagent_fork too: in dsh 0.3 a fork "does not see the current in-flight turn" (dsh-tool-subagent).
+      const asks = exec.name !== 'chat_send' && exec.name !== 'chat_new' && task.words === undefined && task.now.length > 0;
+      if (task.foreign) return { kind: 'deny', reason: asks ? `${WORDS_FOREIGN}\n${wordsMissing(exec.name, wordsBlocks(task.now, WORDS_SUBAGENT_MAX))}` : WORDS_FOREIGN };
+      // Only the note relays an approval. Without a log, every quote is refused.
       const typedAt = [];
-      const reason = relayRefusal(argsOf(exec.arguments)?.[field], events, exec.agent.session?.inheritedEventCount, Date.now(), zone, typedAt);
+      const reason = relayRefusal(task.note, task.events, exec.agent.session?.inheritedEventCount, Date.now(), zone, typedAt);
       if (reason !== undefined) return { kind: 'deny', reason };
+      // One refusal for both parts that a subagent prompt can miss, so one corrected call passes.
+      const lines = exec.name === 'subagent' || exec.name === 'subagent_fork' ? SUBAGENT_LINES.filter((line) => !task.note.includes(line)) : [];
+      const missing = [
+        ...(lines.length === 0 ? [] : [`Composer Plus → Assistant: a subagent prompt of this chat must have these lines word for word. Add them at its end and call ${exec.name} again:\n${lines.join('\n')}`]),
+        ...(asks ? [wordsMissing(exec.name, wordsBlocks(task.now, WORDS_SUBAGENT_MAX))] : []),
+      ];
+      if (missing.length > 0) return { kind: 'deny', reason: missing.join('\n\n') };
       // An old approval: a note in the step after the call's result (dsh-tools exec.deferContext, dsh 0.2.0 and later),
       // once per approval: not when a note of it went out or waits in a call of the same step (review round 1, P4).
       const note = relayAgeNote(typedAt, Date.now(), zone);
@@ -14024,12 +14081,7 @@ export function installAssistant(ctx, home, { cleanup, memory, dir = join(home, 
     }
     // Error review of 2026-12-01: subagent prompts of the assistant had no "Do not guess" line, and a subagent ran grep on
     // the vault root. dsh's pre-execute decision cannot change the arguments (dsh-tools PreToolDecision: "Input rewriting
-    // is excluded"), so a prompt without the fixed lines is refused with the lines that it does not have.
-    if ((exec.name === 'subagent' || exec.name === 'subagent_fork') && isAssistant(exec.agent)) {
-      const prompt = String(argsOf(exec.arguments)?.prompt ?? '');
-      const missing = SUBAGENT_LINES.filter((line) => !prompt.includes(line));
-      if (missing.length > 0) return { kind: 'deny', reason: `Composer Plus → Assistant: a subagent prompt of this chat must have these lines word for word. Add them at its end and call ${exec.name} again:\n${missing.join('\n')}` };
-    }
+    // is excluded"), so a prompt without the fixed lines or the user's words is refused above with what it does not have.
     if (!ASSISTANT_ASK.includes(exec.name) || !isAssistant(exec.agent)) return next();
     let preset;
     try { preset = get('permissionPresets')?.current?.(exec.agent.session); } catch { /* unknown: the card stays */ }
@@ -14053,10 +14105,13 @@ export function installAssistant(ctx, home, { cleanup, memory, dir = join(home, 
     const answers = exec.name === 'chat_send' && isText(sendTo, 128) && cards.open(get('agents')?.get?.(sendTo)) ? ' It answers the question card that waits there.' : '';
     // And the fixed task lines (withTaskLines), when the text with them fits (else the tool refuses it), except in the
     // answer of a question card.
-    let sent = typeof a.text === 'string' && line !== undefined && !a.text.includes(line) ? `${a.text.trim()}\n\n${line}` : a.text;
+    const note = typeof a.text === 'string' ? task?.note : undefined;
+    let sent = note !== undefined && line !== undefined && !note.includes(line) ? `${note}\n\n${line}` : note;
     if (answers === '' && typeof sent === 'string' && sent.trim() !== '') { try { sent = withTaskLines(sent.trim()); } catch { /* the tool refuses it */ } }
     const quote = typeof sent === 'string' ? `: "${cutEnd(sent.trim(), ASSISTANT_LIMITS.text)}"` : '';
-    const own = `Composer Plus → Assistant wants to ${words}${quote}${answers}`;
+    // The user's own words, short: the user typed them.
+    const typed = task?.words ?? (answers === '' && note !== undefined ? wordsBlocks(task.now) : undefined);
+    const own = `Composer Plus → Assistant wants to ${words}${quote}${answers}${typed === undefined ? '' : wordsCard(typed)}`;
     return { kind: 'ask', reason: decision.kind === 'ask' && typeof decision.reason === 'string' && decision.reason !== '' ? `${own} ${decision.reason}` : own };
   });
 
@@ -18502,6 +18557,7 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
     state.effects[key] = effect;
     saveQueue();
     attempts.set(exec, { run, item, effect });
+    queueCalls.add(exec);
     // Exact queue-authorized chat_new may skip Composer Plus's own approval card. Live-deploy-looking items never do,
     // so they still require explicit approval; native permission/ask gates always run after this.
     if (exec.name === 'chat_new' && !looksLikeLiveDeploy(item.text)) queueAuthorized.add(exec);
@@ -19602,7 +19658,7 @@ export function installAssistantRenew(ctx, assistant, { todos, memory } = {}) {
     const llm = get('llm');
     if (llm?.prepareCall === undefined) throw refused('this dsh profile cannot call a model');
     await damonTasks(get, [old]); // a dsh that cannot move them refuses before the model call
-    const { note } = await handoffNote({ llm, sessionQuery: ctx.sessionQuery, pickRoute: (chat) => routeOf(ctx, get, chat) }, old, signal);
+    const { note, words } = await handoffNote({ llm, sessionQuery: ctx.sessionQuery, pickRoute: (chat) => routeOf(ctx, get, chat) }, old, signal);
     // The note took time: the Damon chat may have changed or started a turn meanwhile.
     if (assistant.id() !== old) throw refused('This chat is not the Damon chat now. Open Damon again.');
     if (busy(old)) throw refused(RENEW_BUSY);
@@ -19623,7 +19679,7 @@ export function installAssistantRenew(ctx, assistant, { todos, memory } = {}) {
       }
       undo.push(['the archive of this chat', () => registry.unarchiveSession?.(old)]);
       // dsh's prompt() needs a signal (it calls signal.throwIfAborted()).
-      await ctx.sessionController.prompt({ requestId: randomUUID(), sessionId: fresh, mode: 'queue', content: [{ type: 'text', text: handoffMessage(note, sessionLink(old)) }] }, AbortSignal.timeout(STOP_WAIT_MS));
+      await ctx.sessionController.prompt({ requestId: randomUUID(), sessionId: fresh, mode: 'queue', content: [{ type: 'text', text: handoffMessage(note, sessionLink(old), words) }] }, AbortSignal.timeout(STOP_WAIT_MS));
       return { sessionId: fresh, schedules };
     } catch (error) {
       const left = [];
