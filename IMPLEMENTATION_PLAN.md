@@ -2,7 +2,7 @@
 
 Goal: a project that the user marked "does not report to Damon" (for example diktece-ios and aiproxy) must not come to Damon or to his panel. Branch `fix/damon-excluded-project-leaks`, base `16af43c8` (equal to origin/main at the start). The task approves the branch push, the merge into main and the main push after green CI. Not approved: an update of the live copy, a release, npm publish, or removal of a branch or folder. No Tether code. Do not touch `fix/queue-review-user-tools` and `fix/approve-button-strict-parser`.
 
-State: phases 1 and 2 are done. The Host half uses one rule (`excludedRule` and `excludedChoice` in `index.js`) in the bot, Damon's tools, the panel and the queue. Next: phase 3 (client offer filter), then the new tests. Nothing is pushed.
+State: phases 1 and 2 are done and committed (`2699e18d`). The Host half uses one rule (`excludedRule` and `excludedChoice` in `index.js`) in the bot, Damon's tools, the panel and the queue. Next: phase 3 (client offer filter, see "Design of phase 3"), then the new tests. No client code changed yet. Nothing is pushed.
 
 ## Acceptance criteria
 
@@ -52,6 +52,19 @@ Uses:
 - Queue: the check goes into `eligible` and `requested`. A switch change refreshes the backlog. The attempt ledger does not change.
 - Client: the `GET` answer gets `excluded` (ids and names, only when not empty). `StatusPanel` removes the `onay` options of these projects in one place. No option left means no card.
 
+## Design of phase 3 (read in the code, not written yet)
+
+All places are in `src/client/10-core.js`, if no other file is named.
+
+- Finding: while the panel shows, `offers.hasStack` removes the Approve button under the reply (`ApproveButtons` and `OnayCodeBlocks` in `30-core.js`). `ReplyCard` also removes the sentence itself. A filter in the panel alone thus removes an approval from the screen completely. That is against criterion 5. So the reply must show the options that the panel leaves out.
+- Store (`createTodos`): `excluded` in `EMPTY` and in the patch of `load`. It is null when the feature is off or `data.excluded.names` is not a list. Keep the old object when the content is equal, so that an effect does not run at each read.
+- A copy of `foldProject`, `projectKey` and `excludedIn` near `suggestBlocked`. A test compares the copy with the Host code.
+- `offerPart(shown, names, out)`: the same offer with only the options of excluded projects (`out` true) or without them (`out` false), or undefined when no option is left. `picks.pick` and `picks.approve` accept such a copy: they use only `options`, `seq` and `latest`.
+- `createCardOffers`: `exclude(id, names)` and `excludedOf(id)`. `StatusPanel` writes the names in an effect.
+- `StatusPanel`: `rawOffer` becomes `offerPart(offer, names, false)`. The A key must send `offer.options[0].n`, not 1, because the number of a filtered option can be another one. `sgAll` leaves out the projects of `excluded.projects`. The `all` list does not change: the project picker shows only active projects, and the Host filters these.
+- Reply: a hook gives the whole offer without a panel, and `offerPart(shown, names, true)` with a panel. `ApproveButtons`, `OnayCodeBlocks` and `ReplyFeed` use it. `ReplyCard` gets it as `replyOffer`, with the default `stacked ? undefined : offerNow`, and removes a sentence only when the panel shows it.
+- To check: whether the panel reads again at once when the user changes the switch in Settings or in the chat header.
+
 ## Choices
 
 - Criterion 3: `chats_list` leaves excluded chats out by default and writes their count. When its `project` argument names an excluded project, it lists the chats with an `excluded` mark. Reason: Damon does not start on them alone, but he can find them when the user names the project.
@@ -76,6 +89,8 @@ Uses:
 - Whether the live copy has the same exclusion code as this branch. `node scripts/live-copy-check.mjs` was not run.
 - The direct desktop handover when the user excludes the project while the handover runs.
 - Whether the `assistantNotify` text in `docs/features.json` and `docs/limits/` needs a change.
+- Whether a queue turn that already runs still starts work when the user excludes the project meanwhile (`authorizedItem` and `itemsFor` in `index.js`).
+- The full `npm test` with the change of phase 2. Only the eight tests of phase 2 ran.
 
 # Alerts, approval check, queue reason and two browser tests (2026-12-28; not live)
 
