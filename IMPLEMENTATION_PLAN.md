@@ -6,7 +6,7 @@ The standing approval of the owner covers commits, one review round, the branch 
 
 ## What it does
 
-- `src/memory-log.mjs` reads `process.memoryUsage()` each second. It writes a line at the start, after 5 minutes, and when heapUsed is 250 MB more than in the last line.
+- `src/memory-log.mjs` reads `process.memoryUsage()` each second. It writes a line at the start, after 5 minutes, and when heapUsed is 250 MB more than its lowest value since the last line.
 - File: `storages/dsh-composer-plus/memory-log.jsonl` in the dsh home, owner-only. At 1 MB it becomes `memory-log.jsonl.1`, and that file is the only older one.
 - A line has: time, pid, uptime, heapUsed, external and rss in MB, the number of open chats, and the short id and event count of the 10 largest open chats.
 - The write is synchronous, so a line is on the disk before dsh can abort. No error leaves the function. Dispose stops the timer.
@@ -28,6 +28,7 @@ The standing approval of the owner covers commits, one review round, the branch 
 
 - A blocked event loop delays the timer. When the heap fills in one long task, dsh can stop with no new line.
 - The log shows the number of events, not their size in bytes.
+- A heap that moves by more than 250 MB between two garbage collections writes a line for each growth. The reviewer calculated about 1.4 MB for each day at 290 MB each 30 seconds. The two files then hold about 1.5 days.
 
 ## Checks
 
@@ -35,11 +36,17 @@ The standing approval of the owner covers commits, one review round, the branch 
 - Last passing command: `npm test` on Node 26.15.1 (233 of 233), and `scripts/test.mjs` on Node 22 (233 of 233).
 - Not verified: the log file in a real isolated dsh. The removal guard refused that command, and the step stopped there.
 
+## Review (one round on 26738a0a: 1 P2, 1 P3, 2 P4; all corrected)
+
+1. P2: after a garbage collection, a second growth below the heap of the last line gave no line. The growth now counts from the lowest heap since the last line. The new test was red with the old code.
+2. P3: no test used the real memory, uptime and clock readers. One test case now does.
+3. P4: the append followed a symlink and could wait for the reader of a FIFO. It now uses `O_NOFOLLOW` and `O_NONBLOCK`, as the audit log does. A test covers both cases (not on Windows).
+4. P4: a comment gave a wrong reason for the hash of a chat id. The comment is corrected.
+
 ## Open steps
 
-1. One review round, corrections, tests.
-2. Branch push, CI, merge into main, main CI.
-3. The live copy needs a separate approval. The log starts at the first dsh start after that copy.
+1. Branch push, CI, merge into main, main CI.
+2. The live copy needs a separate approval. The log starts at the first dsh start after that copy.
 
 # Alerts, approval check, queue reason and two browser tests (2026-12-28; not live)
 

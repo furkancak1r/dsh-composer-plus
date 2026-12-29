@@ -1,7 +1,8 @@
 // Memory log: one line at the start, after 5 minutes and after 250 MB more heap. The file has a size limit and is
 // owner-only, a write error does not leave the function, a line has no text of a chat, and no chat log is loaded.
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { GROWTH_BYTES, installMemoryLog, LINE_EVERY_S, MAX_BYTES, memoryLog, SAMPLE_MS, shortId } from '../src/memory-log.mjs';
@@ -47,6 +48,11 @@ try {
     assert.deepEqual(linesOf(file).map((l) => l.uptimeS), [5, 305, 306]);
     w.heap -= 400 * MB; w.up += 1; sample();
     assert.equal(linesOf(file).length, 3, 'a smaller heap writes no line');
+    // Review P2: the heap can fill again after a garbage collection and stay below the heap of the last line.
+    w.heap += GROWTH_BYTES - 1; w.up += 1; sample();
+    assert.equal(linesOf(file).length, 3, 'below the limit after a garbage collection: no line');
+    w.heap += 1; w.up += 1; sample();
+    assert.equal(linesOf(file).length, 4, 'the growth counts from the lowest heap since the last line');
   }
 
   // 2. The counts: all open chats, the 10 largest with a short id. Only `list`, `id` and `seq` are read.
@@ -115,6 +121,29 @@ try {
     mkdirSync(join(root, 'folder.jsonl'));
     assert.doesNotThrow(memoryLog({ file: join(root, 'folder.jsonl'), ...w.options }), 'the file name is a folder');
     assert.doesNotThrow(memoryLog({ file: join(root, 'x.jsonl'), memory: () => { throw new Error('no memory reader'); } }));
+  }
+
+  // 6b. Review P3: the real readers. Without this case a wrong default gives no line and no error.
+  {
+    const file = join(root, 'defaults.jsonl'); const before = Date.now();
+    memoryLog({ file })();
+    const [line] = linesOf(file);
+    assert.ok(line.heapUsedMB > 0 && line.rssMB > 0 && Number.isSafeInteger(line.externalMB), 'the memory of this process');
+    assert.ok(Number.isSafeInteger(line.uptimeS) && line.uptimeS >= 0 && line.uptimeS < 3600, 'the uptime of this process');
+    assert.ok(Date.parse(line.time) >= before && Date.parse(line.time) <= Date.now(), 'the clock');
+  }
+
+  // 6c. Review P4: a symlink is not followed, and a FIFO without a reader does not block the start of dsh. The FIFO case
+  // runs in a child with a time limit, because a blocked open stops the whole process.
+  if (process.platform !== 'win32') {
+    const target = join(root, 'other-file'); const link = join(root, 'link.jsonl');
+    writeFileSync(target, 'keep\n'); symlinkSync(target, link);
+    assert.doesNotThrow(memoryLog({ file: link, ...world().options }));
+    assert.equal(readFileSync(target, 'utf8'), 'keep\n', 'nothing goes through the symlink');
+    const fifo = join(root, 'fifo.jsonl'); execFileSync('mkfifo', [fifo]);
+    const code = `import { memoryLog } from ${JSON.stringify(new URL('../src/memory-log.mjs', import.meta.url).href)}; memoryLog({ file: process.argv[1] })();`;
+    const child = spawnSync(process.execPath, ['--input-type=module', '-e', code, fifo], { timeout: 20000, killSignal: 'SIGKILL', encoding: 'utf8' });
+    assert.equal(child.status, 0, `a FIFO does not block: ${child.signal ?? child.stderr}`);
   }
 
   // 7. The hook: the start line at once in Composer Plus's own folder, a sample each second, and no timer after dispose.
