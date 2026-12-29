@@ -20,6 +20,11 @@ Approval of the owner (2026-12-29, typed in the chat): this correction on a new 
 - Load, 40 runs at the same time, 160 runs on each version: main `51d62286` failed 2 (Node 22) and 8 (Node 26), all with this message. The earlier branch with the same correction failed 0 and 0.
 - Load on this branch (`bdeaa81d`), the same 160 runs on each version: 0 failed on Node 22.24.0 and 0 on Node 26.15.1.
 - Full suite before the merge of `0ed40190`: 234 of 234 on Node 22.24.0. Node 26.15.1 gave 233 of 234. The name of the failed test is not known, because the command kept only the last lines of the output.
+- Full suite on the merged content (`85a6a75a`): 235 of 235 on Node 26.15.1. Node 22.24.0 gave 234 of 235: `assistant-renew.test.mjs` failed with ENOTEMPTY when it removed its folder, after all its checks passed. Alone, it passed 5 of 5 on Node 22.24.0.
+
+## Open, not part of this branch
+
+- `assistant-renew.test.mjs` can fail with ENOTEMPTY. This branch does not change that test, `index.js` or `src/`: they are equal to main `0ed40190`. The late writer is not known: no run listed the files that stayed. This needs a separate task.
 
 ## Review (one round on c8746434: P0 0, P1 0, P2 0, P3 1, P4 3; all corrected)
 
@@ -32,7 +37,7 @@ The findings change text only, so no new test is necessary.
 
 ## Open steps
 
-1. Full suite on the merged content, push, CI, merge, main CI. The branch gets no commit after the merge, so the final report gives the last results.
+1. Push, CI, merge, main CI. The branch gets no commit after the merge, so the final report gives the last results.
 
 # Approve button: the same removal check as the guard (2026-12-29; not live)
 
