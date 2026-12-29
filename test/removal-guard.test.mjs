@@ -4,8 +4,8 @@
 // read. Each command kind has a refuse row and an allow row (an approval that names the kind). Normal commands pass.
 // Each part prints its own line, so a red run shows which part fails.
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { homedir, userInfo } from 'node:os';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir, userInfo } from 'node:os';
 import { basename, dirname, join, relative } from 'node:path';
 import { assertFast } from './perf.mjs';
 import './temp-home.mjs';
@@ -1304,6 +1304,114 @@ await check('the gate: issue 12 — an ambiguous refusal names the rule or token
   assert.match(plain, /cannot read all of this command \(an open quote/);
   const named = host.removalRefusal('a branch', '', true, ['a rule label']);
   assert.match(named, /cannot read all of this command \(a rule label\), and it can remove a branch/);
+});
+
+// Owner, 2026-12-29: a plain read-only branch command passes without an approval, from each kind of folder.
+const READ_FORMS = ['git branch', 'git branch --show-current', 'git branch --list', "git branch --list 'fix/*'", 'git branch --list "fix/*" "feat/*"', 'git branch -l',
+  'git branch -a', 'git branch --all', 'git branch -r', 'git branch --remotes', 'git branch -v', 'git branch -vv', 'git branch -avv', 'git branch -a -vv',
+  'git branch --merged', 'git branch --merged main', 'git branch -r --merged origin/main', 'git branch --no-merged', 'git branch --no-merged main', 'git branch -a --no-merged origin/main',
+  'git branch --contains', 'git branch --contains ca727d96', 'git branch -a --contains HEAD', 'git branch --no-contains HEAD', 'git branch --points-at HEAD',
+  'git branch --sort=-committerdate', 'git branch --sort -committerdate', "git branch --format='%(refname:short)'", 'git branch --format="%(refname:short) %(upstream:track)"',
+  "git branch -a --format '%(refname:short)'", "git branch --list --sort=-committerdate --format='%(refname:short) %(committerdate:iso)'", 'git branch --no-color --column=never --list',
+  'git for-each-ref', 'git for-each-ref refs/heads', 'git for-each-ref refs/heads/ refs/remotes/origin', "git for-each-ref --format='%(refname:short)' refs/heads",
+  'git for-each-ref --format="%(refname:short) %(objectname)" refs/heads', 'git for-each-ref --sort=-committerdate --count=20 refs/heads', 'git for-each-ref --merged main refs/heads',
+  "git for-each-ref --no-merged=main --contains HEAD 'refs/heads/fix/*'", "git for-each-ref --shell --format='ref=%(refname)' refs/heads",
+  'git worktree list', 'git worktree list --porcelain', 'git worktree list -v', 'git worktree list --porcelain -z',
+  `git -C ${repo} branch --list`, `git -C "${repo}" for-each-ref refs/heads`, `git -C ${repo} worktree list`, 'git --no-pager branch -a', 'git --no-pager for-each-ref refs/heads',
+  `git --git-dir=${full}/.git branch --list`];
+await check('the gate: a plain read-only branch command passes without an approval', async () => {
+  logs.set('damon', [typedEvent(1, 'Merhaba, durum ne?')]);
+  const wrong = [];
+  for (const c of READ_FORMS) for (const cwd of [own, repo, full, away]) { const got = kindsOf(c, cwd); if (got !== 'none') wrong.push(`${JSON.stringify(c)} (${cwd}): ${got}`); }
+  assert.equal(wrong.length, 0, `${wrong.length} refused read forms: ${wrong.join(' | ')}`);
+  for (const c of READ_FORMS) assert.deepEqual(await gate('damon', c), { kind: 'allow' }, c);
+  // The same words in a form that is not plain, or that removes: as before.
+  for (const c of ['git branch --list $PATTERN', 'git branch --list "$(cat p.txt)"', 'for b in a b; do git branch --contains $b; done', 'git branch --list | xargs git branch -D',
+    'git branch --list && git branch -D x', 'git branch --list; git push origin --delete x', 'git branch --merged main -D x', 'git branch -aD x', 'git branch -rd origin/x', 'git branch --show-current -d x',
+    'git for-each-ref refs/heads | xargs git update-ref -d', 'git worktree list && git worktree remove --force x', 'git worktree prune']) assert.equal((await gate('damon', c)).kind, 'deny', `refused: ${c}`);
+});
+
+// Owner, 2026-12-29: the agent's own temporary folder. A folder with more entries than the budget cannot be read (odd), so
+// its plain removal was refused. It passes only when the agent's own log and the birth time of the folder prove that this
+// agent made it.
+const FILES = 4100; // more than the budget of 4000
+const scratch = mkdtempSync(join(tmpdir(), 'cp-removal-scratch-'));
+process.on('exit', () => rmSync(scratch, { recursive: true, force: true }));
+const fill = (dir) => { for (let i = 0; i < FILES; i++) writeFileSync(join(dir, `f${i}`), ''); };
+// A shell call and its result, as dsh writes them to the log.
+const ran = (seq, command, [start, end], { text = '(no output)', isError = false, name = 'bash', args = {} } = {}) => [
+  { seq, type: 'tool/call', time: start, data: { callId: `c${seq}`, name, arguments: JSON.stringify({ command, ...args }) } },
+  { seq: seq + 1, type: 'tool/result', time: end, data: { message: { source: { callId: `c${seq}` }, isError, content: [{ type: 'text', text }] } } }];
+// A folder made now, with the times around its creation (the call and its result).
+const made = (dir) => { const start = Date.now(); mkdirSync(dir); return [start, Date.now()]; };
+await check('the gate: the agent\'s own temporary folder', async () => {
+  const mine = join(scratch, 'mine'); const at = made(mine); fill(mine);
+  const removal = `rm -rf ${mine}`;
+  assert.equal(kindsOf(removal), 'odd', 'precondition: the guard cannot read this folder');
+  logs.set('damon', [typedEvent(1, 'Merhaba, durum ne?')]); logs.delete('chat-b-sub'); logs.delete('chat-c');
+  const proof = ran(10, `mkdir ${mine}`, at);
+  const as = async (events, command = removal, name = 'bash', agent = 'chat-b') => { logs.set(agent, events); return (await gate(agent, command, name)).kind; };
+  // Permitted: one plain rm with the literal absolute path, after a plain mkdir or mktemp -d of this agent.
+  for (const c of [removal, `rm -r ${mine}`, `rm -fr ${mine}`, `rm -r -f ${mine}`, `rm -Rf ${mine}`, `rm -rf '${mine}'`, `rm -rf "${mine}"`, `rm -rf ${mine}/`]) assert.equal(await as(proof, c), 'allow', `own folder: ${c}`);
+  assert.equal(await as(ran(10, `mkdir "${mine}"`, at)), 'allow', 'a quoted mkdir path');
+  assert.equal(await as(ran(10, `mktemp -d ${scratch}/XXXXXX`, at, { text: `${mine}\n` })), 'allow', 'mktemp -d gave this path');
+  assert.equal(await as([...ran(10, `mkdir ${mine}`, at, { isError: true, text: 'File exists' }), ...ran(20, `mkdir ${mine}`, at)]), 'allow', 'a later successful call');
+  // The origin is not proven.
+  const [start, end] = at;
+  for (const [what, events] of [['no log', []], ['another folder', ran(10, `mkdir ${mine}2`, at)], ['the parent folder', ran(10, `mkdir ${scratch}`, at)],
+    ['mkdir -p', ran(10, `mkdir -p ${mine}`, at)], ['a failed call', ran(10, `mkdir ${mine}`, at, { isError: true })], ['an exit code', ran(10, `mkdir ${mine}`, at, { text: 'mkdir: File exists\n[exit code: 1]' })],
+    ['no result', proof.slice(0, 1)], ['a background call', ran(10, `mkdir ${mine}`, at, { args: { run_in_background: true } })], ['a chained mkdir', ran(10, `mkdir ${mine} && echo ok`, at)],
+    ['mkdir || true', ran(10, `mkdir ${mine} || true`, at)], ['a variable', ran(10, 'mkdir "$DIR"', at)], ['a text about mkdir', ran(10, `echo mkdir ${mine}`, at)], ['pwsh', ran(10, `mkdir ${mine}`, at, { name: 'pwsh' })],
+    ['a write call', ran(10, `mkdir ${mine}`, at, { name: 'write', args: { file_path: mine } })], ['mktemp with another path', ran(10, 'mktemp -d', at, { text: `${mine}2` })],
+    ['mktemp -u', ran(10, 'mktemp -u', at, { text: mine })], ['the folder is older than the call', ran(10, `mkdir ${mine}`, [end + 5000, end + 5001])],
+    ['the folder is newer than the call (made again)', ran(10, `mkdir ${mine}`, [start - 5001, start - 5000])],
+    ['a typed text', [typedEvent(10, `mkdir ${mine}`, start)]],
+    ...['composer-plus-rollback', 'dsh-rewind'].map((kind) => [`withdrawn (${kind})`, [...proof, { seq: 12, type: 'user/message', time: end, data: { content: [], source: { kind } }, sourceEventSeqs: [10] }]])]) assert.equal(await as(events), 'deny', `not proven: ${what}`);
+  // Another agent's folder, also the one of the parent chat, of a subagent or of the inherited part of a fork.
+  logs.set('chat-b', proof);
+  for (const agent of ['chat-c', 'chat-b-sub', 'damon']) assert.equal((await gate(agent, removal)).kind, 'deny', `made by chat-b, removed by ${agent}`);
+  logs.set('chat-b', []); logs.set('chat-b-sub', proof);
+  assert.equal((await gate('chat-b', removal)).kind, 'deny', 'made by a subagent');
+  assert.equal((await gate('chat-b-sub', removal)).kind, 'allow', 'the subagent removes its own folder');
+  logs.delete('chat-b-sub');
+  const session = agents.get('chat-b').session;
+  try {
+    session.inheritedEventCount = 2; assert.equal(await as(proof), 'deny', 'inherited by a fork');
+    session.inheritedEventCount = 1; assert.equal(await as([typedEvent(1, 'x'), ...proof]), 'allow', 'made after the inherited part');
+    session.inheritedEventCount = undefined; assert.equal(await as(proof), 'deny', 'an unknown inherited part');
+  } finally { session.inheritedEventCount = 0; }
+  // Each form that is not one plain command with one literal absolute path.
+  const link = join(scratch, 'link'); symlinkSync(mine, link); const up = join(scratch, 'up'); symlinkSync(scratch, up);
+  const linkProof = [...ran(10, `mkdir ${link}`, at), ...ran(20, `mkdir ${up}/mine`, at), ...proof.map((e) => ({ ...e, seq: e.seq + 20 }))];
+  const passed = [];
+  for (const c of [`rm -rf ${scratch}/x/../mine`, `rm -rf ${scratch}/./mine`, `rm -rf ${scratch}//mine`, `rm -rf ${link}`, `rm -rf ${link}/`, `rm -rf ${up}/mine`, `D=${mine}; rm -rf $D`, 'rm -rf "$D"',
+    `for d in ${mine}; do rm -rf $d; done`, `rm -rf $(echo ${mine})`, `rm -rf \`echo ${mine}\``, `rm -rf ${mine} && echo ok`, `rm -rf ${mine}; echo ok`, `rm -rf ${mine} | cat`, `rm -rf ${mine} &`,
+    `cd / && rm -rf ${mine}`, `rm -rf ${mine} ${mine}`, `rm -rf ${mine} ${full}`, `rm -rfv ${mine}`, `rm -rf -- ${mine}`, `sudo rm -rf ${mine}`, `/bin/rm -rf ${mine}`, `X=1 rm -rf ${mine}`,
+    `find ${mine} -delete`, `mv ${mine} ${scratch}/z`, `rm -rf ${mine} > log`, `rm -rf ${mine}\nrm -rf ${full}`, `bash -c "rm -rf ${mine}"`]) if (await as(linkProof, c) !== 'deny') passed.push(`${c} (${kindsOf(c)})`);
+  assert.equal(passed.length, 0, `not plain, but permitted: ${passed.join(' | ')}`);
+  assert.equal(await as(proof, `rm -r -fo ${mine}`, 'pwsh'), 'deny', 'the pwsh tool');
+  // The command runs inside the folder.
+  const inside = await listeners[0]({ name: 'bash', arguments: JSON.stringify({ command: removal, workdir: mine }), agent: agents.get('chat-b') }, async () => ({ kind: 'allow' }));
+  assert.equal(inside.kind, 'deny', 'the working folder of the command');
+  // A folder with a repository or a worktree folder at any depth, and a folder below a repository.
+  for (const parts of [['.git'], ['a', 'b', '.git'], ['a', 'b', '.worktrees'], ['a', 'bare', 'refs']]) {
+    const dir = join(scratch, `repo-${parts.join('-')}`); const when = made(dir); fill(dir); mkdirSync(join(dir, ...parts), { recursive: true });
+    if (parts.includes('bare')) writeFileSync(join(dir, 'a', 'bare', 'HEAD'), 'ref: refs/heads/main\n');
+    assert.equal(await as(ran(10, `mkdir ${dir}`, when), `rm -rf ${dir}`), 'deny', `a repository in the folder: ${parts.join('/')}`);
+  }
+  const project = join(scratch, 'project'); mkdirSync(join(project, '.git'), { recursive: true });
+  const below = join(project, 'out'); const belowAt = made(below); fill(below);
+  assert.equal(await as(ran(10, `mkdir ${below}`, belowAt), `rm -rf ${below}`), 'deny', 'a folder of a repository');
+  // User data: a folder outside the scratch folders, also with a proven origin.
+  const data = join(big, 'data'); const dataAt = made(data); fill(data);
+  assert.equal(await as(ran(10, `mkdir ${data}`, dataAt), `rm -rf ${data}`), 'deny', 'a folder outside the scratch folders');
+  // As before, with no origin check: a single file, a folder that the guard can read and that holds no repository, and a
+  // glob in the last part (the guard reads the names and the .git of the matches, not their entries).
+  const file = join(mine, 'f0'); const small = join(scratch, 'small'); mkdirSync(small);
+  for (const c of [`rm ${file}`, `rm -f ${file}`, `unlink ${file}`, `rm -rf ${small}`, `rmdir ${small}`, `rm -rf ${scratch}/min[e]`]) assert.equal(await as([], c), 'allow', `as before: ${c}`);
+  // The real removals keep their refusal, also from an agent that made a temporary folder.
+  for (const c of ['git branch -D fix/x', 'git push origin --delete fix/x', 'git worktree remove --force .worktrees/fix-x', `rm -rf ${full}`, `rm -rf ${repo}`, `rm -rf ${own}`]) assert.equal(await as(proof, c), 'deny', `a real removal: ${c}`);
+  logs.delete('chat-b'); logs.delete('chat-c'); logs.set('damon', [typedEvent(1, 'Merhaba')]);
 });
 
 for (const [name, state] of checks) console.log(`${name}: ${state}`);

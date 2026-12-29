@@ -1,3 +1,37 @@
+# Branch removal guard: harmless commands pass (branch fix/branch-guard-harmless-commands, base main ca727d96, 2026-12-29; not live)
+
+Goal: the branch and worktree removal guard does not refuse a read-only branch list, or the cleanup of a temporary file that the same agent created.
+
+Approval of the owner (typed in the Assistant chat, 2026-12-29): "Onaylıyorum (canlı değil): Composer Plus dal kaldırma koruması, salt okunur dal listesine ve ajanın kendi geçici dosyalarının tam yolla temizliğine doğrudan izin versin; testler, tek review, düzeltmeler, dal push'u, CI ve main dahil". It does not cover the live copy, a release, an npm publish, a live database write, or the removal of a branch or folder.
+
+## Acceptance criteria
+
+1. A plain read-only command passes without an approval: `git branch` with `--show-current`, `--list`, `-a`, `-r`, `-vv`, `--merged`, `--no-merged` or `--contains`, `git for-each-ref`, `git worktree list`.
+2. One plain removal command with a literal absolute path passes when this agent created that temporary file or folder in this chat. When the origin is not proven, the guard refuses as before.
+3. Each real removal still needs the approval: `git branch -D`, `push --delete`, `worktree remove --force`, a repository folder, user data, `..`, a symlink, a variable, a loop, `$(...)`, a chained command.
+4. No other gate changes, and the guard does not become stricter for a path that passes now.
+5. A test shows each permitted form and each refused form.
+
+Finish condition: `node test/removal-guard.test.mjs` and `npm test` exit 0, one review round with each finding corrected, and each CI job green on the last branch commit and on main.
+
+## Design
+
+- Item 1: first measure with test rows. Change code only for a form that a row shows as refused.
+- Item 2: only when the guard would refuse, and only in the `bash` tool: one `rm`, `rmdir` or `unlink` with one literal absolute path.
+- Proof of origin, from the agent's own events (after the fork offset, not withdrawn, no error): a `write` result that says "Created file", a plain `mkdir <path>` without `-p`, or the output of a plain `mktemp`.
+- The creation time of the file on the disk must be in the time of that call. Thus a later file with the same name is not the proven one.
+- The path must be in a temporary or cache folder. It must have no symlink part, must not be in a repository or hold one at any depth, and must not hold the chat folder.
+- Each doubt or error keeps the refusal.
+
+Allowed paths: `index.js`, `test/removal-guard.test.mjs`, `tether/FEATURES.md`, the `llms` text of the guard in `docs/features.json` with the generated `llms.txt`, and this file.
+
+## Risks
+
+- A too wide permission lets a real removal run. The permission is thus one closed form, and each part of the check refuses when it cannot read something.
+- A file that another person put in the agent's own temporary folder is removed with the folder. The guard cannot see who wrote it.
+
+---
+
 # Summary window: its close does not take the focus from Refresh (branch fix/status-refresh-focus-race, base main 451e8b2b, 2026-12-29; not live)
 
 Goal: after Esc, × or a click outside closes the summary window, the focus stays on the control that the user goes to next. `test/browser-status-refresh.mjs` does not fail at "Enter keeps the focus on Refresh".
