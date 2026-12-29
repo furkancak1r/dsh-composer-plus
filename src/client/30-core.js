@@ -3265,14 +3265,23 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
     const DEPLOY_ASK = /^(?:onayliyorum:? *)?canli +deploy +[a-z][a-z0-9-]{1,30} +(?:[0-9a-f]{4,40}|simdi|saat)(?![\p{L}\p{N}])|^(?=[^]*canli)(?=[^]*deploy)[^]*(?<![\p{L}\p{N}])(?=[0-9]*[a-f])[0-9a-f]{7,40}(?![\p{L}\p{N}])/u;
     const DEPLOY_LINE = /^(?:onayliyorum:? {1,3})?canli {1,3}deploy {1,3}([a-z][a-z0-9-]{1,30}) {1,3}(?=[0-9]*[a-f])[0-9a-f]{7,40} {1,3}(?:saat {1,3}(?:[01]\d|2[0-3])[:.][0-5]\d|simdi) {0,20}\.?$/;
     /** The products of the Host's `deployProducts` setting (the Approve button route's `products`; the Host's
-     * isDeployLine): the strict line holds only one of them, or any product word when the list is empty.
-     * ponytail: the list comes with the route's first answer; an answer drawn before it uses any product word until the
-     * chat changes (the Host's note and the gate still name the right product). */
+     * isDeployLine): the strict line holds only one of them, or any product word when the list is empty. */
     let deployProducts = [];
+    /** A rule of `approvable` that the Host's answers change: the answers on screen are read again (useAnswerOffer). */
+    const approvalRules = { version: 0, listeners: new Set(), subscribe: (fn) => { approvalRules.listeners.add(fn); return () => { approvalRules.listeners.delete(fn); }; },
+      changed: () => {
+        onaySentences = new WeakMap(); for (const parse of offerMemos.keys()) offerMemos.set(parse, new WeakMap());
+        approvalRules.version += 1; for (const fn of [...approvalRules.listeners]) fn();
+      } };
     const setDeployProducts = (products) => {
       deployProducts = Array.isArray(products) ? products.filter((p) => typeof p === 'string' && /^[a-z][a-z0-9-]{1,30}$/.test(p)) : [];
-      onaySentences = new WeakMap(); for (const parse of offerMemos.keys()) offerMemos.set(parse, new WeakMap());
+      approvalRules.changed();
     };
+    /** Whether the Host's removal guard judges removals now (its removalGuardOn): Assistant is on and there is a Damon chat
+     * (createAssistantStatus `has`). A guard that is off refuses nothing, so no block loses its button for it. On until the
+     * Host answers. */
+    let removalGuard = true;
+    const setRemovalGuard = (on) => { if (on !== removalGuard) { removalGuard = on; approvalRules.changed(); } };
     const isDeployLine = (folded) => { const m = DEPLOY_LINE.exec(folded); return m !== null && (deployProducts.length === 0 || deployProducts.includes(m[1])); };
     const passesGate = (text) => {
       const held = (re) => re.test(text.toLocaleLowerCase('tr')) || re.test(text.toLowerCase());
@@ -3285,7 +3294,7 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
     };
     // approvalGap (25-approval-kinds.js) is the parser of the Host's removal guard: a block that asks for a branch or
     // worktree removal that the guard would refuse gets no button (owner, 2026-12-29).
-    const approvable = (text) => text !== '' && text.length <= APPROVAL_MAX && APPROVAL_CHARS.test(text.normalize('NFC')) && passesGate(text) && approvalGap(text) === undefined;
+    const approvable = (text) => text !== '' && text.length <= APPROVAL_MAX && APPROVAL_CHARS.test(text.normalize('NFC')) && passesGate(text) && (!removalGuard || approvalGap(text) === undefined);
     /** The bodies of the closed, top-level `onay` blocks of `text`, also the ones that get no button. */
     function onayBlocks(text) {
       const out = [];
@@ -3724,6 +3733,7 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
       // Approvals keep their offer while the chat runs again (2026-12-10): the button must not vanish just
       // because a new turn started; option picks still wait for idle.
       const approvals = parse === parseApprovals;
+      React.useSyncExternalStore(approvalRules.subscribe, () => approvalRules.version);
       const key = useChat((chat) => (approvals || idle ? chatStateKey(chat) : null));
       React.useEffect(() => { if (idle || approvals) check.ask(sessionId, key); }, [idle, approvals, sessionId, key]);
       // Approvals: after the Host answered once, the newest withdrawn spans that this window has are enough; a new key does
@@ -3815,7 +3825,7 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
 .md-code-block[${ONAY_ATTR}="text"]{margin:8px 0;background:none;border-radius:0}
 .md-code-block[${ONAY_ATTR}="text"]>:not([data-code-block-content]){display:none}
 .md-code-block[${ONAY_ATTR}="text"] pre{padding:0;font:inherit;color:var(--dsw-alias-label-secondary);background:none!important;white-space:pre-wrap;word-break:normal;overflow-wrap:anywhere}`;
-    let onaySentences = new WeakMap(); // a settled answer's blocks → its button-worthy `onay` sentences (setDeployProducts empties it)
+    let onaySentences = new WeakMap(); // a settled answer's blocks → its button-worthy `onay` sentences (approvalRules empties it)
     /** The `onay` sentences of the chat's settled answers as `[node key, sentence, 'button' | 'text']`: 'button' for the
      * sentences of `offer` (the buttons on screen) in their own answer (`from`), 'text' for the rest. */
     function onayMarks(chat, offer) {

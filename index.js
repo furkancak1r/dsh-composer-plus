@@ -2721,7 +2721,7 @@ export function apply(ctx, config) {
   installIntentEngine(ctx);
   installTurkishSkill(ctx, home);
   installUntangle(ctx, home);
-  installApproveButton(ctx, home, undefined, deployProductsOf(config));
+  installApproveButton(ctx, home, undefined, deployProductsOf(config), () => removalGuardOn(assistant));
   const assistant = installAssistant(ctx, home, { cleanup, memory });
   // The news note follows the status panel's switch (its cards show the news while it is on).
   let todos;
@@ -7631,6 +7631,10 @@ export const removalRefusal = (what, shown, odd, reasons = []) => {
   const labels = Array.isArray(reasons) ? reasons.filter((r) => typeof r === 'string' && r !== '') : [];
   return `Composer Plus → Branch and worktree removal: ${odd ? `Composer Plus cannot read all of this command (${labels.length > 0 ? labels.join('; ') : ODD_REASONS}), and it can remove ${what}` : `"${shown}" removes ${what}`}, but no approval of the user names that removal. Do not run it in another way (a script, another shell, a variable, an API call). If the task needs it, ask the user for an approval that names the removal with a positive form ("dal ve geçici klasörü silinsin"): the user types it in the Assistant chat or in this chat (for a subagent: in its parent chat; a subagent's task does not count). In another chat, a message of the Assistant chat counts when the chat's task relays it as <Name>'s approval (exact text, typed by <Name> in the Assistant chat on YYYY-MM-DD): "<sentence>".`;
 };
+/** Whether the removal guard judges a removal now: Assistant is on and there is a Damon chat (the place of the approvals).
+ * Else it lets each command run, so the Approve button must not hide a block for it. The client reads the same state from
+ * the `assistant-status` route (`sessionId: null` when the guard is off). */
+export const removalGuardOn = (assistant) => assistant.isOn() && isText(assistant.id(), 128);
 export function installRemovalGuard(ctx, assistant, now = Date.now, read = removalKinds) { // `read`: a test can give a reader that throws
   const get = serviceGetter(ctx);
   const logOf = async (id) => {
@@ -7641,8 +7645,8 @@ export function installRemovalGuard(ctx, assistant, now = Date.now, read = remov
     } catch { return { events: [] }; }
   };
   ctx.on('tools/pre-execute', async (exec, next) => {
+    if ((exec.name !== 'bash' && exec.name !== 'pwsh') || !removalGuardOn(assistant)) return next();
     const home = assistant.id();
-    if ((exec.name !== 'bash' && exec.name !== 'pwsh') || !assistant.isOn() || !isText(home, 128)) return next();
     const session = exec.agent?.session;
     let cwd;
     try { cwd = get('workingDirectory')?.get?.(session); } catch { cwd = undefined; }
@@ -12644,8 +12648,9 @@ export const isDeployLine = (folded, products = []) => {
 const productSlot = (products) => (products.length === 0 ? '<PRODUCT>' : `<${products.map((p) => p.toUpperCase()).join('|')}>`);
 /** The note for an `onay` block that the client shows without a button because Auto review would not accept it, or the
  * removal guard would refuse the removal that it asks for (approvalGap), or the advice for a block that keeps its button
- * (approveAdvice), or undefined (the length has its own note). `products`: deployProductsOf. The client's approvable
- * (client.js) makes the same checks (not the advice).
+ * (approveAdvice), or undefined (the length has its own note). `products`: deployProductsOf. `guard`: removalGuardOn;
+ * while that guard is off, a removal gets no note. The client's approvable (client.js) makes the same checks (not the
+ * advice).
  * ponytail: approvable also refuses a character outside APPROVAL_CHARS, and the client draws at most five buttons; the
  * Host has no note for these two. Upgrade: a note when an agent repeats such a block.
  * ponytail: a pre-filter for the button, not the gate. The gate also holds a pending deploy when a later message of the
@@ -12653,13 +12658,13 @@ const productSlot = (products) => (products.length === 0 ? '<PRODUCT>' : `<${pro
  * STOP list ("bekleyin", "beklesin", "onaylamadım", "onay vermiyorum", "onayı kaldır", "şimdi olmaz", "güncelleme …
  * olmaz|dokunma|askıya al"), for example "testleri bekleyin", and a click on it can still hold a deploy that waits.
  * Upgrade: refuse the HOLD list in every block when such a hold costs more than the lost buttons. */
-export function approveRuleNote(body, products = []) {
+export function approveRuleNote(body, products = [], guard = true) {
   const scope = foldDeploy(body).replace(APPROVAL_SCOPE_OFF, ' ');
   const word = (APPROVAL_LIVE_WORD.test(scope) ? hit(APPROVAL_HOLD, body) : undefined) ?? stopWordOf(body);
   if (word !== undefined) return `Composer Plus → Approve button: your last \`onay\` block has "${word}", which Auto review reads as a hold or stop word, so it showed only as code, without the button. When the approval is still pending, write the block again: keep its scope (for example "canlı değil") and remove or replace the hold word (name a feature with other words), or write the scope with positive words, for example "canlı değil", "yalnız yerel", "yalnız main", "deploy ayrı onayla".`;
   const p = productSlot(products);
   if (DEPLOY_ASK.test(scope) && !isDeployLine(foldDeploy(body), products)) return `Composer Plus → Approve button: your last \`onay\` block looks like a live deploy approval ("deploy" with a commit SHA, or CANLI DEPLOY) but is not the strict deploy line, so it showed only as code, without the button (Auto review accepts only that line). When the deploy approval is still pending, write a block with only the line "CANLI DEPLOY ${p} <commit SHA> ŞİMDİ" or "CANLI DEPLOY ${p} <commit SHA> SAAT HH:MM", optionally after "Onaylıyorum: ", and nothing after it. When the block is not a deploy approval, leave out the commit SHA.`;
-  const gap = approvalGap(body);
+  const gap = guard ? approvalGap(body) : undefined;
   if (gap !== undefined) return `Composer Plus → Approve button: your last \`onay\` block asks to remove ${gap.missing.map((kind) => `a ${kind}`).join(' and ')}, but Branch and worktree removal would refuse it, so it showed only as code, without the button. ${gap.word === undefined ? 'It accepts only a Turkish sentence that has the branch or worktree words and the verb in one clause.' : `It reads "${gap.word}" as a doubt, a stop or a verb form that approves nothing.`} When the approval is still pending, write the block again with a removal clause of this form: "dal ve geçici klasörü silinsin (canlı değil)". Put nothing else in the parentheses of "(canlı değil)".`;
   return approveAdvice(body.toLocaleLowerCase('tr'));
 }
@@ -12738,7 +12743,8 @@ Auto review accepts an approval only from a user message. When you need a writte
 Onaylıyorum: feature/x dalını origin'e push et.
 \`\`\`
 A button under your answer sends the block's text as the user's message with one click. Write at most five \`onay\` blocks per answer. Each block holds one sentence, in the user's language, that names what needs the approval, and nothing else in the block except an optional \`onay-jetonu: <id>\` line. When two or more safe approvals are pending, write each sentence in its own block: the user sees a tick box for each sentence, all ticked first, and one button sends only the ticked sentences, one per line, each with its own \`onay-jetonu\` line. A live deploy, a live database or SAP write, a release or publish, a removal, or a message to a person stays in its own \`onay\` block with its own button; the app never joins such a block with another approval. Keep the block at most ${APPROVAL_MAX} characters, always: a longer block shows only as code, without the button. The joined message of the ticked sentences and their \`onay-jetonu\` lines must also stay at most ${APPROVAL_MAX} characters: keep each sentence short, or the button stays off and the app explains that the selection is too long. Do not put a word in the block that Auto review reads as a hold or stop, at any place in the block, also in a name or a list item (for example dur, durdur, bekle, iptal, ertele, vazgeç, hayır, stop, cancel, etme, yapma, silme, gönderme, atma, kurma, başlatma, bırak, kalsın, yok, "geri al", "geri çek", a -masın/-mesin or -mayın/-meyin form such as "denemesin" or "olmasın", "deploy yok"; so also "Stop butonu", "iptal ekranı" or "silme koruması"): such a block shows only as code, so name the scope with positive words ("canlı değil", "yalnız yerel", "deploy ayrı onayla") and a feature with other words. A block that starts with "CANLI DEPLOY" holds only the strict line "CANLI DEPLOY <PRODUCT> <commit SHA> ŞİMDİ" or "CANLI DEPLOY <PRODUCT> <commit SHA> SAAT HH:MM", optionally after "Onaylıyorum: ", and nothing after it: another form shows only as code. Use an \`onay\` block only for an approval sentence. Each approval sentence gets the block, also one that names a live or public target (production, a live database, a deploy, a release, npm publish, a public PR). The newest answer that has \`onay\` blocks holds the pending approvals; a newer reply without a block keeps those blocks, also in the Assistant chat. Do not write the same pending block again because of news, a reminder or an agent result. Never bundle a live deploy with any other approval. Never repeat an unchanged request because of news, a reminder, an agent result or another user message. Reissue only for changed scope, expired consent, a new guard requirement or an explicit request to show it again. When the user's message in this chat already tells you to do the task ("yap", "yapabilirsin", "tamam yap", "do it", "go ahead", "onaylıyorum", in any language) or has approved that scope, that message is the authorization: start or continue the work without writing a new \`onay\` block for the same task or scope, and do not re-ask the same work in another prettier approval card. Write an \`onay\` block only for a new or unapproved action, a changed scope, an expired or revoked consent, or a live deploy. Never infer a live deploy approval from "yap" or another task approval: every live deploy still needs its exact explicit confirmation. When the pending approvals do not fit in ${APPROVAL_MAX} characters together with their \`onay-jetonu\` lines, put the most urgent ones that fit in separate \`onay\` blocks and write one short line outside the blocks that says how many approvals still wait. They come in your next replies. Include only previously unshown requests that still require consent. Keep the sentence short: name the targets and the live or not-live scope, without file lines or script names. Name each item by its subject in the user's words, never by an internal code such as a review item name (G3, H1) or a session id.`;
-export function installApproveButton(ctx, home, file = join(home, 'storages', 'dsh-composer-plus', 'approve-button.json'), products = []) {
+/** `guardOn`: whether the removal guard judges removals now (removalGuardOn), read for each answer. */
+export function installApproveButton(ctx, home, file = join(home, 'storages', 'dsh-composer-plus', 'approve-button.json'), products = [], guardOn = () => true) {
   const sw = mobileSwitch(file, true);
   const section = approveSection(products);
   let on = false;
@@ -12767,7 +12773,7 @@ export function installApproveButton(ctx, home, file = join(home, 'storages', 'd
     if (blocks.length === 0) return; // an answer without a block keeps the newest block (the client does the same)
     const length = Math.max(...blocks.map((b) => b.length));
     long.delete(session.id);
-    const note = length > APPROVAL_MAX ? approveLongNote(length) : blocks.map((b) => approveRuleNote(b, products)).find((n) => n !== undefined);
+    const note = length > APPROVAL_MAX ? approveLongNote(length) : blocks.map((b) => approveRuleNote(b, products, guardOn())).find((n) => n !== undefined);
     if (note !== undefined) long.set(session.id, { seq: event.seq, note });
     if (long.size > 100) long.delete(long.keys().next().value);
   });
