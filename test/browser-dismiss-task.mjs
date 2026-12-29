@@ -81,7 +81,8 @@ try {
       const { sessionId } = await seed(demo.url, { model });
       const { rpc, get } = await rpcOf(demo.url);
       const status = () => get(`/api/composer-plus.assistant-todos?sessionId=${encodeURIComponent(sessionId)}`);
-      await rpc('session/prompt', { request: { requestId: `fail-${Date.now()}`, sessionId, mode: 'queue', content: [{ type: 'text', text: 'DEMO-FAILED-TASKS' }] } });
+      // As the dsh window sends it (a UUID and the time zone): the user typed it, so its subagent prompts have the words.
+      await rpc('session/prompt', { request: { requestId: randomUUID(), clientTimeZone: 'Europe/Istanbul', sessionId, mode: 'queue', content: [{ type: 'text', text: 'DEMO-FAILED-TASKS' }] } });
       await until(async () => ((await status()).tasks ?? []).filter((t) => t.state === 'failed').length === 2, 'two failed tasks', 60000);
       const failed = (await status()).tasks.filter((t) => t.state === 'failed');
       context = await browser.newContext({ locale: 'tr-TR', timezoneId: 'Europe/Istanbul', viewport: { width: 1360, height: 900 }, colorScheme: 'light' });

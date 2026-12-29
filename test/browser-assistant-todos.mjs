@@ -40,6 +40,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ASSISTANT_AUTO_QUEUE_PATH, SUBAGENT_LINES } from '../index.js';
+import { withoutWords, withWords, wordsBlock } from '../src/user-words.mjs';
 const require = createRequire(import.meta.url);
 if (!process.env.PLAYWRIGHT || process.argv.length < 3) throw Error('Set PLAYWRIGHT and pass one or more dsh CLI entry paths');
 const { chromium } = require(process.env.PLAYWRIGHT);
@@ -79,7 +80,8 @@ const fake = createServer((req, res) => {
     // notes ("[Composer Plus → Assistant] These to-do items wait for the user …", since 5936b9bc) are not yours.
     const notYours = /^<|^Current runtime context|^Time sampled|^Task discipline:|^Composer Plus: |^\[Composer Plus → /;
     const own = msgs.filter((m) => m.role === 'user').map((m) => textOf(m.content)).filter((t) => !notYours.test(t.trim()));
-    const newest = own.at(-1) ?? '';
+    // Without the user's words that the Host copies into a task: the worker answers the text around them.
+    const newest = withoutWords(own.at(-1) ?? '');
     const system = msgs.filter((m) => m.role === 'system').map((m) => textOf(m.content)).join('\n');
     // dsh's runtime context: "Current runtime context…" before 0.2.2-rc.2, a <system-reminder> block ("The following information describes your current session…") in 0.2.2-rc.2.
     const context = msgs.filter((m) => m.role === 'user' && /^(<system-reminder>\s*)?(Current runtime context|The following information describes your current session)/.test(textOf(m.content).trim())).map((m) => textOf(m.content)).at(-1) ?? '';
@@ -110,8 +112,9 @@ const fake = createServer((req, res) => {
     if (/Morning summary please/.test(newest) && !after) return tool('status_summary_set', { projects: [{ project: 'acme-web', text: 'Login page is done; tests pass.' }] });
     if (/Research Rome/.test(newest) && !after) {
       const bg = (parsed.tools ?? []).find((t) => t.function?.name === 'subagent')?.function?.parameters?.properties?.run_in_background !== undefined;
-      // A subagent prompt of the Damon chat must end with the fixed lines (index.js SUBAGENT_LINES, since c3cd81de).
-      return tool('subagent', { description: 'Rome flights', prompt: `CHILD: find flights to Rome\n\n${SUBAGENT_LINES.join('\n')}`, ...(bg ? { run_in_background: true } : {}) });
+      // A subagent prompt of the Damon chat must have the fixed lines (index.js SUBAGENT_LINES, since c3cd81de) and the
+      // message that the user typed in this turn.
+      return tool('subagent', { description: 'Rome flights', prompt: withWords(`CHILD: find flights to Rome\n\n${SUBAGENT_LINES.join('\n')}`, wordsBlock(newest)), ...(bg ? { run_in_background: true } : {}) });
     }
     if (/^(?:Agent \S+ sent a message: )?CHILD: find flights/.test(newest.trim())) /* dsh 0.2.3+ relays the task as an agent message */ { const wait = () => (gate.open ? say('Flights found: 3 options\nDetails follow') : setTimeout(wait, 200)); return wait(); }
     const review = /^Review queued to-do IDs ([0-9a-f]{8})\./.exec(newest.trim());

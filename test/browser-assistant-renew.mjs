@@ -3,9 +3,11 @@
 // sandbox.
 // 1. The Damon chat has a to-do note; the status panel header's "…" menu has the New Damon chat row (it opens a dialog).
 // 2. A click opens the dialog and the focus moves into it; Escape closes it; Cancel closes it. Nothing changes.
-// 3. A subagent of Damon runs: Start new chat is refused, the dialog shows the reason (role=alert), Damon stays.
+// 3. A subagent of Damon runs, and its task has the typed message word for word: Start new chat is refused, the dialog
+//    shows the reason (role=alert), Damon stays.
 // 4. The subagent ends: Start new chat makes a new Damon chat with the handoff note as its first message; the old chat is
-//    archived and the to-do list is in the new chat. The click waits for dsh's notice turn about the ended subagent.
+//    archived and the to-do list is in the new chat. The first message also has the newest typed message word for word.
+//    The click waits for dsh's notice turn about the ended subagent.
 // 5. Each of the 13 UI languages (the system language of a new browser context): the row has its label; in the
 //    header, in the row and in the dialog no text is cut and nothing covers another; Escape closes the dialog.
 // PLAYWRIGHT=/path/to/playwright node test/browser-assistant-renew.mjs /path/to/dsh/lib/bin.js [...]
@@ -22,6 +24,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import './temp-home.mjs';
 import { SUBAGENT_LINES } from '../index.js';
+import { withoutWords, withWords, wordsBlock } from '../src/user-words.mjs';
 const require = createRequire(import.meta.url);
 if (!process.env.PLAYWRIGHT || process.argv.length < 3) throw Error('Set PLAYWRIGHT and pass one or more dsh CLI entry paths');
 const { chromium } = require(process.env.PLAYWRIGHT);
@@ -45,6 +48,7 @@ const LANGS = [['en-US', 'en', 'New Damon chat'], ['zh-CN', 'zh-CN', '新的 Dam
 // answers only after `gate.open`. `gate.settled` is true when the Damon chat got dsh's notice that the subagent ended.
 const gate = { open: false, child: false, settled: false };
 const seen = []; // the text of each handoff note request
+const got = { child: undefined, handover: undefined }; // the subagent's task, and the first message of the new Damon chat
 const said = []; // the tool results that the chat got (printed when the check fails)
 const fake = createServer((req, res) => {
   let body = ''; req.on('data', (c) => { body += c; }); req.on('end', () => {
@@ -62,16 +66,19 @@ const fake = createServer((req, res) => {
     if (msgs.some((m) => m.role === 'user' && /Background subagent \S+ finished/.test(textOf(m.content)))) gate.settled = true;
     // Composer Plus's guard notes ("Task discipline: …", "Composer Plus: …") are not the user's.
     const isOwn = (m) => m.role === 'user' && !/^<|^Current runtime context|^Time sampled|^Task discipline:|^Composer Plus: |^\[Composer Plus → Assistant\] These to-do items wait/.test(textOf(m.content).trim());
-    const newest = textOf(msgs.findLast(isOwn)?.content ?? '');
+    // Without the user's words that the Host copies into a task and a handover: the fake model answers the text around them.
+    const message = textOf(msgs.findLast(isOwn)?.content ?? ''); const newest = withoutWords(message);
     const after = msgs.slice(msgs.findLastIndex(isOwn) + 1).some((m) => m.role === 'tool');
-    if (/CHILD: find flights/.test(newest)) { gate.child = true; const wait = () => (gate.open ? say('Flights found: 3 options') : setTimeout(wait, 200)); return wait(); }
+    if (/CHILD: find flights/.test(newest)) { got.child = message; gate.child = true; const wait = () => (gate.open ? say('Flights found: 3 options') : setTimeout(wait, 200)); return wait(); }
+    // dsh adds its own message ("Referenced sessions") after the handover, because the handover has a chat link.
+    got.handover ??= msgs.filter((m) => m.role === 'user').map((m) => textOf(m.content)).find((t) => t.includes('Continue this work. The earlier chat'));
     if (after) { said.push(textOf(msgs.findLast((m) => m.role === 'tool')?.content).slice(0, 300)); return say('ok'); }
     if (/Remember: buy milk/.test(newest)) return tool('todo_list_add', { text: 'Buy milk', owner: 'user' });
     if (/Research Rome/.test(newest)) {
       // 0.2.0's tool waits unless run_in_background is true; 0.2.1+ always returns at once (no such parameter).
       const bg = (parsed.tools ?? []).find((t) => t.function?.name === 'subagent')?.function?.parameters?.properties?.run_in_background !== undefined;
-      // A subagent prompt of Damon must end with the fixed lines (index.js refuses the call without them).
-      return tool('subagent', { description: 'Rome flights', prompt: `CHILD: find flights to Rome\n\n${SUBAGENT_LINES.join('\n')}`, ...(bg ? { run_in_background: true } : {}) });
+      // A subagent prompt of Damon must have the fixed lines and the typed message (index.js refuses the call without them).
+      return tool('subagent', { description: 'Rome flights', prompt: withWords(`CHILD: find flights to Rome\n\n${SUBAGENT_LINES.join('\n')}`, wordsBlock(newest)), ...(bg ? { run_in_background: true } : {}) });
     }
     return say('ok');
   });
@@ -136,7 +143,7 @@ if (SHOTS) await mkdir(SHOTS, { recursive: true });
 const browser = await chromium.launch({ headless: true, chromiumSandbox: process.env.CP_CHROMIUM_SANDBOX !== '0' /* CI runners cannot sandbox Chromium */ });
 try {
   for (const bin of process.argv.slice(2)) {
-    gate.open = false; gate.child = false; gate.settled = false; seen.length = 0;
+    gate.open = false; gate.child = false; gate.settled = false; seen.length = 0; got.child = undefined; got.handover = undefined;
     const version = JSON.parse(readFileSync(join(bin, '../../package.json'), 'utf8')).version;
     console.log(`dsh ${version}`);
     const home = await realpath(await mkdtemp(join(tmpdir(), 'dsh-assistant-renew-')));
@@ -230,6 +237,7 @@ try {
       // 3. A subagent of Damon runs: refused, with the reason in the dialog.
       await send('Research Rome');
       await until(() => gate.child, 'the subagent runs', 120000); // CI runners start the subagent much slower
+      assert.ok(got.child.includes(wordsBlock('Research Rome')), `the subagent's task has the typed message word for word: ${got.child}`);
       await (await renewRow(page, panel)).click(); await dialog.waitFor({ timeout: 5000 });
       const refusedAnswer = await start();
       assert.deepEqual(refusedAnswer, { status: 409, body: { error: BUSY } });
@@ -263,6 +271,8 @@ try {
       // dsh can fold a long first message: the text is in the open chat, not always visible.
       await page.getByText('Continue this work. The earlier chat, for reference only:', { exact: false }).first().waitFor({ state: 'attached', timeout: 20000 });
       assert.ok(seen.at(-1)?.includes('Remember: buy milk'), 'the note reads the old chat');
+      const handover = await until(() => got.handover, 'the new Damon chat reads its first message');
+      assert.ok(handover.includes(wordsBlock('Research Rome')), `the handover has the newest typed message word for word: ${handover}`);
       await until(async () => JSON.parse(await readFile(join(dshHome, 'storages/workspace.json'), 'utf8')).global?.archivedSessionIds?.includes(old), 'the old chat is archived', 15000);
       const lists = JSON.parse(await readFile(join(dshHome, 'storages/dsh-composer-plus/assistant-todos.json'), 'utf8')).lists;
       assert.deepEqual([lists[old]?.map((item) => item.text), lists[made.sessionId]], [['Buy milk'], undefined], 'the to-do list stays with Damon: its first chat is the key');

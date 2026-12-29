@@ -46,23 +46,27 @@ is done and its findings are corrected, and the CI jobs `test`, `test-node22`, `
 - Not verified: the prompt size limit of dsh.
 
 ## Phases
-1. [ ] Module, Host changes and unit tests: written, and the tests pass. One item in `index.js` is open (see State).
+1. [x] Module, Host changes and unit tests.
 2. [x] Feature texts and limits pages (13 languages), `llms.txt`, `tether/FEATURES.md`.
 3. [ ] Full test suite, touched browser tests, one review round and its corrections.
 4. [ ] Branch push, CI, merge into main, main push, main CI.
 
-## State (2026-12-29, 11:45; nothing is pushed or merged)
+## State (2026-12-29, 13:20; nothing is pushed or merged)
 - `npm test`: the first run passed 231 of 234 at a load average of about 180. `complete` failed on an abort check 10 ms after
   the start of a call, `blocked-commands` and `assistant` failed on a time limit. Each of the three passed alone, and the
   second full run passed 234 of 234. This branch does not change the code that the three checks measure.
-- Open defect in `index.js`: `chat_send` reads the state of the question card of the target two times, and the merge gate runs
-  between the two reads. When a card opens or closes in that moment, the gate checks other words than the words that go. Correct
-  it and add a test before the review round, the push and the merge.
-- Auto review denied one `edit` of `index.js`. After that, Composer Plus refused one `apply_patch` of the same file, because it
-  locks a file after a denial. The lock opens with a new prompt in the task chat. No acceptance criterion needs the denied edit.
-- Not run yet: the browser tests on dsh 0.2.1-rc.2 and 0.3.0-rc.5, the review round and CI.
-- Next: a new prompt in the task chat, the correction of the open defect with its test, `npm test`, the browser tests, then one
-  review round and phase 4.
+- Corrected (`52ef15d6`): `chat_send` read the state of the question card of the target two times, and the merge gate ran between
+  the two reads. Now it reads the card one time, and `test/user-words.test.mjs` has the check.
+- Merged origin/main `51d62286` (`a907f0e7`). `npm test` on this content passed 235 of 235, also with the test changes below.
+- The first browser runs were red because the fake models did not know the new behavior: a subagent prompt had no words of the
+  user, so the Host refused it, or the fake model matched the words that the Host copied into a task. Only the tests changed.
+- Browser tests that pass headless on dsh 0.2.1-rc.2 and 0.3.0-rc.5: `assistant`, `assistant-card-answer`, `assistant-chat-tasks`,
+  `assistant-pending`, `assistant-renew`, `assistant-steer`, `assistant-subagent-models`, `assistant-todos`, `assistant-welcome`,
+  `approve-button`, `card-stack`, `dismiss-task`, `harness-ideas`, `model-selection`, `pdos`, `reply-look`, `status-refresh`,
+  `subagent-running` and `suggestions`. `assistant-renew` and `assistant-steer` now also check the typed words in the real app.
+- `browser-review-lock` is red on dsh 0.2.1-rc.2 ("the Host did not record the after-run snapshot"). It fails with the same
+  message on the code of main `011b26b5`, so this branch is not the cause. CI does not run it. The cause is not known.
+- Next: merge origin/main `011b26b5`, `npm test`, one review round and its corrections, then phase 4.
 
 ## Allowed paths
 `src/user-words.mjs`, `index.js`, `test/`, `package.json`, `docs/`, `README*.md`, `llms.txt`, `tether/FEATURES.md` and this file.
