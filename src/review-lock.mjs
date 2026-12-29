@@ -178,9 +178,10 @@ export function installReviewLock(ctx, home, { snapshots, get, mergeKept, quietT
 
   ctx.on?.('subagent/start', (info) => {
     if (!info || typeof info.id !== 'string' || typeof info.runId !== 'string') return;
-    // dsh 0.2.1-rc.2 sends no parentSessionId: the header of the child has it. An unknown parent is not a reviewer run.
+    // dsh 0.2.1-rc.2 sends no parentSessionId: the header of the child has it. A run with an unknown parent belongs to no
+    // chat that we can name, so it gives no pass and stops no merge. The log names it.
     const parentId = typeof info.parentSessionId === 'string' ? info.parentSessionId : parentOf(info.id);
-    if (parentId === undefined) return;
+    if (parentId === undefined) { log(`review lock: the parent chat of subagent ${info.id} is unknown, so its run is not recorded`); return; }
     parents.set(info.id, parentId);
     const rootId = rootOf(parentId);
     // Only a direct subagent of the after_review chat is a reviewer run; nested workers belong to it.

@@ -313,8 +313,11 @@ try {
       // (the switch showed off while the Host had on).
       const slow = (u) => /\/api\/composer-plus\.(protected-files|blocked-commands)$/.test(u.pathname);
       await page.route(slow, async (route) => { if (route.request().method() === 'POST') await pause(700); await route.continue(); });
-      await setSwitch('Continue in a new chat', true); await setSwitch('Context breakdown', true); await setSwitch('Protected files', true); await setSwitch('Blocked commands', true);
-      await pause(1200); // both changes and each read have their answers
+      // Wait for the answer of each change, not for a fixed time.
+      const answered = (path) => page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === `/api/composer-plus.${path}`, { timeout: 10000 }).then((r) => r.finished());
+      await setSwitch('Continue in a new chat', true); await setSwitch('Context breakdown', true);
+      await Promise.all([answered('protected-files'), setSwitch('Protected files', true)]);
+      await Promise.all([answered('blocked-commands'), setSwitch('Blocked commands', true)]);
       for (const [label, path] of [['Protected files', 'protected-files'], ['Blocked commands', 'blocked-commands']]) {
         assert.equal((await page.evaluate(async (p) => (await fetch(`/api/composer-plus.${p}`)).json(), path)).on, true, `the Host has ${label} on`);
         assert.equal(await page.locator('[data-composer-plus-settings]').getByRole('switch', { name: label, exact: true }).getAttribute('aria-checked'), 'true', `the ${label} switch shows what the Host saved`);

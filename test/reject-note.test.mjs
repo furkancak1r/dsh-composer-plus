@@ -216,6 +216,13 @@ const ask = (sessionId = 'S', { kind = 'approval' } = {}) => {
   const f = ask('S'); snap = new Map([['S', { pendingInteraction: f }]]);
   v5.render(); out = v5.render(); out.portal.p.onClick(); out = v5.render();
   assert.equal(out.portal.c.at(-1).c[1].p.disabled, true, 'a new request starts with an empty note');
+  // The field of this view closes from outside (a second view of the chat shares the store) while a note is in it: the next
+  // field of the same request is empty, and Reject does not send the old note.
+  out.portal.c.find((x) => x?.t === 'textarea').p.onChange({ currentTarget: { value: 'old note' } }); out = v5.render();
+  assert.equal(out.portal.c.at(-1).c[1].p.disabled, false);
+  store.close(f.key); out = v5.render(); assert.equal(out.portal.t, 'Button', 'closed from outside');
+  out.portal.p.onClick(); out = v5.render();
+  assert.equal(out.portal.c.at(-1).c[1].p.disabled, true, 'the same request starts again with an empty note');
   v5.unmount(); assert.equal(store.of(f.key).open, false, 'unmount closes the field');
 }
 

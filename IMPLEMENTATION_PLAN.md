@@ -78,14 +78,15 @@ Allowed paths: `src/review-lock.mjs`, `src/client/*` and `client.js` (generated)
 tests, `package.json` (test list), `.github/workflows/test.yml` with `test/browser-inventory.test.mjs`, and this file.
 
 ## Findings and corrections
-1. `browser-review-lock` on 0.2.1-rc.2 had two causes.
-   - Product: the lock read `parentSessionId` of the `subagent/start` event. dsh 0.2.1-rc.2 does not send this field
+1. `browser-review-lock` had three causes: two on 0.2.1-rc.2 and one on a slow page (measured on 0.3.0-rc.5).
+   - Product, 0.2.1-rc.2: the lock read `parentSessionId` of the `subagent/start` event. dsh 0.2.1-rc.2 does not send this field
      (`SubagentRunInfo` has only `runId`, `provider`, `id` and `local`), so no reviewer run was recorded. The lock now reads the
-     parent from the header of the child chat. An unknown parent stays unrecorded, so the merge stays denied. The new case in
-     `test/review-lock.test.mjs` is red on the old code.
-   - Test: the fake reviewer wrote `README.md` without a read. dsh 0.2.1-rc.2 refuses that write, so the file did not change. The
-     fake reviewer now reads the file first.
-   - Test, "Composer Plus settings did not open": on a slow page, a click can open the settings and still end with a timeout. The
+     parent from the header of the child chat. A run with an unknown parent is not recorded, and the log names it. It gives no
+     pass, so the merge stays denied when no other run of the chat passed. It also does not stop a merge that another run allowed.
+     The new case in `test/review-lock.test.mjs` is red on the old code.
+   - Test, 0.2.1-rc.2: the fake reviewer wrote `README.md` without a read. dsh 0.2.1-rc.2 refuses that write, so the file did not
+     change. The fake reviewer now reads the file first.
+   - Test, "Composer Plus settings did not open", 0.3.0-rc.5: on a slow page, a click can open the settings and still end with a timeout. The
      old test did not look at the page after such a click. With `CPU_RATE=60` (page 60 times slower while Settings opens) on
      0.3.0-rc.5, it failed with this message while the settings were on the screen. The test now looks at the page after each click.
      No time limit changed. If the settings do not open, the message has the state of the page.
@@ -125,6 +126,37 @@ tests, `package.json` (test list), `.github/workflows/test.yml` with `test/brows
   at 20 times. At 40 times, two clicks timed out with the settings open, and the test continued. That run then stopped at the click
   on the account menu (10 s limit), so 40 times is above the range of this test.
 - `npm test` with the corrected `browser-review-lock`: exit 0, 236 of 236, 152 s (16:40, load 6.8 at the start).
+- After the review corrections (the content of the commit that adds this line):
+  - `browser-harness-ideas`: 5 of 5 in a row on 0.2.1-rc.2 (16:53, load 5.1) and 5 of 5 on 0.3.0-rc.5 (16:55, load 3.2).
+  - `browser-review-lock`: 5 of 5 on 0.2.1-rc.2 (17:11 to 17:17, load 6.9 to 8.8) and 5 of 5 on 0.3.0-rc.5 (17:18 to 17:30, load 3.7
+    to 6.1). Furkan approved these runs. Before them, each version had 1 green run on the same code (16:57 and 17:03). The load was
+    not read directly before run 4 on 0.3.0-rc.5: the last value was 4.7 at 17:24, and a run of 8 unit tests came between.
+  - `browser-t3code-ideas`: not run again. The corrections changed only comments in `src/client/30-core.js`.
+  - `npm test`: **red two times**, exit 1, 235 of 236 (17:00, load 4.4, 137 s; 17:05, load 13.8, 198 s). See the next section.
+
+## Open failure: `test/assistant-renew.test.mjs` (not a browser test)
+- Both runs failed in the same way: all checks of the file passed, then `ENOTEMPTY` on `rmdir` of `storages/dsh-composer-plus` when the
+  test removed its temporary folder.
+- This branch does not change that test or `index.js`, which the test imports. `index.js` also loads `src/review-lock.mjs`, which this
+  branch changes. The test does not install the review lock. The two full runs before the review corrections were green, so a link to
+  this branch is not excluded by a measurement.
+- Measured in the test (17:20 to 17:25, temporary lines in the test file): the late write is `assistant-projects.json`. It was not in the
+  folder at the last check and came 1 ms later. The last fake dsh start asks for the excluded projects 6 to 12 ms before the end of the
+  test (`refreshBacklog`, `ruleNow`, `rule`, `remember`), and `remember` starts this write without a wait. `37ff5e17` (2026-12-29, on
+  main) added the write.
+- So the cause is not the queue timer of the section "Assistant panel test: ENOTEMPTY at the end". That timer runs about 250 ms after the
+  start, when the folder is gone already. The disposers alone do not stop the write of `assistant-projects.json`.
+- Open: the name of the file that is in the folder when `rm` fails. The failure did not occur in the measured runs.
+
+## Review (one round, separate read-only agent, on `3cb47095`: P0 0, P1 0, P2 0, P3 2, P4 3; all corrected)
+1. P3, `src/review-lock.mjs`: a run with an unknown parent was dropped without a log line. The log now names it, and the unit test checks
+   the line.
+2. P3, `test/browser-harness-ideas.mjs`: a fixed wait of 1200 ms. The test now waits for the answers of the two POST requests.
+3. P4, `src/client/30-core.js`: the comment said "below 1 ms". The measured values go up to 1.36 ms, so it now says "about 1 ms".
+4. P4, `src/client/30-core.js`: the reason for `setText('')` on the open button was not clear. It has a comment and a unit test now.
+5. P4, this file: the number of causes and the dsh version of each cause were not clear. Both are corrected.
+
+A second review round is forbidden.
 
 ## CI decision
 `browser-harness-ideas` is now in the `browser` job and in SMOKE of `test/browser-inventory.test.mjs`. It takes 20 to 23 s per version
@@ -136,15 +168,18 @@ changed, so `CI_JOBS` stays.
   message is the same and the load was high, but the old test kept no page state. Missing evidence: the page state of that run.
 - The time that `browser-harness-ideas` adds in CI. Missing evidence: a CI run of this branch.
 - The typing cost of the other controlled text areas of Composer Plus. They were not measured.
+- The writer of the late file in `assistant-renew`, and if the test also fails on `07c1022b`. Missing evidence: a trace of the write and
+  runs on that commit.
+- A real subagent run with an unknown parent. Only the unit test has this case.
+- The effect of a skipped read in `createMobile` on Assistant to-dos, Remote computers and Project memory. A POST that never ends also
+  stops later reads of that store. The reviewer found no concrete case.
+- That dsh shows the same chat in two views, which is the reason in the `setText('')` comment. Only the shared store is confirmed.
 
 ## Open steps
-1. Open: `browser-review-lock` 5 times in a row on both dsh versions, on the final code, at normal page speed. There is no such run
-   yet. After 3 equal results on 0.3.0-rc.5, the loop guard of the chat told the agent not to repeat that call and not to send it in
-   another form. The runs with `CPU_RATE` looked for the cause and do not count here. Furkan must allow the repeated runs. The merge
-   into main waits for them. Read `uptime` before each run and start only below a load of 15.
-2. Do one review round on the final diff with a separate read-only reviewer. Correct all findings and add a test for each P0, P1 and P2.
-3. Push the branch, wait for green CI, merge into main, push main and watch the CI of main.
-4. Delete the own files in `~/Library/Caches/fix-failing-browser-tests/tmp`.
+Nothing is pushed or merged. The branch does not meet its finish condition.
+1. Correct `test/assistant-renew.test.mjs` (Furkan added it to this branch on 2026-12-29). Then `npm test` must end with exit 0.
+2. Fetch origin/main, push the branch, wait for green CI, merge into main, push main and watch the CI of main.
+3. Delete the own files in `~/Library/Caches/fix-failing-browser-tests/tmp`.
 
 # The user's typed words in delegated tasks (branch fix/delegate-typed-user-message, base main 16420614, 2026-12-29; not live)
 

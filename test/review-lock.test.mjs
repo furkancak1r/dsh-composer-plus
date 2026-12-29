@@ -42,11 +42,11 @@ try {
   const quietTools = new Set(['read', 'grep', 'glob']);
   /** A fresh Host with one after_review root chat `chatId` in `cwd`. */
   const setup = ({ chatId, cwd = repo, store = snapshots, switchOnFile = true, enable = true } = {}) => {
-    const events = new Map(); const routes = new Map(); const agents = new Map(); const cancelled = [];
-    const ctx = { logger: { warn: () => {} },
+    const events = new Map(); const routes = new Map(); const agents = new Map(); const cancelled = []; const warnings = [];
+    const ctx = { logger: { warn: (text) => { warnings.push(text); } },
       on: (name, fn, opts) => { const list = events.get(name) ?? []; if (opts?.prepend) list.unshift(fn); else list.push(fn); events.set(name, list); },
       connection: { fetch: { register: (r) => routes.set(r.path, r) } } };
-    const host = { ctx, events, routes, agents, cancelled, emit: (name, ...args) => { for (const fn of events.get(name) ?? []) fn(...args); } };
+    const host = { ctx, events, routes, agents, cancelled, warnings, emit: (name, ...args) => { for (const fn of events.get(name) ?? []) fn(...args); } };
     const main = { id: chatId, status: 'running', session: { header: { cwd, origin: 'user' },
       snapshotEvents: () => [{ seq: 1, type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text: 'Merge after review.' }] } }] } };
     main.cancel = (cause) => { cancelled.push(cause); };
@@ -368,11 +368,13 @@ try {
       await h.end('run-old', output);
       assert.equal((await merge(h)).kind, kind, `${name} result of a run without parentSessionId`);
     }
-    // A child whose parent is unknown is nobody's reviewer: the merge stays denied.
+    // A child whose parent is unknown is nobody's reviewer: it gives no pass, so the merge stays denied. The log names it.
     const h = setup({ chatId: 'chat-old-unknown' });
     startOld(h, 'run-unknown-parent', 'child-unknown-parent');
     h.emit('subagent/start', event('run-unknown-child', 'child-not-in-agents'));
     assert.equal(h.lock.runs.size, 0);
+    assert.deepEqual(h.warnings.filter((w) => /parent chat of subagent \S+ is unknown/.test(w)).map((w) => /subagent (\S+) is/.exec(w)[1]),
+      ['child-unknown-parent', 'child-not-in-agents'], 'the log names each run that is not recorded');
     assert.match((await merge(h)).reason, /No reviewer subagent run is recorded/);
   }
   console.log('review lock checks passed');

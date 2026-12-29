@@ -1653,7 +1653,7 @@
           React.createElement('style', null, REJECT_NOTE_CSS),
           // No `value`: with it, React also writes the text into the element's child node on each key (`defaultValue`), and
           // that child change made the browser check the chat's `:has()` rules again (6 to 8 ms of style work per key at
-          // CPU ×4 on dsh 0.3.0-rc.5, below 1 ms without). Each path that clears `text` also removes the field.
+          // CPU ×4 on dsh 0.3.0-rc.5, about 1 ms without). Each path that clears `text` also removes the field.
           React.createElement('textarea', {
             autoFocus: true, maxLength: REJECT_NOTE_MAX, readOnly: state.busy, placeholder: t('rejectNote.placeholder'), 'aria-label': t('rejectNote.placeholder'),
             onChange: (event) => setText(event.currentTarget.value),
@@ -1668,6 +1668,8 @@
           React.createElement('div', { className: 'cp-rn-row' },
             React.createElement(primitives.Button, { variant: 'outline', disabled: state.busy, onClick: () => { store.close(ask.key); setText(''); } }, t('rejectNote.cancel')),
             React.createElement(primitives.Button, { variant: 'primary', disabled: state.busy || text.trim() === '', onClick: send }, t('rejectNote.send'))))
+        // The new field is empty, so `text` must be too: the store can close the field from outside (the same chat in a second
+        // view), and then the old note is still in `text`.
         : React.createElement(primitives.Button, { variant: 'outline', title: t('rejectNote.title'), style: { order: -1 }, 'data-composer-plus-approval-action': '', onClick: () => { setText(''); store.open(ask.key); } }, t('rejectNote.button'));
       return createPortal(view, host, `reject-note-${ask.key}`);
     }
