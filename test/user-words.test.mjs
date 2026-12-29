@@ -218,6 +218,28 @@ await check('the answer of a question card gets no words by itself', async () =>
   assert.equal(await send('Next task.'), task('Next task.', ASK), 'no card: a task again');
 });
 
+await check('a question card that opens or closes while the merge gate runs', async () => {
+  // The gate and the text use one read of the card: the words that go are the words that the gate checked.
+  const line = host.MERGE_MAIN_LINES.after_review; let during;
+  skills = { list: async () => { await during(); return [{ name: 'review-guard' }]; } };
+  const tick = () => new Promise((r) => setImmediate(() => setImmediate(r)));
+  const open = async () => {
+    const shown = Promise.withResolvers(); const request = { agent: web, questions: [{ id: 'q', question: 'Which field?' }], signal: new AbortController().signal };
+    const hs = handlers.get('user-questions/request') ?? [];
+    const next = (i) => (i < hs.length ? Promise.resolve(hs[i](request, () => next(i + 1))) : shown.promise);
+    const answer = next(0); await tick();
+    return { answer, close: async () => { shown.resolve({ answers: [] }); await answer; await tick(); } };
+  };
+  try {
+    typed(ASK);
+    let card; during = async () => { card = await open(); };
+    assert.equal(await send('Fix it.', { merge_main: 'after_review' }), `${host.withTaskLines(`Fix it.\n\n${line}`)}\n\n${WORDS_NOTE}\n${wordsBlock(ASK)}`, 'opened: the checked words go');
+    await card.answer;
+    card = await open(); during = card.close;
+    assert.equal(await send('MinLevel', { merge_main: 'after_review' }), `MinLevel\n\n${line}`, 'closed: no words that the gate did not check');
+  } finally { skills = undefined; }
+});
+
 await check('the approval card stays short', async () => {
   typed(ASK);
   const card = async (text) => (await pre('chat_send', { chat_id: 's-web', text })).reason;

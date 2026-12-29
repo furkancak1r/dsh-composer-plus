@@ -13814,10 +13814,12 @@ export function installAssistant(ctx, home, { cleanup, memory, dir = join(home, 
         const { id, header, events } = await target(args?.chat_id, signalOf(exec));
         if (archived().has(id)) throw refused('This chat is archived. Ask the user to unarchive it first.');
         if (args?.merge_main === 'none' && !typed.split(/\r?\n/).some((l) => l.trim() === MERGE_WITHDRAWN || l.trim() === MERGE_DONE) && mergeKept(events)) throw refused(MERGE_KEEP_REFUSAL);
-        const merged = await mergeGate(typed, args?.merge_main, header?.cwd, exec, cards.open(get('agents')?.get?.(id)) ? own : words);
         // The fixed task lines and the user's words go with a task, not with the answer of a question card (each question
-        // gets the text); only words that the assistant wrote itself stay in an answer.
-        const text = cards.open(get('agents')?.get?.(id)) ? withWords(merged, own) : withWords(withTaskLines(merged, typed), words);
+        // gets the text); only words that the assistant wrote itself stay in an answer. One read of the card for the gate
+        // and the text: a card that opens or closes while the gate runs does not change the words that it checked.
+        const asking = cards.open(get('agents')?.get?.(id)); const sent = asking ? own : words;
+        const merged = await mergeGate(typed, args?.merge_main, header?.cwd, exec, sent);
+        const text = withWords(asking ? merged : withTaskLines(merged, typed), sent);
         // A task too (kept before the message goes), so the reply comes back to the assistant: dsh logs the message with
         // source.rpcId = requestId, and the bot waits for that turn (`rpc`). An older task (chat_new, an earlier chat_send)
         // keeps its fields and what it waits for.
