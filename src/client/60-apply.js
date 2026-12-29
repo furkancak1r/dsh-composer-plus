@@ -4564,6 +4564,14 @@
             }), 'dsh-composer-plus: search in project');
           }), () => projectSearchRequest.setEnabled(false), () => knownNative.clear(), () => todos.stop(), () => canvasOpen.clear()];
         });
+        // The user excluded a project from Damon here (the sidebar or Settings) or included it again: an open panel reads its
+        // lists at once.
+        const offProjects = () => JSON.stringify((notifyProjects.getSnapshot().projects ?? []).filter((p) => p.off === true).map((p) => p.project).sort());
+        let offBefore = offProjects();
+        ctx.effect?.(() => notifyProjects.subscribe(() => {
+          const next = offProjects(); if (next === offBefore) return;
+          offBefore = next; for (const id of statusSeats.getSnapshot().keys()) void todos.load(id);
+        }), 'dsh-composer-plus: excluded projects');
         const toggles = createToggles({ durableJobs, loginRunner, watchers, pdos, virtualMemory: corvid, mobileConnect: mobile, remoteComputers: computersSwitch, resumeAfterRestart: resume, outageResume: outageSwitch, stopSendFirst: sendFirst, projectMemory: memory, memoryHistory: memoryHistorySwitch, memoryPerChat: memoryChatSwitch, memorySuggest: memorySuggestSwitch, contentSearch, turnRollback: rollbackSwitch, nextPrediction: prediction, typingCompletion: completion, sessionBranch: branchSwitch, defaultWorkspace: defaultWs, goalCheck: goalSwitch, goalContinue: goalContinueSwitch, worktreeChats: worktreeSwitch, mergedWorktreeCleanup, agentProfiles, auditLog, diagnostics, instructionCheck, lostRuleWarning, reviewLock, branchTree,
           autoBackup, rescueConsole: rescueSwitch, protectedFiles: protectedSwitch, blockedCommands: blockedSwitch, taskBoard: boardSwitch, assistant: assistantSwitch, assistantFree: assistantFreeSwitch, assistantNotify: assistantNotifySwitch, assistantTodos: assistantTodosSwitch, assistantAutoQueue: assistantAutoQueueSwitch, assistantCallouts: calloutsSwitch, plannedSteps: plannedSwitch, advisor: advisorSwitch, turkishSkill, untangleCodebase: untangleSwitch, secretInput: secretSwitch, approveButton: approveSwitch });
         const apply = () => {

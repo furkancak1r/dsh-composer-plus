@@ -13590,13 +13590,16 @@ export function excludedChoice(ctx, dir, own) {
   const get = serviceGetter(ctx);
   const store = settingsStore(join(dir, 'assistant-notify-chats.json'), (v, missing) => (missing || plainObject(v) ? { off: plainObject(v?.off) ? v.off : {}, projects: plainObject(v?.projects) ? v.projects : {} } : undefined), true);
   let chats = new Map(); let projects = new Map();
+  const changed = new Set();
+  const tell = () => { for (const fn of changed) { try { fn(); } catch { /* the choice is saved */ } } };
   const load = async () => {
     const s = await store.read();
     if (s === undefined) return;
+    const before = JSON.stringify([[...chats], [...projects]]);
     chats = new Map(Object.entries(s.off).filter(([k, t]) => isText(k, 128) && Number.isFinite(t)));
     projects = new Map(Object.entries(s.projects).filter(([k, t]) => isText(k, 4096) && Number.isFinite(t)));
+    if (JSON.stringify([[...chats], [...projects]]) !== before) tell();
   };
-  const changed = new Set();
   const ready = load().catch(() => {});
   let queue = ready;
   const next = (work) => { const done = queue.then(work); queue = done.catch(() => {}); return done; };
@@ -13607,7 +13610,7 @@ export function excludedChoice(ctx, dir, own) {
     while (map.size > 500) map.delete([...map].sort((a, b) => a[1] - b[1])[0][0]);
     await store.change(() => ({ off: Object.fromEntries(field === 'off' ? map : chats), projects: Object.fromEntries(field === 'projects' ? map : projects) }));
     if (field === 'off') chats = map; else projects = map;
-    for (const fn of changed) { try { fn(); } catch { /* the choice is saved */ } }
+    tell();
   });
   const known = (id) => { const h = get('agents')?.get?.(id)?.session?.header; return h === undefined ? undefined : { cwd: h.cwd, parent: h.parentSession }; };
   const rule = (more, offChats = chats, offProjects = projects) => {
@@ -18319,13 +18322,13 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
       || agent.phase?.abort?.signal?.aborted || agent.inbox?.nextStep?.length || agent.inbox?.nextTurn?.length) return false;
     const events = own(agent.session);
     if (askOf(events) || waitingOf(events)) return false;
-    if (job.backlog) return job.entries.length > 0 && job.entries.every(e => e.dispatch === false ||
+    if (job.backlog) return job.entries.some(e => !leftOut.has(e)) && job.entries.every(e => leftOut.has(e) || e.dispatch === false ||
       itemsFor(job).some(i => fingerprint(i) === e.key));
     const latest = events.findLast(e => e.type === 'user/message' && e.data?.source?.kind === 'user');
     if (latest?.seq !== job.seq || latest.data.source.rpcId !== job.rpc || withdrawn(events)(job.seq)) return false;
     const start = events.findLast(e => e.type === 'turn/start' && e.seq < job.seq);
     return start?.seq === job.start && job.entries.every(entry =>
-      entry.seq > job.start && entry.seq <= job.seq && stillRequested(entry, events, job.id));
+      entry.seq > job.start && entry.seq <= job.seq && (leftOut.has(entry) || stillRequested(entry, events, job.id)));
   }
   function stillRequested(entry, events, id) {
     const source = events.find(e => e.seq === entry.seq && e.type === 'user/message');
@@ -18337,7 +18340,7 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
   const itemsFor = job => {
     const list = store.of(job.id);
     return list.filter(i => {
-      const entry = job.entries.find(e => e.key === fingerprint(i));
+      const entry = job.entries.find(e => e.key === fingerprint(i) && !leftOut.has(e));
       return entry && unique(list, i) && (eligible(i) ||
         (entry.handover && entry.dispatch && handoverEligible(i)));
     });
@@ -18360,8 +18363,20 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
     timer = setTimeout(runReview, delay);
     timer.unref?.();
   }
-  // The user excluded a project (its items leave the queue now) or included it again.
-  assistant.excluded?.onChange(() => { ruleKept = undefined; scheduleReview(); });
+  // The user excluded a project (its items leave the queue now) or included it again. A review that already runs goes on
+  // for its other items: an entry of the excluded project starts no work (itemsFor) and keeps its one attempt (turn/end),
+  // so a later review starts it when the user includes the project again. A chat that the queue already started runs on.
+  const leftOut = new WeakSet(); // the entries of jobs whose project was excluded since the job began
+  assistant.excluded?.onChange(() => {
+    ruleKept = undefined;
+    const rule = ruleNow();
+    for (const job of [active?.job, state.pending]) for (const entry of job?.entries ?? []) {
+      const item = store.of(job.id).find(i => fingerprint(i) === entry.key);
+      if (item !== undefined && rule.item(item) !== undefined) leftOut.add(entry);
+    }
+    checking?.abort(); // it looks again (runReview)
+    scheduleReview();
+  });
   /** Backlog pending entries for one chat: exact dispatch entries for current eligible items (project items carry the
    * workspace path and its root identity; non-project items use subagent). Live-deploy-looking items are left out. */
   const backlogEntries = (id) => {
@@ -18700,12 +18715,13 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
       // same backlog again on every idle: record the attempt as uncertain and drop those entries from the queue.
       if (finished?.backlog) {
         let changed = false;
-        for (const entry of finished.entries) {
+        const reviewed = finished.entries.filter(entry => !leftOut.has(entry));
+        for (const entry of reviewed) {
           const key = effectKey(id, entry.key);
           if (state.effects[key] === undefined) { state.effects[key] = { state: 'uncertain', review: finished.marker }; changed = true; }
         }
         if (state.pending === finished) { state.pending = undefined; changed = true; }
-        const keep = (state.backlog[id] ?? []).filter(key => !finished.entries.some(entry => entry.key === key));
+        const keep = (state.backlog[id] ?? []).filter(key => !reviewed.some(entry => entry.key === key));
         if (keep.length !== (state.backlog[id] ?? []).length) { state.backlog[id] = keep; changed = true; }
         if (changed) saveQueue();
       }
