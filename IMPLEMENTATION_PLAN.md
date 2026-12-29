@@ -26,7 +26,7 @@ Open, not part of this release: the word list itself (`approvalNeverJoined` in `
 
 ## Open steps
 
-1. Full tests on Node 26 and Node 22 with the merged main, `npm pack --dry-run`. The one review round is done.
+1. Done: the one review round, and the full tests on the merged code (`255b4a81`): 234 of 234 on Node 26.15.1 and on Node 22. An earlier run on `0f28195c` had 228 of 233 at a load average of about 200. `complete` is corrected (see above). `tether-gateway`, `blocked-commands`, `assistant` and `assistant-task-guards` passed alone and in both full runs. Probable cause (inference): their time limits under that load.
 2. Merge into main, push main, five green CI jobs on the release commit.
 3. GitHub release `v1.57.0` with `active.txt` and `installed.txt`. `release.yml` publishes to npm. This is its first real run with the CI gate and the single publish.
 4. Back up the live copy, copy the whole files of the release commit, and get `MATCH` from `scripts/live-copy-check.mjs`.
