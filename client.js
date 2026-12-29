@@ -8337,19 +8337,38 @@ const approvalKinds = (quote) => { const { branch, worktree } = readApproval(quo
 /* What a sentence asks to remove, for the Approve button only. The guard never reads this part, so it cannot widen an
  * approval: it only finds the blocks whose removal approvalKinds has to name. */
 // A sil/kaldır form that asks: also silinmeli, silinmesini, silinip, silinir. Not a negated form or a noun (silmeden,
-// silme), a past or a participle (silindi, silinen), or a part of a name (fix/sil-x).
-const ASK_VERB = new RegExp(String.raw`(?<![\p{L}\p{N}/_-])(?:sil(?:in)?(?:sin(?:ler)?|elim|iniz|ecek\p{L}*|ebilir\p{L}*|meli\p{L}*|mesi(?:n[ie])?|ip|erek|ir)?|kaldir(?:il)?(?:sin(?:lar)?|alim|in(?:iz)?|acak\p{L}*|abilir\p{L}*|mali\p{L}*|masi(?:n[ia])?|ip|arak|ir)?)(?![\p{L}\p{N}/_-])`, 'gu');
-// The guard's strict words, with "dalının silinmesi" (not "dalının notu") and without a place ("geçici klasördeki dosyalar").
-const ASK_BRANCH = new RegExp(String.raw`${TR_BRANCH.source}|${WORD}dal(?:lar)?inin(?= *(?:ve${END}|$))`, 'u');
-const ASK_FOLDER = String.raw`(?!['’]?\p{L}*[dt][ae](?:ki\p{L}*|n)?${END})`;
-const ASK_WORKTREE = new RegExp(TR_WORKTREE.source + ASK_FOLDER, 'u');
-const ASK_KLASOR = new RegExp(TR_KLASOR.source + ASK_FOLDER, 'u');
-// "delete the branch fix/x and its worktree"; not "delete the files in the branch" or "remove the branch check".
-const askEnglish = (thing) => new RegExp(String.raw`${WORD}(?:delete|remove|prune) +(?:(?!(?:in|on|of|for|from|to|at|with) )[^ ]+ +){0,8}?${thing}(?= *(?:$|[()])| +(?:(?:and|or|then|on|in|at|from|after|when|once|locally|too|also|as|now)${END}|[^ ]*[/_\d-]))`, 'u');
+// silme, silmek), a past or a participle (silindi, silinen), or a part of a name (fix/sil-x). The nouns silmeni,
+// silmenizi, silmene and silmeyi ask only at the end or before a word that permits ("silmeni onaylıyorum", "silmene
+// izin veriyorum"; not "dal silmeyi anlatan belge").
+const PERMIT = String.raw`(?:onayl\p{L}*|(?:onay|izin|yetki) +ver\p{L}*|kabul +ed\p{L}*|uygun\p{L}*|isti\p{L}*)`;
+const PERMITTED = String.raw`(?= *(?:$|[()]|(?:(?:icin|ben|de|da) +){0,3}${PERMIT}${END}))`;
+const ASK_VERB = new RegExp(String.raw`(?<![\p{L}\p{N}/_-])(?:sil(?:in)?(?:sin(?:ler)?|elim|iniz|ecek\p{L}*|ebilir\p{L}*|meli\p{L}*|mesi(?:n[ie])?|ip|erek|ir|me(?:n(?:iz)?[ie]?|y[ie])${PERMITTED})?|kaldir(?:il)?(?:sin(?:lar)?|alim|in(?:iz)?|acak\p{L}*|abilir\p{L}*|mali\p{L}*|masi(?:n[ia])?|ip|arak|ir|ma(?:n(?:iz)?[ia]?|y[ia])${PERMITTED})?)(?![\p{L}\p{N}/_-])`, 'gu');
+// The guard's strict words, with "dalının silinmesi" (not "dalının notu"), "branchini" and "çalışma ağacı" (the guard
+// reads neither). Not a place ("geçici klasördeki dosyalar") and not the first part of another noun ("dal notu",
+// "worktree listesi"). ponytail: a fixed list of such nouns. Another noun reads as the branch itself, so the button goes
+// (the safe side: "dal kalıcı silinsin" has the same ending and is a removal).
+const NOUN = String.raw`(?:not|liste|ad|ism|kayd|kayit|kontrol|test|rapor|belge|log|etiket|kural|ayar|dosya|yorum|aciklama|uyari|kart|dugme)(?:s?[iu](?:n[iu])?|l[ae]ri(?:ni)?)`;
+const OTHER_THING = String.raw`(?!['’]?\p{L}*[dt][ae](?:ki\p{L}*|n)?${END}|['’]?\p{L}* +${NOUN} *(?:$|ve${END}))`;
+const ASK_BRANCH = new RegExp(String.raw`(?:${TR_BRANCH.source}|${WORD}branch(?:l[ae]r)?(?:i|in|ini)?${END}|${WORD}(?:dal(?:lar)?|branch(?:l[ae]r)?)inin(?= *(?:ve${END}|$)))${OTHER_THING}`, 'u');
+const ASK_WORKTREE = new RegExp(String.raw`(?:${TR_WORKTREE.source}|${WORD}calisma\s+agac)${OTHER_THING}`, 'u');
+const ASK_KLASOR = new RegExp(TR_KLASOR.source + OTHER_THING, 'u');
+// The folder of a branch that an earlier part or verb names: "dalı sil, klasörünü de sil".
+const ITS_KLASOR = new RegExp(String.raw`^ *(?:ve +)?klasor(?:u|unu|leri|lerini)(?= *$| +(?:de|da|ve)${END})`, 'u');
+// "delete the branch fix/x and its worktree"; not "delete the files in the branch", "remove the branch check" or
+// "remove the check and merge the branch".
+const EN_NEXT = String.raw`(?:and|then) +(?:then +)?(?:merge|push|keep|update|fix|add|run|create|write|rename|commit|rebase|release|publish|move|change|check|test|deploy|close|open|use|take|start|review)`;
+const askEnglish = (thing) => new RegExp(String.raw`${WORD}(?:delete|remove|prune) +(?:(?!(?:in|on|of|for|from|to|at|with|${EN_NEXT}) )[^ ]+ +){0,8}?${thing}(?= *(?:$|[()])| +(?:(?:and|or|then|on|in|at|from|after|when|once|locally|too|also|as|now)${END}|[^ ]*[/_\d-]))`, 'u');
 const EN_BRANCH = askEnglish('branch(?:es)?'); const EN_WORKTREE = askEnglish('worktrees?');
-const KIND_END = new RegExp(String.raw`${WORD}(?:dal|branch|worktree|klasor)\p{L}*(?:['’]\p{L}+)?\s*$`, 'u');
+const KIND_END = new RegExp(String.raw`${WORD}(?:dal|branch|worktree|klasor|calisma\s+agac)\p{L}*(?:['’]\p{L}+)?\s*$`, 'u');
 // A part with only these words has no object of its own: "…, push edilsin ve silinsin", "…, sonra silinsin".
-const NO_OBJECT = new RegExp(String.raw`^(?: |${WORD}(?:ve|sonra|ardindan|hemen|artik|en|son|da|de|push|commit|merge|(?:main|origin)['’][ae]|(?:edil|alin|birlestiril)(?:sin|ip))${END})*$`, 'u');
+const NO_OBJECT = new RegExp(String.raw`^(?: |${WORD}(?:ve|sonra|ardindan|hemen|artik|en|son|da|de|push|commit|merge|(?:main|origin)['’][ae]|(?:edil|alin|birlestiril)(?:sin|ip)|et|al|birlestir|edip|alip|birlestirip)${END})*$`, 'u');
+// Such a part takes the object before it only when its verb belongs to no noun: not "…, silinecek dosyalar listelensin"
+// or "…, Sil düğmesi eklensin".
+const NO_NOUN = new RegExp(String.raw`^(?:\p{L}+(?:ip|[ae]r[ae]k)${END}|\p{L}+(?:[^\p{L}\p{N}]*$| *[(?]| +(?:(?:icin|ben|de|da) +){0,3}(?:ve|sonra|ardindan|hemen|artik|lutfen|m[iu](?:s[iu]n|d[iu]r|y[iu]z)?|gerek(?:iyor|ir|li)?|${PERMIT})${END}))`, 'u');
+// The end of an earlier action in the same part: "dalını main'e al ve eski dosyayı sil", "dal main'e alınıp eski dosya
+// silinsin". ponytail: a fixed list of verbs; another verb leaves its object in the request, so the button can go.
+const ACTION = String.raw`${WORD}(?:al(?:in)?|et|ed(?:il)?|(?:birlestir|calistir|gonder|duzelt)(?:il)?|yaz(?:il)?|(?:ekle|guncelle)n?|tasin?|olustur(?:ul)?)`;
+const ACTION_END = new RegExp(String.raw`${ACTION}(?:y?[iu]p|(?:in(?:iz)?)? +ve)${END}`, 'u');
 const SPLIT = new RegExp(`(${TR_CLAUSE.source})`, 'u');
 const TOKEN_LINE = /^[ \t]*onay-jetonu:.*$/gmu; // an id ("2026-12-29-dal-1"), no part of the request
 const askedKinds = (quote) => {
@@ -8365,10 +8384,14 @@ const askedKinds = (quote) => {
     const verb = [...text.matchAll(ASK_VERB)].at(-1);
     if (verb === undefined) continue;
     let object = text.slice(0, verb.index); let from = i;
+    const last = object.split(ACTION_END).at(-1);
     if (NO_OBJECT.test(object)) {
+      if (!NO_NOUN.test(text.slice(verb.index))) continue;
       // The object is the one of the part before it: "dal main'e alınsın, push edilsin ve silinsin".
       do from -= 1; while (from >= 0 && NO_OBJECT.test(parts[from].text));
       object = parts[from]?.text ?? '';
+    } else if (last !== object && !NO_OBJECT.test(last) && object.search(ASK_VERB) < 0) {
+      object = last;
     } else {
       // A list before the verb: "dal, geçici klasörü ve uzak kopyası silinsin", "fix/x dalı ve .worktrees/x klasörü silinsin".
       while (from > 0 && ((parts[from].sep === ',' && KIND_END.test(parts[from - 1].text)) || / ve *$/u.test(parts[from - 1].text))) { from -= 1; object = `${parts[from].text} ${object}`; }
@@ -8376,7 +8399,7 @@ const askedKinds = (quote) => {
     // A list after the verb: "şunlar silinsin: fix/x dalı ve geçici klasörü".
     if (parts[i + 1]?.sep === ':') for (const next of parts.slice(i + 1)) { if (next.sep === ';' || /\p{L}s[iu]n(?:l[ae]r)?$/u.test(next.text)) break; object += ` ${next.text}`; }
     const branch = ASK_BRANCH.test(object);
-    asked.branch ||= branch; asked.worktree ||= ASK_WORKTREE.test(object) || (branch && ASK_KLASOR.test(object));
+    asked.branch ||= branch; asked.worktree ||= ASK_WORKTREE.test(object) || (branch && ASK_KLASOR.test(object)) || (ITS_KLASOR.test(object) && parts.slice(0, i + 1).some((part) => ASK_BRANCH.test(part.text)));
   }
   return asked;
 };

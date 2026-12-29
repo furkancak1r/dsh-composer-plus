@@ -57,7 +57,7 @@ Goal: a block that asks for a branch or worktree removal, and that the approval 
 
 - `test/fixtures/approval-kinds-16af43c8.mjs` is a frozen copy of the old parser, because CI has a shallow checkout. `test/approval-parser.test.mjs` compares both parsers and is in `test:all`.
 - Result: 60,000 random sentences with a fixed seed give equal results. No sentence that the old parser refused passes now. `approvalGap` never reports a kind that the guard accepts.
-- Coverage: no kind 44,457, branch 5,097, worktree 2,695, both 7,751, gaps 15,119. A control with a looser parser is found 775 times, so the test can fail.
+- Coverage: no kind 44,457, branch 5,097, worktree 2,695, both 7,751, gaps 14,860 (15,119 before the corrections of the review). A control with a looser parser is found 775 times, so the test can fail.
 
 ## Phases
 
@@ -65,12 +65,13 @@ Goal: a block that asks for a branch or worktree removal, and that the approval 
 2. The prompt sentence, `docs/features.json`, `docs/limits/*`, the generated documents and `tether/FEATURES.md`. (done)
 3. `npm test` on Node 26 and Node 22, and the two browser tests on dsh 0.2.1-rc.2 and 0.3.0-rc.5, headless. (done; `npm test` ran again on both versions after phase 2)
    - Then main moved two times. Each merge got `npm test` on both versions again, and one test fault was corrected (see "The red run of 232 of 234"). (done)
-4. One review round on the final diff. Each finding P0 to P4 is corrected, with a test for P0, P1 and P2. No second round. (open)
+4. One review round on the final diff. Each finding P0 to P4 is corrected, with a test for P0, P1 and P2. No second round. (done)
+   - After the corrections, `npm test` passed on both versions. The browser tests on the corrected tree are open (see "Browser tests on the corrected tree").
 5. Push, five CI jobs (`test`, `test-node22`, `browser (0.2.1-rc.2)`, `browser (0.3.0-rc.5)`, `test-windows`), merge into main, main push, main CI. (open)
 
 ## Allowed paths
 
-`index.js`, `package.json` (only `test:all`), `src/approval-kinds.mjs`, `src/client/10-core.js`, `src/client/25-approval-kinds.js` (generated), `src/client/30-core.js`, `src/client/60-apply.js`, `src/client/manifest.json`, `client.js` (generated), `scripts/build-client.mjs`, `test/approve-button.test.mjs`, `test/approval-parser.test.mjs`, `test/tether-approve.test.mjs`, `test/fixtures/approval-blocks.json`, `test/fixtures/approval-kinds-16af43c8.mjs`, `docs/features.json`, `docs/limits/*.md`, the generated documents, `tether/FEATURES.md` and this file. For the red run of `npm test`: `test/quiet-replies.test.mjs` and `test/active-count.test.mjs`.
+`index.js`, `package.json` (only `test:all`), `src/approval-kinds.mjs`, `src/client/10-core.js`, `src/client/25-approval-kinds.js` (generated), `src/client/30-core.js`, `src/client/60-apply.js`, `src/client/manifest.json`, `client.js` (generated), `scripts/build-client.mjs`, `test/approve-button.test.mjs`, `test/approval-parser.test.mjs`, `test/tether-approve.test.mjs`, `test/fixtures/approval-blocks.json`, `test/fixtures/approval-kinds-16af43c8.mjs`, `docs/features.json`, `docs/limits/*.md`, the generated documents, `tether/FEATURES.md` and this file. For the red run of `npm test`: `test/quiet-replies.test.mjs` and `test/active-count.test.mjs`. For the red browser runs: `test/browser-approve-button.mjs`.
 
 ## The red run of 232 of 234
 
@@ -80,9 +81,45 @@ Goal: a block that asks for a branch or worktree removal, and that the approval 
 - Correction, only in the two tests: they delete the folder at the exit of the process, as `test/temp-home.mjs` does. No product code changed.
 - After it: 800 runs of `quiet-replies` and 400 runs of `active-count`, 40 at the same time. No error, and no folder stayed.
 
-## Last checkpoint (2026-12-29, 10:20, main `91b48587` in the branch)
+## Review (one round, separate read-only reviewer, on `907350d6` against `91b48587`): P0 0, P1 0, P2 2, P3 3, P4 4
 
-Phases 1, 2 and 3 are done. Phases 4 and 5 are open. Nothing is pushed, and no review ran.
+A second round is forbidden. The rules of the guard did not change: the corrections are only in the part of `src/approval-kinds.mjs` that the button reads.
+
+- P2-1, corrected with tests: "dalını silmeni onaylıyorum" and its forms (silmenizi, silmeyi, silmene, kaldırmanı) kept the button, but the guard refuses them.
+- P2-2, corrected with tests: a delete form that belongs to the noun after it ("silinecek dosyalar listelensin", "Sil düğmesi eklensin") took the branch of the part before it, so the button went without need.
+- P3-1, corrected with tests: "branchini", "branchi", "çalışma ağacı" and the folder of a branch in its own part ("dalı sil, klasörünü de sil") are found.
+- P3-2, corrected with tests: "remove … and merge the branch", "main'e al ve eski log dosyasını sil", "dal notu" and "worktree listesi" keep the button.
+- P3-3, corrected in 13 languages: the Limits pages said that each removal is refused. A routine removal needs no approval (`found.routine` in `installRemovalGuard`).
+- P4-1 and P4-2, corrected in 13 languages: the text next to "canlı değil" in the parentheses, and only the direct English form.
+- P4-3, corrected: the feature text of tr, es, pt-BR and fr uses "worktree", as the Limits page does.
+- P4-4, recorded here as an open product item: after its disposers, the Host still writes `unread.json` and `resume.json`. The two tests only stop to depend on it. This branch does not change it.
+- Frozen parser: the reviewer compared `test/fixtures/approval-kinds-16af43c8.mjs` with `index.js` at `16af43c8` by reading and with `git diff --color-moved`. The code is equal.
+
+Red before the correction: 13 of the new rows for a refused removal, and 8 of the new rows that must keep the button. Three rows came after that red run, so their result on the old code is not measured: "güncellensin, main'e al ve sil", "ardından silinmesini onaylıyorum" and "eski notu sil". The other new rows were green before and only guard against a new fault.
+
+The first form of the P3-2 correction was too wide: "dal kalıcı silinsin" got its button back. A comparison with the code of `907350d6` found it. The rule now uses a fixed list of nouns, and two rows test it. Limit: a noun that is not in this list ("dal özeti silinsin") still loses the button. That is the safe side.
+
+Refused during the corrections: the tool `edit` on `docs/features.json`, for one more sentence in the `llms` text. The reason: the owner must confirm this document wording. No finding needs that sentence. It was not sent again and not done in another way, so the `llms` text stays as it was.
+
+## Browser tests on the corrected tree
+
+`test/browser-approve-button.mjs`, headless, one run after the other:
+
+1. 0.2.1-rc.2: failed in step 8b. The test read the turn number of the button while the button moved to the new turn, and `closest` gave null. Correction in the test: a missing tail makes `until` read again. The condition stays the same. The next run on 0.2.1-rc.2 passed.
+2. 0.3.0-rc.5: failed in step 5. After a reload, the text "approve:3" did not get to the model, and the picture shows an empty composer. The load average of the Mac was 77. Correction in the test: `typeSend` waits until the composer takes text, and it checks the text before Enter. The next run on 0.3.0-rc.5 passed at a load of 83.
+3. 0.2.1-rc.2, with both corrections: failed in step 1. The model got "approve:1", but the picture shows an empty "New Session", and the chat "Login fix" is in the list. The load was 56. NOT corrected.
+
+Inference for number 3: the test types 600 ms after the click on "New Session". The text went into the composer from before the click, and then the new session opened. Not proven. The state that shows an open new session, on both versions, is not known yet.
+
+The load came mostly from test runs in other worktrees and projects. This branch did not start them and did not stop them. The two corrections of the test came after the one review round, so no reviewer read them.
+
+## Last checkpoint (2026-12-29, about 11:00, main `91b48587` in the branch)
+
+Phases 1 to 4 are done, but the browser tests on the corrected tree are open. Phase 5 is open. Nothing is pushed.
+
+Auto review refused the first commit of the review corrections (tool `bash`): the owner had to confirm the wording of the Limits pages and of `docs/features.json` in the chat, with the names of the document files. The commit was not sent again before the approval.
+
+Approval for that wording (the owner sent it in this chat on 2026-12-29, 11:10): "Onaylıyorum (canlı değil): Composer Plus onay düğmesi dalında, yalnız onay gerektiren kaldırma işinin reddedildiğini ve approveButton için dal ve worktree kaldırma cümlesinin geçerli biçimlerini anlatan metin docs/features.json, 13 dildeki docs/limits, docs/features ve tether/FEATURES.md dosyalarında commit edilsin; review düzeltmeleri, tarayıcı testi düzeltmesi, plan kaydı, dal push'u, CI, main ve main push'u dahil."
 
 Approval in force (the owner typed it in the Assistant chat on 2026-12-29, `onay-jetonu: 2026-12-29-onay-dugmesi-3`): "Onaylıyorum (canlı değil): Composer Plus onay düğmesi dalında tam test (npm test) Node 26 ve Node 22 ile gerektiği kadar yeniden çalıştırılsın, düşen testler kalıcı düzeltilsin, güncel main dala alınıp commit edilsin; tek review ve düzeltmeleri, plan kaydı, dal push'u, CI, main ve main push'u dahil".
 
@@ -96,17 +133,19 @@ Refused steps that a later approval solved:
 Merges of main into the branch:
 
 - `a7ed83db` (`feat/heap-memory-log`), commit `a6d8abcd`: 234 of 234 on Node 26 and on Node 22.
-- `91b48587` (`fix/queue-review-user-tools`), the commit of this checkpoint: only this file had a conflict, and both sections stay.
+- `91b48587` (`fix/queue-review-user-tools`), commit `907350d6`: only this file had a conflict, and both sections stay.
 
 Passed, each with exit 0:
 
-- On the tree of this checkpoint: `npm test` on Node 26.15.1: 234 of 234. `scripts/test.mjs` on Node 22.24.0 (`/opt/homebrew/opt/node@22/bin/node`): 234 of 234.
-- On the code of `ce4088e4`, before the two merges of main: `test/browser-approve-button.mjs` and `test/browser-approval-card.mjs`, headless: PASS on 0.2.1-rc.2 and on 0.3.0-rc.5. `PLAYWRIGHT` is `node_modules/playwright` of the Mergen project. The dsh paths are `~/Documents/testdeepseekharness/work/dsh-0.2.1-rc.2` and `~/ai-maintenance/dsh-composer-plus/dsh/0.3.0-rc.5`. `TMPDIR` is `~/Library/Caches/fix-approve-button-strict-parser/tmp`.
+- With the corrections of the review: `npm test` on Node 26.15.1: 234 of 234. `scripts/test.mjs` on Node 22.24.0 (`/opt/homebrew/opt/node@22/bin/node`): 234 of 234. Both ran before the change of `test/browser-approve-button.mjs`, which `npm test` does not run.
+- On `907350d6`, before the corrections of the review: the same two commands, 234 of 234 each.
+- On `907350d6`: `test/browser-approve-button.mjs` and `test/browser-approval-card.mjs`, headless: PASS on 0.2.1-rc.2 and on 0.3.0-rc.5. The port 3207 is fixed, so run them one after the other. `PLAYWRIGHT` is `node_modules/playwright` of the Mergen project. The dsh paths are `~/Documents/testdeepseekharness/work/dsh-0.2.1-rc.2` and `~/ai-maintenance/dsh-composer-plus/dsh/0.3.0-rc.5`. `TMPDIR` is `~/Library/Caches/fix-approve-button-strict-parser/tmp`.
 
 Next steps:
 
-1. Phase 4 on the final diff (`git diff origin/main`). The one review round is not used yet. The reviewer also compares the frozen parser with the rules in `index.js` at `16af43c8` by reading.
-2. Phase 5.
+1. Correct number 3 of "Browser tests on the corrected tree": after the click on "New Session", wait for the state of the new session, not for a fixed time. First find that state on both dsh versions.
+2. Run both browser tests on both dsh versions, one after the other. Commit the result.
+3. Phase 5. First `git fetch origin main`. When main moved, merge it by hand and run `npm test` on both Node versions again. No second review round.
 
 Work for phase 2:
 
@@ -128,7 +167,8 @@ Work for phase 2:
 - CI did not run on this branch.
 - The failure of `active-count` was not reproduced. Its cause is an inference.
 - Other tests also call `apply()` and delete their folder directly at the end (for example `unread`, `resume-restart` and `content-search`). They did not fail in these runs, and this branch does not change them.
-- The two browser tests did not run again after the merges of main.
+- `test/browser-approve-button.mjs` has no passed run on 0.2.1-rc.2 with both corrections of the test. `test/browser-approval-card.mjs` did not run after the corrections of the review.
+- Left in `~/Library/Caches/fix-approve-button-strict-parser/tmp`: 480 `cp-quiet-*` folders and four folders of failed browser runs (`dsh-approve-nYm2gT`, `-bclJbj`, `-VzVVmO`, `-powfjE`). The approval names no folder removal, so they stay.
 - The two browser tests have no step for a removal block that the guard refuses. Only the unit tests check that case.
 - Inference: when a Damon chat starts in another window or on the phone, this window learns it only at its next read of `assistant-status`. Until then it can show a button for a sentence that the guard refuses. The guard itself still refuses the command.
 

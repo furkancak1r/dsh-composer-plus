@@ -348,6 +348,21 @@ const REFUSED = [
   // The text form: NFD letters, upper case and line ends read as the guard reads them.
   [`Onaylıyorum: ${"dal silinsin (main'e alındı, canlı değil)".normalize('NFD')}.`, 'a branch', 'değil'], ["Onaylıyorum: DAL SİLİNSİN\n(MAIN'E ALINDI, CANLI DEĞİL).", 'a branch', 'DEĞİL'],
   ["Onaylıyorum: dal silinsin (main'e alındı, canlı değil).\nonay-jetonu: 2026-12-29-dal-1", 'a branch', 'değil'],
+  // Review of 2026-12-29 (P2-1): the noun of the verb with "I approve" or "I permit".
+  ['Onaylıyorum: feature/x dalını silmeni onaylıyorum.', 'a branch', 'silmeni'], ['Onaylıyorum: feature/x dalını silmenizi onaylıyorum.', 'a branch', 'silmenizi'],
+  ['Onaylıyorum: feature/x dalını silmeyi onaylıyorum.', 'a branch', 'silmeyi'], ['Onaylıyorum: feature/x dalını silmene izin veriyorum.', 'a branch', 'silmene'],
+  ['Onaylıyorum: feature/x dalını silmen için onay veriyorum.', 'a branch', 'silmen'], ['Onaylıyorum: feature/x dalını silmeni.', 'a branch', 'silmeni'],
+  ["Onaylıyorum: fix/x worktree'sini kaldırmanı onaylıyorum.", 'a worktree', 'kaldırmanı'], ['Onaylıyorum: dal ve geçici klasörü kaldırmanıza izin veriyorum.', 'a branch and a worktree', 'kaldırmanıza'],
+  // P3-1: words that the guard does not read, and the folder of a branch in its own part.
+  ['Onaylıyorum: fix/x branchini sil.', 'a branch'], ['Onaylıyorum: fix/x branchi silinsin (canlı değil).', 'a branch'], ['Onaylıyorum: fix/x çalışma ağacı silinsin (canlı değil).', 'a worktree', 'çalışma'],
+  ['Onaylıyorum: dal silinsin ve klasörü de kaldırılsın (canlı değil).', 'a worktree'], ['Onaylıyorum: dalı sil, klasörünü de sil.', 'a worktree'],
+  ["Onaylıyorum: fix/x dalını main'e al ve klasörünü sil (yedek alındı, canlı değil).", 'a worktree', 'değil'], ["Onaylıyorum: fix/x dalını main'e al ve sil (yedek alındı, canlı değil).", 'a branch', 'değil'],
+  ["Onaylıyorum: dal main'e alınsın, sonra silinebilir mi?", 'a branch', '?'], ['Approve: delete the old branch and then the worktree.', 'a branch and a worktree'],
+  ["Onaylıyorum: fix/x dalı güncellensin, main'e al ve sil (canlı değil).", 'a branch'], ["Onaylıyorum: dal main'e alınsın, ardından silinmesini onaylıyorum.", 'a branch', 'silinmesini'],
+  ["Onaylıyorum: fix/x dalını sil ve main'e al ve eski notu sil (yedek alındı, canlı değil).", 'a branch', 'değil'],
+  // A word between them that ends as "notu" does, but is no other thing.
+  ['Onaylıyorum: dal kalıcı silinsin (yedek alındı, canlı değil).', 'a branch', 'değil'], ["Onaylıyorum: fix/x worktree'si hızlı silinsin (yedek alındı, canlı değil).", 'a worktree', 'değil'],
+  ['Approve: delete the stale worktree and keep the branch.', 'a worktree'],
 ];
 assert.deepEqual(REFUSED.filter(([s]) => sentences(block(s)).length > 0).map(([s]) => s), [], 'a removal that the guard refuses gets no button');
 assert.deepEqual(REFUSED.filter(([s, what, word]) => {
@@ -364,6 +379,14 @@ const KEPT = ['Onaylıyorum: dal ve geçici klasörü silinsin (canlı değil).'
   "Onaylıyorum: silindir dalı main'e alınsın, canlı değil.", 'Approve: delete the files in test/fixtures and run the 12 tests.', 'Approve: remove the extra branch check from index.js.', 'Approve: merge the branch, then delete the old log files.'];
 // The token line is an id: a "dal" in it is no request.
 KEPT.push('Onaylıyorum: eski notu sil\nonay-jetonu: 2026-12-29-dal-1');
+KEPT.push(
+  // Review of 2026-12-29 (P2-2): the delete form belongs to the noun after it, so it does not take the branch before it.
+  "Onaylıyorum: dal main'e alınsın, silinecek dosyalar listelensin (canlı değil).", "Onaylıyorum: fix/x dalı main'e alınsın, Sil düğmesi eklensin (canlı değil).",
+  'Onaylıyorum: fix/x dalı push edilsin, kaldır butonu düzeltilsin (canlı değil).', "Onaylıyorum: dal main'e alınsın, dal silmeyi anlatan belge yazılsın (canlı değil).",
+  // P3-2: another object: after "and merge", after "al ve", and a note or a list of branches.
+  'Approve: remove the stale worktree check and merge the branch fix/x.', "Onaylıyorum: fix/x dalını main'e al ve eski log dosyasını sil (yedek alındı, canlı değil).",
+  "Onaylıyorum: fix/x dalı main'e alınıp eski log dosyası silinsin (yedek alındı, canlı değil).", 'Onaylıyorum: dal notu silinsin (yedek alındı, canlı değil).',
+  'Onaylıyorum: worktree listesi silinsin (yedek alındı, canlı değil).', 'Onaylıyorum: çalışma ağacındaki eski dosya silinsin (yedek alındı, canlı değil).');
 assert.deepEqual(KEPT.filter((s) => sentences(block(s))[0] !== s), [], 'no branch or worktree removal that the guard refuses: the button stays');
 assert.deepEqual(KEPT.filter((s) => approveRuleNote(s) !== undefined), [], 'and no note');
 // 4. The guard is off without the Assistant or without a Damon chat: it refuses nothing, so the button must not go.
