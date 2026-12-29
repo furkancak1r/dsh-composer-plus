@@ -54,6 +54,17 @@ Only the two newest runs (`ca727d96`, `17d3dba5`) have 7 browser scripts. The lo
 
 Safety of the cache: a cache of a pull request has the scope `refs/pull/.../merge`, and main cannot restore it (GitHub documentation, "Restrictions for accessing a cache"). `test/release-gate.test.mjs` fails when `release.yml` names a cache.
 
+## Review (one round, separate read-only agent, on `2785f049`: P0 0, P1 0, P2 0, P3 2, P4 4; a second round is forbidden)
+
+| No. | Level | Place | Finding | State |
+| --- | --- | --- | --- | --- |
+| 1 | P3 | `.github/workflows/test.yml:61-65` | A `dpkg -i` that stops in the middle can leave packages without their dependencies. `apt-get install` then stops with "Unmet dependencies", so the fallback stays red until the next image. | open |
+| 2 | P3 | `test/browser-inventory.test.mjs:141` | The test runs the shell text of the workflow with the real `PATH`. A later `rm` or `curl` in these steps would run on the developer's Mac and in the publish job. | open |
+| 3 | P4 | `.github/workflows/test.yml:67` | `cp ... \|\| echo` hides each copy failure, so an incomplete folder can go into the cache. | open |
+| 4 | P4 | `test/browser-inventory.test.mjs:147-151` | The test does not see an `if:`, a `continue-on-error:` or an `exclude:` of the browser job, or a renamed `id: debs`. | open |
+| 5 | P4 | `.github/workflows/test.yml:46-55` | A cache with an exact key match is not written again. A package that a newer Playwright needs comes from apt in each job until the next image. | open |
+| 6 | P4 | this file, decisions 3 and 6 | The Playwright documentation also says that operating system dependencies are not cacheable. Decision 3 does not name this. | open |
+
 ## Not verified
 
 - The plan of this account. A run now has 11 jobs in place of 5. The Free plan runs at most 20 jobs at the same time, so a second run at the same time can wait.
