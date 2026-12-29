@@ -3283,7 +3283,9 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
       if (APPROVAL_LIVE_WORD.test(scope) && held(APPROVAL_HOLD)) return false;
       return !DEPLOY_ASK.test(scope) || isDeployLine(folded);
     };
-    const approvable = (text) => text !== '' && text.length <= APPROVAL_MAX && APPROVAL_CHARS.test(text.normalize('NFC')) && passesGate(text);
+    // approvalGap (25-approval-kinds.js) is the parser of the Host's removal guard: a block that asks for a branch or
+    // worktree removal that the guard would refuse gets no button (owner, 2026-12-29).
+    const approvable = (text) => text !== '' && text.length <= APPROVAL_MAX && APPROVAL_CHARS.test(text.normalize('NFC')) && passesGate(text) && approvalGap(text) === undefined;
     /** The bodies of the closed, top-level `onay` blocks of `text`, also the ones that get no button. */
     function onayBlocks(text) {
       const out = [];

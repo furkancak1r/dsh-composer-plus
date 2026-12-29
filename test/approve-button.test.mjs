@@ -12,9 +12,11 @@
 // - Host: the prompt section with the `onay` rule, on by default; the switch route removes and adds it.
 // - Host: the block stays at most APPROVAL_MAX characters (the same value as the client's); a too long block gets one note
 //   in the chat's next step (the owner, 2026-11-13: blocks of 1092 to 1439 characters showed no button).
+// - A block that asks to remove a branch or a worktree has the button only when the removal guard's own parser
+//   (approvalKinds) accepts it (owner, 2026-12-29); else it shows as code and the agent gets the reason.
 import assert from 'node:assert/strict'; import { readFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises'; import { tmpdir } from 'node:os'; import { join } from 'node:path';
-import { APPROVE_PATH, APPROVE_SECTION, apply as hostApply, APPROVAL_HOLD as HOST_HOLD, APPROVAL_LIVE_WORD as HOST_LIVE, APPROVAL_MAX as HOST_MAX, APPROVAL_STOP as HOST_STOP, APPROVAL_SCOPE_OFF as HOST_SCOPE, DEPLOY_ASK as HOST_ASK, DEPLOY_LINE as HOST_LINE, approveLongNote, approveRuleNote, approveSection, deployProductsOf, installApproveButton, isDeployLine } from '../index.js';
+import { APPROVE_PATH, APPROVE_SECTION, apply as hostApply, APPROVAL_HOLD as HOST_HOLD, APPROVAL_LIVE_WORD as HOST_LIVE, APPROVAL_MAX as HOST_MAX, APPROVAL_STOP as HOST_STOP, APPROVAL_SCOPE_OFF as HOST_SCOPE, DEPLOY_ASK as HOST_ASK, DEPLOY_LINE as HOST_LINE, approvalKinds, approveLongNote, approveRuleNote, approveSection, deployProductsOf, installApproveButton, isDeployLine } from '../index.js';
 const src = readFileSync(new URL('../client.js', import.meta.url), 'utf8');
 const mem = new Map(); globalThis.localStorage = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)) };
 let mod; globalThis.window = { __ModuleLoader__: { load: (m) => { mod = m; } } };
@@ -112,14 +114,16 @@ const SAFE = [
   'Approve: run the headless browser test on port 3198.', 'Onaylıyorum: fix/asistan-acilis-hizi dalını origin\'e push et.',
   'Onaylıyorum: ~/Documents/testdeepseekharness/dsh-composer-history kopyasını güncelle.', 'Onaylıyorum: 12 dosyayı biçimlendir.',
 ];
-SAFE.push('Onaylıyorum: “feature/x” dalını sil – sonra main → origin’e push et…', 'Onaylıyorum: ÇĞİÖŞÜ çğıöşü dalını sil.', 'Onaylıyorum: sil ve yeniden oluştur.',
+// "ardından", not "sonra": the removal guard reads "sonra" after the branch as a doubt (REFUSED below).
+SAFE.push('Onaylıyorum: “feature/x” dalını sil – ardından main → origin’e push et…', 'Onaylıyorum: ÇĞİÖŞÜ çğıöşü dalını sil.', 'Onaylıyorum: sil ve yeniden oluştur.',
   'Approve: delete the files in test/fixtures and run the 12 tests.', 'Onaylıyorum: feature/login-fix-1 dalını sil.');
 { const nfd = 'Onaylıyorum: üç şube dalını sil.'.normalize('NFD'); assert.notEqual(nfd, nfd.normalize('NFC'));
   assert.deepEqual(sentences(block(nfd)), [nfd], 'decomposed Turkish letters: checked as NFC, sent as written'); }
 for (const s of SAFE) assert.deepEqual(sentences(block(s)), [s], `test or branch work shows the button: ${s}`);
 
 // --- Auto review's deploy gate (2026-11-16): a hold or stop word, or a loose "CANLI DEPLOY" line, gets no button ---
-const GOOD = ["Onaylıyorum: PR Addon S01 dalı ve geçici klasörü silinsin (main'e alındı, canlı değil).", 'CANLI DEPLOY PROSOLOCAL 15c101d7 ŞİMDİ',
+// The scope note stands alone in its parentheses: the removal guard takes out only "(canlı değil)" (REFUSED below).
+const GOOD = ["Onaylıyorum: main'e alınan PR Addon S01 dalı ve geçici klasörü silinsin (canlı değil).", 'CANLI DEPLOY PROSOLOCAL 15c101d7 ŞİMDİ',
   'Onaylıyorum: CANLI DEPLOY PROSOLOCAL 15c101d7 ŞİMDİ.', 'canli deploy promes 54e0a07e saat 21.10', 'CANLI DEPLOY PROSO 0123456789abcdef0123456789abcdef01234567 SAAT 09:30',
   'Onaylıyorum: deploy ayrı onayla, yalnız yerel.', 'Onaylıyorum: canlı sunucuyu yeniden başlat.',
   "Onaylıyorum: Canlı deploy ayrı onayla; Promes main'e alınsın.", 'Onaylıyorum: canlı deploy Promes için ayrı onayla, şimdi yalnız main.',
@@ -302,6 +306,65 @@ for (const [name, host] of Object.entries({ APPROVAL_HOLD: HOST_HOLD, APPROVAL_S
   }
 }
 
+
+// --- A branch or worktree removal: the button follows the removal guard (owner, 2026-12-29). Before, a click on such a
+// block sent a sentence that the guard then refused. ---
+// 1. The guard itself did not change: the accepted and refused approvals of test/assistant-guards.test.mjs (item 7) and
+// the ones of this file, with the result of main 16af43c8 (B: branch, W: worktree).
+const guardOf = (s) => { const k = approvalKinds(s.normalize('NFC').replace(/\s+/g, ' ').trim()); return `${k.branch ? 'B' : ''}${k.worktree ? 'W' : ''}`; };
+const GUARD = {
+  BW: ['dal ve geçici klasörü silinsin (canlı değil).', 'DAL VE GEÇİCİ KLASÖR SİLİNSİN (canlı değil).', 'dal ve geçici klasör silinecek (canlı değil).', 'dal ve geçici klasör kaldırılsın (canlı değil).',
+    'dal ve geçici klasör silinebilir (canlı değil).', 'passkey dalını ve klasörünü sil (canlı değil).', "fix/x branch'i ve geçici klasörü silinsin (canlı değil).", 'geçici klasörler ve dallar silinsin (canlı değil).',
+    "Promes'te main'e girmiş üç gece dalı ve geçici klasörleri silinsin (canlı değil)", "prosogutma dalı main'e --no-ff alınıp push edilsin, dal ve geçici klasörü silinsin (canlı değil)",
+    "dal ve geçici klasörü silinsin, Tether'e dokunulmasın (canlı değil)"],
+  B: ['dalı silebilirsin (canlı değil).', 'dal silinsin (canlı değil).', "dal main'e alınsın ve silinsin (canlı değil).", 'dalı ve klasörünü silebilirsin ama klasörü silme (canlı değil)', 'feature/y dalını sil.'],
+  W: ['dal kalsın, geçici klasör silinsin (canlı değil).', "dal main'e alınsın ve geçici klasör silinsin (canlı değil).", 'dal, geçici klasörü ve uzak kopyası silinsin (canlı değil).'],
+  '': ['dal ve geçici klasörün silinmesini onaylıyorum (canlı değil).', 'dalı ve geçici klasörü silmeyin (canlı değil).', "dalı silmiyoruz, main'e alınsın (canlı değil).", "dal silinmeyecektir, main'e alınsın (canlı değil).",
+    "dalı silmeden main'e al (canlı değil).", 'dal ve geçici klasör silinmeli (canlı değil).', 'dal ve geçici klasör silinebilir mi?', "dal main'e alınsın, push edilsin ve silinsin (canlı değil).",
+    "dal main'e alınsın ve push edilsin, sonra silinsin (canlı değil).", "dalın silinmesini istemiyorum, main'e alınsın (canlı değil).", 'dal silinecek değil, kalsın (canlı değil).', 'dalı silebilirsin ama silme, kalsın (canlı değil).',
+    'dalı silebilirsin fakat silme (kalsın) (canlı değil).', 'dal silinecek ama şimdi değil (canlı değil).', 'dal silinsin ama şimdi olmaz (canlı değil).', 'dal silinsin, hayır silinmesin (canlı değil).', 'dal silinsin, emin değilim (canlı değil)',
+    'dalı silebilirsin ama yapma (canlı değil)', 'dal silinsin, şimdilik gerek yok (canlı değil)', 'dal silinsin onayımı geri alıyorum (canlı değil)', 'dal silinsin mi? (canlı değil)',
+    "dal main'e alınsın, iş listesi kayıtları silinsin (canlı değil).", 'dal ve geçici klasörü silinsin (canlı değil, deploy ayrı onayla)', "dal silinsin (main'e alındı, canlı değil).",
+    'merge fix/x into main, push main, then delete the branch and its worktree (not live).'],
+};
+for (const [want, list] of Object.entries(GUARD)) assert.deepEqual(list.filter((s) => guardOf(`Onaylıyorum: ${s}`) !== want), [], `the guard names "${want}" as before`);
+// 2. [block, what the guard would refuse, the word that the note quotes]: no button, and one note with the reason.
+const REFUSED = [
+  // The three blocks that this file expected to have a button (or no note) until 2026-12-29.
+  ["Onaylıyorum: PR Addon S01 dalı ve geçici klasörü silinsin (main'e alındı, canlı değil).", 'a branch and a worktree', 'değil'],
+  ['Onaylıyorum: “feature/x” dalını sil – sonra main → origin’e push et…', 'a branch', 'sonra'],
+  ["Onaylıyorum: dal silinsin (main'e alındı, canlı değil).", 'a branch', 'değil'],
+  // Another scope note in the same parentheses, a doubt, a question, a verb form that the guard does not read.
+  ["Onaylıyorum: main'e girmiş 7 dal ve geçici klasörleri silinsin (canlı değil, deploy ayrı onayla).", 'a branch and a worktree', 'değil'],
+  ['Onaylıyorum: dal silinsin, emin değilim (canlı değil).', 'a branch', 'emin'], ["Onaylıyorum: dal main'e alınsın, sonra silinsin (canlı değil).", 'a branch', 'sonra'],
+  ['Onaylıyorum: dal silinsin mi?', 'a branch', '?'], ['Onaylıyorum: feature/x dalının silinmesini onaylıyorum.', 'a branch', 'silinmesini'],
+  ['Onaylıyorum: dal ve geçici klasör silinmeli (canlı değil).', 'a branch and a worktree', 'silinmeli'], ["Onaylıyorum: fix/x worktree'si kaldırılmalı.", 'a worktree', 'kaldırılmalı'],
+  // The branch is not next to the verb: a comma list, a chain of verbs, a list after the verb.
+  ['Onaylıyorum: dal, geçici klasörü ve uzak kopyası silinsin (canlı değil).', 'a branch'], ["Onaylıyorum: dal main'e alınsın, push edilsin ve silinsin (canlı değil).", 'a branch'],
+  ['Onaylıyorum: şunlar silinsin: fix/x dalı ve geçici klasörü.', 'a branch and a worktree'],
+  // The guard reads Turkish only.
+  ['Approve: delete the branch fix/x and its worktree.', 'a branch and a worktree'], ['Approve: merge fix/x into main, push main, then delete the branch (not live).', 'a branch'], ['Approve: remove the old worktree.', 'a worktree'],
+  // The text form: NFD letters, upper case and line ends read as the guard reads them.
+  [`Onaylıyorum: ${"dal silinsin (main'e alındı, canlı değil)".normalize('NFD')}.`, 'a branch', 'değil'], ["Onaylıyorum: DAL SİLİNSİN\n(MAIN'E ALINDI, CANLI DEĞİL).", 'a branch', 'DEĞİL'],
+  ["Onaylıyorum: dal silinsin (main'e alındı, canlı değil).\nonay-jetonu: 2026-12-29-dal-1", 'a branch', 'değil'],
+];
+assert.deepEqual(REFUSED.filter(([s]) => sentences(block(s)).length > 0).map(([s]) => s), [], 'a removal that the guard refuses gets no button');
+assert.deepEqual(REFUSED.filter(([s, what, word]) => {
+  const note = approveRuleNote(s) ?? '';
+  return !note.includes(`asks to remove ${what}, but Branch and worktree removal would refuse it`) || (word === undefined ? /reads "/.test(note) : !note.includes(`reads "${word}" as`)) || !note.includes('"dal ve geçici klasörü silinsin (canlı değil)"');
+}).map(([s]) => `${s} → ${approveRuleNote(s)}`), [], 'the note says what the guard refuses, why, and a form that works');
+assert.doesNotMatch(REFUSED.map(([s]) => approveRuleNote(s)).join('\n'), /Furkan|\/Users\/|aiproxy|review-guard|Promes|Proso/i, 'the note names no product or person');
+// 3. The button stays: the guard accepts the removal, or the block asks for no branch or worktree removal.
+const KEPT = ['Onaylıyorum: dal ve geçici klasörü silinsin (canlı değil).', 'Onaylıyorum: feature/y dalını sil.', "Onaylıyorum: dal main'e alınsın, push edilsin, dal ve geçici klasörü silinsin (canlı değil).",
+  'Onaylıyorum: dal ve geçici\n  klasörü silinsin (canlı\n değil).\nonay-jetonu: 2026-12-29-dal-1', "Onaylıyorum: dal main'e alınsın ve silinsin (canlı değil).", 'Onaylıyorum: .worktrees/feature-x klasörünü sil.',
+  'Onaylıyorum: dosyayı sil.', 'Onaylıyorum: test klasöründeki geçici dosyalar silinsin.', "Onaylıyorum: dal main'e alınsın; yorum kaldırılsın.", "Onaylıyorum: dal main'e alınsın, iş listesi kayıtları silinsin (canlı değil).",
+  'Onaylıyorum: sil ve yeniden oluştur.', "Onaylıyorum: dalı silmeden main'e al (canlı değil).", 'Onaylıyorum: feature/x dalındaki eski dosya silinsin (yedek alındı, canlı değil).',
+  'Onaylıyorum: silinen dalların listesi plana yazılsın.', "Onaylıyorum: dal silindi, plan notu main'e alınsın.", "Onaylıyorum: dal push edilsin; geçici dosya oluşturulsun ve silinsin (yedek alındı, canlı değil).",
+  "Onaylıyorum: silindir dalı main'e alınsın, canlı değil.", 'Approve: delete the files in test/fixtures and run the 12 tests.', 'Approve: remove the extra branch check from index.js.', 'Approve: merge the branch, then delete the old log files.'];
+// The token line is an id: a "dal" in it is no request.
+KEPT.push('Onaylıyorum: eski notu sil\nonay-jetonu: 2026-12-29-dal-1');
+assert.deepEqual(KEPT.filter((s) => sentences(block(s))[0] !== s), [], 'no branch or worktree removal that the guard refuses: the button stays');
+assert.deepEqual(KEPT.filter((s) => approveRuleNote(s) !== undefined), [], 'and no note');
 
 // --- Advice for a block that keeps its button (error review of 2026-11-27). Both blocks pass the gate's checks, so the
 // button stays; the Host's note asks for a better block. ---
@@ -1086,8 +1149,11 @@ try {
     const text = `Hazır.\n\n\`\`\`onay\n${body}\n\`\`\``;
     on('session/event')({ id: 'c10' }, { type: 'assistant/message', seq: 5, data: { message: { content: [{ type: 'text', text }, { type: 'text', text }] } } });
     assert.deepEqual(noteOf(await step('c10', [typed])), [], 'two identical text blocks: one block of the right length, no note'); }
-  say('c9', 6, block('CANLI DEPLOY PROSOLOCAL 15c101d7 ŞİMDİ')); say('c9', 7, block("Onaylıyorum: dal silinsin (main'e alındı, canlı değil)."));
+  say('c9', 6, block('CANLI DEPLOY PROSOLOCAL 15c101d7 ŞİMDİ')); say('c9', 7, block('Onaylıyorum: dal silinsin (canlı değil).'));
   assert.deepEqual(noteOf(await step('c9', [typed])), [], 'a block that the gate accepts: no note');
+  say('c9', 8, block("Onaylıyorum: dal silinsin (main'e alındı, canlı değil)."));
+  assert.match(noteOf(await step('c9', [typed]))[0] ?? '', /asks to remove a branch, but Branch and worktree removal would refuse it/, 'a removal that the guard refuses: one note');
+  assert.deepEqual(noteOf(await step('c9', [typed])), [], 'once');
   say('c5', 5, block(LONG_BLOCK), { inheritedEventCount: 6 });
   assert.deepEqual(noteOf(await step('c5', [typed])), [], 'a fork\'s copied answer is not its own (rule 10)');
   for (const kind of ['composer-plus-rollback', 'dsh-rewind']) {

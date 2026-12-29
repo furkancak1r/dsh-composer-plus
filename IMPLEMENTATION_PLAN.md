@@ -1,3 +1,66 @@
+# Approve button: the same removal check as the guard (2026-12-29; not live)
+
+Branch `fix/approve-button-strict-parser`, base main `16af43c8`. The approval of the owner (`onay-jetonu: 2026-12-28-pr-cp-2`, typed on 2026-12-29) covers: the strict check of the button, the update of `test/approve-button.test.mjs`, tests, one review, branch push, CI, merge and main push. It ends on 2026-12-29 at 20:00. Not live: no live copy, no release, no npm publish, no removal of a branch or folder.
+
+Goal: a block that asks for a branch or worktree removal, and that the approval parser of the removal guard refuses, gets no Approve button. The assistant gets the reason.
+
+## Invariants
+
+- The guard accepts nothing more than before. Its rules do not change.
+- The STOP list, the HOLD list, the strict `CANLI DEPLOY` line, the limit of 500 characters and the `onay-jetonu:` line keep their behavior.
+- No Tether code changes. No new UI text.
+
+## Acceptance criteria
+
+1. The button check and the guard use one parser source, with no second copy of the rules.
+2. A refused block shows only as code. The assistant gets one short English note with the reason.
+3. "(canlı değil)" stays valid in a block.
+4. A table of the old accepted and refused sentences gives the same guard result before and after.
+5. The old gate checks stay (see the invariants).
+6. `test/approve-button.test.mjs` has the new tests, and its three wrong expectations are corrected.
+
+## The difference before the change, in code
+
+- Guard: `removalApprovals` (`index.js`) reads a typed message with `approvalKinds`, and `installRemovalGuard` refuses the command when no kind is named.
+- Button: `approvable` and `passesGate` (`src/client/30-core.js`) check the length, the characters, STOP, HOLD and the deploy line. They do not call `approvalKinds`.
+- Host note: `approveRuleNote` (`index.js`) makes the same checks as the button. It does not call `approvalKinds`.
+- Measured on `16af43c8`: the three sentences below, "dal ve geçici klasörü silinsin (canlı değil, deploy ayrı onayla)" and "Approve: delete the branch fix/x and its worktree." name no kind in `approvalKinds`, and `approveRuleNote` gives no note.
+
+## The three old expectations, and why each one was wrong
+
+1. `GOOD[0]`, "PR Addon S01 dalı ve geçici klasörü silinsin (main'e alındı, canlı değil)." The guard takes out only the exact note "(canlı değil)". Here "değil" stays in a clause of its own with no branch word before it, so the parser names nothing. The button promised an approval that the guard refuses.
+2. `SAFE`, "“feature/x” dalını sil – sonra main → origin’e push et…". A dash does not end a clause, and "sonra" is a doubt word after the branch word, so the guard denies the branch.
+3. The Host note test, "dal silinsin (main'e alındı, canlı değil)." It expected no note. The cause is the same as in number 1.
+
+`test/fixtures/approval-blocks.json` has the sentences 1 and 2 with a button. The XCTest of Tether reads `sentences` of the same rows, and Tether keeps the old rule. So `sentences` stays, and the two rows get `mac: []`, the result of the Mac. `test/tether-approve.test.mjs` reads `mac` when a row has it. The approval names only `test/approve-button.test.mjs`. This second test change is a direct result of the same rule, and the report names it.
+
+## Design
+
+- `src/approval-kinds.mjs` holds the parser from `index.js` and the fold of a typed message (`relayFold`). `index.js` imports it and still exports `approvalKinds`.
+- `approvalGap(text)` in the same module answers: which kinds does the block ask to remove, which of them does `approvalKinds` not name, and which word is the reason. It returns undefined when nothing is missing.
+- `scripts/build-client.mjs` makes `src/client/25-approval-kinds.js` from the module. `--check` fails when the fragment is stale.
+- `approvable` (client) and `approveRuleNote` (Host) call `approvalGap`. In the Host it comes after the hold word and the deploy line, and before the advice.
+- What counts as a request: a sil/kaldır form in the same clause as a branch or worktree word. Not a negated form or the noun (silmeden, kaldırma), and not a participle (silinen). A kind word before a comma ("dal, geçici klasörü silinsin") and a verb without its own object ("dal main'e alınsın, push edilsin ve silinsin") count too.
+- The parser is Turkish only, so an English request ("delete the branch") is refused too. The note gives the Turkish form.
+- "dosyayı sil", "test klasöründeki geçici dosyalar silinsin", "dal main'e alınsın; yorum kaldırılsın", "daldaki eski dosya silinsin", "sil ve yeniden oluştur" and "Approve: delete the files in test/fixtures …" keep the button.
+- Rejected: a refusal of each name with `*` (in the older design). Its reason is not recorded, so it is not verified.
+
+## Phases
+
+1. Tests first, red on the unchanged code. Then the module, the fragment and the two calls. (open)
+2. The prompt sentence, `docs/features.json`, `docs/limits/*`, the generated documents and `tether/FEATURES.md`. (open)
+3. `npm test` on Node 26 and Node 22, and the two browser tests on dsh 0.2.1-rc.2 and 0.3.0-rc.5, headless. (open)
+4. One review round on the final diff. Each finding P0 to P4 is corrected, with a test for P0, P1 and P2. No second round. (open)
+5. Push, five CI jobs (`test`, `test-node22`, `browser (0.2.1-rc.2)`, `browser (0.3.0-rc.5)`, `test-windows`), merge into main, main push, main CI. (open)
+
+## Allowed paths
+
+`index.js`, `src/approval-kinds.mjs`, `src/client/25-approval-kinds.js` (generated), `src/client/30-core.js`, `src/client/manifest.json`, `client.js` (generated), `scripts/build-client.mjs`, `test/approve-button.test.mjs`, `test/tether-approve.test.mjs`, `test/fixtures/approval-blocks.json`, `docs/features.json`, `docs/limits/*.md`, the generated documents, `tether/FEATURES.md` and this file.
+
+## Not verified
+
+- One command of 2026-12-29 was refused: tool `bash`, by the branch and worktree removal guard, because it could not read the quotes of a search command. The command only searched files. It was not sent again and not done in another way. So the sentences of `test/removal-guard.test.mjs` are not listed in the table here. That test itself still runs in `npm test`.
+
 # Alerts, approval check, queue reason and two browser tests (2026-12-28; not live)
 
 Goal: correct four problems on `fix/composer-alerts-approval-queue-tests` (base `06868ce1`, equal to origin/main at the start) and put them into main. The standing approval of the owner for Composer Plus covers commits, the branch push, CI, the merge and the main push. No live copy, tag, release, npm publish, or removal of a branch or worktree. No change to the branch removal guard or another gate. No Tether code.
@@ -102,7 +165,7 @@ The three parts that were open are done in `2365259c`:
 - All 11 findings are corrected: P0 0, P1 0, P2 1, P3 4, P4 6.
 - origin/main was `06868ce1` at the fetch before this correction, so no merge into the branch was necessary.
 
-## Phase 2 (open, blocked)
+## Phase 2 (continued in the section "Approve button: the same removal check as the guard", 2026-12-29)
 
 Phase 2 is blocked: Auto review refused the tool `apply_patch` for the red test of this phase in `test/approve-button.test.mjs`. Its reason: the patch adds a test that expects a specific guard behavior. The call was not sent again, and the work was not done in another way. No file of phase 2 changed. It needs the explicit approval of the owner in the chat.
 
