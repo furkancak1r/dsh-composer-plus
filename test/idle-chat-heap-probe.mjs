@@ -8,6 +8,9 @@ export const name = 'test-idle-chat-heap-probe';
 export const inject = ['sessionController', 'sessionQuery', 'sessions', 'agents'];
 
 const MB = 1024 * 1024;
+// A turn holds more for some seconds: timers of 3 s, and the connection to the model. Memory that the time alone frees must not
+// count as memory that a release frees, so each value that is compared comes after this wait.
+const AFTER_TURN_MS = 10000;
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const say = (line) => process.stdout.write(`PROBE ${JSON.stringify(line)}\n`);
 
@@ -68,13 +71,14 @@ export function apply(ctx, { warm, tiny, chats, counts, snapshots, noInitiator, 
   const settle = async () => {
     await pause(5000);
     await open(warm); await turn(warm); const weak = weakOf(warm); await release(warm); await emptyCache();
-    for (let i = 0, last = 0; i < 30; i++) {
+    await pause(AFTER_TURN_MS);
+    for (let i = 0, last = 0; ; i++) {
       const now = await heapAfterGc();
-      if (Math.abs(now - last) < 0.5 * MB) break;
+      if (Math.abs(now - last) < 0.5 * MB) return weak;
+      if (i === 30) throw Error('the heap of the test dsh does not come to rest');
       last = now;
       await pause(2000);
     }
-    return weak;
   };
 
   /**
@@ -88,9 +92,11 @@ export function apply(ctx, { warm, tiny, chats, counts, snapshots, noInitiator, 
     for (const id of chats) await open(id);
     for (const id of chats.slice(1)) await turn(id);
     const weak = [first, ...chats.map(weakOf)];
+    const className = handles.get(chats[0]).agent.constructor.name;
     const alive = async (state) => {
       await emptyCache(); await heapAfterGc(); await pause(50);
-      say({ state, agents: weak.map(({ agent }) => agent.deref() !== undefined), sessions: weak.map(({ session }) => session.deref() !== undefined) });
+      say({ state, className, agents: weak.map(({ agent }) => agent.deref() !== undefined), sessions: weak.map(({ session }) => session.deref() !== undefined),
+        peakRssMB: process.resourceUsage().maxRSS / 1024 });
       await pause(50); // deref keeps its target until the end of the job
     };
     await alive('after a turn');
@@ -118,16 +124,18 @@ export function apply(ctx, { warm, tiny, chats, counts, snapshots, noInitiator, 
     }
     for (const id of chats) await turn(id);
     await emptyCache();
+    await measure('after a turn, at once');
+    await pause(AFTER_TURN_MS);
     await measure('after a turn');
     if (moreTurns) {
       for (let i = 0; i < moreTurns; i++) for (const id of chats) await turn(id);
       await emptyCache();
+      await pause(AFTER_TURN_MS);
       await measure('after more turns');
     }
     for (const id of chats) await release(id);
     await measure('released, at once');
-    // The git commands of a turn have a 3 s timer, and the timer holds the chat. The model connection closes after 5 s.
-    await pause(10000);
+    await pause(AFTER_TURN_MS);
     await measure('released');
     // The same again, but released at once: the cache of dsh still has its copies of the last chats.
     for (const id of chats) await open(id);

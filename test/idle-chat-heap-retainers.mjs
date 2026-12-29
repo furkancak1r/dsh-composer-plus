@@ -1,11 +1,12 @@
 // Reads a V8 heap snapshot and tells what holds the objects of one class. Used by `test/idle-chat-heap.mjs --retainers`.
-// It gives only class names, field names and code positions. It never gives the content of a string.
+// It gives class names, field names (60 characters at most), patterns of regular expressions and code positions, but not the
+// text of a string value. A field name can be text of a chat, so use it only on the snapshot of a test dsh.
 import { readFile } from 'node:fs/promises';
 
 export async function readSnapshot(file) {
   const { snapshot: { meta }, nodes, edges, strings, locations } = JSON.parse(await readFile(file, 'utf8'));
   const N = meta.node_fields.length; const E = meta.edge_fields.length; const L = meta.location_fields.length;
-  const [TYPE, NAME, ID, SIZE, EDGES] = ['type', 'name', 'id', 'self_size', 'edge_count'].map((field) => meta.node_fields.indexOf(field));
+  const [TYPE, NAME, ID, EDGES] = ['type', 'name', 'id', 'edge_count'].map((field) => meta.node_fields.indexOf(field));
   const nodeTypes = meta.node_types[0]; const edgeTypes = meta.edge_types[0];
   const count = nodes.length / N;
   const first = new Uint32Array(count + 1);
@@ -60,26 +61,29 @@ export async function readSnapshot(file) {
     };
   };
   const out = (n) => { const found = []; for (let e = first[n]; e < first[n + 1]; e++) if (holds(n, e)) found.push(edgeOf(e)); return found; };
-  return { instances, label, nameOf, out, reach, size: (n) => nodes[n * N + SIZE] };
+  return { instances, label, out, reach };
 }
 
 /** One line for each step of a path, without the numbers of the objects. */
-export const pathText = (snapshot, steps) => steps.map(({ edge, to }) => `.${/part of key/.test(edge) ? '(WeakMap value)' : edge.slice(0, 60)} → ${snapshot.label(to)}`).join('\n    ');
+const pathText = (snapshot, steps) => steps.map(({ edge, to }) => `.${/part of key/.test(edge) ? '(WeakMap value)' : edge.slice(0, 60)} → ${snapshot.label(to)}`).join('\n    ');
 
 /**
  * Each holder of the objects of one class: the shortest path, then the next one with that holder left out, until none is
- * left. The holder is the object that has the async context of the chat (a timer, a socket, a file watcher), else the first
- * object below the roots of V8. `functions` are the functions that the holder reaches first: they show whose code made it.
+ * left. The holder is the object that has the async context of the chat (a timer, a socket, a file watcher), else the last
+ * object with a name before the held one. It is never a list of V8 such as (Global handles): without that list, all its other
+ * holders would be lost too. `functions` are the functions that the holder reaches first: they show whose code made it.
  */
 export function holdersOf(snapshot, className, limit = 200) {
   const left = new Set(); const groups = new Map();
-  for (let i = 0; i < limit; i++) {
+  const named = (step) => step && !/^\(.*\)$/.test(snapshot.label(step.to));
+  for (let i = 0; ; i++) {
     const { reached, path } = snapshot.reach((from, { to }) => left.has(to) || left.has(from));
     const held = snapshot.instances(className).filter(reached);
-    if (!held.length) break;
+    if (!held.length) return [...groups.values()];
+    if (i === limit) throw Error(`${className} has more than ${limit} holders`);
     const steps = held.map(path).sort((a, b) => a.length - b.length)[0];
     const frame = steps.findIndex(({ to }) => snapshot.label(to) === 'AsyncContextFrame');
-    const holder = frame > 0 ? steps[frame].from : steps.find(({ to }) => !/^\(.*\)$/.test(snapshot.label(to)))?.to ?? steps.at(-1).to;
+    const holder = (frame < 0 ? steps.slice(0, -1).findLast(named) ?? steps.at(-1) : named(steps[frame - 1]) ? steps[frame - 1] : steps[frame]).to;
     left.add(holder);
     const functions = new Set(); const seen = new Set([holder]); let row = [holder];
     for (let depth = 0; depth < 5 && functions.size < 6; depth++) {
@@ -95,5 +99,4 @@ export function holdersOf(snapshot, className, limit = 200) {
     const key = `${kind} ${names}`; const group = groups.get(key) ?? { kind, count: 0, held: held.length, path: pathText(snapshot, steps), functions: names };
     group.count++; groups.set(key, group);
   }
-  return [...groups.values()];
 }
