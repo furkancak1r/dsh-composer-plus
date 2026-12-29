@@ -162,6 +162,23 @@ assert.match(src, /\.cp-st-tabs\{[^}]*margin-bottom:8px/);
   } finally { globalThis.fetch = original; }
 }
 
+// The projects that the user excluded (the Host's `excluded`): the same object while nothing changed, and null without a
+// usable list, so the panel filters nothing that it cannot read.
+{
+  const original = globalThis.fetch;
+  let excluded = { names: [['garden ios', true], ['garden', false]], projects: ['a'] };
+  globalThis.fetch = async () => Response.json({ ...data, excluded });
+  try {
+    const store = createTodos(); const load = async () => { await store.load('chat'); return store.of('chat').excluded; };
+    const first = await load();
+    assert.deepEqual(first, excluded);
+    assert.equal(await load(), first, 'nothing changed: the same object');
+    excluded = { names: [['garden ios', false], ['garden', false]], projects: [] };
+    assert.deepEqual(await load(), excluded, 'included again');
+    for (const bad of [undefined, null, 'garden', { names: 'garden', projects: ['a'] }, { names: [['garden', true]] }]) { excluded = bad; assert.equal(await load(), null, JSON.stringify(bad)); }
+  } finally { globalThis.fetch = original; }
+}
+
 for (const prefix of ['', 'Senden: ', 'For you: ']) {
   for (const marker of ['Critical:', 'Kritik:', 'KRİTİK:', 'CRITICAL:']) assert.ok(criticalItem({ text: prefix + marker + ' action' }));
   assert.equal(criticalItem({ text: prefix + 'routine Critical: action' }), false);

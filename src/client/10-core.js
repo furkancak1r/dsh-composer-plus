@@ -4734,7 +4734,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       + `[${TODOS_ATTR}] .cp-dc-open{margin-top:6px;padding:6px 4px;font-size:12px;color:var(--dsw-alias-label-secondary)}[${TODOS_ATTR}] .cp-dc-open>span[aria-hidden]{color:var(--dsw-alias-state-warn-primary,#f59e0b)}`
       // Get suggestions: the row under the Kararlar button (its look, no gap), its state line (an empty live region keeps
       // its place for screen readers, with no height).
-      + `[${TODOS_ATTR}] .cp-sg-open{margin-top:0;padding:6px 4px;font-size:12px;color:var(--dsw-alias-label-secondary)}`
+      + `[${TODOS_ATTR}] .cp-sg-open{margin-top:0;padding:6px 4px;font-size:12px;color:var(--dsw-alias-label-secondary)}[${TODOS_ATTR}] .cp-sg-open:disabled{opacity:.5;cursor:default}`
       + `[${TODOS_ATTR}] .cp-sg-line{padding:0 4px}[${TODOS_ATTR}] .cp-sg-line:empty{position:absolute;width:1px;height:1px;margin:0;padding:0;overflow:hidden;clip-path:inset(50%)}`
       + `[${TODOS_ATTR}] .cp-dc-badge{min-width:18px;padding:0 5px;border-radius:999px;background:var(--dsw-alias-state-business-primary,#3b6cf6);color:var(--dsw-alias-label-primary-foreground,#fff);font-size:11px;font-weight:700;line-height:18px;text-align:center;font-variant-numeric:tabular-nums}`
       + `[${TODOS_ATTR}] .cp-td-btn{flex:none;display:grid;place-items:center;width:26px;height:26px;padding:0;border:0;border-radius:999px;background:none;color:var(--dsw-alias-label-tertiary);font:inherit;cursor:pointer}`
@@ -4888,7 +4888,9 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       // stopError (the last stop failed) }). The Host keeps it open while its notes subagent runs, so the browser has no
       // time limit of its own (2026-12-15).
       // `queueIgnored`: the items of your newest Queue: commands that the queue does not start again ([{ id, text, reason }]).
-      const EMPTY = Object.freeze({ items: null, tasks: [], projects: [], summary: null, outage: null, queueIgnored: [], at: null, busy: false, error: null, errorKind: null, refreshing: false, ask: null, shown: false, suggest: null, sgAsk: null });
+      // `excluded`: the projects that do not report to Damon ({ names: excludedIn's list, projects: their ids }), or null. The
+      // Host leaves their items out; the panel leaves their `onay` options out (offerPart).
+      const EMPTY = Object.freeze({ items: null, tasks: [], projects: [], summary: null, outage: null, queueIgnored: [], excluded: null, at: null, busy: false, error: null, errorKind: null, refreshing: false, ask: null, shown: false, suggest: null, sgAsk: null });
       const waits = new Map(); // chat id → the timer of its summary wait
       const sgDismiss = new Set(); // chats whose suggestion-card delete (×) runs: a second one does nothing
       let runs = 0; // stop() count: a summary request that stop() ended does nothing when its answer comes
@@ -4956,8 +4958,11 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
               : sg?.state === 'waiting' && mine >= sg.from && (host !== sg.asked || data.suggestMissed === true || data.suggestStopped === true)
                 ? Object.freeze({ ...sg, state: host === sg.asked && data.suggestStopped === true ? 'stopped' : 'late' }) : sg;
             if (!off && hostOpen && !['asking', 'stopping'].includes(nextSg?.state) && !(host <= (nextSg?.asked ?? -Infinity))) nextSg = Object.freeze({ state: 'waiting', asked: host, from: mine });
+            // The same object while nothing changed: the panel's stack effect does not run at each read.
+            const excluded = off || !Array.isArray(data.excluded?.names) || !Array.isArray(data.excluded.projects) ? null
+              : JSON.stringify(data.excluded) === JSON.stringify(of(id).excluded) ? of(id).excluded : data.excluded;
             patch(id, { items: off ? [] : items(data) ?? [], tasks: off || !Array.isArray(data.tasks) ? [] : data.tasks, projects: off || !Array.isArray(data.projects) ? [] : data.projects,
-              summary, ask: nextAsk, suggest, sgAsk: nextSg, ...(opens ? { shown: true } : {}),
+              summary, ask: nextAsk, suggest, sgAsk: nextSg, excluded, ...(opens ? { shown: true } : {}),
               outage: off || !Number.isFinite(data.outage?.at) || !Array.isArray(data.outage?.chats) ? null : data.outage, at: Number.isFinite(data.at) ? data.at : Date.now(),
               queueIgnored: off || !Array.isArray(data.queueIgnored) ? [] : data.queueIgnored.filter((i) => typeof i?.text === 'string' && ['reviewed', 'attempted'].includes(i.reason)),
               error: null, errorKind: null });
@@ -5590,6 +5595,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
      * dock, which has the chat's hooks) publishes `{ offer, state, empty }` here; the card stack reads it. */
     function createCardOffers() {
       // `approve`: the approval offers (OnayCodeBlocks); `choice`: the option offers (CardChoices) for the decision queue.
+      // `stacks`: chat id → the card stacks that show in it, each with its `names` (offerPart).
       const maps = { approve: new Map(), choice: new Map() }; const stacks = new Map(); const listeners = new Set();
       const emit = () => { for (const fn of [...listeners]) fn(); };
       const put = (kind, id, value) => {
@@ -5604,13 +5610,51 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
         subscribe: (fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; },
         set: (id, value) => put('approve', id, value),
         setChoice: (id, value) => put('choice', id, value),
-        /** A card stack shows in chat `id`: its Approve buttons leave the reply (ApproveButtons) and go into the Onay card. */
-        hasStack: (id) => (stacks.get(id) ?? 0) > 0,
-        stack(id) {
-          stacks.set(id, (stacks.get(id) ?? 0) + 1); emit();
-          return () => { const n = (stacks.get(id) ?? 1) - 1; if (n > 0) stacks.set(id, n); else stacks.delete(id); emit(); };
+        /** A card stack shows in chat `id`: its Approve buttons leave the reply (ApproveButtons) and go into the Onay card.
+         * `names`: the stack leaves out what is about these excluded projects, so the reply keeps it (useReplyPart). */
+        hasStack: (id) => stacks.has(id),
+        excludedOf: (id) => stacks.get(id)?.at(-1).names,
+        stack(id, names) {
+          const own = { names };
+          stacks.set(id, [...(stacks.get(id) ?? []), own]); emit();
+          return () => { const rest = (stacks.get(id) ?? []).filter((s) => s !== own); if (rest.length > 0) stacks.set(id, rest); else stacks.delete(id); emit(); };
         },
       };
+    }
+    /** The Host's name rule for excluded projects (index.js projectKey and excludedIn, which describe it;
+     * test/assistant-excluded.test.mjs compares them): whether `text` names an excluded project and no included one.
+     * `names`: `[[key, excluded, ordinary], …]` from the Host, the longest first. An ordinary name ("test") counts only
+     * when the text means the project (index.js meansProject). */
+    const projectKey = (name) => statusFold(name).replace(/[-_\s]+/g, ' ').trim();
+    const PROJECT_WORD = `(?:${'proje|proye|repo|workspace|проект|репозитор|dự án|परियोजना|प्रोजेक्ट|プロジェクト|项目|프로젝트'.normalize('NFKD').replace(/\p{M}/gu, '')})\\p{L}*`;
+    const QUOTED_BEFORE = new RegExp(`(?<![\\p{L}\\p{N}_-])${PROJECT_WORD}\\s*["'\`\\p{Ps}\\p{Pi}]$`, 'u');
+    const QUOTED_AFTER = new RegExp(`^["'\`\\p{Pe}\\p{Pf}\\p{Pi}]\\s*${PROJECT_WORD}`, 'u');
+    const meansProject = (before, after) => (before.endsWith('[') && after.startsWith(']'))
+      || (/^(?:[^:]{1,40}: ){0,2}$/.test(before) && /^(?: \([^()]*\))?: /.test(after)) || (before === '' && /^(?: \([^()]*\))?:?$/.test(after))
+      || (QUOTED_BEFORE.test(before) && /^["'`\p{Pe}\p{Pf}\p{Pi}]/u.test(after)) || (/["'`\p{Ps}\p{Pi}]$/u.test(before) && QUOTED_AFTER.test(after));
+    function excludedIn(text, names) {
+      if (!names?.some(([, hit]) => hit)) return false;
+      const words = names.map(([key]) => key.split(' ').map((w) => w.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&')).join('[-_\\s]+'));
+      const line = statusFold(text).replace(/\s+/g, ' ').trim();
+      const hits = [...line.matchAll(new RegExp(`(?<![\\p{L}\\p{N}_-])(?:${words.join('|')})(?![\\p{L}\\p{N}_-])`, 'gu'))].flatMap((m) => {
+        const [, hit, ordinary] = names.find(([key]) => key === projectKey(m[0])) ?? [];
+        return ordinary && !meansProject(line.slice(0, m.index), line.slice(m.index + m[0].length)) ? [] : [hit];
+      });
+      return hits.length > 0 && hits.every(Boolean);
+    }
+    /** The part of a chat's offer (`{ offer, state, empty }`) that is about excluded projects (`out`: true) or the rest
+     * (false), or undefined when nothing is left. An approval sentence with its own button counts alone. The sentences
+     * with tick boxes (approvalChoices' `group`) go in one message, and a send ends the whole offer: one that is about an
+     * excluded project keeps the group under the reply. An option list (no `from`) is one question, so it stays whole.
+     * The options keep their numbers: Option picks' store takes such a part as it takes the whole offer. */
+    function offerPart(shown, names, out) {
+      if (shown === undefined || !names?.some(([, hit]) => hit)) return out ? undefined : shown;
+      const { options, topic } = shown.offer;
+      const about = options[0]?.from === undefined ? excludedIn([topic, ...options.map((o) => o.text)].join('\n'), names) : undefined;
+      const hit = (o) => excludedIn(o.text, names);
+      const { group } = approvalChoices(options); const joint = group.some(hit);
+      const kept = options.filter((o) => (about ?? (group.includes(o) ? joint : hit(o))) === out);
+      return kept.length === 0 ? undefined : kept.length === options.length ? shown : { ...shown, offer: { ...shown.offer, options: kept } };
     }
     const CARD_SYMBOL = { onay: '●', sorun: '▲', senden: '◆', karar: '◇', suruyor: '○', bitti: '✓' };
     const statusTabs = new Map(); // the status panel's tab that you chose, per chat (until the page loads again)
@@ -6072,8 +6116,8 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
      * then the panel row's badge shows them). One click on a card sends "Öneri: <title> — <text>" (never an
      * approval or a decision: suggestionMessage); a sent card leaves the list at once (decide.suggested, per chat). 2026-12-15:
      * its own "Öneri getir" / "Yeni öneri getir" (`onAsk`) asks for new cards; while a request runs, "Durdur" (`onStop`)
-     * is in its place (one element, so the focus stays on it) and the last cards stay. `projects`, `picked`, `onPick`: the
-     * project dropdown over the ask button (SuggestProjects), not while a request runs. */
+     * is in its place (one element, so the focus stays on it) and the last cards stay. Without `onAsk` there is no ask
+     * button. `projects`, `picked`, `onPick`: the project dropdown over it (SuggestProjects), not while a request runs. */
     function SuggestionsDialog({ sessionId, suggest, sgAsk, decide, setDecide, picks, t, lang, onClose, onDismiss, onAsk, onStop, projects = [], picked = [], onPick }) {
       const ref = React.useRef(null); const down = React.useRef(false);
       const close = React.useRef(onClose); close.current = onClose;
@@ -6136,7 +6180,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       const stopOff = !(sgAsk?.state === 'waiting' || sgAsk?.state === 'asking');
       const sgAct = sgWait
         ? React.createElement('button', { key: 'sg-act', type: 'button', className: 'cp-dc-btn', 'data-dc': 'suggest-stop', 'aria-disabled': stopOff, onClick: () => { if (!stopOff && ready()) void onStop?.(); } }, t('suggest.stop'))
-        : React.createElement('button', { key: 'sg-act', type: 'button', className: 'cp-dc-btn', 'data-primary': '', 'data-dc': 'suggest', title: t('suggest.rowHint', { name: ASSISTANT_NAME }), onClick: () => { if (ready()) void onAsk?.(); } },
+        : onAsk === undefined ? null : React.createElement('button', { key: 'sg-act', type: 'button', className: 'cp-dc-btn', 'data-primary': '', 'data-dc': 'suggest', title: t('suggest.rowHint', { name: ASSISTANT_NAME }), onClick: () => { if (ready()) void onAsk(); } },
           t(sgItems.length > 0 ? 'suggest.again' : 'suggest.row'));
       return React.createElement('dialog', { ref, [DECIDE_ATTR]: '', [SUGGEST_ATTR]: '', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': titleId, ...backdropClose(ref, down, () => close.current()) },
         React.createElement('style', null, DECIDE_CSS),
@@ -6658,17 +6702,19 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
     /** One reply card (the Kararlar card's look): the newest approval offer of the chat (`offerNow`) gives Onayla buttons
      * only on the card that holds its blocks, and the option offer (`choiceNow`) gives option buttons only on its answer,
      * each while the message box is empty, through Option picks' store (`picks.pick`: one send per chat). An older card
-     * shows the same sentences and options as text. A click, Enter or a button marks it read (`onRead`). */
+     * shows the same sentences and options as text. A click, Enter or a button marks it read (`onRead`). With a card stack
+     * (`stacked`), the buttons and the approval sentences are there: `replyOffer` and `replyChoice` are what the stack leaves
+     * out (excluded projects), so they stay on the reply. */
     const partsMemo = new WeakMap(); // card → { labels, parts }: a card is parsed once per language, not at each draw
-    function ReplyCard({ card, sessionId, cwd, unread = false, newest = false, stacked = false, offerNow, choiceNow, picks, t, lang, onRead, focusable = true, failure }) {
+    function ReplyCard({ card, sessionId, cwd, unread = false, newest = false, stacked = false, offerNow, choiceNow, replyOffer = stacked ? undefined : offerNow, replyChoice = stacked ? undefined : choiceNow, picks, t, lang, onRead, focusable = true, failure }) {
       const labelText = calloutLabels(t); const labels = JSON.stringify(labelText); let memo = partsMemo.get(card);
       if (card.kind !== 'error' && memo?.labels !== labels) { memo = { labels, parts: replyParts(card.text, JSON.parse(labels)) }; partsMemo.set(card, memo); }
       // A failed turn: dsh's own text for a known code (`failure`: dsh's `chat` dictionary), else the node's message.
       const failed = card.kind === 'error' ? failure?.(card.code) || card.message || card.code || '' : '';
       const parts = card.kind === 'error' ? { title: t('replies.failed'), forYou: '', body: failed, blocks: failed === '' ? [] : [{ type: 'text', text: failed }], details: [], approvals: [], options: [] } : memo.parts;
       const title = parts.title || (parts.approvals.length > 0 ? t('replies.approval') : parts.options.length > 0 ? t('replies.choice') : t('replies.title'));
-      const approve = !stacked && offerNow?.offer?.options?.[0]?.from === card.seq && offerNow.empty === true ? offerNow : undefined;
-      const choice = !stacked && choiceNow?.offer?.seq === card.seq && card.last !== false && choiceNow.empty === true ? choiceNow : undefined; // the options end the reply
+      const approve = replyOffer?.offer?.options?.[0]?.from === card.seq && replyOffer.empty === true ? replyOffer : undefined;
+      const choice = replyChoice?.offer?.seq === card.seq && card.last !== false && replyChoice.empty === true ? replyChoice : undefined; // the options end the reply
       const md = (text) => (primitives.MarkdownText === undefined ? React.createElement('div', { style: { whiteSpace: 'pre-wrap' } }, text)
         : React.createElement(primitives.MarkdownText, { text, pathImages: pathImagesOf(cwd), labels: mdLabelsOf(t) }));
       const read = () => onRead?.(card.id ?? card.seq);
@@ -6694,12 +6740,12 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
           for (const [i, sentence] of parts.approvals.entries()) {
             const option = approve?.offer.options.find((o) => o.text === sentence && (!o.from || o.from === card.seq));
             if (option !== undefined && choices.includes(option)) continue;
-            if (stacked && offerNow?.offer.options.some((o) => o.from === card.seq && (o.text === sentence || o.sentence === sentence))) continue;
+            if (stacked && offerNow?.offer.options.some((o) => o.from === card.seq && (o.text === sentence || o.sentence === sentence) && !replyOffer?.offer.options.includes(o))) continue;
             out.push(React.createElement('div', { key: `a${i}`, className: 'cp-rc-ok' }, React.createElement('p', null, sentence),
               option === undefined ? null : React.createElement('button', { type: 'button', className: 'cp-rc-btn', 'data-primary': '', 'data-composer-plus-approve': 'reply', disabled: approve.state.busy,
                 'aria-label': `${t('approve.button')}: ${option.label}`, title: option.text, onClick: () => { read(); picks.pick(sessionId, approve.offer, option.n); } }, t('approve.button'))));
           }
-          if (choices.length >= 2 && !stacked) {
+          if (choices.length >= 2) {
             const key = `g:${approve.offer.seq}:${approve.offer.latest}:${approve.offer.options.map((o) => `${o.n}:${o.from}:${o.text}`).join('\0')}`;
             out.push(React.createElement('div', { key: 'group', className: 'cp-rc-ok cp-rc-okgroup', onClick: () => read() },
               React.createElement(ApprovalGroup, { key, sessionId, offer: approve.offer, picks, t, state: approve.state, marker: 'reply' })));
@@ -6745,6 +6791,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       const stacked = React.useSyncExternalStore(offers.subscribe, () => offers.hasStack?.(sessionId) === true);
       const offerNow = React.useSyncExternalStore(offers.subscribe, () => offers.of(sessionId));
       const choiceNow = React.useSyncExternalStore(offers.subscribe, () => offers.choiceOf(sessionId));
+      const replyOffer = useReplyPart(offers, sessionId, offerNow); const replyChoice = useReplyPart(offers, sessionId, choiceNow);
       const { ready, waiting, cards, mark, read, readAll } = useReplyCards(sessionId, replies);
       const open = ready || waiting;
       const [box, setBox] = React.useState(null);
@@ -6904,7 +6951,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
           ready && (page.older || fetchOlder) ? React.createElement('div', { className: 'cp-rf-older' }, React.createElement('button', { type: 'button', 'data-reply-older': String(shownCards.length), onClick: loadEarlier },
             loadOlder?.() || t('replies.loadEarlier'))) : null,
           shownCards.map((card) => React.createElement(ReplyCard, { key: card.key, card, sessionId, cwd, unread: replyUnread(mark, card), newest: card.key === lastUnread,
-            stacked, offerNow, choiceNow, picks, t, lang, failure, onRead: (id) => read([id]) }))));
+            stacked, offerNow, choiceNow, replyOffer, replyChoice, picks, t, lang, failure, onRead: (id) => read([id]) }))));
     }
     const statusFold = (s) => foldText(s).replace(/ı/g, 'i');
     function uniqueStatusProject(projects, title) {
@@ -6984,7 +7031,11 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
         for (const p of projectsNative) projects.set(p.id, p);
         return { ...loaded, projects: [...projects.values()] };
       }, [loaded, projectsNative, knownNative]);
-      const rawOffer = React.useSyncExternalStore(offers.subscribe, () => offers.of(sessionId));
+      // An approval or an option list about an excluded project is not in the panel: its button stays under the reply.
+      // Before the first good read (also when that read failed), the panel does not know these projects: it takes none.
+      const names = loaded.excluded?.names;
+      const known = loaded.items !== null;
+      const rawOffer = offerPart(React.useSyncExternalStore(offers.subscribe, () => (known ? offers.of(sessionId) : undefined)), names, false);
       const name = ASSISTANT_NAME;
       const assistantProjectId = assistantWorkspaceId ?? (() => {
         const found = projectsNative.filter((p) => p.chats?.some((c) => c.id === sessionId));
@@ -7144,7 +7195,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       const decide = projectId ? { ...decisions, error: null } : decisions;
       const setDecide = (f) => setDecideOf(sessionId, f);
       const shownAt = React.useRef({ key: null, at: 0 }); // the active item and when it became active (the key guard)
-      const choiceNow = React.useSyncExternalStore(offers.subscribe, () => offers.choiceOf?.(sessionId));
+      const choiceNow = offerPart(React.useSyncExternalStore(offers.subscribe, () => (known ? offers.choiceOf?.(sessionId) : undefined)), names, false);
       const kids = typeof useSessions === 'function' ? useSessions((list) => childIdsOf(list, sessionId).join(' ')) : '';
       const cwd = typeof useSessions === 'function' ? useSessions((list) => list?.byId?.[sessionId]?.cwd) : undefined; // a relative image's folder (reply cards)
       // The delegated chats (chat_new, chat_send) too: their turns and waits change their rows (2026-11-16: a live deploy
@@ -7171,9 +7222,9 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
         const ids = new Set(noteIds.split(' ')); const keep = (m) => new Map([...m].filter(([id]) => ids.has(id)));
         if ([...decide.answered.keys(), ...decide.drafts.keys()].some((id) => !ids.has(id))) setDecide((d) => ({ ...d, answered: keep(d.answered), drafts: keep(d.drafts) }));
       }, [noteIds, decide.answered, decide.drafts]);
-      // The stack holds the chat's Approve button only while it shows (before its first read, the reply keeps it).
+      // The stack holds the chat's Approve button only after its first good read (before it, the reply keeps the button).
       const drawn = !(state.items === null && state.error === null);
-      React.useLayoutEffect(() => (drawn ? offers.stack(sessionId) : undefined), [sessionId, drawn]);
+      React.useLayoutEffect(() => (known ? offers.stack(sessionId, names) : undefined), [sessionId, known, names]);
       React.useLayoutEffect(() => { if (!canvas || !drawn) return undefined; host.setAttribute?.(CANVAS_ATTR, 'open'); return () => host.removeAttribute?.(CANVAS_ATTR); }, [host, canvas, drawn]);
       // The answer to your Get summary (Damon, 2026-11-27) opens the summary window by itself, once per request, while this
       // panel shows (an answer that came before it mounted opens nothing), unless you closed the row while it waited, the
@@ -7542,17 +7593,19 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       // The cards of this request came (review 1: the dialog is closed now, so the end of the wait was silent): the live
       // line says when they were written ("Hazırlandı: …"), next to the Kararlar button that shows them.
       const sgReady = state.sgAsk?.state === 'done' && sgAgain && state.suggest.at >= state.sgAsk.asked;
-      // Its projects: every project of dsh without Damon's own folder. A chosen project that dsh no longer has goes. The
-      // panel's project filter hides the cards of the other projects, so under it the request is for that project only.
-      const sgAll = all.projects.filter((p) => p.id !== assistantProjectId).map((p) => ({ id: p.id, label: projectTitle(p) }));
+      // Its projects: every project of dsh without Damon's own folder and the excluded ones. A chosen project that dsh no
+      // longer has goes. The panel's project filter hides the cards of the other projects, so under it the request is for
+      // that project only; when that project does not report to Damon (`sgOff`), nothing can be asked.
+      const sgAll = all.projects.filter((p) => p.id !== assistantProjectId && !loaded.excluded?.projects.includes(p.id)).map((p) => ({ id: p.id, label: projectTitle(p) }));
+      const sgOff = Boolean(projectId) && loaded.excluded?.projects.includes(projectId) === true;
       const sgFiltered = projectId ? sgAll.filter((p) => p.id === projectId) : [];
-      const sgProjects = sgFiltered.length > 0 ? sgFiltered : sgAll;
+      const sgProjects = sgOff ? [] : sgFiltered.length > 0 ? sgFiltered : sgAll;
       const sgPicked = sgFiltered.length > 0 ? [projectId] : sgChosen.filter((id) => sgProjects.some((p) => p.id === id));
       const pickSuggest = sgFiltered.length > 0 ? undefined : (ids) => { suggestPicks.set(sessionId, ids); setSgChosen(ids); };
       const suggestRow = [
         React.createElement('button', { key: 'suggest', id: `${headId}-suggest`, type: 'button', className: 'cp-td-group cp-sg-open', 'data-composer-plus-suggest': '', 'aria-busy': sgWait,
-          ...(sgOpens ? { 'aria-haspopup': 'dialog', 'aria-expanded': suggestOpen } : { title: t('suggest.rowHint', { name }) }),
-          onClick: () => { if (sgOpens) { setSuggestOpen(true); if (state.suggest) sgMarkSeen(state.suggest.at); } else void store.askSuggest(sessionId, sgPicked); } },
+          ...(sgOpens ? { 'aria-haspopup': 'dialog', 'aria-expanded': suggestOpen } : sgOff ? { disabled: true, title: t('assistantNotify.project.off') } : { title: t('suggest.rowHint', { name }) }),
+          onClick: () => { if (sgOpens) { setSuggestOpen(true); if (state.suggest) sgMarkSeen(state.suggest.at); } else if (!sgOff) void store.askSuggest(sessionId, sgPicked); } },
         sgWait ? React.createElement('span', { className: 'cp-st-spin', 'aria-hidden': true }) : React.createElement('span', { 'aria-hidden': true }, '✦'),
         React.createElement('span', null, t(sgOpens ? 'suggest.title' : 'suggest.row')),
         sgUnseen ? React.createElement('span', { className: 'cp-dc-badge', 'data-suggest-count': '' }, String(sgValid.length)) : null),
@@ -7663,7 +7716,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       const suggestDialog = !suggestOpen || createPortal === undefined || globalThis.document?.body == null ? null
         : createPortal(React.createElement(SuggestionsDialog, { sessionId, suggest: state.suggest, sgAsk: state.sgAsk, decide, setDecide, picks, t, lang, onClose: closeSuggestWindow,
           projects: sgProjects, picked: sgPicked, onPick: pickSuggest,
-          onDismiss: (index, at, item) => store.dismissSuggest(sessionId, index, at, item), onAsk: () => store.askSuggest(sessionId, sgPicked), onStop: () => store.stopSuggest(sessionId) }), globalThis.document.body, `${sessionId}-suggest`);
+          onDismiss: (index, at, item) => store.dismissSuggest(sessionId, index, at, item), onAsk: sgOff ? undefined : () => store.askSuggest(sessionId, sgPicked), onStop: () => store.stopSuggest(sessionId) }), globalThis.document.body, `${sessionId}-suggest`);
       const summaryCard = !state.shown ? null : React.createElement('div', { id: `${headId}-summary-card`, className: 'cp-st-summary', role: 'region', 'aria-labelledby': `${headId}-summary`, 'aria-busy': asking,
         'data-opens': String(summary !== null),
         // A click on the row opens the window; not a click on its buttons and not the end of a text selection in the row
@@ -7697,7 +7750,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
         else if (k === 's') moveLater(current);
         // A approves only one sentence that names no live target: with two, or a live one, you click the one that you read.
         else if (k === 'a' && read && current.kind === 'onay' && !current.live && rawOffer?.offer?.options.length === 1 && offerNow?.empty === true
-          && ![offer.options[0].text, ...(all.items ?? []).filter((i) => cardMark(i.text).kind === 'onay').map((i) => i.text)].some(namesLive)) picks.pick(sessionId, offer, 1);
+          && ![offer.options[0].text, ...(all.items ?? []).filter((i) => cardMark(i.text).kind === 'onay').map((i) => i.text)].some(namesLive)) picks.pick(sessionId, offer, offer.options[0].n);
         else if (k === 'a' && read && current.kind === 'senden') sendenAct(current.card)();
         else if (k === 'r' && read && current.kind === 'senden') write(dataOf(current.card));
         else return;

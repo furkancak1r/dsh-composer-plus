@@ -757,7 +757,8 @@ assert.equal(prompts.length + cancels.length, changed, 'nothing was sent or stop
 // and a chat whose cwd is another form of the project path, here a symlink: dsh lists it in the project) are left out,
 // and so is a chat whose root is switched off (here a Branch tree copy of s-web, parentSession s-web, and a copy of a copy
 // whose middle chat is not loaded: its parent comes from dsh's chat list; and a copy of a root that is not loaded and
-// whose folder is in a switched-off project: the root's folder comes from the list too). Damon still sees them.
+// whose folder is in a switched-off project: the root's folder comes from the list too). Damon's list leaves them out too
+// and tells how many; he can still read one that the user names (test/assistant-excluded.test.mjs).
 const listItems = ctx.sessionController.list;
 const secretProject = { id: 'w-secret', title: 'secret', path: '/demo/secret', sessionIds: ['s-link'] }; workspaces.push(secretProject);
 ctx.sessionController.list = async () => ({ items: [...(await listItems()).items,
@@ -780,7 +781,8 @@ const ids = async (by) => JSON.parse(await (by === as ? tool : autoTool)('chats_
 assert.deepEqual(await ids(byAuto), ['s-run', 's-web', 's-cli', 's-hid', 's-link', 's-web-copy', 's-web-mid', 's-web-deep', 's-cold', 's-cold-copy', 's-assistant-1'], 'no opt-out file: every chat but itself');
 await writeFile(notifyChats, JSON.stringify({ off: { 's-web': 1 }, projects: { '/demo/secret': 2 } }));
 assert.deepEqual(await ids(byAuto), ['s-run', 's-cli', 's-assistant-1'], 'a switched-off chat and project are hidden');
-assert.deepEqual(await ids(as), ['s-run', 's-web', 's-cli', 's-hid', 's-link', 's-web-copy', 's-web-mid', 's-web-deep', 's-cold', 's-cold-copy', 's-auto'], 'Damon still sees them');
+assert.deepEqual(await ids(as), ['s-run', 's-cli', 's-auto'], 'they are left out for Damon too');
+assert.equal(JSON.parse(await tool('chats_list').execute({}, as)).excluded, 8, 'Damon gets their count');
 // chat_read: a hidden chat, a subagent chat and an unknown id read the same; Damon's chat can be read.
 const readBy = (id) => autoTool('chat_read').execute({ chat_id: id }, byAuto);
 assert.equal(JSON.parse(await readBy('s-cli')).messages.at(-1).text, 'weather report');
@@ -791,10 +793,10 @@ assert.equal(JSON.parse(await tool('chat_read').execute({ chat_id: 's-hid' }, as
 const withList = ctx.sessionController.list; ctx.sessionController.list = async () => { throw new Error('list down'); };
 await assert.rejects(readBy('s-cli'), (e) => e.status === 403 && /cannot read which chats are hidden/.test(e.message), 'chat_read: no chat list shows nothing');
 ctx.sessionController.list = withList;
-// A broken opt-out file shows no chat (the read tools refuse); Damon's tools do not read it.
+// A broken opt-out file shows no chat (the read tools refuse); Damon's tools keep the choice that was known before.
 await writeFile(notifyChats, '{broken');
 for (const name of AUTOMATION_TOOLS) await assert.rejects(autoTool(name).execute({ chat_id: 's-cli' }, byAuto), (e) => e.status === 403 && /cannot read which chats are hidden/.test(e.message), `${name}: a broken file shows nothing`);
-assert.ok((await ids(as)).includes('s-hid'), 'Damon is not changed by the file');
+assert.deepEqual(await ids(as), ['s-run', 's-cli', 's-auto'], 'a damaged file does not change what Damon sees');
 await rm(notifyChats);
 ctx.sessionController.list = listItems;
 workspaces.splice(workspaces.indexOf(secretProject), 1);
