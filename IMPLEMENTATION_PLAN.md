@@ -38,7 +38,23 @@ Allowed paths: `index.js`, `test/removal-guard.test.mjs`, `tether/FEATURES.md`, 
 
 - Commit f0bdb6ee: the guard, its tests and this plan. `node test/removal-guard.test.mjs` exits 0.
 - The English `llms` text in `docs/features.json`, the generated `llms.txt` and one row in `tether/FEATURES.md` describe the new permission. The other language texts did not change.
-- Open: `npm test`, one review round, the corrections, the branch push with its CI, the merge into main with its CI.
+- Commit 708e0d48: the documents. `npm test`: 236/236 passed.
+- Open: the corrections of the review, the tests, the branch push with its CI, the merge into main with its CI.
+
+## Review round (the only one, 2026-12-29, separate agent, diff ca727d96..708e0d48)
+
+No P0, P1 or P2 finding. The file lines are those of commit 708e0d48.
+
+1. P3, index.js:6942 (with 7249): a folder below a `.worktrees` folder can pass. When the budget ends, the reader gives only `odd`, so the worktree kind is lost, and `ownTempFolder` looks for `.worktrees` only inside the folder. Status: open.
+2. P3, index.js:6950-6964: a reused call id can prove a false origin. `calls` keeps an id after its result, and dsh makes `call-<index>` when the provider sends no id. Status: open.
+3. P3, index.js:7742: the check ignores the execution host. The proof is for this Mac, but the command can run on another computer. Status: open.
+4. P3, index.js:6944: a bare repository around the folder is not found. `gitFolderOf` looks only for `.git`. Status: open.
+5. P3, index.js:6970-6971: the limit of 50000 entries does not limit the read of one flat folder, because `readdir` reads all entries first. Status: open.
+6. P3, test/removal-guard.test.mjs:1347: no test row for the entry limit, and no permitted row for a scratch folder other than the system temporary folder. Status: open.
+7. P4, index.js:6957: `mktemp -d -u` counts as proof, but it leaves no folder. Status: open.
+8. P4, index.js:7742, `llms.txt`, `docs/features.json`: the time between the check and the run is not a stated limit. Status: open.
+
+The reviewer also wrote that the new check has no refused wildcard row, and that the letter case of `workdir` was not verified. Both get a test row in the corrections.
 
 ---
 
