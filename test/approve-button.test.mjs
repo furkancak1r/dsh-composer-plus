@@ -1169,6 +1169,12 @@ try {
   // The positive scope words of the rule keep the button.
   assert.deepEqual(sentences(block("Onaylıyorum (canlı değil, yalnız yerel): dal main'e alınsın, deploy ayrı onayla.")), ["Onaylıyorum (canlı değil, yalnız yerel): dal main'e alınsın, deploy ayrı onayla."], 'the scope words keep the button');
   assert.match(APPROVE_SECTION, /A block that starts with "CANLI DEPLOY" holds only the strict line "CANLI DEPLOY <PRODUCT> <commit SHA> ŞİMDİ" or "CANLI DEPLOY <PRODUCT> <commit SHA> SAAT HH:MM", optionally after "Onaylıyorum: ", and nothing after it: another form shows only as code\./, 'the strict deploy line rule');
+  // The form of a removal approval (2026-12-29): the rule's own example gets a button, and the guard accepts it.
+  const removalForm = /Write a branch or worktree removal as a Turkish clause, for any user's language, for example "([^"]+)", with no doubt word and nothing else in the parentheses: Branch and worktree removal refuses another form, so it shows only as code\./.exec(APPROVE_SECTION)?.[1];
+  assert.ok(removalForm, 'the removal form rule');
+  assert.equal(guardOf(`Onaylıyorum: ${removalForm}.`), 'BW', 'the guard accepts the example of the rule');
+  assert.deepEqual(sentences(block(`Onaylıyorum: ${removalForm}.`)), [`Onaylıyorum: ${removalForm}.`], 'the example of the rule gets a button');
+  assert.ok(approveRuleNote(REFUSED[0][0]).includes(`"${removalForm}"`), 'the note gives the same form');
   // A too long block: one note in the chat's next step that has a message (the owner, 2026-11-13: no button, the owner
   // typed a 1439-character sentence by hand). The note never starts a step itself.
   const on = (name) => listeners.get(name);
