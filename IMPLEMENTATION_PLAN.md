@@ -2,7 +2,7 @@
 
 Goal: a project that the user marked "does not report to Damon" (for example diktece-ios and aiproxy) must not come to Damon or to his panel. Branch `fix/damon-excluded-project-leaks`, base `16af43c8` (equal to origin/main at the start). The task approves the branch push, the merge into main and the main push after green CI. Not approved: an update of the live copy, a release, npm publish, or removal of a branch or folder. No Tether code. Do not touch `fix/queue-review-user-tools` and `fix/approve-button-strict-parser`.
 
-State: phase 1 is done (code read, design written). No product code changed. Nothing is pushed.
+State: phases 1 and 2 are done. The Host half uses one rule (`excludedRule` and `excludedChoice` in `index.js`) in the bot, Damon's tools, the panel and the queue. Next: phase 3 (client offer filter), then the new tests. Nothing is pushed.
 
 ## Acceptance criteria
 
@@ -17,7 +17,7 @@ State: phase 1 is done (code read, design written). No product code changed. Not
 ## Phases (one at a time)
 
 1. Read the code and write this plan. Done.
-2. Host: one shared exclusion check and its uses in `index.js` (bot, tools, panel, queue).
+2. Host: one shared exclusion check and its uses in `index.js` (bot, tools, panel, queue). Done: these tests pass: `assistant`, `assistant-bot`, `assistant-todos`, `assistant-status`, `assistant-suggest`, `assistant-queue-start`, `assistant-guards`, `assistant-panel`. The new behavior has no test of its own yet (phase 4).
 3. Client: the offer filter in `src/client/10-core.js`, then `npm run build:client`.
 4. Tests, the old-code proof, `tether/FEATURES.md`, and `docs/features.json` when its text is wrong. Then the builds and `npm test`.
 5. One review round, corrections with tests, the record here, branch CI, merge, main CI.
@@ -58,7 +58,9 @@ Uses:
 - Criterion 5: `chat_read` and `chat_send` work for an excluded chat. Their results say that the project is excluded, that no note comes, and that Damon reads the reply with `chat_read`. Reason: a refusal would break an explicit request of the user, and the Host cannot check safely whether the user named the project.
 - A chat that is off by itself counts as excluded too, because `hiddenFor` does this today.
 - The late-round news (`checkLate`) stays as it is. It reports the scheduler, not a project.
-- An unreadable opt-out file does not change Damon's own tools. An existing test requires this.
+- A damaged or unreadable opt-out file does not change Damon's own tools: they keep the choice that was known before. Automation chats stay closed then, as before.
+- Name rule: "-", "_" and a space are the same in a name ("Diktece iOS" is "diktece-ios"), and "-" and "_" are a part of a word ("aiproxy-xhigh" is not "aiproxy"). A text does not match a name of 3 characters or less, or a name with a suffix without an apostrophe.
+- The assistant's own folder is not a name in this rule, so an item that says "Damon" is never hidden.
 
 ## Checks
 
