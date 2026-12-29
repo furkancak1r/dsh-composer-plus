@@ -657,7 +657,8 @@ find(dTree, (n) => n.t === 'button' && n.p.className === 'cp-st-link')[0].p.onCl
   assert.equal(find(win.t(win.p), (n) => n.p?.className === 'cp-sm-card').length, 8, '8 projects, 8 cards');
   // The focus goes back in the draw that removes the window, once, and not in a timer: on a slow page, a timer ran after you
   // (or a test) had moved the focus to Refresh, and took it away (browser-status-refresh in CI, 2026-12-29).
-  const back = focused.length; win.p.onClose(); tr = panel();
+  const back = focused.length; win.p.onClose();
+  assert.equal(focused.length, back, 'not before the draw: the page behind the open window takes no focus'); tr = panel();
   assert.equal(summaryWin(tr), undefined, 'closed'); assert.deepEqual(focused.slice(back), ['cp-td-s-assistant-summary-open'], 'the focus goes back to the open icon in the same draw');
   await new Promise((r) => setTimeout(r, 5)); tr = panel();
   assert.equal(focused.length, back + 1, 'no later focus: the control that you go to next keeps it');
@@ -1215,6 +1216,12 @@ const cardsOf = (tr, g) => find(tr, (n) => n.t === 'li' && n.p.className === 'cp
     const w = winOf(); assert.ok(w, 'a click on the canvas summary row opens the summary window');
     assert.equal(find(w.portal.t(w.portal.p), (n) => n.p?.className === 'cp-sm-card').length, 1);
     w.portal.p.onClose(); assert.equal(winOf(), undefined, 'closed');
+    // No open icon any more: the focus goes to the canvas (it has no title button), not to the page.
+    sc.p.onClick({ target: { closest: () => null } }); const w2 = winOf(); assert.ok(w2, 'open again');
+    const byId = globalThis.document.getElementById; const f0 = focused.length;
+    globalThis.document.getElementById = (id) => (id === 'cp-td-s-assistant-summary-open' ? null : byId(id));
+    w2.portal.p.onClose(); assert.equal(winOf(), undefined, 'closed again'); globalThis.document.getElementById = byId;
+    assert.deepEqual(focused.slice(f0), ['cp-td-s-assistant-view'], 'the focus goes to the canvas when the open icon is gone');
     panelProps.store.hideSummary('s-assistant'); summary = { at: NOW, projects: [{ project: 'acme-web', text: 'Login page done.' }] };
   }
   // Back to the chat: a real button with its text.

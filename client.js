@@ -7186,7 +7186,8 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
         (shown ?? globalThis.document?.getElementById?.(`cp-td-${sessionId}-menu`))?.focus?.();
       }, [asked, canvas, decideOpen, summaryOpen, suggestOpen]);
       // The summary window closed (closeSummaryWindow): the focus goes back to the row's open icon in the same draw, else to
-      // the panel's title. Not in a timer: one that ran late took the focus from the control that you went to meanwhile.
+      // the panel's title (on the canvas: to the canvas). Not in a timer: one that ran late took the focus from the control
+      // that you went to meanwhile.
       const summaryBack = React.useRef(false);
       React.useLayoutEffect(() => {
         const back = !summaryOpen && summaryBack.current; summaryBack.current = false;

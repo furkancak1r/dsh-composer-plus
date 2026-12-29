@@ -1,6 +1,6 @@
 # Summary window: its close does not take the focus from Refresh (branch fix/status-refresh-focus-race, base main 451e8b2b, 2026-12-29; not live)
 
-Goal: after the summary window closes, the focus stays on the control that the user goes to next. `test/browser-status-refresh.mjs` does not fail at "Enter keeps the focus on Refresh".
+Goal: after Esc, × or a click outside closes the summary window, the focus stays on the control that the user goes to next. `test/browser-status-refresh.mjs` does not fail at "Enter keeps the focus on Refresh".
 
 Approval of the owner (this chat, 2026-12-29): first prove why the focus leaves "Yenile", correct it on a new branch, one review round, merge into main and push. It does not cover the live copy, a release, an npm publish, or the removal of a branch or worktree.
 
@@ -13,7 +13,7 @@ Approval of the owner (this chat, 2026-12-29): first prove why the focus leaves 
 ## Change
 
 - The panel gives the focus back in a layout effect, in the same draw that removes the window. There is no timer.
-- The targets are the same as before: the open icon, or the title of the panel when the icon is not there.
+- The targets are the same as before: the open icon. When the icon is not there, the target is the title of the panel, or the canvas itself while the canvas is open.
 - When dsh asks a question at that time, the focus still goes to the question.
 
 ## Evidence
@@ -23,17 +23,27 @@ Approval of the owner (this chat, 2026-12-29): first prove why the focus leaves 
 - Code of main, with the timer 35 to 60 ms later: in 47 of 72 rounds the timer ran after the focus on Refresh. The focus was lost in each of these 47 rounds. One round with a delay of 40 ms gave the same failure as CI.
 - The new check in `assistant-todos-client` is red with the `client.js` of main on Node 26.15.1 and Node 22.24.0. It is green with this branch on both versions.
 - This branch, the same 72 rounds: 0 failed, and no round had a focus timer. In each round, the focus was back on the open icon before the test moved it to Refresh. The delay thus had nothing to act on.
-- `browser-status-refresh` and `browser-summary-cards` pass on dsh 0.2.1-rc.2 and 0.3.0-rc.5 (headless, Node 26.15.1, one run each).
+- `browser-status-refresh` and `browser-summary-cards` pass on dsh 0.2.1-rc.2 and 0.3.0-rc.5 (headless, Node 26.15.1, one run each, on `97876529`).
+- Full suite on `97876529`: 235 of 235 on Node 26.15.1 and on Node 22.24.0.
+
+## Review (one round, on `97876529`)
+
+P0 0, P1 0, P2 0, P3 1, P4 2. All three are corrected:
+
+- P3: the unit check did not prove when the focus returns, and no CI check proved the return. The unit check now also makes sure that the focus does not move before the draw. The CI test `browser-status-refresh` now makes sure that the focus is on the open icon after each close with Esc.
+- P4: no test covered the target on the canvas. The unit test now closes the window on the canvas without the open icon.
+- P4: this section and the code comment did not name the canvas target. This section did not name the timer of the project link.
+
+Scratch copies with a fault prove each new check. A focus before the draw and the wrong target on the canvas are each red in the unit test. A focus that never returns is red in `browser-status-refresh` on dsh 0.3.0-rc.5. With this branch, the unit test is green on both Node versions, and `browser-status-refresh` is green on both dsh versions.
 
 ## Open steps
 
-1. Full suite on Node 26 and Node 22, then one review round.
-2. Push the branch and get five green CI jobs.
-3. Merge into main, push main, and get five green CI jobs. The branch gets no commit after the merge, so the final report gives these results.
+1. Push the branch and get five green CI jobs.
+2. Merge into main, push main, and get five green CI jobs. The branch gets no commit after the merge, so the final report gives these results.
 
 ## Open, not part of this branch
 
-- The Kararlar window, the suggestions window and the canvas give the focus back with the same timer. No failure was measured there. This needs a separate task.
+- The Kararlar window, the suggestions window and the canvas give the focus back with the same timer. A project link in the summary window moves the focus to the project row with the same timer. No failure was measured there. This needs a separate task.
 
 ## Not verified
 
