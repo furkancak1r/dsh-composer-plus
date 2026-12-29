@@ -130,6 +130,7 @@ assert.deepEqual(models, [{ sessionId: 'side1', provider: 'chat', model: 'big', 
 assert.deepEqual(cleared, [['side1', { id: 'g1', revision: 3 }]], 'the copied goal goes');
 assert.equal(prompts.length, 1); assert.equal(prompts[0].sessionId, 'side1'); assert.equal(prompts[0].mode, 'queue');
 assert.deepEqual(prompts[0].content, [{ type: 'text', text: `${SIDE_LEAD}Why is the cart slow?` }]);
+assert.match(prompts[0].requestId, /^typed-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/, 'the user typed the question: marked for the handover');
 assert.equal(archived.length, 0);
 goal = undefined;
 // Refusals.

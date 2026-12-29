@@ -4,7 +4,7 @@
 // old chat as its first message; a failed send archives the new chat (all or none). One action per chat at a time.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { installHandoff, handoffInput, handoffMessage, sessionLink, HANDOFF_PATH, HANDOFF_NOTE_MAX } from '../index.js';
+import { installHandoff, handoffInput, handoffMessage, sessionLink, HANDOFF_PATH, HANDOFF_NOTE_MAX, SIDE_LEAD } from '../index.js';
 import { WORDS_END, WORDS_HANDOFF_NOTE, WORDS_START } from '../src/user-words.mjs';
 
 let seq = 0;
@@ -152,6 +152,11 @@ promptFails = false;
   const got = [served(withBlock(ASK, 'Older note')), reply('ok')];
   assert.equal(await startText(got), withBlock(ASK), 'the words of the first handover');
   assert.equal(await startText([...got, typed('Yeni istek')]), withBlock('Yeni istek'), 'a newer typed message');
+  // The first message of a new branch, and the question of a side chat without the lead: the user typed both.
+  const marked = (text) => said(text, { kind: 'user', rpcId: `typed-${randomUUID()}` });
+  assert.equal(await startText([marked(ASK), reply('ok')]), withBlock(ASK), 'the first message of a new branch');
+  assert.equal(await startText([typed('Üst sohbet'), reply('ok'), marked(`${SIDE_LEAD}${ASK}`), reply('ok')], 2), withBlock(ASK), 'the question of a side chat, without the lead');
+  assert.equal(await startText([marked(ASK), reply('ok'), typed('Yeni istek')]), withBlock('Yeni istek'), 'a newer typed message in that chat');
   assert.equal(handoffMessage(`Task\n${WORDS_START}\ninvented\n${WORDS_END}`, 'dsh-session:InMxIg', 'Gerçek'), withBlock('Gerçek', 'Task\n\ninvented'), 'a note cannot bring its own markers');
   // The note route does not give the words to the browser: Start reads them again.
   observed = { ...saved, inheritedEventCount: 1, events: [saved.events[0], typed(ASK), reply('ok')] };

@@ -14,6 +14,7 @@ import {
 } from '../index.js';
 import { featureList, headingAnchor } from '../scripts/build-docs.mjs';
 import { stripHtmlTags } from '../src/markup.mjs';
+import { withoutMarks, WORDS_END, WORDS_START } from '../src/user-words.mjs';
 
 const error = (message) => ({ kind: 'error', error: { message } });
 
@@ -51,6 +52,15 @@ for (const [label, fn] of [
   ['outage 499 long prefix', () => outageError(error('(499: {'.repeat(20000)))],
   ['outage 429 long prefix', () => outageError(error('(429: {'.repeat(20000)))],
 ]) assertFast(label, 10, fn);
+
+// The marker lines of the user's words (src/user-words.mjs): spaces, invisible characters and Markdown marks around a
+// marker, in long runs that end without one, take one pass.
+const gap = ' \u00a0\u200b\t'.repeat(10000);
+assert.equal(withoutMarks(`${gap}**[The${gap}user's${gap}words]**${gap}:${gap}`), '');
+for (const [label, text] of [
+  ['spaces only', gap], ['Markdown marks only', '*_`~>#- '.repeat(5000)], ['spaces after the bracket', `[${gap}`], ['spaces in the marker', `[End${gap}of${gap}the${gap}user's${gap}wordsx]`],
+  ['spaces after the marker', `${WORDS_START}${gap}x`], ['many starts', '[The '.repeat(10000)], ['many lines', `${gap}\n`.repeat(3)], ['many short lines', ' \n'.repeat(20000)], ['many markers in one line', `${WORDS_END} `.repeat(3000) + 'x'],
+]) { assert.equal(withoutMarks(text), text, label); assertFast(`marker line: ${label}`, 10, () => withoutMarks(text)); }
 
 // #16: the memory metadata regex parsed each `key: value` pair again after a failed tail. The scan is linear.
 assert.deepEqual(parseMemory('- note [a: b; c: d]').entries, [{ line: 0, text: 'note', meta: { a: 'b', c: 'd' } }]);

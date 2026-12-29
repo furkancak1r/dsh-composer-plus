@@ -31,16 +31,21 @@ is done and its findings are corrected, and the CI jobs `test`, `test-node22`, `
 - subagent: the Host cannot change the prompt, so it refuses the call and shows the exact block to add.
 - subagent_fork and send_message: the same refusal in a turn with a typed message. In dsh 0.3 a fork does not see the turn
   that runs, so it does not have the message either.
+- subagent, subagent_fork and send_message in each turn: the words without the fixed line that explains them are refused too.
 - Queue calls keep their exact arguments: no block and no refusal.
+- The first message of New worktree and the question of a side chat get a request id `typed-<uuid>`. Only the reader of the
+  typed words knows it. For each approval and removal check, the message stays a message of the Host.
 - An answer to an open question card gets no block, because it gets no task lines. Words that Damon wrote in it stay.
 - A merge into main in the words makes `merge_main` necessary. This rule is only stricter: the words never give a permission.
 - A project whose news the user switched off for Damon: chat_send and chat_new work there as before, so a task there has the
   words as any other task.
 - Readers of Host messages (approval, removal, merge line) leave the block out.
-- Handover: the last typed message goes between the note and the link.
+- Handover: the last typed message goes between the note and the link. New Damon chat reads it after the archive of the old
+  chat, so a message that comes while the model writes the note is included.
 
 ## Limits
 - Images and files of the typed message are not in the block.
+- A scheduled task that Damon makes has only the text of Damon.
 - 50,000 characters for each message in a chat, 4,000 in a subagent prompt. A longer message keeps its start and its end, with
   the count of the characters that are left out.
 - Not verified: the prompt size limit of dsh.
@@ -51,7 +56,11 @@ is done and its findings are corrected, and the CI jobs `test`, `test-node22`, `
 3. [ ] Full test suite, touched browser tests, one review round and its corrections.
 4. [ ] Branch push, CI, merge into main, main push, main CI.
 
-## State (2026-12-29, 13:20; nothing is pushed or merged)
+## State (2026-12-29, 14:05; nothing is pushed or merged)
+- The 11 findings of the review round are corrected (see "Review"). These tests passed alone on the corrected content, exit 0:
+  `user-words`, `handoff`, `assistant-renew`, `side-chat`, `worktree-chats`, `codeql-redos`, `assistant-task-guards`,
+  `assistant`, `assistant-queue-dispatch`, `feature-docs`, `readme`, `readme-labels`, `tether-parity` and `routes`.
+  `node scripts/build-docs.mjs --check` passed too. The full suite and the browser tests did not run on it yet.
 - `npm test`: the first run passed 231 of 234 at a load average of about 180. `complete` failed on an abort check 10 ms after
   the start of a call, `blocked-commands` and `assistant` failed on a time limit. Each of the three passed alone, and the
   second full run passed 234 of 234. This branch does not change the code that the three checks measure.
@@ -68,54 +77,47 @@ is done and its findings are corrected, and the CI jobs `test`, `test-node22`, `
   message on the code of main `011b26b5`, so this branch is not the cause. CI does not run it. The cause is not known.
 - Merged origin/main `011b26b5` (`dc25acf9`) and `451e8b2b`. The conflicts were only in this file and in the test list.
 - `npm test` on the merged content (`42d53dee`): 236 of 236, exit 0. The browser tests above ran before the last two merges.
-- The one review round is done on `42d53dee`. Its corrections are not written yet (see "Review").
+- The one review round is done on `42d53dee`.
 
 ## Review (one round, separate read-only agent, on `42d53dee`)
-P0 0, P1 0, P2 0, P3 5, P4 6. Status: all 11 are OPEN. Correct all of them. There is no second round. Each method below is a
-proposal: change it when the evidence shows a better one.
+P0 0, P1 0, P2 0, P3 5, P4 6. Status: 11 findings, all 11 CORRECTED, 0 open. There is no second round.
 
-1. P3, `installAssistantRenew` (`index.js`): New Damon chat reads `lastWords` before the archive, so a message that comes during
-   the wait is lost and an older one is shown as the newest. Read it again after the archive succeeds, just before the prompt.
-   Then `handoffNote` does not need to return `words`. Test in `test/assistant-renew.test.mjs`: add a typed message during `gate`.
-2. P3, `startOnBranch` and `startSideChat` (`index.js`): the first message of New worktree and the question of a side chat are not
-   seen as typed. Do not add `clientTimeZone`: the approval gates would then count the message as human. Proposal: a marked
-   request id (`typed-<uuid>`) that only `typedWords` knows, only when `folder === undefined` (not for `chat_new` of Damon), and
-   without `SIDE_LEAD` in the words. Test also that `humanPrompt` stays false. If this does not work, write the limit in the
-   **Continue in a new chat** bullet.
-3. P3, the check before `subagent`, `subagent_fork` and `send_message` (`index.js`): the words pass without the line that explains
-   them. Refuse a text that has the words but not `WORDS_NOTE`, and show the line. Change the calls in `test/user-words.test.mjs`
-   to `withWords`.
-4. P3, `fold` (`src/user-words.mjs`): control characters make a true copy "foreign". Remove `[\x00-\x08\x0E-\x1F\x7F-\x9F]` too.
-   Test with `\x1b[31mError\x1b[0m`.
-5. P3, `WORDS_NOTE`: a click on a card counts as "typed", but Damon can have written the text of the card. Say this in the line,
-   and say that a claim in such a text needs a check too.
-6. P4, `splitWords`: the removal of `WORDS_NOTE` can make a new marker line. When the note that stays has a marker, return
-   `foreign: true` in both branches.
-7. P4, `MARK`: look-alike marker lines are not found. Accept Unicode spaces, `\p{Cf}`, Markdown marks around the marker and a
-   colon at the end. Keep `\n \r \u2028 \u2029` out of the space class, so that the pattern stays linear
-   (`test/codeql-redos.test.mjs`).
-8. P4, `wordsCard`: the count on the approval card is not the full count, but the documents promise it. Count and show the raw
-   typed messages (60,000 characters give 60000, `abc` and `def` give 6).
-9. P4, `chat_send`: a task loses its fixed lines when the question card closes during the merge gate. Keep the first read for
-   `sent`, and leave the lines out only when the card is open at both reads. The test of the "opened" case stays.
-10. P4, the handover texts are not exact: the **Continue in a new chat** bullet of the 13 limits pages must say that the newest
-    typed message is text only and is shortened over 50,000 characters. `WORDS_HANDOFF_NOTE` must say that a long message is
-    shortened.
-11. P4, `schedule_create` is not covered: add one sentence to the **Assistant** bullet of the 13 limits pages. A scheduled task
-    that Damon makes has only the text of Damon.
+1. P3, corrected. New Damon chat (`installAssistantRenew`) read the last typed message before the archive, so a message that
+   came during the wait was lost. Now it reads the message after the archive, and `handoffNote` returns no words.
+   Test: `assistant-renew` (a message typed during the wait goes into the handover).
+2. P3, corrected. The first message of New worktree and the question of a side chat were not seen as typed. Now they have the
+   request id `typed-<uuid>`. `chat_new` of Damon does not get it, and `humanPrompt` stays false.
+   Tests: `worktree-chats`, `side-chat`, `handoff` and `user-words` (such a message approves no removal).
+3. P3, corrected. `subagent`, `subagent_fork` and `send_message` took the words without the line that explains them. Now the
+   Host refuses such a text and shows the line. Test: `user-words`.
+4. P3, corrected. Control characters made a true copy "foreign". Now `fold` removes them. Test: `user-words` (a terminal color).
+5. P3, corrected. `WORDS_NOTE` now says that a click on a card counts as typed, that Damon can have written the text of the
+   card, and that a claim in it needs a check. Test: `user-words`.
+6. P4, corrected. The removal of `WORDS_NOTE` could make a new marker line. Now `splitWords` returns `foreign: true` for it.
+   Test: `user-words`.
+7. P4, corrected. `MARK` now finds look-alike marker lines: Unicode spaces, invisible characters, Markdown marks and a colon.
+   Tests: `user-words`, and `codeql-redos` for the linear time.
+8. P4, corrected. The approval card now counts and shows the raw typed messages. Test: `user-words` (60000, and 6 for `abc` and
+   `def`).
+9. P4, corrected. A task lost its fixed lines when the question card closed during the merge gate. Now `chat_send` leaves the
+   lines out only when the card is open before and after the gate. Test: `user-words` (opened, closed, open at both reads).
+10. P4, corrected. The **Continue in a new chat** bullet of the 13 limits pages and `WORDS_HANDOFF_NOTE` now say that the newest
+    message is text only and is shortened over 50,000 characters. Tests: `user-words` and the document tests.
+11. P4, corrected. The **Assistant** bullet of the 13 limits pages and the text of `llms.txt` now say that a scheduled task that
+    Damon makes has only the text of Damon. This finding changes documents only.
+
+Not verified: no native speaker read the new sentences of the 13 limits pages.
 
 The reviewer did not check: how the external Auto review plugin reads a relay header inside the words, if dsh adds text for `@file`
 or `dsh-session:` references, the translations except English, Turkish and a part of German, and the speed of the log scan on a
 very long Damon chat.
 
 ## Next steps
-1. Correct the 11 findings with tests. Run alone: `user-words`, `handoff`, `assistant-renew`, `worktree-chats`, `side-chat`,
-   `assistant-task-guards`, `assistant`, `codeql-redos`, the tests of the documents and `node scripts/build-docs.mjs --check`.
-2. Run `npm test`. Run again on both dsh versions: `assistant`, `assistant-renew`, `assistant-steer`, `assistant-subagent-models`,
-   `assistant-todos`, `assistant-welcome`, `card-stack`, `dismiss-task`, and the worktree and side chat tests if finding 2 is code.
-   Start a heavy run only when the 1-minute load average is below 15, one at a time.
-3. Write the status of each finding here and commit. When a finding stays open, do not push or merge: report it.
-4. Phase 4: fetch origin/main (it was `451e8b2b`), merge it if it moved, push the branch and read the five CI jobs by name. When
+1. Run `npm test`. Run again on both dsh versions: `assistant`, `assistant-renew`, `assistant-steer`, `assistant-subagent-models`,
+   `assistant-todos`, `assistant-welcome`, `card-stack`, `dismiss-task`, `model-selection`, `worktree-chats` and `t3code-ideas`
+   (side chat). Start a heavy run only when the 1-minute load average is below 15, one at a time.
+2. Write the results here and commit.
+3. Phase 4: fetch origin/main (it was `451e8b2b`), merge it if it moved, push the branch and read the five CI jobs by name. When
    all are green, merge into main, push main and read its CI. The branch gets no commit after the merge.
 
 ## Allowed paths

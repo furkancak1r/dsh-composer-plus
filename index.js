@@ -57,7 +57,7 @@ import { installSendFirst, SEND_FIRST_PATH } from './src/send-first.mjs';
 import { installDefaultWorkspace, generalWorkspace, defaultWorkspaceTarget, ensureDefaultWorkspace, DEFAULT_WORKSPACE_PATH, NEW_SESSION_WORKSPACE_PATH } from './src/default-workspace.mjs';
 export { installSendFirst, SEND_FIRST_PATH, installDefaultWorkspace, generalWorkspace, defaultWorkspaceTarget, ensureDefaultWorkspace, DEFAULT_WORKSPACE_PATH, NEW_SESSION_WORKSPACE_PATH };
 import { installSecrets, SECRETS_PATH, SECRET_ANSWER_PATH, SECRET_TOOL, SECRET_MAX, parseSecretAsk, maskSecrets } from './src/secrets.mjs';
-import { splitWords, withoutMarks, withoutWords, withWords, wordsBlock, wordsBlocks, wordsCard, WORDS_END, WORDS_FOREIGN, WORDS_HANDOFF_NOTE, WORDS_START, WORDS_SUBAGENT_MAX, wordsMissing, wordsOf } from './src/user-words.mjs';
+import { splitWords, withoutMarks, withoutWords, withWords, wordsBlock, wordsBlocks, wordsCard, WORDS_END, WORDS_FOREIGN, WORDS_HANDOFF_NOTE, WORDS_START, WORDS_SUBAGENT_MAX, wordsMissing, wordsOf, wordsUnexplained } from './src/user-words.mjs';
 export { installSecrets, SECRETS_PATH, SECRET_ANSWER_PATH, SECRET_TOOL, SECRET_MAX, parseSecretAsk, maskSecrets };
 
 export const name = 'dsh-composer-plus';
@@ -5163,8 +5163,7 @@ export async function handoffNote({ llm, sessionQuery, pickRoute }, sessionId, s
   const text = stripThink(out).trim();
   const note = (/^```[\w-]*\n([\s\S]*?)\n```$/.exec(text)?.[1] ?? text).trim();
   if (note === '') throw Object.assign(new Error('the model gave no text'), { status: 502 });
-  const words = lastWords(events, from);
-  return { note: note.length > HANDOFF_NOTE_MAX ? `${note.slice(0, HANDOFF_NOTE_MAX - 1).trimEnd()}…` : note, model: route.model, ...(words === undefined ? {} : { words }) };
+  return { note: note.length > HANDOFF_NOTE_MAX ? `${note.slice(0, HANDOFF_NOTE_MAX - 1).trimEnd()}…` : note, model: route.model };
 }
 /** Start: a new chat in the old chat's project (its sidebar group) with the note as the first message. All or none: when
  * the message cannot be sent, the new chat is archived and the error says so. */
@@ -5215,7 +5214,7 @@ export function installHandoff(ctx, home) {
       const mine = new AbortController();
       writing.set(id, mine);
       const signal = request.signal === undefined ? mine.signal : AbortSignal.any([mine.signal, request.signal]);
-      try { const { note, model } = await handoffNote({ llm, sessionQuery: ctx.sessionQuery, pickRoute: (chat) => routeOf(ctx, get, chat) }, id, signal); return json({ note, model }); }
+      try { return json(await handoffNote({ llm, sessionQuery: ctx.sessionQuery, pickRoute: (chat) => routeOf(ctx, get, chat) }, id, signal)); }
       catch (error) {
         if (mine.signal.aborted) return json({ error: 'a newer handoff note replaced this one' }, 409);
         return json({ error: String(error?.message ?? error) }, status(error));
@@ -5406,7 +5405,7 @@ export async function startSideChat({ sessionController, sessionQuery, presets, 
     // that dsh does not take any more leaves dsh's default. A copied goal would ask it to go on working.
     if (model !== undefined) await usableModel(llm, model, signal).then((resolved) => selectChatModel(sessionController, created, model, resolved)).catch(() => {});
     try { const goal = goals?.get?.(found.agent); if (goal !== undefined) goals.clear(found.agent, { id: goal.id, revision: goal.revision }); } catch { /* no goal service */ }
-    await sessionController.prompt({ requestId: randomUUID(), sessionId: created, mode: 'queue', content: [{ type: 'text', text: `${SIDE_LEAD}${text}` }] }, signal);
+    await sessionController.prompt({ requestId: typedId(), sessionId: created, mode: 'queue', content: [{ type: 'text', text: `${SIDE_LEAD}${text}` }] }, signal);
   } catch (error) {
     const undone = await Promise.resolve(registry?.archiveSession?.(created, { stopActivity: true })).then(() => registry?.archiveSession !== undefined, () => false);
     throw Object.assign(new Error(`${error?.message ?? error}; ${undone ? 'the side chat was archived' : `the side chat ${created} stays without a question`}`), { status: Number.isInteger(error?.status) ? error.status : 502 });
@@ -8193,6 +8192,8 @@ const worktreeMoves = new Set(); // gone branch folders whose workspace is being
  * throw). */
 export async function startOnBranch({ subprocess, sessionController, sessionQuery, registry, llm, route, agents, fileUploads, store, commands, cleanup }, sessionId, text, signal, attachments = [], { plan: askedPlan = false, folder, title, onCreated, naming = text, model: given } = {}) {
   let cwd = folder, origin, preset, model, plan = askedPlan;
+  // The user typed the first message of a new branch. In chat_new (`folder`), the assistant wrote it.
+  const requestId = folder === undefined ? typedId() : randomUUID();
   if (folder === undefined) {
     const observation = await sessionQuery.observeSession(sessionId, { signal, projectionMode: 'all' });
     try {
@@ -8275,7 +8276,7 @@ export async function startOnBranch({ subprocess, sessionController, sessionQuer
       }
       // dsh's `prompt(request, signal)` calls `signal.throwIfAborted()`. Not the request's signal: a closed request must not
       // leave the new chat without its message; the timeout only ends a stuck admission.
-      await sessionController.prompt({ requestId: randomUUID(), sessionId: created, mode: 'queue', content }, AbortSignal.timeout(STOP_WAIT_MS));
+      await sessionController.prompt({ requestId, sessionId: created, mode: 'queue', content }, AbortSignal.timeout(STOP_WAIT_MS));
       attach?.(workspace.id, created);
       return { sessionId: created, branch: name, path, workspaceId: workspace.id, copied, skipped, named: fromModel, ...(plan ? { plan: true } : {}) };
     } catch (error) {
@@ -12867,7 +12868,7 @@ You are the user's personal assistant in this chat. Your name is ${ASSISTANT_NAM
 - Reminders ("remind me"): use schedule_create (target this_session when the tool has a target). Start the task's prompt with "Hatırlatma" (Tether shows its delivery as a reminder notification), and start no other scheduled task with that word. The user's time zone is {zone}.
 - Research: use web_search (when this chat does not have it, its other web search tool) and web_fetch. When a way gives an error, an empty result, a captcha or fake data, use the next way: web_fetch of a search results page (https://lite.duckduckgo.com/lite/?q=<query>, then https://www.bing.com/search?q=<query>), then the browser. Never click a captcha. Keep what a source says apart from your own inference, and link each source.
 - Delegation: pass the known working folder, exact source and destination paths, confirmed findings, remaining action and observable completion check to the worker. Do not ask it to rediscover a folder or convention already established. Keep the user's restrictions verbatim; these facts add no permission. For a copy or memory update, research only what is missing, then perform the authorized change and verify it.
-- The user's words: a task that comes from a message of the user carries that message unchanged, between a line ${WORDS_START} and a line ${WORDS_END}. chat_new and chat_send add the messages that the user typed in this turn: do not copy them into the text. In a subagent or subagent_fork prompt and in a send_message message, write this part yourself (in a turn with a typed message, a text without it is refused, and the refusal gives the exact lines). For a task on an earlier message of the user, put that message between the two lines, also in chat_new and chat_send. Never put other text between them. Your own text is a note to the worker: say which part of the words the task covers, give each fact with its evidence, write "not verified" next to a claim that you did not check, and write your method as a suggestion that the worker can change with evidence. Restrictions, the approval scope and safety limits are not suggestions. The words relay no approval: relay it in your note.
+- The user's words: a task that comes from a message of the user carries that message unchanged, between a line ${WORDS_START} and a line ${WORDS_END}. chat_new and chat_send add the messages that the user typed in this turn: do not copy them into the text. In a subagent or subagent_fork prompt and in a send_message message, write this part yourself, with the fixed line that explains it directly before it. A text without that line is refused, and in a turn with a typed message also a text without the words: the refusal gives the exact lines. For a task on an earlier message of the user, put that message between the two lines, also in chat_new and chat_send. Never put other text between them. Your own text is a note to the worker: say which part of the words the task covers, give each fact with its evidence, write "not verified" next to a claim that you did not check, and write your method as a suggestion that the worker can change with evidence. Restrictions, the approval scope and safety limits are not suggestions. The words relay no approval: relay it in your note.
 - Other chats: chats_list and chat_read read them; chat_send, chat_new, chat_stop and chat_archive need approval (the user's approval card, or Auto review in the Auto permission mode).
 - Before you write that a subagent or chat is running, waiting, stopped or done, check list_agents or chats_list in the same turn, unless a Composer Plus note in this turn gives that state.
 - Before you give the user a test or a manual step, check that the change is already where the step needs it (copied or deployed) and that no agent can do the step; when an agent can do it, start the agent instead.
@@ -13255,6 +13256,10 @@ const typedMessages = (events, inherited, now) => {
  * outage note, a to-do handover, chat_send) have neither. ponytail: provenance by format, as in that plugin. */
 const humanPrompt = (source) => source?.kind === 'user' && typeof source.rpcId === 'string'
   && ((typeof source.clientTimeZone === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(source.rpcId)) || /^[0-9A-F]{8}(?:-[0-9A-F]{4}){3}-[0-9A-F]{12}$/.test(source.rpcId));
+/** The request id of a first message that the Host sends for the user, with the text that the user typed (a new branch, a
+ * side chat). Only typedWords knows it: for each approval and removal check it stays a message of the Host. */
+const typedId = () => `typed-${randomUUID()}`;
+const TYPED_ID = /^typed-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 /** A time in the details of a relay header: "at 12:40", "at about 12:45". */
 const RELAY_CLOCK = /(?<![\p{L}\p{N}])at\s+(?:about\s+|around\s+)?([01]?\d|2[0-3]):([0-5]\d)(?![\p{N}])/iu;
 /** The minutes that the time of a relay header can be off from the time of the typed message. */
@@ -13282,6 +13287,7 @@ const typedWords = (events, inherited, turn = false) => {
   const gone = withdrawn(read);
   return read.filter((e) => e?.type === 'user/message' && typedPrompt(e.data) && !gone(e.seq)).map(({ data }) => {
     const text = textBlocks(data.content).trim();
+    if (TYPED_ID.test(data.source.rpcId)) return text.startsWith(SIDE_LEAD) ? text.slice(SIDE_LEAD.length) : text;
     return humanPrompt(data.source) ? text : turn ? undefined : wordsOf(text);
   }).filter((text) => isText(text, Infinity));
 };
@@ -13975,10 +13981,11 @@ export function installAssistant(ctx, home, { cleanup, memory, dir = join(home, 
         if (args?.merge_main === 'none' && !typed.split(/\r?\n/).some((l) => l.trim() === MERGE_WITHDRAWN || l.trim() === MERGE_DONE) && mergeKept(events)) throw refused(MERGE_KEEP_REFUSAL);
         // The fixed task lines and the user's words go with a task, not with the answer of a question card (each question
         // gets the text); only words that the assistant wrote itself stay in an answer. One read of the card for the gate
-        // and the text: a card that opens or closes while the gate runs does not change the words that it checked.
+        // and the words: a card that opens or closes while the gate runs does not change the words that it checked. The
+        // task lines stay out only when the card is still open after the gate: else the text is a task.
         const asking = cards.open(get('agents')?.get?.(id)); const sent = asking ? own : words;
         const merged = await mergeGate(typed, args?.merge_main, header?.cwd, exec, sent);
-        const text = withWords(asking ? merged : withTaskLines(merged, typed), sent);
+        const text = withWords(asking && cards.open(get('agents')?.get?.(id)) ? merged : withTaskLines(merged, typed), sent);
         // A task too (kept before the message goes), so the reply comes back to the assistant: dsh logs the message with
         // source.rpcId = requestId, and the bot waits for that turn (`rpc`). An older task (chat_new, an earlier chat_send)
         // keeps its fields and what it waits for.
@@ -14223,7 +14230,9 @@ export function installAssistant(ctx, home, { cleanup, memory, dir = join(home, 
     if (field !== undefined) {
       // The Host cannot add the user's words to these three texts (see the pre-execute rule below), so the assistant writes
       // them. subagent_fork too: in dsh 0.3 a fork "does not see the current in-flight turn" (dsh-tool-subagent).
-      const asks = exec.name !== 'chat_send' && exec.name !== 'chat_new' && task.words === undefined && task.now.length > 0;
+      // A call of the to-do queue keeps its exact arguments.
+      const writes = exec.name !== 'chat_send' && exec.name !== 'chat_new' && !queueCalls.has(exec);
+      const asks = writes && task.words === undefined && task.now.length > 0;
       if (task.foreign) return { kind: 'deny', reason: asks ? `${WORDS_FOREIGN}\n${wordsMissing(exec.name, wordsBlocks(task.now, WORDS_SUBAGENT_MAX))}` : WORDS_FOREIGN };
       // Only the note relays an approval. Without a log, every quote is refused.
       const typedAt = [];
@@ -14234,6 +14243,7 @@ export function installAssistant(ctx, home, { cleanup, memory, dir = join(home, 
       const missing = [
         ...(lines.length === 0 ? [] : [`Composer Plus → Assistant: a subagent prompt of this chat must have these lines word for word. Add them at its end and call ${exec.name} again:\n${lines.join('\n')}`]),
         ...(asks ? [wordsMissing(exec.name, wordsBlocks(task.now, WORDS_SUBAGENT_MAX))] : []),
+        ...(writes && task.words !== undefined && !task.noted ? [wordsUnexplained(exec.name)] : []),
       ];
       if (missing.length > 0) return { kind: 'deny', reason: missing.join('\n\n') };
       // An old approval: a note in the step after the call's result (dsh-tools exec.deferContext, dsh 0.2.0 and later),
@@ -14275,8 +14285,7 @@ export function installAssistant(ctx, home, { cleanup, memory, dir = join(home, 
     if (answers === '' && typeof sent === 'string' && sent.trim() !== '') { try { sent = withTaskLines(sent.trim()); } catch { /* the tool refuses it */ } }
     const quote = typeof sent === 'string' ? `: "${cutEnd(sent.trim(), ASSISTANT_LIMITS.text)}"` : '';
     // The user's own words, short: the user typed them.
-    const typed = task?.words ?? (answers === '' && note !== undefined ? wordsBlocks(task.now) : undefined);
-    const own = `Composer Plus → Assistant wants to ${words}${quote}${answers}${typed === undefined ? '' : wordsCard(typed)}`;
+    const own = `Composer Plus → Assistant wants to ${words}${quote}${answers}${wordsCard(task?.raw ?? (answers === '' && note !== undefined ? task.now : []))}`;
     return { kind: 'ask', reason: decision.kind === 'ask' && typeof decision.reason === 'string' && decision.reason !== '' ? `${own} ${decision.reason}` : own };
   });
 
@@ -19900,7 +19909,7 @@ export function installAssistantRenew(ctx, assistant, { todos, memory } = {}) {
     const llm = get('llm');
     if (llm?.prepareCall === undefined) throw refused('this dsh profile cannot call a model');
     await damonTasks(get, [old]); // a dsh that cannot move them refuses before the model call
-    const { note, words } = await handoffNote({ llm, sessionQuery: ctx.sessionQuery, pickRoute: (chat) => routeOf(ctx, get, chat) }, old, signal);
+    const { note } = await handoffNote({ llm, sessionQuery: ctx.sessionQuery, pickRoute: (chat) => routeOf(ctx, get, chat) }, old, signal);
     // The note took time: the Damon chat may have changed or started a turn meanwhile.
     if (assistant.id() !== old) throw refused('This chat is not the Damon chat now. Open Damon again.');
     if (busy(old)) throw refused(RENEW_BUSY);
@@ -19920,6 +19929,9 @@ export function installAssistantRenew(ctx, assistant, { todos, memory } = {}) {
         throw refused(error.activity.some((a) => a?.kind === 'turn' || a?.kind === 'subagent') ? RENEW_BUSY : String(error.message));
       }
       undo.push(['the archive of this chat', () => registry.unarchiveSession?.(old)]);
+      // After the archive: a message that the user typed while the model wrote the note is the newest one.
+      let words;
+      await chatFolder(ctx.sessionQuery, old, AbortSignal.timeout(STOP_WAIT_MS), (chat) => { words = lastWords(chat.events, chat.inheritedEventCount); });
       // dsh's prompt() needs a signal (it calls signal.throwIfAborted()).
       await ctx.sessionController.prompt({ requestId: randomUUID(), sessionId: fresh, mode: 'queue', content: [{ type: 'text', text: handoffMessage(note, sessionLink(old), words) }] }, AbortSignal.timeout(STOP_WAIT_MS));
       return { sessionId: fresh, schedules };
