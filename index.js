@@ -48,6 +48,8 @@ import { installMemoryLog } from './src/memory-log.mjs';
 import { installPdos } from './src/pdos/routes/host-routes.mjs';
 import { switchStore } from './src/pdos/store/switch-store.mjs';
 import { installIntentEngine } from './src/intent-engine.mjs';
+import { approvalGap, approvalKinds, END, relayFold, TR_ANY_BRANCH, TR_ANY_WORKTREE, trFold, WORD } from './src/approval-kinds.mjs';
+export { approvalKinds };
 import { patchPaths, relativeInside, isRootChat, argsOf, PROTECT_READS, PROTECT_WRITES, toolTarget, toolFiles, textOutput, ASSISTANT_NAME, json, isText, plainObject, refused } from './src/host/tools.mjs';
 export { patchPaths, toolFiles, ASSISTANT_NAME };
 import { removeSole, serviceGetter, soleFolder } from './src/host/services.mjs';
@@ -2722,7 +2724,7 @@ export function apply(ctx, config) {
   installIntentEngine(ctx);
   installTurkishSkill(ctx, home);
   installUntangle(ctx, home);
-  installApproveButton(ctx, home, undefined, deployProductsOf(config));
+  installApproveButton(ctx, home, undefined, deployProductsOf(config), () => removalGuardOn(assistant));
   const assistant = installAssistant(ctx, home, { cleanup, memory });
   // The news note follows the status panel's switch (its cards show the news while it is on).
   let todos;
@@ -7636,6 +7638,10 @@ export const removalRefusal = (what, shown, odd, reasons = []) => {
   const labels = Array.isArray(reasons) ? reasons.filter((r) => typeof r === 'string' && r !== '') : [];
   return `Composer Plus → Branch and worktree removal: ${odd ? `Composer Plus cannot read all of this command (${labels.length > 0 ? labels.join('; ') : ODD_REASONS}), and it can remove ${what}` : `"${shown}" removes ${what}`}, but no approval of the user names that removal. Do not run it in another way (a script, another shell, a variable, an API call). If the task needs it, ask the user for an approval that names the removal with a positive form ("dal ve geçici klasörü silinsin"): the user types it in the Assistant chat or in this chat (for a subagent: in its parent chat; a subagent's task does not count). In another chat, a message of the Assistant chat counts when the chat's task relays it as <Name>'s approval (exact text, typed by <Name> in the Assistant chat on YYYY-MM-DD): "<sentence>".`;
 };
+/** Whether the removal guard judges a removal now: Assistant is on and there is a Damon chat (the place of the approvals).
+ * Else it lets each command run, so the Approve button must not hide a block for it. The client reads the same state from
+ * the `assistant-status` route (`sessionId: null` when the guard is off). */
+export const removalGuardOn = (assistant) => assistant.isOn() && isText(assistant.id(), 128);
 export function installRemovalGuard(ctx, assistant, now = Date.now, read = removalKinds) { // `read`: a test can give a reader that throws
   const get = serviceGetter(ctx);
   const logOf = async (id) => {
@@ -7646,8 +7652,8 @@ export function installRemovalGuard(ctx, assistant, now = Date.now, read = remov
     } catch { return { events: [] }; }
   };
   ctx.on('tools/pre-execute', async (exec, next) => {
+    if ((exec.name !== 'bash' && exec.name !== 'pwsh') || !removalGuardOn(assistant)) return next();
     const home = assistant.id();
-    if ((exec.name !== 'bash' && exec.name !== 'pwsh') || !assistant.isOn() || !isText(home, 128)) return next();
     const session = exec.agent?.session;
     let cwd;
     try { cwd = get('workingDirectory')?.get?.(session); } catch { cwd = undefined; }
@@ -12648,19 +12654,25 @@ export const isDeployLine = (folded, products = []) => {
 };
 const productSlot = (products) => (products.length === 0 ? '<PRODUCT>' : `<${products.map((p) => p.toUpperCase()).join('|')}>`);
 /** The note for an `onay` block that the client shows without a button because Auto review would not accept it, or the
- * advice for a block that keeps its button (approveAdvice), or undefined (the length has its own note). `products`:
- * deployProductsOf. The client's passesGate (client.js) makes the same checks (not the advice).
+ * removal guard would refuse the removal that it asks for (approvalGap), or the advice for a block that keeps its button
+ * (approveAdvice), or undefined (the length has its own note). `products`: deployProductsOf. `guard`: removalGuardOn;
+ * while that guard is off, a removal gets no note. The client's approvable (client.js) makes the same checks (not the
+ * advice).
+ * ponytail: approvable also refuses a character outside APPROVAL_CHARS, and the client draws at most five buttons; the
+ * Host has no note for these two. Upgrade: a note when an agent repeats such a block.
  * ponytail: a pre-filter for the button, not the gate. The gate also holds a pending deploy when a later message of the
  * user has a word of its HOLD list. A block without a live word keeps its button with a HOLD word that is not in the
  * STOP list ("bekleyin", "beklesin", "onaylamadım", "onay vermiyorum", "onayı kaldır", "şimdi olmaz", "güncelleme …
  * olmaz|dokunma|askıya al"), for example "testleri bekleyin", and a click on it can still hold a deploy that waits.
  * Upgrade: refuse the HOLD list in every block when such a hold costs more than the lost buttons. */
-export function approveRuleNote(body, products = []) {
+export function approveRuleNote(body, products = [], guard = true) {
   const scope = foldDeploy(body).replace(APPROVAL_SCOPE_OFF, ' ');
   const word = (APPROVAL_LIVE_WORD.test(scope) ? hit(APPROVAL_HOLD, body) : undefined) ?? stopWordOf(body);
   if (word !== undefined) return `Composer Plus → Approve button: your last \`onay\` block has "${word}", which Auto review reads as a hold or stop word, so it showed only as code, without the button. When the approval is still pending, write the block again: keep its scope (for example "canlı değil") and remove or replace the hold word (name a feature with other words), or write the scope with positive words, for example "canlı değil", "yalnız yerel", "yalnız main", "deploy ayrı onayla".`;
   const p = productSlot(products);
   if (DEPLOY_ASK.test(scope) && !isDeployLine(foldDeploy(body), products)) return `Composer Plus → Approve button: your last \`onay\` block looks like a live deploy approval ("deploy" with a commit SHA, or CANLI DEPLOY) but is not the strict deploy line, so it showed only as code, without the button (Auto review accepts only that line). When the deploy approval is still pending, write a block with only the line "CANLI DEPLOY ${p} <commit SHA> ŞİMDİ" or "CANLI DEPLOY ${p} <commit SHA> SAAT HH:MM", optionally after "Onaylıyorum: ", and nothing after it. When the block is not a deploy approval, leave out the commit SHA.`;
+  const gap = guard ? approvalGap(body) : undefined;
+  if (gap !== undefined) return `Composer Plus → Approve button: your last \`onay\` block asks to remove ${gap.missing.map((kind) => `a ${kind}`).join(' and ')}, but Branch and worktree removal would refuse it, so it showed only as code, without the button. ${gap.word === undefined ? 'It accepts only a Turkish sentence that has the branch or worktree words and the verb in one clause.' : `It reads "${gap.word}" as a doubt, a stop or a verb form that approves nothing.`} When the approval is still pending, write the block again with a removal clause of this form: "dal ve geçici klasörü silinsin (canlı değil)". Put nothing else in the parentheses of "(canlı değil)".`;
   return approveAdvice(body.toLocaleLowerCase('tr'));
 }
 /** Two notes for a block that keeps its button (the client's passesGate does not check them), on the lower-case text:
@@ -12737,8 +12749,9 @@ Auto review accepts an approval only from a user message. When you need a writte
 \`\`\`onay
 Onaylıyorum: feature/x dalını origin'e push et.
 \`\`\`
-A button under your answer sends the block's text as the user's message with one click. Write at most five \`onay\` blocks per answer. Each block holds one sentence, in the user's language, that names what needs the approval, and nothing else in the block except an optional \`onay-jetonu: <id>\` line. When two or more safe approvals are pending, write each sentence in its own block: the user sees a tick box for each sentence, all ticked first, and one button sends only the ticked sentences, one per line, each with its own \`onay-jetonu\` line. A live deploy, a live database or SAP write, a release or publish, a removal, or a message to a person stays in its own \`onay\` block with its own button; the app never joins such a block with another approval. Keep the block at most ${APPROVAL_MAX} characters, always: a longer block shows only as code, without the button. The joined message of the ticked sentences and their \`onay-jetonu\` lines must also stay at most ${APPROVAL_MAX} characters: keep each sentence short, or the button stays off and the app explains that the selection is too long. Do not put a word in the block that Auto review reads as a hold or stop, at any place in the block, also in a name or a list item (for example dur, durdur, bekle, iptal, ertele, vazgeç, hayır, stop, cancel, etme, yapma, silme, gönderme, atma, kurma, başlatma, bırak, kalsın, yok, "geri al", "geri çek", a -masın/-mesin or -mayın/-meyin form such as "denemesin" or "olmasın", "deploy yok"; so also "Stop butonu", "iptal ekranı" or "silme koruması"): such a block shows only as code, so name the scope with positive words ("canlı değil", "yalnız yerel", "deploy ayrı onayla") and a feature with other words. A block that starts with "CANLI DEPLOY" holds only the strict line "CANLI DEPLOY <PRODUCT> <commit SHA> ŞİMDİ" or "CANLI DEPLOY <PRODUCT> <commit SHA> SAAT HH:MM", optionally after "Onaylıyorum: ", and nothing after it: another form shows only as code. Use an \`onay\` block only for an approval sentence. Each approval sentence gets the block, also one that names a live or public target (production, a live database, a deploy, a release, npm publish, a public PR). The newest answer that has \`onay\` blocks holds the pending approvals; a newer reply without a block keeps those blocks, also in the Assistant chat. Do not write the same pending block again because of news, a reminder or an agent result. Never bundle a live deploy with any other approval. Never repeat an unchanged request because of news, a reminder, an agent result or another user message. Reissue only for changed scope, expired consent, a new guard requirement or an explicit request to show it again. When the user's message in this chat already tells you to do the task ("yap", "yapabilirsin", "tamam yap", "do it", "go ahead", "onaylıyorum", in any language) or has approved that scope, that message is the authorization: start or continue the work without writing a new \`onay\` block for the same task or scope, and do not re-ask the same work in another prettier approval card. Write an \`onay\` block only for a new or unapproved action, a changed scope, an expired or revoked consent, or a live deploy. Never infer a live deploy approval from "yap" or another task approval: every live deploy still needs its exact explicit confirmation. When the pending approvals do not fit in ${APPROVAL_MAX} characters together with their \`onay-jetonu\` lines, put the most urgent ones that fit in separate \`onay\` blocks and write one short line outside the blocks that says how many approvals still wait. They come in your next replies. Include only previously unshown requests that still require consent. Keep the sentence short: name the targets and the live or not-live scope, without file lines or script names. Name each item by its subject in the user's words, never by an internal code such as a review item name (G3, H1) or a session id.`;
-export function installApproveButton(ctx, home, file = join(home, 'storages', 'dsh-composer-plus', 'approve-button.json'), products = []) {
+A button under your answer sends the block's text as the user's message with one click. Write at most five \`onay\` blocks per answer. Each block holds one sentence, in the user's language, that names what needs the approval, and nothing else in the block except an optional \`onay-jetonu: <id>\` line. When two or more safe approvals are pending, write each sentence in its own block: the user sees a tick box for each sentence, all ticked first, and one button sends only the ticked sentences, one per line, each with its own \`onay-jetonu\` line. A live deploy, a live database or SAP write, a release or publish, a removal, or a message to a person stays in its own \`onay\` block with its own button; the app never joins such a block with another approval. Keep the block at most ${APPROVAL_MAX} characters, always: a longer block shows only as code, without the button. The joined message of the ticked sentences and their \`onay-jetonu\` lines must also stay at most ${APPROVAL_MAX} characters: keep each sentence short, or the button stays off and the app explains that the selection is too long. Do not put a word in the block that Auto review reads as a hold or stop, at any place in the block, also in a name or a list item (for example dur, durdur, bekle, iptal, ertele, vazgeç, hayır, stop, cancel, etme, yapma, silme, gönderme, atma, kurma, başlatma, bırak, kalsın, yok, "geri al", "geri çek", a -masın/-mesin or -mayın/-meyin form such as "denemesin" or "olmasın", "deploy yok"; so also "Stop butonu", "iptal ekranı" or "silme koruması"): such a block shows only as code, so name the scope with positive words ("canlı değil", "yalnız yerel", "deploy ayrı onayla") and a feature with other words. A block that starts with "CANLI DEPLOY" holds only the strict line "CANLI DEPLOY <PRODUCT> <commit SHA> ŞİMDİ" or "CANLI DEPLOY <PRODUCT> <commit SHA> SAAT HH:MM", optionally after "Onaylıyorum: ", and nothing after it: another form shows only as code. Write a branch or worktree removal as a Turkish clause, for any user's language, for example "dal ve geçici klasörü silinsin (canlı değil)", with no doubt word and nothing else in the parentheses: Branch and worktree removal refuses another form, so it shows only as code. Use an \`onay\` block only for an approval sentence. Each approval sentence gets the block, also one that names a live or public target (production, a live database, a deploy, a release, npm publish, a public PR). The newest answer that has \`onay\` blocks holds the pending approvals; a newer reply without a block keeps those blocks, also in the Assistant chat. Do not write the same pending block again because of news, a reminder or an agent result. Never bundle a live deploy with any other approval. Never repeat an unchanged request because of news, a reminder, an agent result or another user message. Reissue only for changed scope, expired consent, a new guard requirement or an explicit request to show it again. When the user's message in this chat already tells you to do the task ("yap", "yapabilirsin", "tamam yap", "do it", "go ahead", "onaylıyorum", in any language) or has approved that scope, that message is the authorization: start or continue the work without writing a new \`onay\` block for the same task or scope, and do not re-ask the same work in another prettier approval card. Write an \`onay\` block only for a new or unapproved action, a changed scope, an expired or revoked consent, or a live deploy. Never infer a live deploy approval from "yap" or another task approval: every live deploy still needs its exact explicit confirmation. When the pending approvals do not fit in ${APPROVAL_MAX} characters together with their \`onay-jetonu\` lines, put the most urgent ones that fit in separate \`onay\` blocks and write one short line outside the blocks that says how many approvals still wait. They come in your next replies. Include only previously unshown requests that still require consent. Keep the sentence short: name the targets and the live or not-live scope, without file lines or script names. Name each item by its subject in the user's words, never by an internal code such as a review item name (G3, H1) or a session id.`;
+/** `guardOn`: whether the removal guard judges removals now (removalGuardOn), read for each answer. */
+export function installApproveButton(ctx, home, file = join(home, 'storages', 'dsh-composer-plus', 'approve-button.json'), products = [], guardOn = () => true) {
   const sw = mobileSwitch(file, true);
   const section = approveSection(products);
   let on = false;
@@ -12767,7 +12780,7 @@ export function installApproveButton(ctx, home, file = join(home, 'storages', 'd
     if (blocks.length === 0) return; // an answer without a block keeps the newest block (the client does the same)
     const length = Math.max(...blocks.map((b) => b.length));
     long.delete(session.id);
-    const note = length > APPROVAL_MAX ? approveLongNote(length) : blocks.map((b) => approveRuleNote(b, products)).find((n) => n !== undefined);
+    const note = length > APPROVAL_MAX ? approveLongNote(length) : blocks.map((b) => approveRuleNote(b, products, guardOn())).find((n) => n !== undefined);
     if (note !== undefined) long.set(session.id, { seq: event.seq, note });
     if (long.size > 100) long.delete(long.keys().next().value);
   });
@@ -13246,8 +13259,6 @@ const humanPrompt = (source) => source?.kind === 'user' && typeof source.rpcId =
 const RELAY_CLOCK = /(?<![\p{L}\p{N}])at\s+(?:about\s+|around\s+)?([01]?\d|2[0-3]):([0-5]\d)(?![\p{N}])/iu;
 /** The minutes that the time of a relay header can be off from the time of the typed message. */
 export const RELAY_CLOCK_SLACK = 2;
-/** Quotes and typed messages are compared in Unicode NFC, with white space folded. */
-const relayFold = (s) => String(s ?? '').normalize('NFC').replace(/\s+/g, ' ').trim();
 /** The texts of the messages that the user typed in a chat (`events`, its log; also an Approve button click, which is the
  * user's message) from the time `since` (-Infinity: all), of its own events (from `inherited`), without the ones that a
  * rollback withdrew (rule 9). Not news, a card answer or an agent's message. */
@@ -13277,45 +13288,6 @@ const typedWords = (events, inherited, turn = false) => {
 /** The newest words of the user in a chat, for its handover; undefined when it has none. */
 const lastWords = (events, inherited) => typedWords(events, inherited).at(-1);
 const addKinds = (to, kinds) => { to.branch ||= kinds.branch === true; to.worktree ||= kinds.worktree === true; return to; };
-/* The removal kinds (branch, worktree) that an approval names, for Branch and worktree removal (installRemovalGuard).
- * Review 22 (2026-11-28, Damon's decision): one plain rule; over-deny is accepted, a bypass is not. The text is folded
- * first (trFold). Each pattern starts at a word start or a fixed word and has no nested unbounded group (linear time).
- * ponytail: words only. A delete word that is split, misspelled or written with other letters (Cyrillic е) is not
- * read. Upgrade: a model check. */
-// Turkish lower case, compatibility forms (full-width letters) folded, accents and format characters (soft hyphen,
-// zero-width space) left out, ı → i: "DALI SİL", "DALI SIL" and "Dali sil" are "dali sil".
-const trFold = (s) => String(s ?? '').replace(/\p{Cf}/gu, '').toLocaleLowerCase('tr').normalize('NFKD').replace(/\p{M}/gu, '').replace(/ı/g, 'i');
-const WORD = String.raw`(?<![\p{L}\p{N}])`;
-const END = String.raw`(?![\p{L}\p{N}])`;
-// B. Approval text (approvalKinds), Turkish only: any doubt names no deletion. A quote with "?" names nothing. The scope
-// note "(canlı değil)" and the names of NOT_VERB are left out first; a clause ends at , ; . : and at ama, fakat, ancak,
-// yalnız, sadece.
-const SCOPE_NOTE = /\(\s*canli\s+degil\s*\)/g;
-// ponytail: a fixed list of names that end in -ma or -me and are no verb (the project Prosoğutma). Another such name
-// reads as a negative verb, the safe side; add it here when a real approval needs it.
-const NOT_VERB = new RegExp(String.raw`${WORD}prosogutma${END}`, 'gu');
-// The one negative phrase that is no doubt: "<Name>'e dokunulmasın" (also dokunma, dokunmayın, dokunulmasınlar) with
-// a capitalized name of at most three words and an apostrophe suffix, as "Tether'e dokunulmasın": it keeps another
-// thing out of scope. A name with a branch, worktree or sil/kaldır word ("Dal'a", "Klasör'e", "Silme'ye") stays negative.
-const HANDS_OFF = /(?<![\p{L}\p{N}])(\p{Lu}[\p{L}\p{N}.-]{0,40}(?: \p{Lu}[\p{L}\p{N}.-]{0,40}){0,2})['’]\p{Ll}{1,5} +dokun(?:ul)?ma(?:s[ıi]n(?:lar)?|y[ıi]n(?:[ıi]z)?)?(?![\p{L}\p{N}])/gu;
-const TR_CLAUSE = new RegExp(String.raw`[,;.:]|${WORD}(?:ama|fakat|ancak|yalniz|sadece)${END}`, 'u');
-// A positive clause names its kinds per part, split after each -sın verb: "dal main'e alınsın ve geçici klasör
-// silinsin" names only the worktree. A part with a sil/kaldır form and no branch or worktree word names the kinds of its
-// clause up to it: "dal main'e alınsın ve silinsin" names the branch. A part never names more than its clause.
-const SIN_END = new RegExp(String.raw`(?<=\p{L}s[iu]n(?:l[ae]r)?)${END}`, 'u');
-// A clause is negative when it has one of these (folded):
-// - a refusal, hold, doubt or exception word at a word start, with any suffix: değil, hayır, yok, kalsın, kalacak,
-//   dokunma, bekle, sonra, iptal, vazgeç, emin, geri al, istem…, redd…, onaylamıyor…, asla, karşı…, yasak, itiraz,
-//   hariç, dışında; or a whole word: dur, dursun, durdur…, not, no (not --no-ff), never, don't, cancel, stop, hold, wait;
-// - the question particle (mı, mi, mu, misin, midir);
-// - a word that ends in -ma/-me alone or with -sın, -sun, -yın, -yınız, -sınlar, -z or -m (silme, silmeyin, silinmesin,
-//   yapma, etme, istemem; also nouns such as koruma, güncelleme or tamam);
-// - -mayacak, -maz, -mıyor, -madı, -mamış, -mama, -mayalım, -mayız, -masın or -mayın inside a word (silinmeyecek,
-//   istemez, silmiyoruz, yapmamak, dokunulmasın; also tamamen);
-// - a sil or kaldır form that is not in APPROVE_FORMS (silinmesini, silmeden, silinip, silinmeli).
-const NEGATIVE = new RegExp(String.raw`${WORD}(?:degil|hayir|yok|kalsin|kalacak|dokunma|bekle|sonra|iptal|vazgec|emin|geri +al|istem|redd|onaylam(?:iyor|ay|am|az|ad)|asla|karsi|yasak|itiraz|haric|disinda|(?:dur(?:sun|dur\p{L}*)?|not|(?<!-)no|never|don['’]?t|cancel|stop|hold|wait)${END}|m[iu](?:s[iu]n(?:[iu]z)?|y[iu]z|d[iu]r)?${END})|\p{L}m[ae](?:s[iu]n|y[iu]n|y[iu]n[iu]z|s[iu]nl[ae]r|z|m)?${END}|\p{L}m(?:[ae]y[ae]c[ae][kg]|[ae]z|[iu]yor|[ae]d[iu]|[ae]m[iu]s|[ae]m[ae]|[ae]y[ae]l[iu]m|[ae]y[iu]z|[ae]s[iu]n|[ae]y[iu]n)`, 'u');
-const TR_DELETE = new RegExp(String.raw`${WORD}(?:sil|kaldir)\p{L}*`, 'gu');
-const TR_DELETE_ANY = new RegExp(String.raw`${WORD}(?:sil|kaldir)`, 'u');
 /** A removal word of a later message with a stop word, on the folded text (removalApprovals, review round 2). */
 const REMOVAL_WORD = new RegExp(String.raw`${WORD}(?:sil|kaldir|temizl|dokun|delet|remov|prune|clean|touch)`, 'u');
 /** "Nothing", "all" or "both" in a later message with a stop word and a removal word, on the folded text: it revokes
@@ -13324,45 +13296,6 @@ const ALL_WORD = new RegExp(String.raw`${WORD}(?:hic(?:bir|${END})|hepsi|tumu|ik
 /** A later message that starts with a hold (hayır, bekle…, wait, hold on) or says "yapmayalım"/"yapmayın", on the folded
  * text: it revokes both removal kinds at any length (removalApprovals, review round 5). */
 const PAUSE = new RegExp(String.raw`^\s*(?:hayir|bekle(?:yin|yelim|sin)?|wait|hold\s+on)${END}|${WORD}yapma(?:yal|yin)`, 'u');
-const APPROVE_FORMS = new Set(['silinsin', 'silinebilir', 'silin', 'sil', 'silebilirsin', 'silinecek', 'kaldirilsin', 'kaldirilabilir', 'kaldir']);
-// What a negative clause is about: dal, branch, worktree, klasör with any suffix. What names a kind in a positive clause
-// (stricter): a form of dal (dal, dalı, dalın, dalını, dallar …; not dalda, dalga) or branch (also with a Turkish ending:
-// branch'i); geçici klasör or worktree, or klasör with such a branch word.
-const TR_ANY_BRANCH = new RegExp(String.raw`${WORD}(?:dal|branch)`, 'u');
-const TR_ANY_WORKTREE = new RegExp(String.raw`${WORD}(?:worktree|klasor)`, 'u');
-const TR_BRANCH = new RegExp(String.raw`${WORD}(?:dal(?:i|in|ini|lar|lari|larin|larini)?|branch(?:es|['’]\p{L}{1,8})?)${END}`, 'u');
-const TR_WORKTREE = new RegExp(String.raw`${WORD}(?:gecici\s+klasor|worktree)`, 'u');
-const TR_KLASOR = new RegExp(String.raw`${WORD}klasor`, 'u');
-/** The kinds that a relayed approval `quote` names for deletion (rule B). A negative clause with no branch or worktree
- * word before its first negative word names nothing for the whole quote ("dal silinsin, emin değilim"); one with such a
- * word first denies the kinds that it is about ("dalı ve klasörünü silebilirsin ama klasörü silme" names the branch).
- * In a positive clause (each sil/kaldır form is one of APPROVE_FORMS), a part with such a form names its kinds. */
-export const approvalKinds = (quote) => {
-  const none = { branch: false, worktree: false };
-  const q = trFold(quote.replace(HANDS_OFF, (phrase, name) => ([TR_ANY_BRANCH, TR_ANY_WORKTREE, TR_DELETE_ANY].some((re) => re.test(trFold(name))) ? phrase : ', ')));
-  if (q.includes('?')) return none; // also the full-width ？ (NFKD)
-  const named = { branch: false, worktree: false }; const denied = { branch: false, worktree: false };
-  for (const clause of q.replace(SCOPE_NOTE, ' ').replace(NOT_VERB, ' ').split(TR_CLAUSE)) {
-    const forms = [...clause.matchAll(TR_DELETE)];
-    const other = forms.find(([word]) => !APPROVE_FORMS.has(word));
-    const negative = Math.min(...[NEGATIVE.exec(clause)?.index, other?.index].filter((i) => i !== undefined));
-    if (negative !== Infinity) {
-      const thing = Math.min(...[TR_ANY_BRANCH, TR_ANY_WORKTREE].map((re) => clause.search(re)).filter((i) => i >= 0));
-      if (!(thing < negative)) return none;
-      denied.branch ||= TR_ANY_BRANCH.test(clause); denied.worktree ||= TR_ANY_WORKTREE.test(clause);
-    } else {
-      let upTo = '';
-      for (const part of clause.split(SIN_END)) {
-        upTo += part;
-        if (!TR_DELETE_ANY.test(part)) continue;
-        const text = TR_ANY_BRANCH.test(part) || TR_ANY_WORKTREE.test(part) ? part : upTo;
-        const branch = TR_BRANCH.test(text);
-        named.branch ||= branch; named.worktree ||= TR_WORKTREE.test(text) || (branch && TR_KLASOR.test(text));
-      }
-    }
-  }
-  return { branch: named.branch && !denied.branch, worktree: named.worktree && !denied.worktree };
-};
 
 /** At most this many delegated chats are kept (the oldest go first). */
 export const ASSISTANT_TASKS_MAX = 50;

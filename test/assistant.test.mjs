@@ -14,6 +14,7 @@ import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
+import { assertFast } from './perf.mjs';
 import { APPROVE_SECTION, ASSISTANT_ASK, ASSISTANT_PATH, ASSISTANT_PRESET, ASSISTANT_SWITCH_PATH, ASSISTANT_TOOLS, AUTOMATION_TOOLS, MERGE_DONE, MERGE_KEEP_REFUSAL, MERGE_KEEP_START, MERGE_MAIN_LINES, MERGE_REFUSAL, SUBAGENT_LINES, TASK_LINES, assistantRead, codeChanged, mentionsMergeMain, installAssistant, waitingOf, withTaskLines } from '../index.js';
 
 const tick = async () => { for (let i = 0; i < 30; i++) await new Promise((r) => setImmediate(r)); };
@@ -296,6 +297,7 @@ const NO_MERGE_MAIN = [
 for (const text of MENTIONS_MERGE_MAIN) assert.equal(mentionsMergeMain(text), true, `mentions a merge into main: ${JSON.stringify(text)}`);
 for (const text of NO_MERGE_MAIN) assert.equal(mentionsMergeMain(text), false, `no merge into main: ${JSON.stringify(text)}`);
 // Linear time: an input of ASSISTANT_LIMITS.text (8000) characters, and about 0.8 MB of near matches, stays fast.
+// The budgets are CPU time in calibration units (test/perf.mjs): 500 ms of wall time failed at a load of 235 (2026-12-29).
 const slow = {
   max: `${'merge a b c d e f into mai '.repeat(400)}`.slice(0, 8000),
   near: `${"main'e birle ".repeat(20000)}${'merge into mai '.repeat(20000)}/merge-mai`.slice(0, 800000),
@@ -303,10 +305,7 @@ const slow = {
   mergeLong: ('merge ' + `${'x'.repeat(79)} `.repeat(7)).repeat(1450), pushColons: ('push ' + ':'.repeat(80) + ' ').repeat(9500),
   turkishPast: "main'e birlesti ".repeat(50000), quotes: "'''''''''".repeat(90000),
 };
-for (const [name, text] of Object.entries(slow)) {
-  const t0 = performance.now(); mentionsMergeMain(text);
-  assert.ok(performance.now() - t0 < (name === 'max' ? 50 : 500), `${name} stays fast: ${performance.now() - t0} ms`);
-}
+for (const [name, text] of Object.entries(slow)) assertFast(`${name} stays fast`, name === 'max' ? 5 : 50, () => mentionsMergeMain(text), 3);
 
 // waitingOf: an open approval or question in the open turn.
 const ev = (seq, type, data) => ({ seq, type, data });

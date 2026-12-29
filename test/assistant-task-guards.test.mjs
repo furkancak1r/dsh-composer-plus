@@ -20,6 +20,7 @@
 //     delegated chat. Only the root's next prompt (typed by the user, or the assistant's chat_send) opens the lock, not a
 //     message of another agent (separate review P3-4).
 import assert from 'node:assert/strict';
+import { assertFast, assertFastAsync } from './perf.mjs';
 import './temp-home.mjs'; // before index.js: apply() must not get the real DSH_HOME
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
@@ -304,9 +305,9 @@ await check('item 11: real approvals of 2026-11-30 (table)', async () => {
   }
   assert.ok(red.length === 0, `red rows: ${red.join(' | ')}`);
   // Review round 2 (P3): a later message of 100 000 letters with many "onay" stays fast (REVOKE_PHRASE starts at a word start).
-  const started = performance.now();
-  host.relayRefusal(`${head()}"${REPORT}"`, [msg(1, REPORT, 30), msg(2, 'onay'.repeat(25000), 20)], 0, T, 'Europe/Istanbul');
-  assert.ok(performance.now() - started < 2000, `"onay" x 25 000: ${(performance.now() - started).toFixed(0)} ms`);
+  // Both budgets of this file are CPU time in calibration units (test/perf.mjs): 200 ms of wall time failed on a loaded Mac (2026-12-29).
+  const many = assertFast('"onay" x 25 000', 200, () => host.relayRefusal(`${head()}"${REPORT}"`, [msg(1, REPORT, 30), msg(2, 'onay'.repeat(25000), 20)], 0, T, 'Europe/Istanbul'), 3);
+  console.log(`timing: "onay" x 25 000 ${many.units.toFixed(2)} of 200 units`);
   // Rule 10 (review 4, "Not verified"): a fork copies its parent's inbox splices, and its own splices count from that
   // inbox. The user's queued "bekle" that the fork's own splice took out again is no later message.
   const fork = [splice(0, 50, { start: 0, removedCount: 0, inserted: [queued(0, 'eski not', 50).data.inserted[0]] }), msg(1, TASK, 40),
@@ -534,9 +535,12 @@ await check('item 12: one file change call per step in a delegated turn', async 
   assert.equal((await pre({ name: 'edit', agent: web, callId: 'not-logged', arguments: edit('o.txt') })).kind, 'allow', 'no event');
   // A long log stays fast: the scan stops at the step's assistant message.
   for (let i = 0; i < 50000; i++) web.events.push({ seq: web.events.length, type: 'tool/call', data: { turn: 6, step: 1, callId: `f${i}`, name: 'edit', arguments: '{}' } });
-  stepOf(web, 4);
-  { const t = performance.now(); assert.equal((await callIn(web, 4, 'edit', edit('e6.txt'))).kind, 'allow', 'a long log');
-    assert.ok(performance.now() - t < 200, `a long log is fast (${Math.round(performance.now() - t)} ms)`); }
+  let step = 3; // each run is a new step: one file change call per step
+  const long = await assertFastAsync('a long log is fast', 20, async () => {
+    stepOf(web, ++step);
+    assert.equal((await callIn(web, step, 'edit', edit('e6.txt'))).kind, 'allow', 'a long log');
+  }, 3);
+  console.log(`timing: a long log ${long.units.toFixed(2)} of 20 units`);
 });
 
 // Error review of 2026-12-01: a subagent of a delegated chat edited docs/features.json 9 more times after Auto review

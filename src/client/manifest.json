@@ -3,6 +3,7 @@
   "src/client/10-core.js",
   "src/client/15-motion.js",
   "src/client/20-languages.js",
+  "src/client/25-approval-kinds.js",
   "src/client/30-core.js",
   "src/client/35-settings-tools.js",
   "src/client/40-settings-panels.js",

@@ -1,4 +1,6 @@
 // Byte-preserving client bundle: concatenates the fragments in src/client/manifest.json into client.js.
+// One fragment is generated first: 25-approval-kinds.js is src/approval-kinds.mjs in a function, so the Approve button
+// and the Host's removal guard have one parser source.
 // Usage: node scripts/build-client.mjs [--check]
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -6,6 +8,15 @@ import { pathToFileURL } from 'node:url';
 
 const root = new URL('../', import.meta.url);
 const manifestFile = new URL('src/client/manifest.json', root);
+const kindsFragment = new URL('src/client/25-approval-kinds.js', root);
+export const buildKindsFragment = (source = readFileSync(new URL('src/approval-kinds.mjs', root), 'utf8')) => [
+  '    // GENERATED from src/approval-kinds.mjs. Do not edit: change the module, then run npm run build:client.',
+  '    const approvalGap = (() => {',
+  source.replace(/^export /gm, '').trimEnd(),
+  '    return approvalGap;',
+  '    })();',
+  '',
+].join('\n');
 export const clientFragments = () => {
   const list = JSON.parse(readFileSync(manifestFile, 'utf8'));
   if (!Array.isArray(list) || list.length === 0 || list.some((p) => typeof p !== 'string' || !p.startsWith('src/client/') || p.includes('..'))) {
@@ -19,9 +30,11 @@ export const buildClient = () => {
   return Buffer.concat(chunks);
 };
 export const writeClient = () => {
+  writeFileSync(kindsFragment, buildKindsFragment());
   writeFileSync(new URL('client.js', root), buildClient());
 };
 export const checkClient = () => {
+  if (!existsSync(kindsFragment) || readFileSync(kindsFragment, 'utf8') !== buildKindsFragment()) throw new Error('src/client/25-approval-kinds.js is stale; run npm run build:client');
   const built = buildClient();
   const current = existsSync(new URL('client.js', root)) ? readFileSync(new URL('client.js', root)) : null;
   if (current === null || !built.equals(current)) throw new Error('client.js is stale; run npm run build:client');
