@@ -1,0 +1,233 @@
+// How much JS heap an idle open chat holds, and what is left after its release. A measurement for local runs: it takes
+// minutes, so it is not in CI and not in `npm test`. No browser: test/idle-chat-heap-probe.mjs runs in the test dsh and opens the chats
+// with the call that Composer Plus uses. A fake model, a throwaway home, invented chats. Never the real ~/.dsh.
+// node test/idle-chat-heap.mjs --dsh /path/to/dsh/lib/bin.js --work <folder>
+//   [--node <binary>]    runs dsh with it. The DeepSeek Harness app (its Electron as Node) uses 4 bytes for a pointer and
+//                        plain Node uses 8, so only the app binary gives the heap of the desktop app.
+//   [--counts 5,15]      open chats   [--turns 15,75] turns of a chat (28 events for each turn)
+// It prints one table and one `RESULT {...}` line. It fails when a chat is not open, not idle or not released as planned, or
+// when a test dsh used more than 1,500 MB.
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { join } from 'node:path';
+import { createInterface } from 'node:readline';
+import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
+import { zstdCompressSync } from 'node:zlib';
+
+const { values: options } = parseArgs({ options: { dsh: { type: 'string' }, work: { type: 'string' }, node: { type: 'string' },
+  counts: { type: 'string', default: '5,15' }, turns: { type: 'string', default: '15,75' } } });
+if (!options.dsh || !options.work) throw Error('Set --dsh <dsh/lib/bin.js> and --work <folder>');
+const numbers = (text) => text.split(',').map(Number).sort((a, b) => a - b);
+const counts = numbers(options.counts); const lengths = numbers(options.turns);
+const repo = fileURLToPath(new URL('..', import.meta.url));
+const MAX_RSS_MB = 1500;
+const HOST_TIMEOUT_MS = 10 * 60000;
+const MB = 1024 * 1024;
+
+// --- Invented text. The same numbers in each run, so two runs read the same chats.
+let seed = 1;
+const random = (n) => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return (seed >>> 8) % n; };
+const SYLLABLES = 'ba de ki lo mu ra se ti vo zu an er in on ul par ten mil cor das'.split(' ');
+// 4,000 words: V8 shares one copy of a short string, so the words must repeat as the words of a real chat do.
+const WORDS = Array.from({ length: 4000 }, () => Array.from({ length: 1 + random(3) }, () => SYLLABLES[random(SYLLABLES.length)]).join(''));
+const words = (n) => Array.from({ length: n }, () => ` ${WORDS[random(WORDS.length)]}`);
+
+/** One model answer as dsh keeps it: each streamed piece, the complete block, and the message (AssistantStreamAccumulator). */
+function answer(time, blocks, usage) {
+  const stream = []; const content = [];
+  blocks.forEach(({ type, pieces, id, name }, index) => {
+    const text = pieces.join('');
+    const block = type === 'tool-call' ? { type, id, name, arguments: text } : { type, text };
+    const dt = pieces.slice(1).map(() => random(40));
+    stream.push({ type: 'chunk', time, chunk: { type: 'block-start', index, blockType: type } },
+      type === 'tool-call' ? { type: 'tool-call-chunks', time0: time, index, dt, id, name, args: pieces }
+        : { type: type === 'text' ? 'text-chunks' : 'reasoning-chunks', time0: time, index, dt, texts: pieces },
+      { type: 'chunk', time, chunk: { type: 'block-end', index, block } });
+    content.push(block);
+  });
+  const kind = blocks.at(-1).type === 'tool-call' ? 'tool-calls' : 'stop';
+  stream.push({ type: 'chunk', time, chunk: { type: 'usage', usage } }, { type: 'chunk', time, chunk: { type: 'finish', reason: { kind } } });
+  return { message: { role: 'assistant', content, source: { kind: 'model', provider: 'demo', model: 'demo' }, id: randomUUID() }, usage, stream };
+}
+
+/** An invented chat of `turns` turns, each with four tool steps and one text step, in the event shapes of dsh. */
+function chatLog(id, cwd, turns) {
+  const t0 = Date.now() - 86400000 - turns * 60000; let seq = 0;
+  const lines = [];
+  const add = (type, data, extra) => { lines.push(JSON.stringify({ type, seq: seq++, time: t0 + seq * 1000, data, ...extra })); return seq - 1; };
+  const append = { surfaceOp: 'append' };
+  add('session/title', { title: `Demo ${id.slice(-4)}`, messageSeqs: [], source: { kind: 'user' } });
+  for (let turn = 1; turn <= turns; turn++) {
+    const ask = { content: [{ type: 'text', text: words(40).join('') }], source: { kind: 'user', rpcId: randomUUID() }, role: 'user', id: randomUUID() };
+    add('agent/inbox/spliced', { target: 'next-turn', start: 0, inserted: [ask] });
+    add('turn/start', { turn });
+    add('agent/inbox/spliced', { target: 'next-turn', start: 0, removedCount: 1, inserted: [] });
+    for (let step = 1; step <= 5; step++) {
+      add('step/start', { turn, step });
+      if (step === 1) {
+        if (turn === 1) {
+          const tools = Array.from({ length: 40 }, (_, i) => ({ name: `demo_tool_${i}`, description: words(80).join(''), parameters: { type: 'object', properties: { path: { type: 'string', description: words(12).join('') } }, required: ['path'] } }));
+          add('system/message', { turn, step, message: { role: 'system', content: [{ type: 'text', text: words(3000).join('') }], source: { kind: 'system-prompt' }, id: randomUUID() } }, append);
+          add('user/message', ask, append);
+          add('request/header', { header: { config: { provider: 'demo', model: 'demo' }, tools }, reason: 'initial' });
+        } else add('user/message', ask, append);
+      }
+      const usage = { inputTokens: 1000 * turn, outputTokens: 200, totalTokens: 1000 * turn + 200 };
+      const thought = { type: 'reasoning', pieces: words(120) };
+      const time = t0 + seq * 1000;
+      if (step === 5) add('assistant/message', { turn, step, ...answer(time, [thought, { type: 'text', pieces: [...words(120), ' ş', ' ı'] }], usage) }, append);
+      else {
+        const callId = `call_${turn}_${step}`; const args = ['{"path":"', ...words(30), '"}'];
+        add('assistant/message', { turn, step, ...answer(time, [thought, { type: 'tool-call', pieces: args, id: callId, name: 'demo_tool_1' }], usage) }, append);
+        const call = add('tool/call', { turn, step, callId, name: 'demo_tool_1', arguments: args.join('') });
+        // One letter outside Latin-1 doubles the size of a string in the heap: one of four results has such a letter.
+        const text = Array.from({ length: 40 }, (_, line) => `${line + 1}:${words(12).join('')}`).join('\n') + (step === 4 ? ' →' : '');
+        add('tool/result', { turn, step, message: { role: 'tool', source: { kind: 'tool', callId }, toolCallId: callId, content: [{ type: 'text', text }], isError: false, id: randomUUID() } }, { sourceEventSeqs: [call], ...append });
+      }
+      add('step/end', { turn, step });
+    }
+    add('turn/end', { turn, reason: { kind: 'completed' } });
+  }
+  const header = JSON.stringify({ type: 'session', version: 4, id, createdAt: t0, cwd, isSeeded: false, delegationDepth: 0, agentPreset: 'standard' });
+  const body = `${lines.join('\n')}\n`;
+  return { events: seq, jsonMB: Buffer.byteLength(body) / MB, file: Buffer.concat([zstdCompressSync(`${header}\n`), zstdCompressSync(body)]) };
+}
+
+// --- The fake model answers each request with one short line.
+const model = createServer((request, response) => {
+  request.resume().once('end', () => {
+    if (!request.url.includes('chat/completions')) { response.writeHead(200, { 'content-type': 'application/json' }); response.end('{"data":[{"id":"demo"}]}'); return; }
+    const chunk = (delta, finish = null) => `data: ${JSON.stringify({ id: 'x', object: 'chat.completion.chunk', created: 1, model: 'demo', choices: [{ index: 0, delta, finish_reason: finish }], ...(finish ? { usage: { prompt_tokens: 5, completion_tokens: 5, total_tokens: 10 } } : {}) })}\n\n`;
+    response.writeHead(200, { 'content-type': 'text/event-stream' });
+    response.end(`${chunk({ role: 'assistant', content: 'The demo build is green.' })}${chunk({}, 'stop')}data: [DONE]\n\n`);
+  });
+}).listen(0, '127.0.0.1');
+await once(model, 'listening');
+
+async function freePort() {
+  const server = createServer().listen(0, '127.0.0.1'); await once(server, 'listening');
+  const { port } = server.address(); server.close(); await once(server, 'close');
+  return port;
+}
+
+/** Starts one test dsh with its own home and returns the states that the probe printed. */
+async function measure({ plugin, turns }) {
+  const home = await realpath(await mkdtemp(join(options.work, 'home-')));
+  const dshHome = join(home, '.dsh'); const profile = join(dshHome, 'profiles/web'); const project = join(home, 'demo');
+  let child;
+  try {
+    await mkdir(join(profile, 'node_modules'), { recursive: true });
+    await mkdir(join(dshHome, 'storages'), { recursive: true });
+    await mkdir(project);
+    if (plugin) await symlink(repo, join(profile, 'node_modules/dsh-composer-plus'));
+    const written = { events: 0, jsonMB: 0 };
+    const addChat = async (length) => {
+      const id = `session-${randomUUID()}`; const log = chatLog(id, project, length);
+      const folder = join(dshHome, 'sessions', `-${project.replace(/[^A-Za-z0-9_]/g, '-')}--`, id);
+      await mkdir(folder, { recursive: true }); await writeFile(join(folder, 'session.v4.jsonl.zstd'), log.file);
+      return { id, ...log };
+    };
+    const warm = (await addChat(2)).id;
+    const tiny = []; for (let i = 0; i < 6; i++) tiny.push((await addChat(1)).id); // one more than the cache of dsh holds
+    const chats = [];
+    for (let i = 0; i < counts.at(-1); i++) { const chat = await addChat(turns); chats.push(chat.id); written.events = chat.events; written.jsonMB += chat.jsonMB / counts.at(-1); }
+    const bundles = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', ...(plugin ? ['dsh-composer-plus'] : [])];
+    await writeFile(join(profile, 'package.json'), JSON.stringify({ name: 'idle-chat-heap', private: true, dsh: { profile: { bundles } } }));
+    await writeFile(join(profile, 'cordis.yml'), '[]\n');
+    await writeFile(join(profile, 'cordis.patch.yml'), `- insert:
+    - id: test-idle-chat-heap-probe
+      name: ${JSON.stringify(join(repo, 'test/idle-chat-heap-probe.mjs'))}
+      config: ${JSON.stringify({ warm, tiny, chats, counts })}
+- id: llm-pi-ai
+  config:
+    providers:
+      demo:
+        displayName: Demo
+        api: openai-completions
+        baseURL: http://127.0.0.1:${model.address().port}/v1
+        apiKeyEnv: DEMO_KEY
+        retryPolicy: { mode: normal, maxRetries: 0 }
+        models:
+          - { id: demo, name: Demo model, contextWindow: 10000000, maxTokens: 1000, input: [ text ], reasoningEfforts: false }
+- id: agent-default-model
+  name: "@deepseek-ai/dsh-agent-default-model"
+  config: { provider: demo, model: demo }
+`);
+    const workspace = randomUUID(); const now = new Date().toISOString();
+    await writeFile(join(dshHome, 'storages/workspace.json'), JSON.stringify({ unit: { name: 'workspace', version: 2 },
+      global: { initialized: true, workspaceIds: [workspace], archivedSessionIds: [], pinnedSessionIds: [], defaultWorkspaceId: workspace },
+      tables: { workspaces: { [workspace]: { path: project, title: 'demo', sessionIds: [warm, ...tiny, ...chats], createdAt: now, updatedAt: now } } } }));
+
+    // Only these variables: the shell of dsh exports DSH_HOME and other values of the real dsh.
+    child = spawn(options.node ?? process.execPath, ['--expose-gc', '--expose-internals', '--max-old-space-size=1300', options.dsh, '--profile', 'web', '--port', String(await freePort()), '--no-open'], { cwd: project,
+      env: { PATH: process.env.PATH, HOME: home, DSH_HOME: dshHome, TMPDIR: home, DEMO_KEY: 'demo', npm_config_cache: join(home, 'npm-cache'), npm_config_update_notifier: 'false', ...(options.node ? { ELECTRON_RUN_AS_NODE: '1' } : {}) },
+      stdio: ['ignore', 'pipe', 'pipe'] });
+    const exited = once(child, 'exit');
+    let errors = ''; child.stderr.on('data', (data) => { errors = (errors + data).slice(-3000); });
+    const states = {};
+    const timer = setTimeout(() => child.kill('SIGKILL'), HOST_TIMEOUT_MS);
+    let done = false;
+    for await (const line of createInterface({ input: child.stdout })) {
+      if (!line.startsWith('PROBE ')) continue;
+      const { state, ...rest } = JSON.parse(line.slice(6));
+      if (rest.error) throw Error(rest.error);
+      if (rest.done) { done = true; break; }
+      states[state] = rest;
+    }
+    clearTimeout(timer);
+    if (!done) { await exited; throw Error(`the test dsh stopped before the end (${child.exitCode ?? child.signalCode})\n${errors.replace(/token=\S+/g, 'token=…')}`); }
+    const all = counts.at(-1);
+    for (const [state, got] of Object.entries(states)) {
+      const open = /^open (\d+)/.exec(state)?.[1] ?? (state === 'after a turn' ? all : 0);
+      assert.equal(got.open, Number(open), `${state}: open chats`);
+      assert.equal(got.others, 0, `${state}: no other open chat`);
+      assert.ok(got.idle, `${state}: each open chat is idle`);
+      assert.ok(got.peakRssMB < MAX_RSS_MB, `${state}: ${Math.round(got.peakRssMB)} MB is above ${MAX_RSS_MB} MB`);
+    }
+    return { plugin, eventsPerChat: written.events, jsonMBPerChat: written.jsonMB, states };
+  } finally {
+    if (child && child.exitCode === null && child.signalCode === null) {
+      const exited = once(child, 'exit');
+      const force = setTimeout(() => child.kill('SIGKILL'), 10000);
+      child.kill('SIGTERM'); await exited; clearTimeout(force);
+    }
+    await rm(home, { recursive: true, force: true });
+  }
+}
+
+const round = (value, digits = 1) => Number(value.toFixed(digits));
+try {
+  const version = JSON.parse(await readFile(join(options.dsh, '../../package.json'), 'utf8')).version;
+  const rows = []; const fits = [];
+  for (const plugin of [false, true]) {
+    const open = [];
+    for (const turns of lengths) {
+      const { eventsPerChat, jsonMBPerChat, states } = await measure({ plugin, turns });
+      const closed = states.closed.heapMB; const all = counts.at(-1);
+      for (const [state, got] of Object.entries(states)) {
+        const count = got.open || all; const held = got.heapMB - closed;
+        rows.push({ plugin, events: eventsPerChat, state, heapMB: round(got.heapMB), heldMB: round(held), perChatMB: round(held / count, 2),
+          per1000EventsMB: round(held / count / eventsPerChat * 1000, 2), perJsonMB: round(held / count / jsonMBPerChat, 2), peakRssMB: Math.round(got.peakRssMB) });
+      }
+      const held = states[`open ${all}`].heapMB - closed;
+      open.push({ events: eventsPerChat, perChat: held / all });
+      fits.push({ plugin, events: eventsPerChat, jsonMBPerChat: round(jsonMBPerChat, 2),
+        freedPercent: round(100 * (states['after a turn'].heapMB - states.released.heapMB) / (states['after a turn'].heapMB - closed)),
+        freedAgainPercent: round(100 * (held - (states['released again'].heapMB - states.released.heapMB)) / held) });
+    }
+    // Two lengths give a line: a fixed part for each chat and a part for each event.
+    const [short, long] = [open[0], open.at(-1)];
+    const slope = (long.perChat - short.perChat) / (long.events - short.events);
+    fits.push({ plugin, fixedMBPerChat: round(short.perChat - slope * short.events, 2), MBPer1000Events: round(slope * 1000, 2) });
+  }
+  console.table(rows);
+  console.table(fits);
+  console.log(`RESULT ${JSON.stringify({ dsh: version, node: options.node ? 'app' : process.version, counts, turns: lengths, rows, fits })}`);
+} finally {
+  model.closeAllConnections(); model.close();
+}

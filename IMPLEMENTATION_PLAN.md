@@ -1,3 +1,77 @@
+# Idle chat heap: a measurement (branch test/idle-chat-heap-measurement, base main ca727d96, 2026-12-29; not live)
+
+Request of the owner (Turkish, his words): "çöktü araştır düzelt" ("it crashed, investigate, correct it").
+
+Goal: DSH stopped 10 times since 2026-12-23 because its JS heap got full. Measure in an isolated test host how much heap an idle open chat holds, and if the heap falls after the release of the chat. The numbers decide the permanent repair. This branch is a measurement. It corrects nothing.
+
+Approval of the owner (relayed in the task, 2026-12-29): commits, one review round, corrections, branch push, CI, merge into main and main push. It does not cover the live copy, a release, an npm publish, or the removal of a branch or folder.
+
+## Finish condition
+
+1. `node test/idle-chat-heap.mjs --dsh <0.4.0-alpha.1 bin.js> --node <app binary> --work <Caches folder>` ends with exit code 0 two times. Both runs give the same conclusion.
+2. Each run shows heapUsed after a forced GC for these states: closed, open and idle, idle after one turn, released, and released with an empty cold cache. It covers two chat counts and two lengths, with and without Composer Plus.
+3. Each run shows MB per chat and MB per 1,000 events. The script fails when the peak RSS of a test host is above 1,500 MB.
+4. The same script ends with exit code 0 on 0.3.0-rc.5, the version of the repository tests.
+5. This section compares the numbers with the memory log of the real DSH (numbers only). It also compares two repairs, which this branch does not build.
+6. `npm test` passes. Each CI job passes on the last commit. The measurement is not in CI.
+
+## Method, and why it differs from the suggestion
+
+- The suggestion was to start from `test/browser-perf.mjs`. The host, the temporary home and the invented chats come from there. The browser does not: a probe plugin in the test host opens the chats with `sessionController.resolveAgent`, the call that Composer Plus uses.
+- `resolveAgent` drops the `dispose` handle of the agent. The probe wraps `agents.resume` and keeps the handle, because the release needs it.
+- The chats of `browser-perf` have empty provider streams. A real `assistant/message` event keeps each streamed piece, the complete block and the message. The invented chats have such streams, in the shape of `AssistantStreamAccumulator.snapshot()`.
+- The real DSH runs in Electron 44.11.5, which uses 4 bytes for each array slot. Plain Node 26.15.1 uses 8 bytes (measured, 4 million slots). Plain Node would thus give values that are too high. The main runs use the app binary as Node, in a separate process with its own home.
+- DSH keeps a cold copy of the last closed chats (5, or 1 with Composer Plus). The state "released with an empty cold cache" reads tiny chats, so that the copies of the measured chats leave the cache.
+- A warm-up chat runs before the first value, so that code that loads one time does not count as chat memory.
+
+## Allowed paths
+
+`IMPLEMENTATION_PLAN.md`, `test/idle-chat-heap.mjs`, `test/idle-chat-heap-probe.mjs`.
+
+## Risks
+
+- No 0.4.0-rc.1 command file exists outside the app. 0.4.0-alpha.1 is the nearest version that a test can start.
+- The content of the real chats is not known, because no `sessions` folder may be read. The result thus also gives the heap for each MB of JSON.
+
+## Checkpoint 1 (2026-12-29): the tool works, the measurement is not finished
+
+Two small trial runs on 0.4.0-alpha.1 with the app binary (`--counts 2,4 --turns 3,10`) ended with exit code 0 and gave almost the same numbers. The finish condition is not met: the full matrix did not run.
+
+| Trial value | Without Composer Plus | With Composer Plus |
+|---|---|---|
+| Closed | 72.8 MB | 75.8 MB |
+| 4 open idle chats, 87 events each | 0.44 MB per chat | 0.45 MB per chat |
+| 4 open idle chats, 283 events each | 0.78 to 0.79 MB per chat | 0.79 MB per chat |
+| Line through both lengths | 0.29 MB + 1.75 MB per 1,000 events | 0.29 MB + 1.75 MB per 1,000 events |
+| After one turn, 283 events | 1.32 MB per chat | 1.41 MB per chat |
+| Freed by the release, chat without a turn | 74 to 91 % | 73 to 88 % |
+| Freed by the release, chat after a turn | 0.6 to 2.5 % | 1 to 3 % |
+
+The peak RSS was 303 to 322 MB.
+
+Memory log of the real DSH (numbers only, heapUsed without a forced GC, so it includes garbage):
+
+- One process grew from 2,433 MB with 52 chats (12:38) to 3,712 MB with 94 chats (18:58). The ten largest chats had 71,544 and then 82,829 events.
+- The next process had 686 to 856 MB with 8 chats and about 20,600 events in the ten largest chats.
+- Inference: at the trial rate, 94 chats with about 83,000 events hold about 170 to 200 MB. Idle chats of the invented size thus do not explain 3,712 MB. Real events can be larger (not verified).
+
+Open question: a chat that ran a turn stays in the heap after its release, and a chat that was only opened leaves it. This also occurs without Composer Plus. The holder is thus in DSH or in the probe. The cause is not verified. A different abort signal in the probe did not change the result.
+
+Facts for the comparison of the two repairs (code of 0.4.0-alpha.1 and of this repository):
+
+- `resolveAgent` gives a plugin only the agent, not the `dispose` handle. Composer Plus opens chats at many places and never releases one.
+- `dsh-subagent` releases its own children with `handle.dispose()`. A search by name found no idle release of ordinary chats in DSH.
+- If the release after a turn frees nothing in DSH itself, repair A and repair B both need that cause corrected first. This is a condition, not a result.
+
+Next steps:
+
+1. Find what holds a chat after its turn: a longer wait, then a heap snapshot of the test host only. Decide between DSH and the probe.
+2. Run the full matrix two times on 0.4.0-alpha.1 and one time on 0.3.0-rc.5, with a 1-minute load below 15.
+3. Write the results, the comparison with the memory log, the comparison of the repairs and the limits here.
+4. Run `npm test`, one review round, the corrections, the branch push, CI, the merge into main, the main push and the main CI.
+
+---
+
 # Summary window: its close does not take the focus from Refresh (branch fix/status-refresh-focus-race, base main 451e8b2b, 2026-12-29; not live)
 
 Goal: after Esc, × or a click outside closes the summary window, the focus stays on the control that the user goes to next. `test/browser-status-refresh.mjs` does not fail at "Enter keeps the focus on Refresh".
