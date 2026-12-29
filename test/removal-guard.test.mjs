@@ -5,6 +5,8 @@
 // Each part prints its own line, so a red run shows which part fails.
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import fsp from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { homedir, tmpdir, userInfo } from 'node:os';
 import { basename, dirname, join, relative } from 'node:path';
 import { assertFast } from './perf.mjs';
@@ -1412,6 +1414,58 @@ await check('the gate: the agent\'s own temporary folder', async () => {
   // The real removals keep their refusal, also from an agent that made a temporary folder.
   for (const c of ['git branch -D fix/x', 'git push origin --delete fix/x', 'git worktree remove --force .worktrees/fix-x', `rm -rf ${full}`, `rm -rf ${repo}`, `rm -rf ${own}`]) assert.equal(await as(proof, c), 'deny', `a real removal: ${c}`);
   logs.delete('chat-b'); logs.delete('chat-c'); logs.set('damon', [typedEvent(1, 'Merhaba')]);
+});
+
+// The findings of the review of 2026-12-29. The part names each wrong row, not only the first one.
+await check('the gate: the agent\'s own temporary folder, review corrections', async () => {
+  const wrong = [];
+  logs.set('damon', [typedEvent(1, 'Merhaba, durum ne?')]);
+  const row = async (what, want, dir, events, { command = `rm -rf ${dir}`, workdir, listener = listeners[0], ...exec } = {}) => {
+    if (kindsOf(command) !== 'odd') wrong.push(`${what}: precondition, the guard reads it as ${kindsOf(command)}`);
+    logs.set('chat-b', events);
+    const { kind } = await listener({ name: 'bash', arguments: JSON.stringify({ command, workdir }), agent: agents.get('chat-b'), ...exec }, async () => ({ kind: 'allow' }));
+    if (kind !== want) wrong.push(`${what}: ${kind}`);
+  };
+  const folder = (...parts) => { const dir = join(scratch, ...parts); mkdirSync(dirname(dir), { recursive: true }); const at = made(dir); fill(dir); return [dir, at]; };
+  const [dir, at] = folder('review'); const [start, end] = at; const proof = ran(10, `mkdir ${dir}`, at);
+  await row('the folder of these rows', 'allow', dir, proof);
+  // 1 and 4: a folder below a worktree folder (in any letter case) or in a bare repository.
+  for (const parts of [['p', '.worktrees', 'out'], ['q', '.WorkTrees', 'a', 'out'], ['x.git', 'refs', 'heads', 'team']]) {
+    const [below, when] = folder(...parts);
+    if (parts[0] === 'x.git') writeFileSync(join(scratch, 'x.git', 'HEAD'), 'ref: refs/heads/main\n');
+    await row(`below ${parts.slice(0, -1).join('/')}`, 'deny', below, ran(10, `mkdir ${below}`, when));
+  }
+  // 2: a provider without call ids gives call-0 to a call of each step.
+  const sameId = (events) => events.map((e) => ({ ...e, data: e.type === 'tool/call' ? { ...e.data, callId: 'call-0' } : { message: { ...e.data.message, source: { callId: 'call-0' } } } }));
+  const failed = ran(10, `mkdir ${dir}`, [start, start], { isError: true, text: 'File exists' });
+  await row('a failed mkdir, then another tool with the same call id', 'deny', dir, sameId([...failed, ...ran(20, 'x', [end, end], { name: 'read' })]));
+  await row('a mkdir with no result, then another tool with the same call id', 'deny', dir, sameId([failed[0], ...ran(20, 'x', [end, end], { name: 'read' })]));
+  await row('a second result of a failed mkdir', 'deny', dir, sameId([...failed, ran(20, 'x', [end, end])[1]]));
+  await row('a failed mkdir, then a successful one with the same call id', 'allow', dir, sameId([...failed, ...ran(20, `mkdir ${dir}`, at)]));
+  // 3: the command runs on another computer (dsh names it `host`, an older dsh `environment`).
+  for (const name of ['host', 'environment']) await row(`exec.${name}`, 'deny', dir, proof, { [name]: { id: 'other', cwd: own } });
+  // 5 and 6: the entry limit, and the read of one flat folder stops at it.
+  const limited = (entries) => { let listener; host.installRemovalGuard({ ...ctx, on: (name, fn) => { listener = fn; } }, assistant, () => now, undefined, entries); return listener; };
+  await row('one entry more than the limit', 'deny', dir, proof, { listener: limited(FILES - 1) });
+  await row('as many entries as the limit', 'allow', dir, proof, { listener: limited(FILES) });
+  const { opendir } = fsp; let entries = 0;
+  try {
+    fsp.opendir = async (...args) => { const opened = await opendir(...args); return (async function* () { for await (const e of opened) { entries++; yield e; } })(); };
+    syncBuiltinESMExports();
+    await row('a limit of 100', 'deny', dir, proof, { listener: limited(100) });
+  } finally { fsp.opendir = opendir; syncBuiltinESMExports(); }
+  if (entries !== 101) wrong.push(`a limit of 100: ${entries} entries read, not 101`);
+  // 6: the cache folder of the user is a scratch folder too.
+  const caches = join(homedir(), 'Library', 'Caches'); mkdirSync(caches, { recursive: true });
+  const from = Date.now(); const cache = mkdtempSync(join(caches, 'cp-removal-')); const cacheAt = [from, Date.now()];
+  try { fill(cache); await row('the cache folder of the user', 'allow', cache, ran(10, `mkdir ${cache}`, cacheAt)); } finally { rmSync(cache, { recursive: true, force: true }); }
+  // 7: a dry run of mktemp makes no folder.
+  for (const [options, want] of [['-d', 'allow'], ['-d -t x', 'allow'], ['-d -u', 'deny'], ['-d -qu', 'deny'], ['-d --dry-run', 'deny'], ['-d x.XXXXXX -u', 'deny'], ['-du', 'deny']]) await row(`mktemp ${options}`, want, dir, ran(10, `mktemp ${options}`, at, { text: `${dir}\n` }));
+  // The reviewer's notes: a glob or a brace in the path, and the working folder in another letter case.
+  for (const c of [`rm -rf ${scratch.slice(0, -1)}*/review`, `rm -rf ${scratch.slice(0, -1)}?/review`, `rm -rf ${scratch}/{review,p}`]) await row(c, 'deny', dir, proof, { command: c });
+  await row('the working folder in another letter case', 'deny', dir, proof, { workdir: join(scratch, 'REVIEW') });
+  logs.delete('chat-b'); logs.set('damon', [typedEvent(1, 'Merhaba')]);
+  assert.equal(wrong.length, 0, `${wrong.length} wrong rows: ${wrong.join(' | ')}`);
 });
 
 for (const [name, state] of checks) console.log(`${name}: ${state}`);

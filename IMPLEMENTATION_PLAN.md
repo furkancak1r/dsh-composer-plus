@@ -21,10 +21,11 @@ Finish condition: `node test/removal-guard.test.mjs` and `npm test` exit 0, one 
 - Item 1 (read-only commands): the test rows of `READ_FORMS` show that the guard already permits each form. The code did not change for them.
 - Item 2 (`ownTempFolder` in `index.js`): it runs only when the guard cannot read a `bash` call (`odd`) and found no branch and no worktree removal. A single file and a folder that the guard can read passed before, so they need no new rule.
 - Permitted form: one plain `rm` with only `-r`, `-R` and `-f`, and one literal absolute path to a folder. `plainWords` (taken out of `routineRemoval`, with the same rules) refuses each variable, substitution, glob, escape, pipe, redirect and chain.
-- Proof of origin, from the agent's own events (after the fork offset, not withdrawn, no error, not in the background): a plain `mkdir <path>` without `-p`, or `mktemp -d` with this path as its output.
+- Proof of origin, from the agent's own events (after the fork offset, not withdrawn, no error, not in the background): a plain `mkdir <path>` without `-p`, or `mktemp -d` (no other option than `-t`) with this path as its output. A call id counts for one call and its first result only.
 - The birth time of the folder on the disk must be in the time of that call. Thus a later folder with the same name is not the proven one.
-- The folder must be below `~/Library/Caches`, `/tmp`, `/var/tmp` or the system temporary folder, with no symlink below that scratch folder. It must not be in a repository, must not hold a repository or a `.worktrees` folder at any depth, and must not hold the working folder of the command.
-- The search in the folder stops at 50000 entries (`OWN_TEMP_ENTRIES`). A larger folder keeps the refusal.
+- The folder must be below `~/Library/Caches`, `/tmp`, `/var/tmp` or the system temporary folder, with no symlink below that scratch folder. It must not be in a repository (also a bare one) or below a `.worktrees` folder, must not hold a repository or a `.worktrees` folder at any depth, and must not hold the working folder of the command (compared without letter case).
+- The command must run on this computer. A call for another execution host (`exec.host`, in an older dsh `exec.environment`) keeps the refusal.
+- The search reads one entry at a time and stops at 50000 entries (`OWN_TEMP_ENTRIES`), also in one flat folder. A larger folder keeps the refusal.
 - Each doubt or error keeps the refusal.
 
 Allowed paths: `index.js`, `test/removal-guard.test.mjs`, `tether/FEATURES.md`, the `llms` text of the guard in `docs/features.json` with the generated `llms.txt`, and this file.
@@ -33,28 +34,30 @@ Allowed paths: `index.js`, `test/removal-guard.test.mjs`, `tether/FEATURES.md`, 
 
 - A too wide permission lets a real removal run. The permission is thus one closed form, and each part of the check refuses when it cannot read something.
 - A file that another person put in the agent's own temporary folder is removed with the folder. The guard cannot see who wrote it.
+- The guard does not see a change of the folder between its check and the run of the command. An approval card can wait in that time. Only `rm` itself could close this gap.
 
 ## Checkpoint (2026-12-29)
 
 - Commit f0bdb6ee: the guard, its tests and this plan. `node test/removal-guard.test.mjs` exits 0.
 - The English `llms` text in `docs/features.json`, the generated `llms.txt` and one row in `tether/FEATURES.md` describe the new permission. The other language texts did not change.
 - Commit 708e0d48: the documents. `npm test`: 236/236 passed.
-- Open: the corrections of the review, the tests, the branch push with its CI, the merge into main with its CI.
+- 2026-12-30: the eight findings and the two notes of the review are corrected. The new test part "review corrections" was red with 16 wrong rows on the code of 708e0d48, and it is green with the corrections. `npm test` on this content: 236/236 passed.
+- Open: the branch push with its CI, the merge into main with its CI. The report of the task gives their results, because no commit goes to the branch after the merge.
 
 ## Review round (the only one, 2026-12-29, separate agent, diff ca727d96..708e0d48)
 
-No P0, P1 or P2 finding. The file lines are those of commit 708e0d48.
+No P0, P1 or P2 finding. The file lines are those of commit 708e0d48. Each correction has its rows in the test part "the agent's own temporary folder, review corrections". There is no second round.
 
-1. P3, index.js:6942 (with 7249): a folder below a `.worktrees` folder can pass. When the budget ends, the reader gives only `odd`, so the worktree kind is lost, and `ownTempFolder` looks for `.worktrees` only inside the folder. Status: open.
-2. P3, index.js:6950-6964: a reused call id can prove a false origin. `calls` keeps an id after its result, and dsh makes `call-<index>` when the provider sends no id. Status: open.
-3. P3, index.js:7742: the check ignores the execution host. The proof is for this Mac, but the command can run on another computer. Status: open.
-4. P3, index.js:6944: a bare repository around the folder is not found. `gitFolderOf` looks only for `.git`. Status: open.
-5. P3, index.js:6970-6971: the limit of 50000 entries does not limit the read of one flat folder, because `readdir` reads all entries first. Status: open.
-6. P3, test/removal-guard.test.mjs:1347: no test row for the entry limit, and no permitted row for a scratch folder other than the system temporary folder. Status: open.
-7. P4, index.js:6957: `mktemp -d -u` counts as proof, but it leaves no folder. Status: open.
-8. P4, index.js:7742, `llms.txt`, `docs/features.json`: the time between the check and the run is not a stated limit. Status: open.
+1. P3, index.js:6942 (with 7249): a folder below a `.worktrees` folder can pass. When the budget ends, the reader gives only `odd`, so the worktree kind is lost, and `ownTempFolder` looks for `.worktrees` only inside the folder. Status: fixed. A `.worktrees` part in the path refuses, in each letter case (two rows).
+2. P3, index.js:6950-6964: a reused call id can prove a false origin. `calls` keeps an id after its result, and dsh makes `call-<index>` when the provider sends no id. Status: fixed. Each new call and the first result remove the id (three refused rows, one permitted row).
+3. P3, index.js:7742: the check ignores the execution host. The proof is for this Mac, but the command can run on another computer. Status: fixed (one row for `host`, one for `environment`). The rows use invented hosts. No real second host was used.
+4. P3, index.js:6944: a bare repository around the folder is not found. `gitFolderOf` looks only for `.git`. Status: fixed. A folder above with `HEAD` and `refs` refuses (one row).
+5. P3, index.js:6970-6971: the limit of 50000 entries does not limit the read of one flat folder, because `readdir` reads all entries first. Status: fixed with `opendir`. A row counts the entries: with a limit of 100, the check reads 101 of 4100.
+6. P3, test/removal-guard.test.mjs:1347: no test row for the entry limit, and no permitted row for a scratch folder other than the system temporary folder. Status: fixed. Rows for one entry more than the limit, for exactly the limit, and for `~/Library/Caches`.
+7. P4, index.js:6957: `mktemp -d -u` counts as proof, but it leaves no folder. Status: fixed. After `-d`, only `-t` and words without a dash count (five refused rows, two permitted rows).
+8. P4, index.js:7742, `llms.txt`, `docs/features.json`: the time between the check and the run is not a stated limit. Status: fixed. The code comment, the `llms` text and the risks of this plan state the limit. The limit itself stays.
 
-The reviewer also wrote that the new check has no refused wildcard row, and that the letter case of `workdir` was not verified. Both get a test row in the corrections.
+The reviewer also wrote that the new check has no refused wildcard row, and that the letter case of `workdir` was not verified. Two glob rows and one brace row were refused before too. A `workdir` in another letter case passed before and is refused now.
 
 ---
 
