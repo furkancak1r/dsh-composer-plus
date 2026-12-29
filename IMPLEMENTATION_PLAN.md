@@ -1,3 +1,37 @@
+# Assistant to-do list: the switch-off waits until the saved suggestions are gone (branch fix/assistant-suggestions-late-write, base main 16420614, 2026-12-29; not live)
+
+Goal: `assistant-status` and `assistant-suggest` must not fail with `ENOTEMPTY` when they remove their temporary folder.
+
+Approval of the owner (this chat, 2026-12-29): correct the fault on a new branch, one review round, merge into main and push. It does not cover the live copy, a release, an npm publish, or the removal of a branch or worktree.
+
+## Cause (a product fault, not only a test fault)
+
+- `POST {on: false}` of the to-do list called `apply(false)`, and that called `suggestions.clear()`. Nothing waited for its promise.
+- `clear()` makes the folder, writes a temporary file and renames it to `assistant-suggestions.json`. The route answered before these steps. The test then removed its folder during the write.
+- Effect for the user: when dsh ended directly after the switch-off, the old cards stayed on the disk. A failed write gave no message.
+
+## Change
+
+- `apply(false)` returns the promise of the write, and the route waits for it. The start with a saved "off" waits for it too.
+- When the write fails, the switch still goes off, and the log names the reason.
+- Rejected: a retry of `rm`, a longer wait and an ignored error. They hide the late write.
+
+## Evidence
+
+- A probe on the code of main (Node 22.24.0): in 20 of 20 runs, the old cards were still on the disk when the switch-off answered.
+- The new check in `assistant-suggest` reads the file directly after the answer. It is red on the code of main on Node 22.24.0 and Node 26.15.1, and green after the change. It needs no load.
+- Load before the change, Node 22.24.0, 40 runs at the same time: `assistant-status` failed 2 of 200 with `ENOTEMPTY`. One of the two folders still had `assistant-suggestions.json`.
+
+## Not verified
+
+- A lower failure rate under load. Later load runs gave 0 failures on main and on the branch: 400 runs of each test on each Node version, and 600 runs of each test on Node 22 with 120 at the same time. These counts show no difference. The new check is the proof.
+- A direct measurement of `rm` after the switch-off. The removal guard refused that command, and the step stopped there.
+
+## Checks
+
+- `assistant-suggest`, `-status`, `-todos`, `-morning`, `-panel`, `-renew`, `-queue-start` and `-queue-dispatch` pass on Node 22.24.0 and Node 26.15.1.
+- Full suite before the review: `npm test` on Node 26.15.1 gave 233 of 233, and `scripts/test.mjs` on Node 22.24.0 gave 233 of 233.
+
 # Assistant panel test: ENOTEMPTY at the end (branch fix/assistant-panel-temp-cleanup, base main a7ed83db, 2026-12-29; not live)
 
 Goal: `test/assistant-panel.test.mjs` must not fail when it removes its temporary folder. Main CI run 52464142517, attempt 1, job `test-node22` (Node v22.24.0) failed there: all checks passed, then `ENOTEMPTY` on `rmdir`, 232 of 233 tests passed.

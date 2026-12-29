@@ -126,7 +126,7 @@ try {
   const home = join(root, 'home'); const dir = join(home, 'storages', 'dsh-composer-plus');
   await mkdir(dir, { recursive: true }); await writeFile(join(dir, 'assistant.json'), JSON.stringify({ sessionId: 's-a' }));
   const agents = new Map(); const routes = new Map(); const listeners = new Map(); const contexts = new Map();
-  let workspaceList = [];
+  let workspaceList = []; const warned = [];
   const newAgent = (id, header = { cwd: home }, log = []) => {
     const registered = new Map();
     const agent = { id, status: 'idle', session: { id, header, inheritedEventCount: 0, snapshotEvents: () => log },
@@ -135,7 +135,7 @@ try {
   };
   const damon = newAgent('s-a'); const other = newAgent('s-web');
   const ctx = {
-    logger: { warn: () => {} }, subprocess: { spawn: () => { throw new Error('no git here'); } },
+    logger: { warn: (text) => warned.push(String(text)) }, subprocess: { spawn: () => { throw new Error('no git here'); } },
     get: (name) => ({ agents: { get: (id) => agents.get(id), list: () => [...agents.values()] }, workspaceRegistry: { list: () => workspaceList, archivedSessionIds: [] } })[name],
     on: (name, fn) => { if (!listeners.has(name)) listeners.set(name, []); listeners.get(name).push(fn); }, effect: () => {},
     inject: (deps, setup) => { setup({ systemPrompt: { section: () => {}, context: (x) => { contexts.set(x.name, x); } } }); return { dispose: () => {} }; },
@@ -480,11 +480,19 @@ try {
   }
   // Off: 409, the tool goes, the cards and the request are forgotten.
   const sw = (on) => post({ on });
+  const cardsFile = join(dir, 'assistant-suggestions.json');
   await post({ sessionId: 's-a', action: 'suggest' });
-  await sw(false);
+  assert.notDeepEqual(JSON.parse(readFileSync(cardsFile, 'utf8')), { chats: {} }, 'cards are saved before the switch-off');
+  assert.deepEqual(await sw(false), { status: 200, body: { on: false } });
+  // The answer comes after the write: a dsh that ends now does not keep the cards, and no write comes later (ENOTEMPTY).
+  assert.deepEqual(JSON.parse(readFileSync(cardsFile, 'utf8')), { chats: {} }, 'the saved cards are gone when the switch answers');
   assert.equal((await post({ sessionId: 's-a', action: 'suggest' })).status, 409);
   assert.equal((await post({ sessionId: 's-a', action: 'suggestStop' })).status, 409, 'stop: 409 while off');
   assert.equal(damon.registered.has('status_suggestions_set'), false, 'the tool leaves with the switch');
   await sw(true); r = await get(); assert.equal(r.body.suggest, undefined); assert.equal(r.body.suggestAsked, undefined);
+  // The cards file cannot be written: the switch still goes off, and the log names the reason.
+  await mkdir(`${cardsFile}.${process.pid}.tmp`); warned.length = 0;
+  assert.deepEqual(await sw(false), { status: 200, body: { on: false } }, 'a failed write does not keep the switch on');
+  assert.equal(warned.filter((x) => x.includes('the saved suggestions stay')).length, 1, `one warning: ${warned}`);
 } finally { await rm(root, { recursive: true, force: true }); }
 console.log('assistant-suggest: ok');
