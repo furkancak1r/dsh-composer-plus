@@ -10,7 +10,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ASSISTANT_TODOS_PATH, STATUS_LIMITS, TODO_TOOLS, installAssistant, installAssistantBot, installAssistantTodos, statusGit, statusProjects, statusTasks, todoList } from '../index.js';
+import { ASSISTANT_NEWS, ASSISTANT_TODOS_PATH, STATUS_LIMITS, TODO_TOOLS, installAssistant, installAssistantBot, installAssistantTodos, statusGit, statusProjects, statusTasks, todoList } from '../index.js';
 
 const NOW = Date.UTC(2026, 10, 9, 12, 0, 0);
 const ev = (seq, type, data, time = NOW - 1000) => ({ seq, type, data, time });
@@ -435,7 +435,10 @@ try {
   // until the day ends. A turn end that dsh's quit or an AIProxy outage stopped keeps the task (no ended row in the bot's
   // map), and the row is stopped while its chat does not run.
   let outageLeft; const outage = { takes: (session, reason) => reason?.error?.message === 'outage', onLeft: (fn) => { outageLeft = fn; } };
-  const bot = installAssistantBot(ctx, home, assistant, { now: () => clock, outage }); await bot.ready;
+  // No news note in this test: its 250 ms timer also reads the log of a task without an answer, so the `copies` counter
+  // below would count it on a slow run.
+  const timing = { ...ASSISTANT_NEWS, batch: 1e7, taskBatch: 1e7 };
+  const bot = installAssistantBot(ctx, home, assistant, { now: () => clock, outage, timing }); await bot.ready;
   const turnEnd = (id, reason, ...before) => {
     const log = agents.get(id).session.snapshotEvents();
     for (const e of [...before, ev(0, 'turn/end', { reason }, clock)]) log.push({ ...e, seq: log.length });

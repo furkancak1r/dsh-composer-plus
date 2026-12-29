@@ -20,6 +20,7 @@ Approval of the owner (this chat, 2026-12-29): first confirm the fault with a te
 
 - The new check in `assistant-suggest` holds the wait open, switches the list off (or stops the request), and then lets the tool continue. On the code of main, it is red on Node 26.15.1 and Node 22.24.0, for the switch-off and for Stop: the late card is in the file.
 - origin/main `0ed40190` is merged (`0abc229e`). On that commit, the full suite gave 235 of 235 on Node 26.15.1 and on Node 22.24.0.
+- After the review, origin/main `011b26b5` is merged too. It changes only `test/assistant-status.test.mjs` and this file.
 
 ## Review (one round, on `0abc229e`)
 
@@ -50,6 +51,47 @@ After the corrections, `assistant-suggest`, `-status`, `-todos`, `-panel`, `-mor
 2. Merge into main, push main, and get five green CI jobs. The branch gets no commit after the merge, so the final report gives these results.
 
 ---
+
+# Assistant status test: the news timer changes the copy counter (branch fix/assistant-status-news-timer, base main 51d62286, main 0ed40190 merged in, 2026-12-29; not live)
+
+Goal: `test/assistant-status.test.mjs` does not fail with `an unchanged log with the alert: no new copy` (`2 !== 0`) on a slow run.
+
+Approval of the owner (2026-12-29, typed in the chat): this correction on a new branch from main, the full tests, one review round, the branch push, the merge into main after green CI, and the main push. It also covers the removal of the 13 `zz-` evidence files of the earlier branch and of the folder `~/Library/Caches/fix-assistant-tests-enotempty-race`. It does not cover the live copy, a release, or the removal of a branch or worktree.
+
+## Cause (test only, the product code is correct)
+
+- The test counts each `slice` of a chat log. It compares the count after the first panel read with the count after two more reads.
+- The bot has a news timer of 250 ms (`ASSISTANT_NEWS.taskBatch`). Its `flush` calls `asNow`, which calls `askNow` for the task without an answer. Each of the two copies the same log once.
+- On a slow run, the timer fires after the first read and before the last one. The counter then has two copies that no panel read made.
+
+## Change
+
+- The test gives the bot a long news batch (`batch` and `taskBatch` 1e7), so no news note goes during the test. No check changes. `test/assistant-excluded.test.mjs` uses the same method.
+
+## Evidence
+
+- A test copy recorded the stack of each `slice` and waited 400 ms between the reads. It was red on Node 22.24.0 and Node 26.15.1 without load, and both copies came from `flush`. The same copy with the correction was green on both versions.
+- Load, 40 runs at the same time, 160 runs on each version: main `51d62286` failed 2 (Node 22) and 8 (Node 26), all with this message. The earlier branch with the same correction failed 0 and 0.
+- Load on this branch (`bdeaa81d`), the same 160 runs on each version: 0 failed on Node 22.24.0 and 0 on Node 26.15.1.
+- Full suite before the merge of `0ed40190`: 234 of 234 on Node 22.24.0. Node 26.15.1 gave 233 of 234. The name of the failed test is not known, because the command kept only the last lines of the output.
+- Full suite on the merged content (`85a6a75a`): 235 of 235 on Node 26.15.1. Node 22.24.0 gave 234 of 235: `assistant-renew.test.mjs` failed with ENOTEMPTY when it removed its folder, after all its checks passed. Alone, it passed 5 of 5 on Node 22.24.0.
+
+## Open, not part of this branch
+
+- `assistant-renew.test.mjs` can fail with ENOTEMPTY. This branch does not change that test, `index.js` or `src/`: they are equal to main `0ed40190`. The late writer is not known: no run listed the files that stayed. This needs a separate task.
+
+## Review (one round on c8746434: P0 0, P1 0, P2 0, P3 1, P4 3; all corrected)
+
+1. P3: main moved during the review. The new main is merged into the branch, and the full suite runs again on the merged content.
+2. P4: the test comment named both counters, but only `copies` can change. It is corrected.
+3. P4: two phrases in "Cause" were not exact. They are corrected.
+4. P4: the approval text did not name the cache folder. It is corrected.
+
+The findings change text only, so no new test is necessary.
+
+## Open steps
+
+1. Push, CI, merge, main CI. The branch gets no commit after the merge, so the final report gives the last results.
 
 # Approve button: the same removal check as the guard (2026-12-29; not live)
 
