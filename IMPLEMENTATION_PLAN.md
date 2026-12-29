@@ -9,7 +9,7 @@ Approval of the owner (2026-12-29): "yap bunu uygula", for https://x.com/theo/st
 - `npm test` is green on this Mac.
 - `gh run list --branch chore/speed-up-ci --workflow test.yml` shows green runs with each job of `CI_JOBS`.
 - The table of medians below has the values before and after.
-- Each CI run has the same tests as before: 236 of 236 on Node 24 and on Node 22, 17 of 17 plus `ci-coverage` on Windows, and 7 browser scripts for each dsh version. A new test can only increase a count.
+- Each CI run has the same tests as before: 237 of 237 on Node 24 and on Node 22, 17 of 17 plus `ci-coverage` on Windows, and 7 browser scripts for each dsh version. A new test can only increase a count. (The count was 236 at the start. Main `395f891e` added `test/idle-chat-heap.test.mjs`.)
 
 ## Limits
 
@@ -54,6 +54,42 @@ This is the comparison for the time after the change. Runs: 52619053820 (main `3
 | test-node22 | 124 | 114 to 166 |
 | test-windows | 21 | 18 to 28 |
 
+## After (run 52626763870 on `2a49f31c`, two attempts, all 11 jobs green in each)
+
+Attempt 1 started with empty caches. Attempt 2 started with full caches. A browser cell has the time of the job, then its install step, then its smoke step.
+
+| Item | Before, median (s) | Attempt 1 (s) | Attempt 2 (s) |
+| --- | --- | --- | --- |
+| Whole run | 396 | 184 | 182 |
+| browser (0.3.0-rc.5), one job | 389 / 64 / 315 | | |
+| browser (0.3.0-rc.5, 1) | | 151 / 60 / 80 | 133 / 39 / 71 |
+| browser (0.3.0-rc.5, 2) | | 161 / 63 / 83 | 109 / 27 / 71 |
+| browser (0.3.0-rc.5, 3) | | 145 / 54 / 81 | 127 / 30 / 89 |
+| browser (0.3.0-rc.5, 4) | | 151 / 55 / 87 | 133 / 36 / 87 |
+| browser (0.2.1-rc.2), one job | 366 / 60 / 293 | | |
+| browser (0.2.1-rc.2, 1) | | 127 / 54 / 62 | 113 / 35 / 70 |
+| browser (0.2.1-rc.2, 2) | | 128 / 62 / 56 | 86 / 23 / 54 |
+| browser (0.2.1-rc.2, 3) | | 159 / 58 / 89 | 143 / 41 / 82 |
+| browser (0.2.1-rc.2, 4) | | 159 / 62 / 84 | 125 / 29 / 88 |
+| test | 138 | 132 | 129 |
+| test-node22 | 124 | 170 | 173 |
+| test-windows | 21 | 19 | 18 |
+
+The whole run is about 2.2 times faster (396 to 184 and 182 s). `test-node22` is now the longest job. This branch does not change that job.
+
+Win of each change, from the logs of the install step:
+
+| Change | Before | After | Result |
+| --- | --- | --- | --- |
+| Four parts for each dsh version | one browser job: 389 and 366 s | longest part: 161 and 159 s, then 133 and 143 s | stays; this gives the win of the whole run |
+| Cache of the system packages | apt 15 to 19 s, and 13 min 25 s in the worst job | `dpkg` and the dry run: 5 s (0.2.1-rc.2, 2) and 8 s (0.3.0-rc.5, 2) | stays; no apt download on a cache hit |
+| Cache of the npm downloads | 25 s (0.2.1-rc.2), 39 to 42 s (0.3.0-rc.5) | 14 s (0.2.1-rc.2, 2) and 15 s (0.3.0-rc.5, 2) | stays |
+| Only the headless shell | 7 to 8 s | 3 s in the same two jobs | stays |
+
+The two cache restore steps together add 1 to 8 s to a job. The caches make the browser jobs shorter, but not the whole run (184 to 182 s), because `test-node22` sets its length now.
+
+Tests in attempt 2: 237 of 237 on Node 24 and on Node 22, 17 of 17 on Windows, `ci coverage: ok` and `release gate: ok (11 CI jobs)`. Main run 52619053820 also has 237 of 237 on Node 24 and on Node 22. The 8 browser jobs are green, and `test/browser-inventory.test.mjs` proves that each of the 7 scripts is in one part. The split scripts passed in both attempts on both dsh versions, so no script needs a script that is now in another part.
+
 ## Cause
 
 - The browser jobs set the length of the run, and their smoke step is about 80 % of it: seven scripts run one after the other.
@@ -85,7 +121,11 @@ Safety of the cache: a cache of a pull request has the scope `refs/pull/.../merg
 ## Not verified
 
 - The plan of this account. A run now has 11 jobs in place of 5. The Free plan runs at most 20 jobs at the same time, so a second run at the same time can wait.
-- That the scripts do not depend on an earlier script of the same job.
+- The usual time after the change. It comes from two attempts of one run, and the time before comes from 7 runs.
+- The cause of the longer `test-node22` time (170 and 173 s). The range before was 114 to 166 s.
+- `apt-get --fix-broken install` after a failed `dpkg` on a real runner. Only the test with fake commands and the apt source show it.
+- The script output of six of the eight browser jobs in attempt 2. Their green result is known, and the output of part 2 was read for both dsh versions.
+- The first main run after the merge. Main cannot restore the caches of this branch, so that run can start with empty caches.
 
 ---
 
