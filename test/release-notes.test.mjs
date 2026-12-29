@@ -81,38 +81,41 @@ assert.equal(shippedNotes(text({ version: '1.2.3', notes: { en: '  ', tr: 7 } })
 const odd = shippedNotes('{"version":"1.2.3","notes":{"__proto__":"P.","EN_us":"B.","x":"C.","pt-BR":"Ok."}}', '1.2.3');
 assert.deepEqual(Object.keys(odd), ['pt-BR'], 'only language ids'); assert.equal(Object.getPrototypeOf(odd), Object.prototype);
 assert.equal(shippedNotes(text({ version: '1.2.3', notes: { en: 'a'.repeat(NOTES_MAX + 9) } }), '1.2.3').en.length, NOTES_MAX);
-// The 1.56.0 release: the English notes name each changed feature: Instruction file check, Lost rule warning, Review lock,
-// DSH 0.4 startup stability (Content search + Damon virtual memory), and Damon replies/tasks/chat reliability fixes.
-// Behavior is tested elsewhere: test/instruction-check, review-lock, content-search, corvid-memory, reply-cards and assistant (.test.mjs).
+// The 1.57.0 release: the English notes name each change that the user sees, with the limits that the user must know.
+// Behavior is tested elsewhere: test/approve-tickboxes, assistant-status, assistant-queue-start, assistant-panel,
+// assistant-excluded, corvid-former-chat, review-lock, instruction-check and memory-log (.test.mjs).
 const en = file.notes.en;
-for (const name of ['Instruction file check:**', 'Lost rule warning:**', 'Review lock:**', 'DSH 0.4 startup stability:**', 'Content search**', 'Damon virtual memory**', 'Damon replies, tasks and chat reliability:**']) {
-  assert.ok(en.includes(`**${name}`), `the English notes name ${name.replace(/:?\*\*$/, '')}`);
-}
-assert.match(en, /`AGENTS\.md`, `CLAUDE\.md`, `AGENTS\.local\.md` and `CLAUDE\.local\.md`[^\n]*65,536-byte limit[^\n]*`@path`/, 'the English notes describe Instruction file check');
-assert.match(en, /`HEAD`[^\n]*`AGENTS\.md` or `CLAUDE\.md`[^\n]*`\.claude`/, 'the English notes describe Lost rule warning');
-assert.match(en, /`after_review`[^\n]*`main`[^\n]*no file edits and a clear verdict/, 'the English notes describe Review lock');
-assert.match(en, /`warmup: false` and `journalMode: delete`[^\n]*`session-search-sqlite`[^\n]*`preparedSessionCacheSize: 1`[^\n]*`content-search\.json`/, 'the English notes describe the DSH 0.4 Content search fix');
-assert.match(en, /waits for the live Damon session instead of cold-decoding its full log at startup/, 'the English notes describe the Damon virtual memory startup fix');
-// Each translation names the new features with the app's own labels for that language (bold).
-const labels = {
-  en: ['Instruction file check', 'Lost rule warning', 'Review lock', 'Content search', 'Damon virtual memory'],
-  zh: ['指令文件检查', '规则丢失警告', '审查锁', '内容搜索', 'Damon 虚拟记忆'],
-  tr: ['Talimat dosyası denetimi', 'Kayıp kural uyarısı', 'İnceleme kilidi', 'İçerik araması', 'Damon sanal hafızası'],
-  es: ['Revisión de archivos de instrucciones', 'Aviso de reglas perdidas', 'Bloqueo de revisión', 'Búsqueda en el contenido', 'Memoria virtual de Damon'],
-  'pt-BR': ['Verificação de arquivos de instruções', 'Aviso de regras perdidas', 'Trava de revisão', 'Pesquisa no conteúdo', 'Memória virtual do Damon'],
-  fr: ['Vérification des fichiers d’instructions', 'Alerte de règle perdue', 'Verrou de revue', 'Recherche dans le contenu', 'Mémoire virtuelle de Damon'],
-  de: ['Prüfung der Anweisungsdateien', 'Warnung bei verlorenen Regeln', 'Review-Sperre', 'Inhaltssuche', 'Virtuelles Damon-Gedächtnis'],
-  ru: ['Проверка файлов инструкций', 'Предупреждение о потерянных правилах', 'Блокировка ревью', 'Поиск по содержимому', 'Виртуальная память Damon'],
-  ja: ['指示ファイルのチェック', '失われたルールの警告', 'レビューロック', '内容検索', 'Damon 仮想メモリ'],
-  ko: ['지침 파일 검사', '잃어버린 규칙 경고', '리뷰 잠금', '내용 검색', 'Damon 가상 메모리'],
-  id: ['Pemeriksaan berkas instruksi', 'Peringatan aturan hilang', 'Kunci tinjauan', 'Pencarian isi', 'Memori virtual Damon'],
-  vi: ['Kiểm tra tệp hướng dẫn', 'Cảnh báo quy tắc bị mất', 'Khóa rà soát', 'Tìm trong nội dung', 'Bộ nhớ ảo Damon'],
-  hi: ['निर्देश फ़ाइल जाँच', 'खोए नियम की चेतावनी', 'समीक्षा लॉक', 'कंटेंट में खोज', 'Damon वर्चुअल मेमोरी'],
+assert.match(en, /two or more safe approval sentences[^\n]*only the ticked sentences[^\n]*500 characters[^\n]*keep their own button[^\n]*not verified[^\n]*`onay-jetonu`/, 'the English notes describe the tick boxes and their limit');
+assert.match(en, /all are ticked at first[^\n]*keep their own button when[^\n]*read each ticked sentence[^\n]*more than five/, 'the English notes say when a sentence can be in the group');
+assert.match(en, /\*\*Merge approval:\*\*[^\n]*also covers[^\n]*branch push[^\n]*does not cover a live deploy/, 'the English notes describe the scope of a merge approval');
+assert.match(en, /ends with no answer[^\n]*`Queue:` command names an item that already had its attempt/, 'the English notes describe the two status panel changes');
+assert.match(en, /\*\*Memory log:\*\*[^\n]*`storages\/dsh-composer-plus\/memory-log\.jsonl`[^\n]*no chat text[^\n]*does not correct the stop/, 'the English notes say what the memory log holds and that it is no fix');
+assert.match(en, /\*\*Damon chat change:\*\*[^\n]*active scheduled tasks stay[^\n]*you delete the Damon chat yourself[^\n]*full log/, 'the English notes describe the Damon chat change');
+assert.match(en, /\*\*Projects switched off for Damon:\*\*[^\n]*not in the status panel[^\n]*Nothing is deleted[^\n]*keeps its button under the reply/, 'the English notes describe the projects that are switched off for Damon');
+assert.match(en, /type during a review can use its own tools with the normal approvals/, 'the English notes describe Automatic queue review');
+assert.match(en, /follows each reviewer[^\n]*denies during a review/, 'the English notes describe Review lock');
+assert.match(en, /line break at the end of a file no longer counts/, 'the English notes describe Instruction file check');
+// Each translation names the features in bold with the app's own label: `en` and `zh` in client.js, the others in locales/<id>.json.
+const client = read('client.js');
+const inClient = (key) => [...client.matchAll(new RegExp(`^ +'${key.replaceAll('.', '\\.')}': (['"])(.+)\\1,`, 'gm'))].map((m) => m[2]);
+const label = (id, key) => {
+  if (id === 'en' || id === 'zh') return inClient(key)[id === 'en' ? 0 : 1];
+  return Object.values(JSON.parse(read(`locales/${id}.json`))).find((texts) => typeof texts?.[key] === 'string')?.[key];
 };
+// null: Memory log, Merge approval, Damon chat change and Projects switched off for Damon have no label in the app.
+const BULLETS = ['feature.approveButton', 'feature.assistantTodos', null, null, null, null, 'feature.assistantAutoQueue', 'feature.reviewLock', 'feature.instructionCheck'];
 for (const id of NOTES_LANGUAGES) {
-  for (const label of labels[id]) {
-    assert.ok(file.notes[id].includes(`**${label}`), `${id}: the notes name ${label} with its app label`);
+  const names = [...file.notes[id].matchAll(/^- \*\*(.+?)\s?[:：]\*\*/gm)].map((m) => m[1]);
+  assert.equal(names.length, BULLETS.length, `${id}: each bullet starts with a bold name`);
+  for (const [i, key] of BULLETS.entries()) {
+    if (key === null) continue;
+    const name = label(id, key);
+    assert.ok(name, `${id}: the app has the label ${key}`);
+    assert.equal(names[i], name, `${id}: bullet ${i + 1} has the app label of ${key}`);
   }
-  assert.ok(file.notes[id].length > 80, `${id}: the release notes are translated`);
+  const ended = label(id, 'status.task.noReply');
+  assert.ok(ended, `${id}: the app has the label status.task.noReply`);
+  assert.ok(file.notes[id].includes(`**${ended}**`), `${id}: the notes have the line "${ended}"`);
 }
+assert.notEqual(label('en', 'feature.reviewLock'), label('zh', 'feature.reviewLock'), 'en and zh are two texts of client.js');
 console.log(`release notes checks passed (${NOTES_LANGUAGES.length} languages)`);
