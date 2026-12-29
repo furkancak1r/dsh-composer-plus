@@ -13485,14 +13485,45 @@ const queueAuthorized = new WeakSet();
 const folderKey = (path) => (isText(path, 4096) && isAbsolute(path) ? path.replace(/(.)[\\/]+$/, '$1') : undefined);
 /** A project name to compare: foldProject, and "-", "_" and a space are the same ("Diktece iOS" is "diktece-ios"). */
 const projectKey = (name) => foldProject(name).replace(/[-_\s]+/g, ' ').trim();
+/** Words that a text also uses without a project, as projectKey writes them. A project name with only such words (or
+ * digits) is an ordinary name ("test", "web-server"): the name alone does not tell that a text is about the project.
+ * ponytail: a fixed list in English and Turkish. Another ordinary name counts as a project name; the item's projectId is
+ * exact. */
+const ORDINARY_WORDS = new Set(`account accounts admin agent agents android api app apps archive archives assistant audio auth backend background backup backups
+  blog bot build builds calendar chat chats client clients common config copy core dashboard data database demo demos design desktop dev development
+  doc docs document documents draft drafts email example examples extension extensions file files final folder folders forum frontend game games
+  helper helpers home image images install ios learning lib library list lists log login logs mail main market master message messages misc mobile
+  model models monitor music new news note notes old other page pages panel phone photo photos playground plugin plugins process processes prod
+  production project projects proxy queue quick release repo report reports sample samples sandbox school script scripts search server servers service services settings setup
+  shared shop site store stores study sync task tasks temp template templates test testing tests theme themes tmp todo todos tool tools update
+  updates user users utils video videos web website widget widgets work workspace worktree worktrees
+  arac araclar arama arsiv asistan ayar ayarlar belge belgeler betik deneme denemeler dosya dosyalar dukkan eklenti eklentiler eski fotograf giris
+  gorev gorevler guncelleme gunluk haber haberler hesap hizmet istemci klasor kopya kullanici kurulum kuyruk liste magaza masaustu mesaj mesajlar
+  mobil muzik not notlar odev okul ornek ornekler ortak oyun oyunlar pazar posta proje projeler rapor raporlar resim resimler sayfa servis sohbet
+  sunucu surum takvim taslak tasarim testler uygulama uygulamalar veri veriler veritabani yedek yedekler yeni yonetim`.split(/\s+/));
+const ordinaryName = (key) => key.split(' ').every((w) => ORDINARY_WORDS.has(w) || /^\d+$/.test(w));
+/** "project" and "repository" in the UI languages, folded as the text (foldProject), next to a name in quotes. */
+const PROJECT_WORD = `(?:${'proje|proye|repo|workspace|проект|репозитор|dự án|परियोजना|प्रोजेक्ट|プロジェクト|项目|프로젝트'.normalize('NFKD').replace(/\p{M}/gu, '')})\\p{L}*`;
+const QUOTED_BEFORE = new RegExp(`(?<![\\p{L}\\p{N}_-])${PROJECT_WORD}\\s*["'\`\\p{Ps}\\p{Pi}]$`, 'u');
+const QUOTED_AFTER = new RegExp(`^["'\`\\p{Pe}\\p{Pf}\\p{Pi}]\\s*${PROJECT_WORD}`, 'u');
+/** Whether an ordinary name between `before` and `after` means the project: `[name]`, the label of the text ("name: …",
+ * "Sorun: name: …", "name (branch): …"), the whole text, or a name in quotes next to the word "project". "Create a test
+ * project" and "Next: test" are ordinary texts. */
+const meansProject = (before, after) => (before.endsWith('[') && after.startsWith(']'))
+  || (/^(?:[^:]{1,40}: ){0,2}$/.test(before) && /^(?: \([^()]*\))?: /.test(after)) || (before === '' && /^(?: \([^()]*\))?:?$/.test(after))
+  || (QUOTED_BEFORE.test(before) && /^["'`\p{Pe}\p{Pf}\p{Pi}]/u.test(after)) || (/["'`\p{Ps}\p{Pi}]$/u.test(before) && QUOTED_AFTER.test(after));
 /** The projects that `text` names, in its order: the excluded project, or a falsy value for an included one. `names`:
- * `[projectKey, that value]`, the longest first, so "diktece-ios" is not "diktece". A whole word only ("-" and "_" are a
- * part of the word, so "aiproxy-xhigh" is not "aiproxy"). */
+ * `[projectKey, that value, ordinaryName]`, the longest first, so "diktece-ios" is not "diktece". A whole word only ("-"
+ * and "_" are a part of the word, so "aiproxy-xhigh" is not "aiproxy"). An ordinary name, also of an included project,
+ * counts only when the text means the project (meansProject): "Run the aiproxy test" is about aiproxy. */
 function projectsIn(text, names) {
   if (!names.some(([, hit]) => hit)) return [];
   const words = names.map(([key]) => key.split(' ').map((w) => w.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&')).join('[-_\\s]+'));
-  const found = [...foldProject(text).matchAll(new RegExp(`(?<![\\p{L}\\p{N}_-])(?:${words.join('|')})(?![\\p{L}\\p{N}_-])`, 'gu'))];
-  return found.map((m) => names.find(([key]) => key === projectKey(m[0]))?.[1]);
+  const line = foldProject(text);
+  return [...line.matchAll(new RegExp(`(?<![\\p{L}\\p{N}_-])(?:${words.join('|')})(?![\\p{L}\\p{N}_-])`, 'gu'))].flatMap((m) => {
+    const [, hit, ordinary] = names.find(([key]) => key === projectKey(m[0])) ?? [];
+    return ordinary && !meansProject(line.slice(0, m.index), line.slice(m.index + m[0].length)) ? [] : [hit];
+  });
 }
 /** The excluded project that `text` names, when it names no included project. The same rule is in client.js (excludedIn;
  * test/assistant-excluded.test.mjs compares them). */
@@ -13559,24 +13590,32 @@ export function excludedRule({ chats, projects, list, known = () => undefined, o
     return memberOf(id) ?? memberOf(root) ?? folder(cwd ?? known(id)?.cwd) ?? folder(known(root)?.cwd);
   };
   const chat = (id, cwd, parent) => (chats.has(id) || chats.has(rootOf(id, parent)) ? { label: 'this chat' } : inProject(id, cwd, parent));
-  /** `exact`: the names (title and folder name) for a `project` field; `free`: the names for a text, the longest first. A
-   * name that an included project has too is not an excluded one. The assistant's own project is no name here.
+  /** `exact`: the names (title and folder name) for a `project` field; `free`: the names, the paths and the project ids for
+   * a text, the longest first. A name that an included project has too is not an excluded one. The assistant's own project
+   * is no name here.
    * ponytail: a text does not match a name of 3 characters or less, or a name with a suffix without an apostrophe. A
    * projectId on the item is exact. */
   let made;
   const names = () => {
     if (made !== undefined) return made;
     const exact = new Map(); const free = new Map();
+    const say = (key, hit) => { if (key.length > 3) free.set(key, hit); };
     const mine = isText(own, 4096) ? [own, real(own)] : [];
-    const rows = list.filter((w) => folderKey(w?.path) !== undefined && !mine.includes(folderKey(w.path))).map((w) => ({ keys: [w.title, basename(w.path)].map(projectKey).filter(Boolean), hit: folder(w.path) }));
-    for (const hit of offs.values()) {
+    const row = (w) => ({ keys: [w.title, basename(w.path)].map(projectKey).filter(Boolean), marks: [w.id, folderKey(w.path)].map(projectKey), hit: folder(w.path) });
+    const others = (from) => from.filter((w) => folderKey(w?.path) !== undefined && !mine.includes(folderKey(w.path))).map(row);
+    const rows = others(list);
+    for (const [path, hit] of offs) {
       if (mine.includes(hit.path)) continue;
-      for (const key of [hit.title, basename(hit.path)].map(projectKey).filter(Boolean)) { exact.set(key, hit); if (key.length > 3) free.set(key, hit); }
+      say(projectKey(path), hit);
+      for (const key of [hit.title, basename(hit.path)].map(projectKey).filter(Boolean)) { exact.set(key, hit); say(key, hit); }
     }
-    for (const { keys, hit } of rows) if (hit !== undefined) for (const key of keys) if (!exact.has(key)) exact.set(key, hit);
-    for (const w of gone) { const hit = mine.includes(folderKey(w.path)) ? undefined : folder(w.path); if (hit !== undefined) for (const key of [w.title, basename(w.path)].map(projectKey).filter(Boolean)) if (!exact.has(key)) exact.set(key, hit); }
-    for (const { keys, hit } of rows) if (hit === undefined) for (const key of keys) { exact.set(key, undefined); if (key.length > 3) free.set(key, undefined); }
-    made = { exact, free: [...free].sort((a, b) => b[0].length - a[0].length) };
+    for (const { keys, marks, hit } of [...rows, ...others(gone)]) {
+      if (hit === undefined) continue;
+      for (const key of keys) if (!exact.has(key)) exact.set(key, hit);
+      for (const key of marks) say(key, hit);
+    }
+    for (const { keys, marks, hit } of rows) if (hit === undefined) { for (const key of keys) { exact.set(key, undefined); say(key, undefined); } for (const key of marks) say(key, undefined); }
+    made = { exact, free: [...free].map(([key, hit]) => [key, hit, ordinaryName(key)]).sort((a, b) => b[0].length - a[0].length) };
     return made;
   };
   /** A to-do item, a suggestion, a summary line or a task: the id of a project that dsh lists or listed decides, then the
@@ -19046,7 +19085,7 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
         // For the panel's own copy of the name rule (excludedIn): it leaves out the `onay` options about these projects.
         if (own && ruleNow().any) {
           const rule = ruleNow();
-          result.excluded = { names: rule.names().map(([key, hit]) => [key, hit !== undefined]), projects: workspaces().filter((w) => rule.project(w.id) !== undefined).map((w) => w.id) };
+          result.excluded = { names: rule.names().map(([key, hit, ordinary]) => [key, hit !== undefined, ordinary]), projects: workspaces().filter((w) => rule.project(w.id) !== undefined).map((w) => w.id) };
         }
         const ignored = ignoredCommands(asked);
         if (ignored.length > 0) result.queueIgnored = ignored;

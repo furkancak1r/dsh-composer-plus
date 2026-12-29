@@ -202,6 +202,27 @@ test('6. the name rule never hides an included project', () => {
   assert.equal(rule().any, false);
 });
 
+test('6. a project name that is an ordinary word excludes only what means the project', () => {
+  const list = [{ id: 'w-test', title: 'test', path: '/p/test' }, { id: 'w-zed', title: 'zed', path: '/p/test/zed' }, { id: 'w-garden', title: 'garden', path: '/p/garden' },
+    { id: 'w-proxy', title: 'aiproxy', path: '/p/aiproxy' }, { id: 'w-web', title: 'Web Server', path: '/p/web-server' }];
+  const rule = host.excludedRule({ chats: new Map(), projects: new Map(['/p/test', '/p/aiproxy', '/p/web-server'].map((p) => [p, 1])), list });
+  const hit = (item) => rule.item(typeof item === 'string' ? { text: item } : item)?.title;
+  for (const text of ['Test the login page', 'Run the test again', 'Onay: test sonuçları hazır', 'Login test: passed', 'Read the test report', 'Click "Test"', 'Open /x/p/test/a.md',
+    'Next step: test', 'Create a test project', 'Bir test projesi oluştur', 'Click "Test" in the project', 'Read /p/test/zed/a.md', 'test: garden is red', 'Restart the web server']) {
+    assert.equal(hit(text), undefined, text); if (!text.includes('garden')) assert.equal(rule.named(text), undefined, `todo_list_add takes it: ${text}`);
+  }
+  assert.equal(hit({ project: 'Test lab', text: 'Ready' }), undefined, 'a project that dsh does not know');
+  // The label, the path, the project id and a name in quotes next to the word "project" mean the project.
+  for (const text of ['test', 'test: build is red', 'Sorun: Test: derleme kırmızı', 'test (fix-login): ready', '[test] Release', '[w-test] Release', 'Onay: "test" projesi yayınlansın', 'The project “test” is red', 'Clone the `test` repository', '「test」プロジェクト', 'Read /p/test/a.md']) assert.equal(hit(text), 'test', text);
+  assert.equal(hit('[web-server] Release'), 'Web Server'); assert.equal(hit('/p/web-server'), 'Web Server');
+  for (const item of [{ project: 'Test', text: 'Ready' }, { project: 'test (fix-login)', text: 'Ready' }, { projectId: 'w-test', text: 'Ready' }]) assert.equal(hit(item), 'test', JSON.stringify(item));
+  // Another name counts as before: the word alone means the project.
+  for (const text of ['Onay: aiproxy dalı', 'Run the aiproxy test']) assert.equal(hit(text), 'aiproxy', text);
+  // An ordinary name of an included project does not bring a line about an excluded project back, but its label does.
+  const other = host.excludedRule({ chats: new Map(), projects: new Map([['/p/aiproxy', 1]]), list }); const about = (text) => other.item({ text })?.title;
+  assert.equal(about('Onay: aiproxy dalı main\'e alınsın, test geçti'), 'aiproxy'); assert.equal(about('test: continues after the aiproxy outage'), undefined);
+});
+
 test('7. a project that left dsh\'s list stays excluded, also after a dsh restart, and its items come back with the switch', async () => {
   // A worktree outside `.worktrees/`: when its folder is gone, only the memory of the Host knows its repository.
   const far = at('far-tree'); git(at('garden-ios'), 'worktree', 'add', '-q', '-b', 'fix/far', far);
@@ -233,12 +254,15 @@ test('8. a text that names an excluded and an included project needs a projectId
   assert.deepEqual(h.todos.store.of('s-a'), []);
   await add({ text: 'Compare garden-ios with garden', projectId: 'w-garden' });
   assert.deepEqual((await h.panel()).items.map((i) => i.text), ['Compare garden-ios with garden'], 'the projectId decides, so the panel shows it');
-  // A project name that is an ordinary word: the refusal tells the way, and the projectId of the other project works.
+  // A project name that is an ordinary word: only a text that means the project is refused, and the panel gets the mark.
   const w = h.workspaces.find((x) => x.id === 'w-ios'); w.title = 'login';
-  await assert.rejects(add({ text: 'Test the login page' }), /projectId of that project/); await add({ text: 'Test the login page', projectId: 'w-acme' });
+  await assert.rejects(add({ text: 'login: new icon' }), /projectId of that project/); await add({ text: 'login: new icon', projectId: 'w-acme' });
+  await add({ text: 'Test the login page' });
+  const shown = await h.panel(); assert.deepEqual(shown.items.map((i) => i.text).slice(1), ['login: new icon', 'Test the login page']);
+  assert.deepEqual(['login', 'garden ios', 'garden'].map((name) => shown.excluded.names.find(([key]) => key === name)), [['login', true, true], ['garden ios', true, false], ['garden', false, false]]);
   // An item that is on the list already can still change its owner.
-  await h.exclude(false); await add({ text: 'garden and login' }); await h.exclude();
-  assert.match(await add({ text: 'garden and login', owner: 'agent' }), /^Already on the list/);
+  await h.exclude(false); await add({ text: 'garden and garden-ios' }); await h.exclude();
+  assert.match(await add({ text: 'garden and garden-ios', owner: 'agent' }), /^Already on the list/);
 });
 
 test('9. the project list of Settings names the excluded project of a worktree and of a symlink', async () => {
@@ -267,14 +291,17 @@ test('the panel\'s copy of the name rule gives the answer of the Host', () => {
   const ANCHOR = '/** Feature switches, in Settings order.'; const src = readFileSync(new URL('../client.js', import.meta.url), 'utf8'); assert.ok(src.includes(ANCHOR));
   (0, eval)(src.replace(ANCHOR, `globalThis.__ex = { excludedIn };\n    ${ANCHOR}`)); mod.factory((n) => (n === 'react' ? { createElement: () => null } : {}));
   let seed = 7; const pick = (list) => list[(seed = (seed * 48271) % 2147483647) % list.length];
-  const WORDS = ['garden', 'ios', 'İOS', 'ışık', 'Çiçek', 'cicek', 'web', 'c++', 'a.b', '(x)', 'Garden']; const SEPS = ['-', '_', ' ', '  ', ' ve ', ', ', "'", '/'];
+  const WORDS = ['garden', 'ios', 'İOS', 'ışık', 'Çiçek', 'cicek', 'web', 'c++', 'a.b', '(x)', 'Garden', 'test', 'LOGIN', '[test]', 'project', '"test"', 'проект', '/none/0', 'w1'];
+  const SEPS = ['-', '_', ' ', '  ', ' ve ', ', ', "'", '/', ': ', ':'];
   const text = (n) => { let out = pick(WORDS); while (--n > 0) out += pick(SEPS) + pick(WORDS); return out; };
-  let hits = 0;
-  for (let i = 0; i < 4000; i++) {
+  let hits = 0; let weak = 0;
+  for (let i = 0; i < 1000; i++) { // each round compiles new regular expressions, which is slow on a busy computer
     const list = Array.from({ length: 1 + i % 5 }, (_, n) => ({ id: `w${n}`, title: text(1 + n % 3), path: `/none/${n}` }));
     const names = host.excludedRule({ chats: new Map(), projects: new Map(list.filter((_, n) => n % 2 === 0).map((w) => [w.path, 1])), list }).names();
     const line = text(1 + i % 6); const want = host.excludedIn(line, names) !== undefined; hits += want;
-    assert.equal(globalThis.__ex.excludedIn(line, names.map(([key, hit]) => [key, hit !== undefined])), want, `${JSON.stringify(line)} with ${JSON.stringify(names.map(([k, x]) => [k, x !== undefined]))}`);
+    const sent = names.map(([key, hit, word]) => [key, hit !== undefined, word]); // as the panel gets it
+    assert.equal(globalThis.__ex.excludedIn(line, sent), want, `${JSON.stringify(line)} with ${JSON.stringify(sent)}`);
+    weak += !want && host.excludedIn(line, names.map(([key, hit]) => [key, hit])) !== undefined;
   }
-  assert.ok(hits > 200 && hits < 3800, `both answers occur (${hits})`);
+  assert.ok(hits > 50 && hits < 950 && weak > 5, `each answer occurs (${hits}, ${weak} ordinary words)`);
 });

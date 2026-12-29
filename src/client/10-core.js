@@ -5619,13 +5619,23 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
     }
     /** The Host's name rule for excluded projects (index.js projectKey and excludedIn, which describe it;
      * test/assistant-excluded.test.mjs compares them): whether `text` names an excluded project and no included one.
-     * `names`: `[[key, excluded], …]` from the Host, the longest first. */
+     * `names`: `[[key, excluded, ordinary], …]` from the Host, the longest first. An ordinary name ("test") counts only
+     * when the text means the project (index.js meansProject). */
     const projectKey = (name) => statusFold(name).replace(/[-_\s]+/g, ' ').trim();
+    const PROJECT_WORD = `(?:${'proje|proye|repo|workspace|проект|репозитор|dự án|परियोजना|प्रोजेक्ट|プロジェクト|项目|프로젝트'.normalize('NFKD').replace(/\p{M}/gu, '')})\\p{L}*`;
+    const QUOTED_BEFORE = new RegExp(`(?<![\\p{L}\\p{N}_-])${PROJECT_WORD}\\s*["'\`\\p{Ps}\\p{Pi}]$`, 'u');
+    const QUOTED_AFTER = new RegExp(`^["'\`\\p{Pe}\\p{Pf}\\p{Pi}]\\s*${PROJECT_WORD}`, 'u');
+    const meansProject = (before, after) => (before.endsWith('[') && after.startsWith(']'))
+      || (/^(?:[^:]{1,40}: ){0,2}$/.test(before) && /^(?: \([^()]*\))?: /.test(after)) || (before === '' && /^(?: \([^()]*\))?:?$/.test(after))
+      || (QUOTED_BEFORE.test(before) && /^["'`\p{Pe}\p{Pf}\p{Pi}]/u.test(after)) || (/["'`\p{Ps}\p{Pi}]$/u.test(before) && QUOTED_AFTER.test(after));
     function excludedIn(text, names) {
       if (!names?.some(([, hit]) => hit)) return false;
       const words = names.map(([key]) => key.split(' ').map((w) => w.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&')).join('[-_\\s]+'));
-      const hits = [...statusFold(text).matchAll(new RegExp(`(?<![\\p{L}\\p{N}_-])(?:${words.join('|')})(?![\\p{L}\\p{N}_-])`, 'gu'))]
-        .map((m) => names.find(([key]) => key === projectKey(m[0]))?.[1]);
+      const line = statusFold(text).replace(/\s+/g, ' ').trim();
+      const hits = [...line.matchAll(new RegExp(`(?<![\\p{L}\\p{N}_-])(?:${words.join('|')})(?![\\p{L}\\p{N}_-])`, 'gu'))].flatMap((m) => {
+        const [, hit, ordinary] = names.find(([key]) => key === projectKey(m[0])) ?? [];
+        return ordinary && !meansProject(line.slice(0, m.index), line.slice(m.index + m[0].length)) ? [] : [hit];
+      });
       return hits.length > 0 && hits.every(Boolean);
     }
     /** The part of a chat's offer (`{ offer, state, empty }`) that is about excluded projects (`out`: true) or the rest

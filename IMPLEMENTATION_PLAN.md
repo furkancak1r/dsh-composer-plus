@@ -93,6 +93,8 @@ All places are in `src/client/10-core.js`, if no other file is named.
 - The late-round news (`checkLate`) stays as it is. It reports the scheduler, not a project.
 - A damaged or unreadable opt-out file does not change Damon's own tools: they keep the choice that was known before. Automation chats stay closed then, as before.
 - Name rule: "-", "_" and a space are the same in a name ("Diktece iOS" is "diktece-ios"), and "-" and "_" are a part of a word ("aiproxy-xhigh" is not "aiproxy"). A text does not match a name of 3 characters or less, or a name with a suffix without an apostrophe.
+- Ordinary names (the rest of finding 3): a name with only words of the fixed list `ORDINARY_WORDS` in `index.js` ("test", "web-server") counts in a text only when the text means the project (`meansProject`): its label, `[name]`, the whole text, or the name in quotes next to the word "project" or "repository". The folder path and the project id count for each project. The Host sends the mark of an ordinary name to the panel, so the word list is only in `index.js`.
+- Rejected: the words of the language packs as the list (a measurement found "mergen" and "corvidkv" in it), and the macOS word list (it has "tether", "verso" and "bilge", and another computer does not have it).
 - The assistant's own folder is not a name in this rule, so an item that says "Damon" is never hidden.
 
 ## Checks
@@ -109,7 +111,7 @@ The one review round examined `git diff 16af43c8 9604a37c`. Result: 0 P0, 0 P1, 
 
 1. P2, `item` in `excludedRule` (`index.js`): the text could exclude a line of an included project (criterion 6). Example: aiproxy is excluded, and `{project: 'Composer Plus', text: 'Continues after the aiproxy outage.'}` was excluded. Now the ids count first, then only the project name. The text counts only without a project name. Test: `assistant-excluded`, red first.
 2. P3, `item` in `excludedRule`: a stored item showed again when its excluded project left the dsh list (a removed worktree project). Now `assistant-projects.json` (owner-only) keeps the folder, the title and the main worktree of each project that dsh listed. Test: `assistant-excluded`.
-3. P3, `excludedIn`: a project name that is an ordinary word ("test") hides unrelated texts. Now the refusal of `todo_list_add` tells Damon to give the `projectId`. The limit stays and is in the `llms` text. Test: `assistant-excluded`.
+3. P3, `excludedIn`: a project name that is an ordinary word ("test") hides unrelated texts. Now such a name counts only when the text means the project (see "Choices"), and the refusal of `todo_list_add` tells Damon to give the `projectId`. Test: `assistant-excluded` (the second test 6, test 8 and the comparison with the client), red first. Limits, in the `llms` text: a text such as "Merge the test branch" without a `projectId` shows also when the project "test" is excluded, and an ordinary word that is not in the list still counts as a project name.
 4. P3, the project list of the news opt-out route: a worktree or symlink project of an excluded project showed as "reports to Damon". Now the route gives `inherited` (the title of the main project). The sidebar and Settings show such a project as off and locked, with that title. Tests: `assistant-excluded` (Host) and `assistant-bot-client` (client). The client checks were not seen red.
 5. P3, `src/client/50-settings-ui.js`: while Assistant news is off, the exclusion works but had no control. Now the project list shows in this state too. Test: `assistant-bot-client`, red first.
 6. P3, `offerPart` (`src/client/10-core.js`): a click on one of two tick-box approvals ended the offer, so the other one lost its button. Now such a group stays together under the reply when one of its sentences is about an excluded project. An approval that is never joined keeps its own button at its own place. Test: `approve-button`, red first.
@@ -124,11 +126,12 @@ The review had three suspicions without proof. All three were real and are corre
 
 Next steps:
 
-1. Merge origin/main (`91b48587`: the memory log and the tools of a typed message during a queue review) into the branch. Keep both sides, by hand with the edit tool. Build the generated files again and run `npm test` again.
+1. Merge origin/main (`16420614`: the memory log, the tools of a typed message during a queue review and the cleanup of the panel test) into the branch. Keep both sides, by hand with the edit tool. Build the generated files again and run `npm test` again.
 2. Push the branch, wait for all CI jobs, merge into main, push main and read the CI of main.
 
 ## Not verified
 
+- Which projects are excluded on this Mac now, and whether one of them has an ordinary name. The settings file was not read.
 - How the diktece-ios chat reached Damon in the real incident. The code shows open paths (worktree chats, `chats_list` and `chat_read`, the queue). The log of that chat was not read.
 - Whether the live copy has the same exclusion code as this branch. `node scripts/live-copy-check.mjs` was not run.
 - The direct desktop handover when the user excludes the project while the handover runs. The code refuses it before the start (`valid`, `scope`, `handoverEligible`, `eligible`), but no test covers this order.
