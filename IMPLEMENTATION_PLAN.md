@@ -1,3 +1,61 @@
+# Faster CI (branch chore/speed-up-ci, base main ca727d96, 2026-12-30; not live)
+
+Goal: the `test` workflow ends sooner, and no test is lost. A small win is valid when it is measured. A change without a measured win goes out again.
+
+Approval of the owner (2026-12-29): "yap bunu uygula", for https://x.com/theo/status/2136193768747589704 (CI at least 2x faster, measured before and after each change). It covers the branch push, the branch CI, the merge into main and the main push. It does not cover the live copy, a release, an npm publish, or the removal of a branch or worktree.
+
+## Finish condition
+
+- `npm test` is green on this Mac.
+- `gh run list --branch chore/speed-up-ci --workflow test.yml` shows green runs with each job of `CI_JOBS`.
+- The table of medians below has the values before and after.
+- Each CI run has the same tests as before: 236 of 236 on Node 24 and on Node 22, 17 of 17 plus `ci-coverage` on Windows, and 7 browser scripts for each dsh version. A new test can only increase a count.
+
+## Limits
+
+- Do not remove, skip or weaken a test, a gate or a time limit. Do not use a paid runner or service. Do not change product code.
+- `release.yml` does not restore a cache. Each action has a full SHA with a version comment.
+- Allowed paths: `.github/workflows/test.yml`, `scripts/release-gate.mjs` (only `CI_JOBS`), `test/browser-inventory.test.mjs`, `test/ci-coverage.test.mjs`, `test/release-gate.test.mjs`, this file.
+- Do not touch the files or the CI runs of `fix/multiple-approval-buttons`, `fix/branch-guard-harmless-commands` and `test/composer-plus-performance-audit`.
+
+## Before (12 green first-attempt runs)
+
+Runs: 52548636121, 52546944293, 52518855132, 52515195659, 52514098828, 52496910194, 52496225844, 52495109734, 52492850265, 52491185865, 52487429326, 52486461367.
+
+| Item | Median (s) | Range (s) |
+| --- | --- | --- |
+| Whole run | 383.5 | 354 to 1285 |
+| browser (0.3.0-rc.5) | 371.5 | 331 to 1275 |
+| its install step | 60.5 | 43 to 926 |
+| its smoke step | 303.5 | 280 to 342 |
+| browser (0.2.1-rc.2) | 333.5 | 294 to 670 |
+| its install step | 53 | 39 to 377 |
+| its smoke step | 269.5 | 245 to 293 |
+| test | 136.5 | 119 to 162 |
+| test-node22 | 145 | 114 to 163 |
+| test-windows | 21 | 16 to 31 |
+
+Only the two newest runs (`ca727d96`, `17d3dba5`) have 7 browser scripts. The logs of the older runs that were read show 6. The smoke step with 7 scripts took 340 s and 342 s on 0.3.0-rc.5, and 293 s and 270 s on 0.2.1-rc.2.
+
+## Cause
+
+- The browser jobs set the length of the run, and their smoke step is about 80 % of it: seven scripts run one after the other.
+- In 3 of the 24 browser jobs, the install step took 217, 377 and 926 s. The logs show the cause: apt got 22.2 MB of packages slowly from `azure.archive.ubuntu.com` (27.5 kB/s in the worst job, 68.1 MB/s in a normal job). npm took 41 to 46 s in these jobs, which is near the normal 39 s.
+- Time of each script on 0.3.0-rc.5 (job 162579039356): pdos 24, assistant-renew 82, suggestions 63, reply-look 58, dismiss-task 26, status-refresh 62, harness-ideas 27 s.
+
+## Decisions
+
+1. Split the seven scripts into three parts for each dsh version. This comes first, before the caches, because the smoke step is the largest part of the time. The parts run on separate runners and not in parallel on one runner: two scripts use port 3277, and status-refresh has limits of 100 ms and 1000 ms.
+2. `test/browser-inventory.test.mjs` proves that each smoke script runs exactly one time for each dsh version. `CI_JOBS` changes in the same commit.
+3. Then look at the install step again, with its own measurement. More browser jobs also mean more chances for a slow apt download.
+
+## Not verified
+
+- The number of free parallel jobs of this account.
+- That the scripts do not depend on an earlier script of the same job.
+
+---
+
 # Summary window: its close does not take the focus from Refresh (branch fix/status-refresh-focus-race, base main 451e8b2b, 2026-12-29; not live)
 
 Goal: after Esc, × or a click outside closes the summary window, the focus stays on the control that the user goes to next. `test/browser-status-refresh.mjs` does not fail at "Enter keeps the focus on Refresh".
