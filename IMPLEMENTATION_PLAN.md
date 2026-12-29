@@ -1,3 +1,48 @@
+# Assistant panel test: ENOTEMPTY at the end (branch fix/assistant-panel-temp-cleanup, base main a7ed83db, 2026-12-29; not live)
+
+Goal: `test/assistant-panel.test.mjs` must not fail when it removes its temporary folder. Main CI run 52464142517, attempt 1, job `test-node22` (Node v22.24.0) failed there: all checks passed, then `ENOTEMPTY` on `rmdir`, 232 of 233 tests passed.
+
+The standing approval of the owner covers commits, one review round, the branch push, CI, the merge and the main push. No live copy, release, npm publish, or removal of a branch or worktree. No product code and no Tether code changes.
+
+## Cause
+
+- The fake dsh of the test had `effect: () => {}`, so no disposer ran. The auto queue of each ended start stayed active.
+- 250 ms after a start, the review of the queue calls `saveQueue()`. It makes the folder, writes `assistant-auto-queue.json.<uuid>` and renames it. When that occurs during `rm`, the folder is not empty.
+- The product code is correct here, by reading: the disposer closes the queue and cancels the review, and `saveQueue()` throws after that.
+- The load runs also showed a second fault of the test: `the job of the old chat is gone, the item is queued`. A slow read came after the review saved its new job.
+
+## Changes (test only)
+
+- The fake `effect` keeps the disposers. `stop()` runs them in reverse order. Each new start and the end of the test call `stop()` before the next step.
+- A new check: the queue of an ended dsh answers 503.
+- The "lost chat" case stops the dsh before it writes the ledger. Its new chat is busy, so no review starts before the read. The assertions are the same.
+- Rejected: a retry of `rm`, a longer wait and an ignored error. They hide the late write.
+
+## Evidence (40 runs at the same time on macOS)
+
+| Test file | Node 22.24.0 | Node 26.15.1 |
+| --- | --- | --- |
+| Before the change | 66 of 160 failed (51 ENOTEMPTY, 15 queue check) | 91 of 160 failed (79 ENOTEMPTY, 12 queue check) |
+| Disposers only | 28 of 200 failed (0 ENOTEMPTY, 28 queue check) | 14 of 200 failed (0 ENOTEMPTY, 14 queue check) |
+| Full change | 0 of 200 failed | 0 of 200 failed |
+| Full change without the disposers (temporary copy, deleted) | 65 of 200 failed (49 ENOTEMPTY, 16 queue check) | not run |
+
+## Other tests with the same pattern (not changed)
+
+80 runs of each on Node 22 with the same load:
+
+- `assistant-status`: 3 ENOTEMPTY. `assistant-suggest`: 4 ENOTEMPTY. Probable cause (inference): the switch-off starts a write of `assistant-suggestions.json` that nothing waits for. The disposer does not wait for it, so the change of this branch does not correct them.
+- `assistant-todos`, `assistant-renew`, `assistant-status-lang`, `assistant-queue-dispatch`, `assistant-queue-start`: 0 failures.
+
+## Not verified
+
+- A direct trace of the late write. The removal guard refused the command with the file system hook, and that step stopped there. The code and the counts above name the writer.
+- The cause of the failures in `assistant-status` and `assistant-suggest`.
+
+## Checks
+
+- `npm test` on Node 26.15.1: 233 of 233. `scripts/test.mjs` on Node 22.24.0: 233 of 233.
+
 # Memory log: a measurement of the JS heap (branch feat/heap-memory-log, base main 16af43c8, 2026-12-29; not live)
 
 Goal: DSH stopped 9 times from 2026-12-23 to 2026-12-29 because its JS heap was full (heapUsed 3,511 to 3,885 MB). No log shows what grows. This change adds a small log with only numbers. It is a measurement. It does not correct the crash.

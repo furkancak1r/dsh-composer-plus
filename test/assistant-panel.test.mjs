@@ -16,8 +16,11 @@ import { ASSISTANT_AUTO_QUEUE_PATH, ASSISTANT_RENEW_PATH, installAssistant, inst
 const root = await mkdtemp(join(tmpdir(), 'cp-assistant-panel-'));
 const ITEMS = [{ id: 'aaaaaaaa', text: 'Karar ver: release day', owner: 'user', created: 1 }];
 let homes = 0;
+const worlds = [];
 
-/** One dsh home with its chats and tasks. `start()` is one dsh start: a second call reads the same disk again. */
+/** One dsh home with its chats and tasks. `start()` is one dsh start: a second call ends the dsh that runs and reads the
+ * same disk again. `stop()` ends it: the disposers run, as in dsh. Without them, the auto queue's timer of an ended dsh
+ * still writes assistant-auto-queue.json, also while the test removes the folder (ENOTEMPTY, main CI of 2026-12-29). */
 async function world({ saved = { sessionId: 'd1' }, lists = { d1: ITEMS } } = {}) {
   const home = join(root, `home-${++homes}`);
   const dir = join(home, 'storages', 'dsh-composer-plus');
@@ -33,6 +36,9 @@ async function world({ saved = { sessionId: 'd1' }, lists = { d1: ITEMS } } = {}
     ctx: { tools: { register: () => () => {}, restrict: () => () => {}, guard: () => {} } } });
   addAgent('d1');
   w.addAgent = addAgent;
+  const running = []; // the disposers of the dsh that runs
+  w.stop = () => { for (const off of running.splice(0).reverse()) off?.(); };
+  worlds.push(w);
   let clock = 0;
   for (const id of ['t1', 't2']) tasks.set(id, { id, title: `Task ${id}`, prompt: `Report to d1 (${id}).`, target: { kind: 'session', sessionId: 'd1' }, status: 'active', updatedAt: `v${++clock}` });
   const schedule = {
@@ -54,6 +60,7 @@ async function world({ saved = { sessionId: 'd1' }, lists = { d1: ITEMS } } = {}
     async *stream() { yield { type: 'text-delta', text: 'NOTE' }; yield { type: 'finish', reason: { kind: 'stop' } }; } }),
   listProviders: () => [{ id: 'chat', name: 'Chat' }], listModels: async () => [{ provider: 'chat', id: 'big', name: 'Big' }] };
   w.start = async () => {
+    w.stop();
     const routes = new Map();
     const services = { agents: { get: (id) => agents.get(id), list: () => [...agents.values()] }, workspaceRegistry: registry, llm,
       agentDefaultModel: { currentSelection: () => ({ provider: 'chat', model: 'big' }) },
@@ -61,7 +68,7 @@ async function world({ saved = { sessionId: 'd1' }, lists = { d1: ITEMS } } = {}
     const ctx = {
       logger: { warn: (text) => log.push(String(text)) },
       get: (name) => (name === 'schedule' ? (w.schedule ? schedule : undefined) : services[name]),
-      on: () => () => {}, effect: () => {},
+      on: () => () => {}, effect: (run) => { running.push(run()); },
       inject: (deps, setup) => { setup({ systemPrompt: { section: () => {}, context: () => {} } }); return { dispose: () => {} }; },
       connection: { fetch: { register: (route) => { routes.set(route.path, route); return async () => { routes.delete(route.path); }; } } },
       sessionQuery: { observeSession: async (id) => ({ header: { cwd: folder }, inheritedEventCount: 0, [Symbol.dispose]() {},
@@ -300,6 +307,8 @@ try {
         assert.equal((await read()).pending, undefined, 'the saved job is dropped');
         assert.equal(woken.length, 0, 'Damon is not woken for an item that an earlier Damon chat started');
       }
+      w.stop();
+      assert.equal(await run.queue(), 503, 'the queue of an ended dsh is closed: it writes no file');
     }
   }
 
@@ -309,7 +318,8 @@ try {
     const item = { id: 'cccccccc', text: 'Check docs', owner: 'agent', created: 22 };
     const key = createHash('sha256').update(JSON.stringify([item.id, item.created, item.text])).digest('hex');
     const ledger = { on: true, claims: {}, effects: {}, backlog: { d1: [key] }, pending: { id: 'd1', marker: randomUUID(), backlog: true, entries: [{ key, dispatch: true }] } };
-    const queued = async (w) => { const { backlog, pending } = JSON.parse(await readFile(join(w.dir, 'assistant-auto-queue.json'), 'utf8')); return { backlog, pending: pending?.id }; };
+    // The file of an ended dsh: 250 ms after a start, the review saves a new job for the queued item.
+    const queued = async (w) => { w.stop(); const { backlog, pending } = JSON.parse(await readFile(join(w.dir, 'assistant-auto-queue.json'), 'utf8')); return { backlog, pending: pending?.id }; };
     // assistant.json is damaged, and dsh starts two times before Damon opens.
     const damaged = await world({ saved: 'not json', lists: { d1: [item] } });
     await damaged.put('assistant-panel.json', { owner: 'd1', session: 'd1', previous: [] });
@@ -324,7 +334,10 @@ try {
     const lost = await world({ lists: { d1: [item] } });
     lost.lose('d1');
     assert.equal(await (await lost.start()).assistant.ensure(), 'n1');
+    lost.stop(); // before the write: the queue of the dsh that runs can replace the file
     await lost.put('assistant-auto-queue.json', ledger);
+    // The start itself removes the old job. A busy chat gets no review, so no new job comes before the file is read.
+    lost.agents.get('n1').status = 'running';
     assert.equal(await (await lost.start()).queue(), 200, 'lost chat: the first start');
     assert.deepEqual(await queued(lost), { backlog: { n1: [key] }, pending: undefined }, 'the job of the old chat is gone, the item is queued');
     assert.equal(await (await lost.start()).queue(), 200, 'lost chat: the second start');
@@ -397,6 +410,7 @@ try {
   }
   console.log('assistant panel checks passed');
 } finally {
+  for (const w of worlds) w.stop();
   await rm(root, { recursive: true, force: true });
 }
-process.exit(0); // the queue's timers and the stopped moves stay open
+process.exit(0); // the stopped moves stay open
