@@ -64,9 +64,31 @@ No user-visible text changes. When one must change, the work stops and the repor
 - What dsh's queue does with a sent message on a reload.
 - Whether dsh loads older answers of a chat later. `readSaid` keeps its first reading of a message, and that reading uses the answers that the page had then.
 
-## State (2026-12-30, 00:45)
+## State (2026-12-30, 00:57; stopped: a user-visible text must change)
 
 Phase 1, Composer Plus: closed. The code is written, `client.js` is built, and `npm test` ends with 237 of 237 (exit code 0).
+
+Phase 2, Tether: closed (commit `c6f3f9a9`). `Core.swift`, `UI.swift`, `Tests.swift` and `test/tether-approve.test.mjs` have the same rules. The phone has no pause of 500 ms: each send needs its own confirmation, and `optionBusy` blocks a second send.
+
+### Blocked: the text that must change
+
+`docs/limits/<lang>.md`, bullet "Approve button", in all 13 languages (en, zh, tr, es, pt-BR, fr, de, ru, ja, ko, id, vi, hi). This sentence is false now:
+
+- en: "Only the newest turn gets buttons, and only for answers after your newest message, so an old approval sentence cannot approve a later step."
+- tr: "Düğme yalnız en yeni turda ve yalnız son mesajınızdan sonraki yanıtlar için çıkar; böylece eski bir onay cümlesi sonraki bir adımı onaylayamaz."
+
+Draft for the owner (not approved, not written to the page):
+
+- en: "Each approval waits on its own: it keeps its button until you send it, a newer block replaces it, you take it back or 24 hours pass. A live deploy line also loses its button when you type a message."
+- tr: "Her onay kendi başına bekler: siz gönderene, daha yeni bir blok onun yerini alana, siz geri çekene ya da 24 saat geçene kadar düğmesi kalır. Canlı deploy satırının düğmesi, siz mesaj yazınca da kalkar."
+
+Read and still true on the Mac, but incomplete (they name no 24 hours and no withdrawal): `approveButton.how` in `docs/features.json` and the Settings text `feature.approveButton.description`, both in 13 languages. They need no change for this fix.
+
+### Evidence
+
+- iOS unit tests (`iPhone 17 Pro`, iOS 26.5 simulator): 146 tests, 143 passed, 0 failed, 3 skipped (screenshot tests without `SHOT_DIR`). The destination needs `OS=26.5` on this Mac: without it, xcodebuild looks for iOS 27.2 and ends with exit code 70.
+- A second iOS run (`test-without-building`) ended with exit code 65: the simulator did not start the app (`Busy`). No test ran in it. The first run has the full result.
+- `npm test` on the tree of `c6f3f9a9`: 237 of 237.
 
 Evidence (Node 26.15.1):
 
@@ -83,13 +105,13 @@ Changed expectations of old tests. Each one stated the old rule; no input change
 - `test/approve-button.test.mjs`, a newest block that is too long: the older approval stays, because it is another approval.
 - Four stores in `test/approve-tickboxes.test.mjs` and `test/approve-button.test.mjs` have a pause of 0, because the checks send again at once. `test/pending-approvals.test.mjs` checks the 500 ms.
 
-Not run: the browser tests, the iOS tests. The review round did not start. Nothing is pushed.
+Not run: the two browser tests, the CI, the review round. No real iPhone was used. Nothing is pushed or merged.
 
 Next steps:
 
 1. Done: the three tests, the test list, decision 12.
-2. Tether: `Core.swift` (`onayBlocks`, `chatApprovals`, `optionPicked`, `approve`), `UI.swift` (approval row, `ApproveButtons`), `Tests.swift` (`testPendingApprovalsMatchTheMac` with `test/fixtures/pending-approvals.json`), `test/tether-approve.test.mjs`. The phone keeps one confirmation and one button for each sentence.
-3. English technical texts: `APPROVE_SECTION` and `assistantNewsNote` in `index.js`, `approveButton.llms` in `docs/features.json` (then `npm run build:readme`), `tether/FEATURES.md`.
+2. Done: Tether. Open: the owner's answer about the sentence in `docs/limits/<lang>.md`. After a yes, change it in the 13 languages.
+3. English technical texts: `APPROVE_SECTION` and `assistantNewsNote` (two variants) in `index.js` with the asserts of `test/onay-no-repeat.test.mjs`, `approveButton.llms` in `docs/features.json` (then `npm run build:readme`), `tether/FEATURES.md` (rows `approveButton` and "Phase-2 tick boxes").
 4. The finish condition above, in its order. Then one review round, its fixes, the push, the CI of the branch, the merge and the CI of main.
 
 ---
