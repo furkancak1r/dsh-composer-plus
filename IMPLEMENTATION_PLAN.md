@@ -1,3 +1,80 @@
+# Excluded projects do not reach Damon or his panel (2026-12-29; not live)
+
+Goal: a project that the user marked "does not report to Damon" (for example diktece-ios and aiproxy) must not come to Damon or to his panel. Branch `fix/damon-excluded-project-leaks`, base `16af43c8` (equal to origin/main at the start). The task approves the branch push, the merge into main and the main push after green CI. Not approved: an update of the live copy, a release, npm publish, or removal of a branch or folder. No Tether code. Do not touch `fix/queue-review-user-tools` and `fix/approve-button-strict-parser`.
+
+State: phase 1 is done (code read, design written). No product code changed. Nothing is pushed.
+
+## Acceptance criteria
+
+1. A chat of an excluded project sends Damon no note (finished turn, question, approval, wait). The branch and worktree projects of that project are excluded too.
+2. The Damon panel shows no approval, To-do, Running or Done card of an excluded project, also not from an item that exists already. No stored item is deleted. When the project is included again, its items show again.
+3. Damon learns of the exclusion from his tools. `chats_list` leaves such chats out by default or marks them. `todo_list_add`, `status_summary_set` and `status_suggestions_set` refuse such an item and give the reason in English.
+4. The backlog queue starts no work for an excluded project.
+5. When the user names the excluded project in the Assistant chat, Damon can still read its chat and send it a message.
+6. Nothing changes for included projects.
+7. Each criterion has one test, and the new tests fail on the old code (proved with a test copy).
+
+## Phases (one at a time)
+
+1. Read the code and write this plan. Done.
+2. Host: one shared exclusion check and its uses in `index.js` (bot, tools, panel, queue).
+3. Client: the offer filter in `src/client/10-core.js`, then `npm run build:client`.
+4. Tests, the old-code proof, `tether/FEATURES.md`, and `docs/features.json` when its text is wrong. Then the builds and `npm test`.
+5. One review round, corrections with tests, the record here, branch CI, merge, main CI.
+
+## Cause, read in the code
+
+- There are two separate checks. The bot (`notifyOffFor` in `installAssistantBot`) compares only the exact folder of the root chat. `hiddenFor` in `installAssistant` is stronger, but only automation chats use it.
+- Neither check knows worktrees. A chat in `<repo>/.worktrees/<name>` of an excluded project is a different folder, so it sends notes. The bot also ignores symlinked paths and the project membership of a chat.
+- `hold` in the bot looks only at live chats. A chat that is not live passes.
+- `chats_list` and `chat_read` show excluded chats without a mark. `chat_send` and `chat_new` promise a note that never comes.
+- `todo_list_add`, `status_summary_set` and `status_suggestions_set` accept each project.
+- The panel (`status()` and `view()`) applies no exclusion to projects, tasks, items, summary, suggestions or the outage line. Damon's own prompt gets the same items (`todoContext`, the open-items note, `oldApproval` in the guards, `suggestMessage`).
+- The backlog queue has no exclusion check. `eligible` covers most paths, but `requested` lets a `Queue:` item of the user pass without `eligible`.
+- The approval card comes from an `onay` block in Damon's own reply. The client shows it without a project check.
+
+## Design
+
+One factory in `index.js` holds the only rule. Its input is the opt-out data, the workspace list and a header and parent lookup. It gives the title of the excluded project, or nothing:
+
+- `folder(path)`: the exact path, the real path, the main worktree of the real path (`mainWorktreeOf`), or a path below `<excluded>/.worktrees/` when the folder is gone.
+- `project(id)` and `chat(id, cwd, parent)`: the chat or its root is off, the project membership of the chat or its root, and their folders.
+- `item({ projectId, sourceSessionId, project, text })`: the ids first, then the name rule.
+- Name rule, only for things without a project id: the text names an excluded project (title or folder name, whole word, folded case) and names no included project. A name that an included project also has never counts (criterion 6).
+- No file or git work when nothing is off.
+
+Uses:
+
+- The opt-out maps move to the assistant handle (`assistant.excluded`). The bot, the to-do part and the guards use that object. `hiddenFor` uses the same rule with a fresh read and stays closed for automation chats when the data is unreadable.
+- Bot: `add`, `hold` and `flush` use the shared check by chat id, also for a chat that is not live.
+- Panel: the Host filters when it reads. Storage does not change. A `POST` that suggests work for an excluded project is refused, and git details of an excluded project answer 404.
+- Suggestions: the client sends the index of the visible item. The Host maps it back to the stored index before it removes the item.
+- Queue: the check goes into `eligible` and `requested`. A switch change refreshes the backlog. The attempt ledger does not change.
+- Client: the `GET` answer gets `excluded` (ids and names, only when not empty). `StatusPanel` removes the `onay` options of these projects in one place. No option left means no card.
+
+## Choices
+
+- Criterion 3: `chats_list` leaves excluded chats out by default and writes their count. When its `project` argument names an excluded project, it lists the chats with an `excluded` mark. Reason: Damon does not start on them alone, but he can find them when the user names the project.
+- Criterion 5: `chat_read` and `chat_send` work for an excluded chat. Their results say that the project is excluded, that no note comes, and that Damon reads the reply with `chat_read`. Reason: a refusal would break an explicit request of the user, and the Host cannot check safely whether the user named the project.
+- A chat that is off by itself counts as excluded too, because `hiddenFor` does this today.
+- The late-round news (`checkLate`) stays as it is. It reports the scheduler, not a project.
+- An unreadable opt-out file does not change Damon's own tools. An existing test requires this.
+
+## Checks
+
+- New file `test/assistant-excluded.test.mjs`, in `test:all`: a real git worktree, a symlinked folder, a removed worktree folder, the switch off and on again, the suggestion index, and an included project next to an excluded one.
+- Queue: `test/assistant-queue-start.test.mjs`. Offer filter: `test/assistant-todos-client.test.mjs`.
+- `test/assistant.test.mjs` has the check "Damon still sees them". It is against criterion 3 and changes on purpose. The rules for automation chats and for a broken file stay.
+- Old-code proof: the new tests run against a temporary, untracked copy of the `16af43c8` `index.js`. The copy is deleted afterwards.
+- Tether: the Host filters also apply to its Status sheet. One gap row goes into `tether/FEATURES.md`: the phone does not filter an old `onay` block of an excluded project.
+
+## Not verified
+
+- How the diktece-ios chat reached Damon in the real incident. The code shows open paths (worktree chats, `chats_list` and `chat_read`, the queue). The log of that chat was not read.
+- Whether the live copy has the same exclusion code as this branch. `node scripts/live-copy-check.mjs` was not run.
+- The direct desktop handover when the user excludes the project while the handover runs.
+- Whether the `assistantNotify` text in `docs/features.json` and `docs/limits/` needs a change.
+
 # Alerts, approval check, queue reason and two browser tests (2026-12-28; not live)
 
 Goal: correct four problems on `fix/composer-alerts-approval-queue-tests` (base `06868ce1`, equal to origin/main at the start) and put them into main. The standing approval of the owner for Composer Plus covers commits, the branch push, CI, the merge and the main push. No live copy, tag, release, npm publish, or removal of a branch or worktree. No change to the branch removal guard or another gate. No Tether code.
