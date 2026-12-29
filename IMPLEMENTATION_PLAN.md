@@ -1,3 +1,28 @@
+# Release 1.57.0 (branch chore/release-composer-plus-1-57-0, base main 16420614, 2026-12-29)
+
+Goal: publish the changes since v1.56.0 (`50dd3a9e`) on GitHub and npm, then make the live copy equal to the release commit.
+
+Approval (Furkan, 2026-12-29, typed in the chat of this work): "Onaylıyorum: Composer Plus 1.57.0 sürümünü main'in CI'dan geçen son commit'inden yayınla (GitHub release ve npm), canlı kopyayı yedekle ve bu sürümün commit'ine güncelle, DSH'yi ben yeniden açacağım." It names no public PR and no removal of a branch or worktree. The owner restarts DSH.
+
+## Decisions
+
+- Minor bump, because there are new features: the tick boxes of the Approve button, the card of a task without an answer, the reason of a `Queue:` command, and the memory log.
+- The notes say the known limits: Auto review can refuse a joined approval message (not verified), and the memory log is a measurement that does not correct the heap stop.
+- The notes do not have the changes that only CI and the release workflow use (#36, #37).
+- `test/release-notes.test.mjs` now reads the labels from the language packs. The table that a person copied for each release is gone, so a wrong label fails the test.
+- Changed files: `package.json`, the two version notes in each of the 13 READMEs, `release-notes.json`, `test/release-notes.test.mjs` and this file. No product code.
+
+## Open steps
+
+1. Full tests on Node 26 and Node 22, `npm pack --dry-run`, one review round.
+2. Merge into main, push main, five green CI jobs on the release commit.
+3. GitHub release `v1.57.0` with `active.txt` and `installed.txt`. `release.yml` publishes to npm. This is its first real run with the CI gate and the single publish.
+4. Back up the live copy, copy the whole files of the release commit, and get `MATCH` from `scripts/live-copy-check.mjs`.
+
+The final report gives the results of steps 2 to 4, because the branch gets no commit after the merge into main.
+
+---
+
 # Assistant panel test: ENOTEMPTY at the end (branch fix/assistant-panel-temp-cleanup, base main a7ed83db, 2026-12-29; not live)
 
 Goal: `test/assistant-panel.test.mjs` must not fail when it removes its temporary folder. Main CI run 52464142517, attempt 1, job `test-node22` (Node v22.24.0) failed there: all checks passed, then `ENOTEMPTY` on `rmdir`, 232 of 233 tests passed.
@@ -188,8 +213,8 @@ The standing approval of the owner covers commits, one review round, the branch 
 
 ## Open steps
 
-1. Branch push, CI, merge into main, main CI.
-2. The live copy needs a separate approval. The log starts at the first dsh start after that copy.
+1. Done: branch CI, the merge into main (`a7ed83db`) and main CI (attempt 2: `assistant-panel` failed once with ENOTEMPTY, and another branch corrected that test).
+2. The live copy gets it with release 1.57.0 (section above). The log starts at the first dsh start after that copy.
 
 ---
 
