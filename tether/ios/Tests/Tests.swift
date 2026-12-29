@@ -1848,42 +1848,91 @@ final class AgentboxIdeasTests: XCTestCase {
         }
     }
 
-    /// Approve button: the newest block after your newest message, also from an earlier turn or the middle of a turn; not
-    /// while the chat runs, after a stopped turn, after your message, in a withdrawn answer or a fork's inherited one.
+    /// Approve button: the approvals that a chat offers now, the same table as client.js chatOffer
+    /// (test/fixtures/pending-approvals.json, its `about` explains the fields).
+    func testPendingApprovalsMatchTheMac() throws {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../test/fixtures/pending-approvals.json")
+        let cases = try XCTUnwrap((try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? J)?["cases"] as? [J])
+        XCTAssertGreaterThanOrEqual(cases.count, 35)
+        let now = Date()
+        for c in cases {
+            let name = c["name"] as? String ?? ""
+            var events: [J] = [], first: [Int] = [], seq = 0
+            func add(_ type: String, _ data: J, _ more: J = [:]) {
+                seq += 1
+                events.append(["type": type, "seq": seq, "data": data].merging(more) { $1 })
+            }
+            for entry in try XCTUnwrap(c["log"] as? [J], name) {
+                first.append(seq + 1)
+                if let user = entry["user"] as? String {
+                    add("user/message", ["content": [["type": "text", "text": user]], "source": ["kind": "user"]])
+                } else if let answer = entry["answer"] as? String {
+                    let ms = Int((now.timeIntervalSince1970 - (entry["age"] as? Double ?? 1) * 3600) * 1000), end = entry["end"] as? String
+                    add("turn/start", [:])
+                    add("assistant/message", ["message": ["content": [["type": "text", "text": answer]]]], ["time": ms])
+                    if end != "running" { add("turn/end", ["reason": ["kind": end == "stopped" ? "interrupted" : "completed"]]) }
+                } else {
+                    let back = try XCTUnwrap(entry["rollback"] as? Int, name)
+                    add("user/message", ["content": [], "source": ["kind": rollbackSource]], ["sourceEventSeqs": Array(first[back]...seq)])
+                }
+            }
+            let offer = chatApprovals(events, from: (c["fork"] as? Int).map { first[$0] } ?? 0, now: now)
+            XCTAssertEqual(offer?.sentences ?? [], c["pending"] as? [String], name)
+            XCTAssertEqual(Set(offer?.items ?? []).count, offer?.items.count ?? 0, "each approval has its own identity: \(name)")
+        }
+    }
+
+    /// Approve button on the phone: each approval waits on its own. One send ends only that one; the others stay while the
+    /// chat runs, after your message and after a new start. A stopped turn, a withdrawn answer, a fork's inherited one and
+    /// a subagent chat give none.
     @MainActor func testApproveClient() async throws {
-        let ask = "Onaylıyorum: feature/x dalını origin'e push et."
+        UserDefaults.standard.removeObject(forKey: "approvalsSent"); defer { UserDefaults.standard.removeObject(forKey: "approvalsSent") }
+        let ask = "Onaylıyorum: feature/x dalını origin'e push et.", two = "Onaylıyorum: testleri çalıştır.", live = "CANLI DEPLOY DEMO 15c101d7 ŞİMDİ"
         let blk = "Hazır.\n\n```onay\n\(ask)\n```\n"
         let news: J = ["type": "user/message", "seq": 30, "data": ["content": "news", "source": ["kind": "composer-plus-assistant-news"]]]
         XCTAssertEqual(chatApprovals(turn(1, "a", blk))?.sentences, [ask])
-        XCTAssertEqual(chatApprovals(turn(1, "a", blk))?.from, 3)
-        XCTAssertNil(chatApprovals(turn(1, "a", blk, end: nil)), "not while the turn runs")
+        XCTAssertEqual(chatApprovals(turn(1, "a", blk))?.items.map(\.from), [3])
+        XCTAssertEqual(chatApprovals(turn(1, "a", blk, end: nil))?.sentences, [ask], "a finished answer of a turn that still runs")
         XCTAssertNil(chatApprovals(turn(1, "a", blk, end: "interrupted")), "not after a stopped turn")
-        XCTAssertNil(chatApprovals(turn(1, "a", blk) + turn(10, "b", "Tamam.")), "your message after the block ends it")
+        XCTAssertEqual(chatApprovals(turn(1, "a", blk) + turn(10, "b", "Tamam."))?.sentences, [ask], "your message after the block does not end it")
         let kept = turn(1, "a", blk) + [news] + [["type": "turn/start", "seq": 31, "data": J()], ["type": "assistant/message", "seq": 32, "data": ["message": ["content": [["type": "text", "text": "Haber."]]]]], ["type": "turn/end", "seq": 33, "data": ["reason": ["kind": "completed"]]]]
-        XCTAssertEqual(chatApprovals(kept)?.sentences, [ask], "a news turn keeps the older block")
-        XCTAssertEqual(chatApprovals(kept)?.from, 3); XCTAssertEqual(chatApprovals(kept)?.seq, 32)
+        XCTAssertEqual(chatApprovals(kept)?.items.map(\.from), [3], "a news turn keeps the older block under its own answer")
+        XCTAssertNil(chatApprovals(turn(1, "a", "```onay\n\(live)\n```") + turn(10, "b", "Tamam.")), "a typed message ends a live deploy line")
         XCTAssertNil(chatApprovals(turn(1, "a", blk), from: 5), "a fork's inherited answer")
         let marker: J = ["type": "user/message", "seq": 20, "sourceEventSeqs": [11, 12, 13], "data": ["content": [], "source": ["kind": rollbackSource]]]
-        XCTAssertEqual(chatApprovals(turn(1, "a", blk) + turn(10, "b", "No.") + [marker])?.from, 3, "a withdrawn turn: the older block offers again")
+        XCTAssertEqual(chatApprovals(turn(1, "a", blk) + turn(10, "b", "```onay\n\(two)\n```") + [marker])?.sentences, [ask], "a withdrawn answer gives none")
         XCTAssertNil(chatApprovals(turn(1, "a", "```onay\n\("x".padding(toLength: 501, withPad: "x", startingAt: 0))\n```")), "too long: code only")
-        XCTAssertNil(chatApprovals(turn(1, "a", blk) + turn(10, "b", "```onay\nOnaylıyorum: canlı görevi iptal et.\n```")), "a newest block without a button hides the older one")
+        XCTAssertEqual(chatApprovals(turn(1, "a", blk) + turn(10, "b", "```onay\nOnaylıyorum: canlı görevi iptal et.\n```"))?.sentences, [ask], "a newer block without a button does not hide the older one")
         // The client: the option guard, a subagent chat offers nothing, the words follow the Mac's language.
         let c = Client()
         c.current = "A"; c.path = ["A"]
         c.sessions = [Sess(["sessionId": "A", "projections": ["values": ["title": "A"]]])!]
-        c.replaySnapshot(turn(1, "hi", blk))
+        let three = turn(1, "hi", "```onay\n\(ask)\n```\n\n```onay\n\(two)\n```\n\n```onay\n\(live)\n```")
+        c.replaySnapshot(three)
         XCTAssertNil(c.approvalOffer, "the fork offset is not known yet")
         c.optionsFrom = 0
         let offer = try XCTUnwrap(c.approvalOffer)
-        do { try await c.approve("A", offer, ask); XCTFail("no Mac: the send fails") } catch {}
-        XCTAssertNotNil(c.approvalOffer, "a failed send keeps the button")
-        try await c.approve("A", offer, "Onaylıyorum: başka bir şey.") // not a sentence of the offer: nothing
-        try await c.approve("B", offer, ask) // another chat on screen than the tap's: nothing
-        let stale = ApprovalOffer(seq: offer.seq, latest: offer.latest, from: 99, sentences: offer.sentences)
-        try await c.approve("A", stale, ask) // a block that is not the chat's offer now (a newer one came): nothing
+        XCTAssertEqual(offer.sentences, [ask, two, live])
+        let mid = offer.items[1]
+        // Without a Mac each real send throws, so a call that does not throw sent nothing.
+        do { try await c.approve("A", mid); XCTFail("no Mac: the send fails") } catch {}
+        XCTAssertEqual(c.approvalOffer, offer, "a failed send keeps the buttons")
+        try await c.approve("A", Approval(from: mid.from, sentence: "Onaylıyorum: başka bir şey.", key: mid.key, until: mid.until)) // not a sentence of the chat
+        try await c.approve("A", Approval(from: 99, sentence: mid.sentence, key: mid.key, until: mid.until)) // not the answer that waits now
+        try await c.approve("B", mid) // another chat on screen than the tap's
+        c.optionBusy = ["A"]; try await c.approve("A", mid); c.optionBusy = [] // a send of this chat runs
         XCTAssertTrue(c.optionBusy.isEmpty)
-        c.optionPicked["A"] = offer.picks; XCTAssertNil(c.approvalOffer, "sent: no button")
-        c.optionPicked["A"] = nil; c.running = true; XCTAssertNil(c.approvalOffer, "not while the chat runs"); c.running = false
+        c.noteApproved("A", mid)
+        XCTAssertEqual(c.approvalOffer?.sentences, [ask, live], "one sent: the other two stay")
+        try await c.approve("A", mid) // sent before: never twice
+        c.running = true; XCTAssertEqual(c.approvalOffer?.sentences, [ask, live], "also while the chat runs"); c.running = false
+        let again = Client()
+        again.current = "A"; again.path = ["A"]; again.sessions = c.sessions; again.replaySnapshot(three); again.optionsFrom = 0
+        XCTAssertEqual(again.approvalOffer?.sentences, [ask, live], "a new start does not offer the sent one again")
+        c.replaySnapshot(three + turn(10, "Rapor nerede?", "Klasörde."))
+        XCTAssertEqual(c.approvalOffer?.sentences, [ask], "a typed message ends the live deploy line only")
+        c.replaySnapshot(three + turn(10, two, "Bitti.\n\n```onay\n\(two)\n```"))
+        XCTAssertEqual(c.approvalOffer?.items.map(\.from), [12, 3, 3], "asked again after the send: a new approval, and a tap on one keeps the live deploy line")
         c.sessions = [Sess(["sessionId": "A", "parentSessionId": "P", "origin": "subagent"])!]
         XCTAssertNil(c.approvalOffer)
         XCTAssertEqual(approveWords(macLang: "tr").button, "Onayla"); XCTAssertEqual(approveWords(macLang: "en-US", phone: "tr").button, "Approve")
@@ -2310,7 +2359,8 @@ final class AgentboxIdeasTests: XCTestCase {
 
     private func turn(_ s: Int, _ user: String, _ answer: String?, end: String? = "completed") -> [J] {
         var e: [J] = [["type": "turn/start", "seq": s, "data": J()], ["type": "user/message", "seq": s + 1, "data": ["content": user, "source": ["kind": "user"]]]]
-        if let answer { e.append(["type": "assistant/message", "seq": s + 2, "time": 1_764_140_000_000 + s * 60_000, "data": ["message": ["content": [["type": "reasoning", "text": "## Options\n1. secret"], ["type": "text", "text": answer]]]]]) }
+        // In the last hour: an approval ends 24 hours after its answer.
+        if let answer { e.append(["type": "assistant/message", "seq": s + 2, "time": Int(Date().timeIntervalSince1970 - 3600 + Double(s)) * 1000, "data": ["message": ["content": [["type": "reasoning", "text": "## Options\n1. secret"], ["type": "text", "text": answer]]]]]) }
         if let end { e.append(["type": "turn/end", "seq": s + 3, "data": ["reason": ["kind": end]]]) }
         return e
     }

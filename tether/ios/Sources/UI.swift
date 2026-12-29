@@ -783,13 +783,11 @@ struct ConversationView: View {
                 let read = CardRead(mark: mark, newest: unread.last?.id, cards: cards)
                 let hits = finding.map { findRows(rows, query: $0) } ?? []
                 let findIndex = Dictionary(hits.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { a, _ in a })
-                // Approve button: the answer with the block, or (a folded turn hides it) the next answer on screen. Only
-                // with an empty composer (the buttons hide while you type), so a keystroke does not read the log again.
-                let approval = !(text.isEmpty && images.isEmpty && files.isEmpty) ? nil : c.approvalOffer.flatMap { o in
-                    rows.lazy.compactMap { r -> Int? in
-                        guard case .line(let l) = r, l.kind == .assistant, let s = l.seq, s >= o.from else { return nil }
-                        return s
-                    }.first.map { (offer: o, at: $0) }
+                // Approve button: each approval under the answer with its block, or (a folded turn or an earlier page hides
+                // it) under the next answer on screen. Only with an empty composer (the buttons hide while you type).
+                let approval = !(text.isEmpty && images.isEmpty && files.isEmpty) ? nil : c.approvalOffer.flatMap { o -> [Int: [Approval]]? in
+                    let seqs = rows.compactMap { r -> Int? in if case .line(let l) = r, l.kind == .assistant { l.seq } else { nil } }
+                    return Dictionary(grouping: o.items) { a in seqs.first { $0 >= a.from } ?? -1 }
                 }
                 ScrollView {
                     // Pinned section headers: an open step group (StepsView) keeps its header at the top of the screen.
@@ -1055,7 +1053,7 @@ struct ConversationView: View {
     }
 
     /// A message row or a turn summary row, with its scroll id and its tint (Open message, Find in chat).
-    @ViewBuilder private func lineRow(_ row: ChatRow, _ findIndex: [UUID: Int], _ hitCount: Int, approval: (offer: ApprovalOffer, at: Int)? = nil, read: CardRead? = nil) -> some View {
+    @ViewBuilder private func lineRow(_ row: ChatRow, _ findIndex: [UUID: Int], _ hitCount: Int, approval: [Int: [Approval]]? = nil, read: CardRead? = nil) -> some View {
         Group {
             switch row {
             case .line(let l):
@@ -1107,17 +1105,19 @@ struct ConversationView: View {
     }
 
     /// A message row with the buttons under it. `part`: a Damon reply card shows this topic of the reply (`last`: the
-    /// reply's last topic, which holds its option list); the Approve buttons go under the topic with the `onay` block.
-    @ViewBuilder private func lineContent(_ l: Line, approval: (offer: ApprovalOffer, at: Int)?, part: String? = nil, last: Bool = true, unread: Bool = false) -> some View {
-        let onay = approval.flatMap { o in o.offer.from == l.seq && o.at == l.seq ? Set(o.offer.sentences) : nil } ?? []
+    /// reply's last topic, which holds its option list); each Approve button goes under the topic with its `onay` block.
+    @ViewBuilder private func lineContent(_ l: Line, approval: [Int: [Approval]]?, part: String? = nil, last: Bool = true, unread: Bool = false) -> some View {
+        let waiting = l.kind == .assistant ? l.seq.flatMap { approval?[$0] } ?? [] : []
+        let onay = Set(waiting.filter { $0.from == l.seq }.map(\.sentence))
         let options = last && l.kind == .assistant && c.optionOffer.map { $0.seq == l.seq } == true && text.isEmpty && images.isEmpty && files.isEmpty
         // A cut text's own Stopped mark only where botLines dropped the turn row (that row says Stopped elsewhere: review 2).
         LineView(line: l, onEdit: { put($0, focus: true) }, onQuote: { put(quoteDraft(text, $0), focus: true) }, onRollback: canRollBack(l) ? { rollingBack = l } : nil,
                  onayButtons: onay, card: part != nil, part: part, unread: unread, optionButtons: options, stopped: l.interrupted && messagesOnly)
         // Option buttons (Composer Plus): under the answer that ends with an option list.
         if options, let o = c.optionOffer { OptionButtons(offer: o) }
-        // Approve button (Composer Plus): under the answer with the newest `onay` block (in a split reply, its topic).
-        if let o = approval, l.kind == .assistant, l.seq == o.at, part.map({ p in onay.isEmpty ? last : !onay.isDisjoint(with: onayBlocks(p)) }) ?? true { ApproveButtons(offer: o.offer) }
+        // Approve button (Composer Plus): under the answer with its `onay` block (in a split reply, its topic).
+        let here = part.map { p in let own = Set(onayBlocks(p)); return waiting.filter { $0.from == l.seq ? own.contains($0.sentence) : last } } ?? waiting
+        if !here.isEmpty { ApproveButtons(items: here) }
     }
 
     /// A step group closed while you read: its header stays on screen (the steps under it are gone, so the chat could
@@ -1834,26 +1834,28 @@ struct OptionButtons: View {
     }
 }
 
-/// Approve button (Composer Plus `approveButton`): one button per approval sentence, with the whole sentence. A tap asks
-/// once (the full sentence), then sends the exact sentence as your message. One send at a time (the option guard).
+/// Approve button (Composer Plus `approveButton`): one button per approval that waits, with the whole sentence. A tap asks
+/// once (the full sentence), then sends the exact sentence as your message; the other approvals keep their buttons. One
+/// send at a time (the option guard).
 struct ApproveButtons: View {
     @EnvironmentObject var c: Client
-    let offer: ApprovalOffer
-    /// The sentence and the chat of the tap: the confirmation sends only into that chat.
-    @State private var asking: (sid: String, sentence: String)?
+    let items: [Approval]
+    /// The approval and the chat of the tap: the confirmation sends only into that chat.
+    @State private var asking: (sid: String, approval: Approval)?
     var body: some View {
         let busy = c.current.map { c.optionBusy.contains($0) } ?? true
         let w = approveWords(macLang: c.macLang)
         VStack(alignment: .leading, spacing: 6) {
             // One quiet card per sentence (the Mac's outlined button: thin accent border, the sentence as plain text), with
             // its own Onayla button that never wraps. The sentence is text, not a tinted link.
-            ForEach(offer.sentences, id: \.self) { s in
+            ForEach(items, id: \.self) { a in
+                let s = a.sentence
                 VStack(alignment: .trailing, spacing: 8) {
                     Text(verbatim: s.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression))
                         .font(.subheadline).foregroundStyle(Color.secondary).multilineTextAlignment(.leading)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .accessibilityHidden(true) // the button below reads the whole sentence
-                    Button { UISelectionFeedbackGenerator().selectionChanged(); asking = c.current.map { ($0, s) } } label: {
+                    Button { UISelectionFeedbackGenerator().selectionChanged(); asking = c.current.map { ($0, a) } } label: {
                         Text(verbatim: w.button).font(.subheadline.weight(.semibold)).lineLimit(1).fixedSize()
                     }
                     .buttonStyle(.borderedProminent).controlSize(.small)
@@ -1868,9 +1870,9 @@ struct ApproveButtons: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text(verbatim: w.group))
         .confirmationDialog(Text(verbatim: w.confirm), isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }), titleVisibility: .visible, presenting: asking) { a in
-            Button(w.button) { let o = offer; c.run(waits: false) { try await c.approve(a.sid, o, a.sentence) } }
+            Button(w.button) { c.run(waits: false) { try await c.approve(a.sid, a.approval) } }
             Button(w.cancel, role: .cancel) {}
-        } message: { a in Text(verbatim: a.sentence) }
+        } message: { a in Text(verbatim: a.approval.sentence) }
     }
 }
 
