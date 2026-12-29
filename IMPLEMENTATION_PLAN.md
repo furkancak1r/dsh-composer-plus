@@ -64,29 +64,48 @@ Goal: a block that asks for a branch or worktree removal, and that the approval 
 1. Tests first, red on the unchanged code. Then the module, the fragment and the two calls. Then the two parts above. (done: `35ee75c3`, `c468a051`)
 2. The prompt sentence, `docs/features.json`, `docs/limits/*`, the generated documents and `tether/FEATURES.md`. (done)
 3. `npm test` on Node 26 and Node 22, and the two browser tests on dsh 0.2.1-rc.2 and 0.3.0-rc.5, headless. (done; `npm test` ran again on both versions after phase 2)
+   - Then main moved two times. Each merge got `npm test` on both versions again, and one test fault was corrected (see "The red run of 232 of 234"). (done)
 4. One review round on the final diff. Each finding P0 to P4 is corrected, with a test for P0, P1 and P2. No second round. (open)
 5. Push, five CI jobs (`test`, `test-node22`, `browser (0.2.1-rc.2)`, `browser (0.3.0-rc.5)`, `test-windows`), merge into main, main push, main CI. (open)
 
 ## Allowed paths
 
-`index.js`, `package.json` (only `test:all`), `src/approval-kinds.mjs`, `src/client/10-core.js`, `src/client/25-approval-kinds.js` (generated), `src/client/30-core.js`, `src/client/60-apply.js`, `src/client/manifest.json`, `client.js` (generated), `scripts/build-client.mjs`, `test/approve-button.test.mjs`, `test/approval-parser.test.mjs`, `test/tether-approve.test.mjs`, `test/fixtures/approval-blocks.json`, `test/fixtures/approval-kinds-16af43c8.mjs`, `docs/features.json`, `docs/limits/*.md`, the generated documents, `tether/FEATURES.md` and this file.
+`index.js`, `package.json` (only `test:all`), `src/approval-kinds.mjs`, `src/client/10-core.js`, `src/client/25-approval-kinds.js` (generated), `src/client/30-core.js`, `src/client/60-apply.js`, `src/client/manifest.json`, `client.js` (generated), `scripts/build-client.mjs`, `test/approve-button.test.mjs`, `test/approval-parser.test.mjs`, `test/tether-approve.test.mjs`, `test/fixtures/approval-blocks.json`, `test/fixtures/approval-kinds-16af43c8.mjs`, `docs/features.json`, `docs/limits/*.md`, the generated documents, `tether/FEATURES.md` and this file. For the red run of `npm test`: `test/quiet-replies.test.mjs` and `test/active-count.test.mjs`.
 
-## Last checkpoint (2026-12-29, 09:42, the documents of phase 2)
+## The red run of 232 of 234
+
+- One run of `npm test` gave 232 of 234. `quiet-replies` and `active-count` failed. This branch does not change the code that they test.
+- Cause for `quiet-replies`, reproduced one time in 400 runs with 40 at the same time: `ENOTEMPTY` from the `rmSync` at the end of the test. After the disposers, the Host still writes `unread.json` and `resume.json` into the temporary folder. In all 480 runs, the late write also made the deleted folder again.
+- `active-count` also calls `apply()` and deleted its folder in the same way. 480 runs did not show its failure again, so the same cause is an inference.
+- Correction, only in the two tests: they delete the folder at the exit of the process, as `test/temp-home.mjs` does. No product code changed.
+- After it: 800 runs of `quiet-replies` and 400 runs of `active-count`, 40 at the same time. No error, and no folder stayed.
+
+## Last checkpoint (2026-12-29, 10:20, main `91b48587` in the branch)
 
 Phases 1, 2 and 3 are done. Phases 4 and 5 are open. Nothing is pushed, and no review ran.
 
-Approval in force (the owner typed it in the Assistant chat on 2026-12-29, `onay-jetonu: 2026-12-29-onay-dugmesi-2`): "Onaylıyorum (canlı değil): Composer Plus onay düğmesi dalında, dal ve worktree kaldırma onayının Türkçe biçimini anlatan belge metni İngilizce, Çince, Türkçe, İspanyolca, Portekizce (Brezilya), Fransızca, Almanca, Rusça, Japonca, Korece, Endonezce, Vietnamca, Hintçe yazılsın; docs/features.json, docs/limits, llms.txt, üretilen belgeler, tether/FEATURES.md ve plan commit edilsin; tek review, dal push'u, CI, main ve main push'u dahil".
+Approval in force (the owner typed it in the Assistant chat on 2026-12-29, `onay-jetonu: 2026-12-29-onay-dugmesi-3`): "Onaylıyorum (canlı değil): Composer Plus onay düğmesi dalında tam test (npm test) Node 26 ve Node 22 ile gerektiği kadar yeniden çalıştırılsın, düşen testler kalıcı düzeltilsin, güncel main dala alınıp commit edilsin; tek review ve düzeltmeleri, plan kaydı, dal push'u, CI, main ve main push'u dahil".
 
-Earlier in this phase, Auto review refused the tool `edit` on `docs/features.json` and the tool `bash` for the commit, because the older approval did not name the document wording. The approval above names both. The `edit` passed after it.
+Approval for the documents (the same day, `onay-jetonu: 2026-12-29-onay-dugmesi-2`): "Onaylıyorum (canlı değil): Composer Plus onay düğmesi dalında, dal ve worktree kaldırma onayının Türkçe biçimini anlatan belge metni İngilizce, Çince, Türkçe, İspanyolca, Portekizce (Brezilya), Fransızca, Almanca, Rusça, Japonca, Korece, Endonezce, Vietnamca, Hintçe yazılsın; docs/features.json, docs/limits, llms.txt, üretilen belgeler, tether/FEATURES.md ve plan commit edilsin; tek review, dal push'u, CI, main ve main push'u dahil".
+
+Refused steps that a later approval solved:
+
+- The tool `edit` on `docs/features.json` and the tool `bash` for the commit: the older approval did not name the document wording. Approval `-2` names both, and both passed after it.
+- The tool `bash` for a new run of `npm test`: approval `-3` names it, and it passed after it.
+
+Merges of main into the branch:
+
+- `a7ed83db` (`feat/heap-memory-log`), commit `a6d8abcd`: 234 of 234 on Node 26 and on Node 22.
+- `91b48587` (`fix/queue-review-user-tools`), the commit of this checkpoint: only this file had a conflict, and both sections stay.
 
 Passed, each with exit 0:
 
-- On the tree of this checkpoint: `npm test` on Node 26.15.1: 233 of 233. `scripts/test.mjs` on Node 22.24.0 (`/opt/homebrew/opt/node@22/bin/node`): 233 of 233.
-- On the code of `ce4088e4` (only documents changed after it): `test/browser-approve-button.mjs` and `test/browser-approval-card.mjs`, headless: PASS on 0.2.1-rc.2 and on 0.3.0-rc.5. `PLAYWRIGHT` is `node_modules/playwright` of the Mergen project. The dsh paths are `~/Documents/testdeepseekharness/work/dsh-0.2.1-rc.2` and `~/ai-maintenance/dsh-composer-plus/dsh/0.3.0-rc.5`. `TMPDIR` is `~/Library/Caches/fix-approve-button-strict-parser/tmp`.
+- On the tree of this checkpoint: `npm test` on Node 26.15.1: 234 of 234. `scripts/test.mjs` on Node 22.24.0 (`/opt/homebrew/opt/node@22/bin/node`): 234 of 234.
+- On the code of `ce4088e4`, before the two merges of main: `test/browser-approve-button.mjs` and `test/browser-approval-card.mjs`, headless: PASS on 0.2.1-rc.2 and on 0.3.0-rc.5. `PLAYWRIGHT` is `node_modules/playwright` of the Mergen project. The dsh paths are `~/Documents/testdeepseekharness/work/dsh-0.2.1-rc.2` and `~/ai-maintenance/dsh-composer-plus/dsh/0.3.0-rc.5`. `TMPDIR` is `~/Library/Caches/fix-approve-button-strict-parser/tmp`.
 
 Next steps:
 
-1. Phase 4 on the final diff (`git diff 16af43c8`). The one review round is not used yet. The reviewer also compares the frozen parser with the rules in `index.js` at `16af43c8` by reading.
+1. Phase 4 on the final diff (`git diff origin/main`). The one review round is not used yet. The reviewer also compares the frozen parser with the rules in `index.js` at `16af43c8` by reading.
 2. Phase 5.
 
 Work for phase 2:
@@ -107,8 +126,94 @@ Work for phase 2:
 - A second command of 2026-12-29 was refused: tool `bash`, by the same guard, because it could not read all of the command. It was not sent again and not done in another way. So no run compared the frozen parser with the parser of main. The evidence is only the read of `index.js` in main at `16af43c8`, from which the frozen copy was written.
 - The tests of the part "The removal guard is off" had no red run on the old behavior. The first run stopped at the missing export `removalGuardOn`, before the assertions.
 - CI did not run on this branch.
+- The failure of `active-count` was not reproduced. Its cause is an inference.
+- Other tests also call `apply()` and delete their folder directly at the end (for example `unread`, `resume-restart` and `content-search`). They did not fail in these runs, and this branch does not change them.
+- The two browser tests did not run again after the merges of main.
 - The two browser tests have no step for a removal block that the guard refuses. Only the unit tests check that case.
 - Inference: when a Damon chat starts in another window or on the phone, this window learns it only at its next read of `assistant-status`. Until then it can show a button for a sentence that the guard refuses. The guard itself still refuses the command.
+
+---
+
+# Queue review: a message that the user types can use its tools (2026-12-29; not live)
+
+Branch `fix/queue-review-user-tools`, base `16af43c8` (equal to origin/main at the fetch of 2026-12-29 08:12). Main CI of `16af43c8` (run `52360470325`): `test`, `test-node22`, `browser (0.2.1-rc.2)`, `browser (0.3.0-rc.5)` and `test-windows` passed.
+
+Goal: the queue of the assistant chat starts a "Review backlog" turn that permits only the calls that the queue supplied. A message that the user types during this turn joins the same turn. Its own tool calls must work.
+
+Approval of the owner (Assistant chat, 2026-12-29, valid until 20:00 Istanbul time): this correction, tests, one review, branch push, CI, merge and main push. Not live: no live copy, tag, release or npm publish. No removal of a branch or worktree. The approval button is the work of another branch.
+
+## Acceptance criteria
+
+1. A message that the user types during a review lifts only the block of the queue. The permission checks, the approval rules and the removal guard do not change.
+2. Text from a tool result, a subagent, another chat, a scheduled task or a to-do item does not lift the block.
+3. Without a user message, the review permits exactly the supplied calls, once each, as before.
+4. The queue does not lose or repeat its supplied calls when a user message arrives.
+5. A test covers each criterion, also a message before the first supplied call and one after the last.
+
+## Cause, read in the code and seen in a real dsh
+
+- "Assistant always free" (`installAssistantBot`, `deliver`) sends a typed message with `steer` while the turn runs. The message thus joins the review turn at its next step.
+- `installAssistantTodos`: the `user/message` event calls `cancelReview()`. This sets `active.stopped`, and `active` stays until `turn/end`. The `tools/pre-execute` hook and the guard in `protect` refuse each call that is not a supplied one, and `stopped` refuses the supplied calls too.
+- `current()` is false while the inbox has a message. A typed message that only waits thus refuses a supplied call of the step that runs.
+- `turn/end` writes `uncertain` for each supplied call that was not made. The queue then never supplies it again. The same occurs when a message comes between the claim of the review and its `agent/pre-step` hook.
+- Seen on 0.2.1-rc.2 before the change (2026-12-29): `QUEUE_RACE=1 node test/browser-dismiss-task.mjs <bin>` fails with "Damon queue: no matching unused human delegation. Stop this review.", receipt `uncertain without call`.
+
+## Design
+
+- `humanPrompt` (the existing test for a typed message) decides. The event marks the active run as released, with the seq of the message. It does not stop the supplied calls.
+- In a released run, a call goes on to the normal gates when the model made it after the message and it is not a supplied call. A program call counts with its root call. The queue adds no authorization, so the approval card stays.
+- A supplied call stays with the queue: one attempt with its receipt, and a repeat is refused.
+- A typed message that waits in the inbox does not refuse a supplied call of the active run. Every other waiting message does, as before.
+- At `turn/end`, a released backlog review writes no `uncertain` receipt for a call that was not made. The next review supplies it again.
+- A `Queue:` command that the user types during a review works as in a turn without a review.
+- An explicit job keeps `until`, the seq of the first message that the user typed during its review. The messages from there on do not end the command. When a supplied call was not made, `putBack` gives the job a new review.
+- When a newer `Queue:` command is pending, the older job waits in `parked` (memory only) and gets its review after the newer one.
+- `yielded` is the job whose review stepped back because a message came before the model got it. Its calls also get no `uncertain` receipt.
+- A supplied call is recognized by its to-do ID or its exact text, also after the message. The model can thus not use the message to repeat it.
+- Not changed: a message with `kind: 'user'` that nobody typed (`chat_send`, an outage note) stops the supplied calls and lifts nothing. The newest typed message replaces an explicit `Queue:` request whose review did not start. "Stop" clears the queue, also `parked`.
+
+## Allowed paths
+
+`index.js` (`installAssistantTodos` only), `test/assistant-queue-start.test.mjs`, `test/assistant-queue-dispatch.test.mjs`, `test/browser-dismiss-task.mjs`, `docs/features.json` with its generated files, `tether/FEATURES.md` (only for a real difference), and this file.
+
+## Checks
+
+- The new tests are red on the unchanged `index.js`, then green.
+- `npm test` on Node 26 and Node 22. `browser-dismiss-task` with and without `QUEUE_RACE=1` on 0.2.1-rc.2 and 0.3.0-rc.5, headless.
+- One review round on the final diff. Each finding P0 to P4 is corrected, with a test for P0 to P2. No second round.
+- Five CI jobs by name on the branch before the merge, and again on main.
+
+## Risks
+
+- A wrong source that lifts the block: the rule uses only `humanPrompt`, and a test covers each other source.
+- A supplied call that runs twice: the ledger has one receipt for each item, and a released run also refuses an exact repeat of an item that is no longer in the list.
+
+## Record
+
+- 2026-12-29 08:30: plan written. Next: red tests, then the change in `index.js`.
+- Red on the unchanged `index.js` (a temporary test copy, deleted): 13 of the 14 new blocks of `assistant-queue-start` failed. The "Stop" block was green, because it keeps the earlier behavior. `assistant-queue-dispatch` failed with "a chat of the message still gets the approval card: 'deny' !== 'ask'".
+- Green after the change: `npm test` on Node 26.15.1, 232 of 232. `QUEUE_RACE=1` of `browser-dismiss-task` passed on 0.2.1-rc.2 and 0.3.0-rc.5: no receipt, and the next review came.
+- 2026-12-29 09:10: the sentence about a typed message is in `docs/features.json` (`llms` and 13 languages), and the pages are generated. `tether/FEATURES.md` has no change: its row stays correct.
+- Final code with the documents: `npm test` 232 of 232 on Node 26.15.1 and 232 of 232 on Node 22. `browser-dismiss-task` without `QUEUE_RACE` passed on 0.2.1-rc.2 and 0.3.0-rc.5.
+- 2026-12-29 09:50: the one review round is done (a separate read-only reviewer, diff `16af43c8` to `787da78d`). No second round follows. Findings: P0 0, P1 0, P2 0, P3 1, P4 2. All three are corrected, none is open:
+  - P3, corrected with a test: `turn/end` put an explicit command back also when its run was stopped (the queue went off and on, or another chat sent a message after the typed one). A stopped run now does not come back.
+  - P4, corrected with a test: when dsh ended the review of a newer command as `blocked`, the older command in `parked` was lost. `stopQueue` now keeps `parked` for this reason. dsh writes `blocked` when a pre-step hook rejects the turn (read in 0.2.1-rc.2 and 0.3.0-rc.5).
+  - P4, corrected: the comment at `parked` was false for an item whose text looks like a live deploy. That item also needs its command again.
+- The two tests are red on the code of `787da78d` (temporary test copies, deleted): `off-on` and `sent` with "the command is over", and `typed-parked-blocked` with "0 !== 2". They are green after the correction. `npm test` on Node 26.15.1: 232 of 232.
+
+- 2026-12-29 09:57: origin/main `a7ed83db` (`feat/heap-memory-log`) is merged into the branch. Only this file had a conflict: both sections stay. `index.js` got only the two lines of the memory log. On the merged code, `npm test` gave 233 of 233 on Node 26.15.1 and on Node 22, and `QUEUE_RACE=1` of `browser-dismiss-task` passed on 0.2.1-rc.2 and 0.3.0-rc.5.
+
+Open steps, in this order:
+
+1. Push the branch and read the five CI jobs on the last commit.
+2. Merge into main, push main, and read the five main CI jobs. The approval ends at 20:00 Istanbul time. The result of these steps is in the report of the chat, because the branch gets no commit after the merge.
+
+## Not verified
+
+- The race with a message in the exact form of the dsh window was not run against the old code in a real dsh. The removal guard refused that command ("cannot read all of this command"). The red run in a real dsh used a message without the marks of a typed one. The unit tests show the red state for a typed message.
+- A message from a real phone was not sent. A unit test uses the form of a phone message (upper-case UUID).
+
+---
 
 # Memory log: a measurement of the JS heap (branch feat/heap-memory-log, base main 16af43c8, 2026-12-29; not live)
 
@@ -160,6 +265,8 @@ The standing approval of the owner covers commits, one review round, the branch 
 1. Branch push, CI, merge into main, main CI.
 2. The live copy needs a separate approval. The log starts at the first dsh start after that copy.
 
+---
+
 # Alerts, approval check, queue reason and two browser tests (2026-12-28; not live)
 
 Goal: correct four problems on `fix/composer-alerts-approval-queue-tests` (base `06868ce1`, equal to origin/main at the start) and put them into main. The standing approval of the owner for Composer Plus covers commits, the branch push, CI, the merge and the main push. No live copy, tag, release, npm publish, or removal of a branch or worktree. No change to the branch removal guard or another gate. No Tether code.
@@ -205,7 +312,7 @@ The three parts that were open are done in `2365259c`:
 2. Step 8 of `test/browser-assistant-todos.mjs` checks that the panel shows the reason and that Damon does not wake. PASS on 0.2.1-rc.2 and on 0.3.0-rc.5.
 3. Documents in 13 languages, `docs/ROUTES.md`, `llms.txt`, and the gap in `tether/FEATURES.md` (the phone does not show `queueIgnored`).
 
-## Record of phase 4 (tests done, one product fault open)
+## Record of phase 4 (done; its product fault has its own branch)
 
 ### Product fault: a message during a backlog review cannot use its tools
 
@@ -213,8 +320,7 @@ The three parts that were open are done in `2365259c`:
 - Cause in `index.js`: the `user/message` event calls `cancelReview()`, which sets `active.stopped` and keeps `active` until `turn/end`. The `tools/pre-execute` hook and the guard in `protect` thus refuse each tool of this chat until the turn ends.
 - The old failure of `browser-dismiss-task` ("timed out: two failed tasks") had the same receipt. That this moment caused it is an inference: that run did not record what the model got.
 - Rejected: a message between dsh's `inbox.claim` and the `agent/pre-step` hook. A fixed-timing run made this moment two times, and the message started each time.
-- Not corrected. A correction changes the tool gate of the queue or the start time of the message, and both need a decision of the owner. Proposal: when a message of the user comes into the review turn, the queue releases its own block, and the normal permission checks stay. The start time does not change.
-- `QUEUE_RACE=1` fails until the product is corrected. CI does not run it. Not run on 0.3.0-rc.5.
+- The owner approved the proposal on 2026-12-29: when a message of the user comes into the review turn, the queue releases its own block, and the normal permission checks stay. The start time does not change. The correction is in the section "Queue review: a message that the user types can use its tools".
 - An earlier attempt of the `QUEUE_RACE=1` check ended at its time limit while it waited for the review turn. The cause is not verified.
 
 ### Tests
@@ -226,7 +332,7 @@ The three parts that were open are done in `2365259c`:
 - Both tests are in the CI browser job and in `SMOKE` of `test/browser-inventory.test.mjs`. The browser jobs of main run `52325668327` took about 5 minutes of the 25-minute limit. The new job time in CI is not verified.
 - `npm test` on Node 26.15.1: 232 of 232, exit 0.
 
-## Record of phase 5 (open: push, branch CI, merge, main CI)
+## Record of phase 5 (done: merged as `16af43c8`, main CI run `52360470325` passed)
 
 - Before the review: `test:all` on Node 22.24.0 at `37738792`: 232 of 232.
 - The one review round is used: P0 0, P1 0, P2 1, P3 4, P4 6. The findings come from the code, not from runs. Start no second round.
@@ -286,13 +392,12 @@ Phase 2 is blocked: Auto review refused the tool `apply_patch` for the red test 
 - An effect with neither `call` nor `requestId` means "reviewed, nothing started". Every other effect is a real attempt. The desktop handover writes an effect without `call`, but it has `requestId`.
 - Needed: a reason that the user sees, in 13 languages. No start of work, and no change of the ledger rules. Step 8 of `test/browser-assistant-todos.mjs` checks the old silent limit, so change it. This item answers "Open question for the owner" of the section about the notes counter test.
 
-### Next step
+### Next step (checked against git on 2026-12-29)
 
-1. Push the branch without force and wait for the five CI jobs on the last commit. Read the time of the two browser jobs.
-2. Fetch main. When it moved, merge it into the branch by hand and wait for the five jobs again. Then merge into main, push main, and read main CI by job. No commit on the branch after the merge. The report to the owner has the result.
-3. Phase 2 only after the approval of the owner, on a new branch, because the review round of this branch is used: write the red test first, then the shared module and the generated fragment.
-4. The product fault of phase 4 (a message during a backlog review cannot use its tools) stays open. It needs the decision of the owner and its own branch.
-5. `~/Library/Caches/cp-alerts-queue-tests-1228` (made by the earlier chat of this task) still exists.
+1. Done: the branch push, the merge into main (`16af43c8`) and the main push. The five jobs of main CI passed.
+2. Phase 2 (approval check): the owner approved it on 2026-12-29. Another branch does it.
+3. The product fault of phase 4 is corrected on `fix/queue-review-user-tools` (section "Queue review: a message that the user types can use its tools").
+4. `~/Library/Caches/cp-alerts-queue-tests-1228` (made by the earlier chat of this task) still exists.
 
 ## Allowed paths
 

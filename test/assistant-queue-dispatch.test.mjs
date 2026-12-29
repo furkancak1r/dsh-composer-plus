@@ -8,7 +8,7 @@ import { mkdtemp, mkdir, rm, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
-import { ASSISTANT_AUTO_QUEUE_PATH, SUBAGENT_LINES, installAssistant, installAssistantTodos, todoList } from '../index.js';
+import { ASSISTANT_AUTO_QUEUE_PATH, SUBAGENT_LINES, installAssistant, installAssistantTodos, installRemovalGuard, todoList } from '../index.js';
 
 const home = await mkdtemp(join(tmpdir(), 'cp-qdispatch-'));
 try {
@@ -23,6 +23,7 @@ try {
   const routes = new Map();
   const created = [];
   const startedPrompts = [];
+  const childHooks = [];
   const busy = { id: 's-busy', status: 'idle', busyLog: [{ seq: 0, type: 'turn/start', data: {} }, { seq: 1, type: 'approval/asked', data: { id: 'wait' } }],
     session: { id: 's-busy', header: { cwd: projectPath }, inheritedEventCount: 0, snapshotEvents: () => busy.busyLog },
     ctx: { tools: { register: () => () => {}, restrict: () => () => {} } } };
@@ -59,7 +60,8 @@ try {
         const w = registry.find(x => x.id === workspaceId);
         const a = { id, status: 'running', phase: {},
           session: { id, header: { cwd: w.path }, inheritedEventCount: 0, snapshotEvents: () => [] },
-          inbox: { prepend: () => {}, nextStep: [], nextTurn: [] }, steer: () => {}, ctx: { on: () => () => {}, tools: { register: () => () => {}, restrict: () => () => {} } } };
+          inbox: { prepend: () => {}, nextStep: [], nextTurn: [] }, steer: () => {},
+          ctx: { on: (name, fn) => { const hook = [id, name, fn]; childHooks.push(hook); return () => { if (childHooks.includes(hook)) childHooks.splice(childHooks.indexOf(hook), 1); }; }, tools: { register: () => () => {}, restrict: () => () => {} } } };
         agents.set(id, a); w.sessionIds.push(id); return { sessionId: id };
       },
       prompt: async input => { startedPrompts.push(input); },
@@ -237,6 +239,89 @@ try {
   const sub = await preExecute('subagent', subagentArgs(unassigned, 'Unassigned task'));
   assert.equal(sub.kind, 'allow');
   finish();
+  await pause(350);
+
+  // A message that the user types during a review lifts only the block of the queue. Its own chat calls keep Composer
+  // Plus's approval card, dsh's own ask and deny stay, and the removal guard still reads its commands.
+  installRemovalGuard(ctx, assistant);
+  const typed = (text) => ({ source: { kind: 'user', rpcId: randomUUID(), clientTimeZone: 'UTC' }, content: [{ type: 'text', text }] });
+  const sentBy = (text) => ({ source: { kind: 'user', rpcId: randomUUID() }, content: [{ type: 'text', text }] }); // chat_send: no mark of a typed message
+  const fourth = await add('Fourth project work');
+  status('idle');
+  assert.ok((await begin()).startsWith('Review backlog to-do IDs ' + fourth + '.'));
+  event('user/message', typed('Open a chat for the report and remove the old branch.'));
+  const ownChat = await preExecute('chat_new', { project: projectPath, text: 'Write the report' });
+  assert.equal(ownChat.kind, 'ask', 'a chat of the message still gets the approval card');
+  assert.match(ownChat.reason, /^Composer Plus → Assistant wants to start a new chat/);
+  assert.equal(guard(lastExec), undefined, 'and runs after the approval');
+  for (const kind of ['ask', 'deny']) assert.deepEqual(await preExecute('bash', { command: 'ls' }, async () => ({ kind, reason: 'native' })), { kind, reason: 'native' });
+  const removal = await preExecute('bash', { command: 'git branch -D feature/old' });
+  assert.equal(removal.kind, 'deny', 'the removal guard still reads the command');
+  assert.match(removal.reason, /^Composer Plus → Branch and worktree removal/);
+  assert.equal((await preExecute('bash', { command: 'ls' })).kind, 'allow');
+  assert.equal((await preExecute('chat_new', chatNew(fourth, 'Fourth project work', 'Fourth project work'))).kind, 'deny', 'the supplied call without its branch is not a call of the message');
+  assert.equal((await preExecute('chat_new', chatNew(fourth, 'Fourth project work', 'Fourth project work', { branch: true }))).kind, 'allow', 'the supplied call needs no card');
+  assert.equal(guard(lastExec), undefined);
+  assert.equal((await preExecute('chat_new', chatNew(fourth, 'Fourth project work', 'Fourth project work', { branch: true }))).kind, 'deny', 'one time');
+  finish();
+  await pause(350);
+  assert.equal(markers.length, 0);
+
+  // The chat of a supplied call gets its first message when the user's message waits while the tool runs, and joins the
+  // turn before the new chat reads it. A message that another chat sent still stops it.
+  const idleChats = () => { for (const { id } of created) agents.get(id).status = 'idle'; };
+  const firstMessage = async () => {
+    const { requestId, sessionId } = startedPrompts.at(-1);
+    const messages = [{ source: { kind: 'user', rpcId: requestId } }];
+    const hook = childHooks.find(([id, name]) => id === sessionId && name === 'agent/pre-step');
+    assert.ok(hook, 'the queue watches the first message');
+    return (await hook[2]({ agent: agents.get(sessionId), messages }, async () => ({ kind: 'enter', messages }))).kind;
+  };
+  for (const [message, kind] of [[typed('Please list the files.'), 'enter'], [sentBy('Please list the files.'), 'reject']]) {
+    const text = `First message ${kind}`;
+    const id = await add(text);
+    idleChats();
+    request('Queue: [w-a] ' + text);
+    await begin();
+    assert.equal((await preExecute('chat_new', chatNew(id, text, text))).kind, 'allow');
+    assert.equal(guard(lastExec), undefined);
+    if (kind === 'enter') agent.inbox.nextStep = [message];
+    await realChatNew.execute(chatNew(id, text, text), lastExec);
+    agent.inbox.nextStep = [];
+    event('user/message', message);
+    assert.equal(await firstMessage(), kind);
+    finish();
+    await pause(350);
+    assert.equal(markers.length, 0, 'the started item is not repeated');
+  }
+
+  // The folder of a supplied call is busy after the message: the same request comes again when the folder is free.
+  // A command that the user typed in the same turn is not lost: it comes first.
+  for (const newer of [undefined, 'Newer project work']) {
+    const text = `Busy project work${newer === undefined ? '' : ' with a newer command'}`;
+    const id = await add(text);
+    const newerId = newer && await add(newer);
+    idleChats();
+    request('Queue: [w-a] ' + text);
+    await begin();
+    event('user/message', typed(newer === undefined ? 'Please list the files.' : 'Queue: [w-a] ' + newer));
+    assert.equal((await preExecute('chat_new', chatNew(id, text, text))).kind, 'allow');
+    busy.status = 'running';
+    await assert.rejects(realChatNew.execute(chatNew(id, text, text), lastExec), { status: 409 });
+    assert.equal((await preExecute('chat_new', chatNew(id, text, text))).kind, 'deny', 'not again in this turn');
+    finish();
+    await pause(400);
+    assert.equal(markers.length, 0);
+    finishBusy();
+    for (const [next, nextId] of newer === undefined ? [[text, id]] : [[newer, newerId], [text, id]]) {
+      const prompt = await begin();
+      assert.ok(prompt.startsWith(`Review queued to-do IDs ${nextId}.`), prompt);
+      assert.equal((await preExecute('chat_new', chatNew(nextId, next, next))).kind, 'allow');
+      finish();
+    }
+    await pause(350);
+    assert.equal(markers.length, 0);
+  }
   console.log('assistant-queue-dispatch: ok');
 } finally {
   await rm(home, { recursive: true, force: true });

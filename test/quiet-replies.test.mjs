@@ -51,6 +51,9 @@ assert.equal(runReply(two, 4), '', 'only the run\'s own texts');
 
 // 3. The real Host (apply): green dots, pushes and assistant-status.
 const root = mkdtempSync(join(tmpdir(), 'cp-quiet-'));
+// At exit: after the disposers the Host can still write (unread.json, resume.json). A delete at that moment fails with
+// ENOTEMPTY, or the write makes the folder again.
+process.on('exit', () => rmSync(root, { recursive: true, force: true }));
 process.env.DSH_MOBILE_IFACE = 'cp-test-none'; // never a LAN port, a certificate or Bonjour
 const home = join(root, 'home'); const store = join(home, 'storages', 'dsh-composer-plus');
 mkdirSync(store, { recursive: true });
@@ -151,7 +154,6 @@ assert.equal((await route(ASSISTANT_STATUS_PATH)).reply, 'Started the audit.');
 const status2 = await route(ASSISTANT_STATUS_PATH);
 assert.deepEqual([status2.quiet, status2.reply], [undefined, 'Found 2 issues.'], 'a run with a real text, then [quiet]: news, with the real words');
 for (const d of disposers) d?.();
-rmSync(root, { recursive: true, force: true });
 // The handler pushes Turn finished only when quietTurn says the turn has something to say (apply() builds the real gateway,
 // so the gate is read from the source: the push line and the quiet value that it reads).
 const host = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
