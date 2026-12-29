@@ -220,6 +220,7 @@ try {
   assert.deepEqual(made.models[0], { sessionId: 'new-1', provider: 'demo', model: 'big', reasoningEffort: 'high' }, 'the source chat\'s next model');
   assert.equal(made.prompts[0].sessionId, 'new-1'); assert.equal(made.prompts[0].mode, 'queue');
   assert.deepEqual(made.prompts[0].content, [{ type: 'text', text: 'Add a dark mode toggle' }], 'the message reaches the new chat');
+  assert.match(made.prompts[0].requestId, /^typed-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/, 'the user typed it: marked for the handover');
   assert.equal(readFileSync(join(S, '.git', 'info', 'exclude'), 'utf8'), '# local\n.worktrees/\n', '.worktrees/ is excluded locally');
   assert.equal(git(S, 'status', '--porcelain'), '', 'the main tree stays clean');
 
@@ -265,6 +266,10 @@ try {
     const old = { ...sessionController, resolveAgent: async (sessionId) => ({ agent: { id: sessionId } }), agents: { selectForNextRequest: (agent, s) => { made.models.push({ sessionId: agent.id, ...s, legacy: true }); } } };
     const rc = await startOnBranch({ ...deps(), sessionController: old, llm: { ...dshModels, resolveCallConfig: async (c) => ({ ...c, maxTokens: 9, reasoningEffort: 'low' }) } }, 'legacy', 'z');
     assert.deepEqual(made.models.at(-1), { sessionId: rc.sessionId, provider: 'demo', model: 'big', reasoningEffort: 'low', legacy: true });
+    // chat_new of the assistant (`folder`): the assistant wrote the message, so it has a plain id.
+    const rd = await startOnBranch(deps(llmSaying('feat/from-the-assistant')), undefined, 'A task of the assistant', undefined, [], { folder: M });
+    assert.equal(made.prompts.at(-1).sessionId, rd.sessionId);
+    assert.match(made.prompts.at(-1).requestId, /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/, 'not typed by the user');
   }
   await assert.rejects(uniqueBranch(subprocess, S, S, 'feat/bad..name'), /not a valid branch name/);
 

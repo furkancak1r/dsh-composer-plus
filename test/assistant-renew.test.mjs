@@ -9,7 +9,7 @@
 // store, each task and the Damon id, and archive the new chat. dsh's refusal to archive an active Damon chat (a turn or a
 // subagent that started after the busy checks, a background job) is a conflict (409), not a server error (500).
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -212,6 +212,9 @@ try {
   await new Promise((res) => setTimeout(res, 20));
   r = await post({ sessionId: 's-damon' });
   assert.equal(r.status, 409, 'a second click while one runs'); assert.match(r.body.error, /already/);
+  // A message that the user types while the model writes the note is the newest one: the new chat gets it.
+  const typed = (seq, text) => ({ seq, type: 'user/message', data: { source: { kind: 'user', rpcId: randomUUID(), clientTimeZone: 'Europe/Istanbul' }, content: [{ type: 'text', text }] } });
+  logs['s-damon'].push(typed(3, 'Bunu da not et: yayın cuma günü.'));
   gate = () => Promise.resolve(); release();
   r = await first;
   assert.equal(r.status, 200, JSON.stringify(r.body));
@@ -243,7 +246,7 @@ try {
   // The note goes last, with the link to the old chat.
   assert.equal(prompts.length, 1);
   assert.equal(prompts[0].sessionId, fresh); assert.equal(prompts[0].mode, 'queue');
-  assert.equal(prompts[0].content[0].text, handoffMessage('NOTE: continue the acme-web release.', sessionLink('s-damon')));
+  assert.equal(prompts[0].content[0].text, handoffMessage('NOTE: continue the acme-web release.', sessionLink('s-damon'), 'Bunu da not et: yayın cuma günü.'));
 
   // A new chat changes the panel's reader, not its durable data.
   assert.equal(assistant.panelId(), 's-damon');

@@ -16,6 +16,7 @@ import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { withoutWords } from '../src/user-words.mjs';
 const require = createRequire(import.meta.url);
 if (!process.env.PLAYWRIGHT || process.argv.length < 3) throw Error('Set PLAYWRIGHT and pass one or more dsh CLI entry paths');
 const { chromium } = require(process.env.PLAYWRIGHT);
@@ -41,7 +42,8 @@ const fake = createServer((req, res) => {
     if (/branch name/i.test(all.slice(0, 2000))) return say(`feat/model-check-${++branches}`);
     if (/session title/i.test(textOf(msgs.at(-1)?.content)) || /You predict the next message|You complete the message that the user is typing|label a coding task/.test(all)) return say('Demo chat');
     // dsh adds its own context messages as user messages: the newest user message with a known text is the prompt.
-    const own = msgs.filter((m) => m.role === 'user').map((m) => textOf(m.content));
+    // Without the user's words that the Host copies into a task: the worker's text has only its own mark.
+    const own = msgs.filter((m) => m.role === 'user').map((m) => withoutWords(textOf(m.content)));
     const newest = own.findLast((t) => MARKS.some((k) => t.includes(k))) ?? own.at(-1) ?? '';
     const after = msgs.at(-1)?.role === 'tool';
     seen.push({ newest, model: parsed.model });
