@@ -36,10 +36,11 @@ P0 0, P1 0, P2 0, P3 1, P4 2. All three are corrected:
 
 Scratch copies with a fault prove each new check. A focus before the draw and the wrong target on the canvas are each red in the unit test. A focus that never returns is red in `browser-status-refresh` on dsh 0.3.0-rc.5. With this branch, the unit test is green on both Node versions, and `browser-status-refresh` is green on both dsh versions.
 
+After the corrections (`68f0b6ac`), the full suite gave 235 of 235 on Node 26.15.1 and on Node 22.24.0. The six browser tests of the CI job pass on this Mac on dsh 0.2.1-rc.2 and 0.3.0-rc.5.
+
 ## Open steps
 
-1. Push the branch and get five green CI jobs.
-2. Merge into main, push main, and get five green CI jobs. The branch gets no commit after the merge, so the final report gives these results.
+1. Merge into main, push main, and get five green CI jobs. The branch is not pushed, because a branch push needs its own approval. The first CI run is thus the run of main. The branch gets no commit after the merge, so the final report gives these results.
 
 ## Open, not part of this branch
 
