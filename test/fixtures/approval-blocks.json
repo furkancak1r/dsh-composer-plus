@@ -229,7 +229,8 @@
    "text": "Ready.\n\n```onay\nOnaylıyorum: PR Addon S01 dalı ve geçici klasörü silinsin (main'e alındı, canlı değil).\n```\n",
    "sentences": [
     "Onaylıyorum: PR Addon S01 dalı ve geçici klasörü silinsin (main'e alındı, canlı değil)."
-   ]
+   ],
+   "mac": []
   },
   {
    "text": "Ready.\n\n```onay\nCANLI DEPLOY PROSOLOCAL 15c101d7 ŞİMDİ\n```\n",
@@ -421,7 +422,8 @@
    "text": "Ready.\n\n```onay\nOnaylıyorum: “feature/x” dalını sil – sonra main → origin’e push et…\n```\n",
    "sentences": [
     "Onaylıyorum: “feature/x” dalını sil – sonra main → origin’e push et…"
-   ]
+   ],
+   "mac": []
   },
   {
    "text": "Ready.\n\n```onay\nOnaylıyorum: ÇĞİÖŞÜ çğıöşü dalını sil.\n```\n",

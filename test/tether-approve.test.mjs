@@ -20,9 +20,11 @@ eval(src.replace(ANCHOR, `globalThis.__ta = { parseApprovals, APPROVAL_MAX, APPR
 mod.factory((n) => (n === 'react' ? { createElement: () => null } : {}));
 const js = globalThis.__ta;
 
-// One table for both apps.
+// One table for both apps. `mac`: the Mac's own result, where the phone still shows a button that the Mac does not
+// (a branch or worktree removal that the removal guard refuses; tether/FEATURES.md names the gap).
 const { cases } = JSON.parse(read('test/fixtures/approval-blocks.json'));
-for (const { text, sentences } of cases) assert.deepEqual(js.parseApprovals(text).map((a) => a.message), sentences, `fixture: ${JSON.stringify(text).slice(0, 70)}`);
+for (const { text, sentences, mac } of cases) assert.deepEqual(js.parseApprovals(text).map((a) => a.message), mac ?? sentences, `fixture: ${JSON.stringify(text).slice(0, 70)}`);
+assert.equal(cases.filter((c) => c.mac !== undefined).length, 2, 'only the two removal rows differ');
 assert.ok(cases.length >= 100 && cases.some((c) => c.sentences.length === 0) && cases.some((c) => c.sentences.length === 2), 'the table has button, no-button and two-block cases');
 
 // The same expressions and limit in Tether.

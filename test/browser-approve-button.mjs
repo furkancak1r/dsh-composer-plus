@@ -164,11 +164,20 @@ try {
         if (await b.waitFor({ timeout: 2000 }).then(() => true, () => false)) { await b.click(); await b.waitFor({ state: 'hidden' }); }
       }
       const input = page.locator('[data-composer-input]'); await input.waitFor();
-      const typeSend = async (text) => { await input.click(); await page.keyboard.type(text); await page.keyboard.press('Enter'); };
+      // After a reload dsh draws the composer inert (contenteditable=false) until the chat is ready, and the typed text is
+      // lost. On a loaded machine that takes longer than a fixed pause: wait for the state, then check the text.
+      const typeSend = async (text) => {
+        await until(async () => (await input.getAttribute('contenteditable')) === 'true', `the composer takes text before "${text}"`);
+        await input.click(); await page.keyboard.type(text);
+        await until(async () => (await input.innerText()).includes(text), `the composer shows "${text}"`, 10000);
+        await page.keyboard.press('Enter');
+      };
       const approve = page.locator('[data-composer-plus-approve]');
 
       // 1–2. The rule in the request; an answer with an `onay` block gets one Approve button in dsh's turn tail.
-      await page.locator('button:visible', { hasText: 'New Session' }).first().click(); await pause(600);
+      // With an empty home, dsh opens a blank chat itself. Do not click "New Session": dsh 0.2.1 keeps that blank chat open
+      // until the Host makes the new one, so on a loaded machine the text goes into the chat that dsh then leaves.
+      await page.locator('[data-row-key^="session:"][aria-selected="true"]').first().waitFor({ timeout: 20000 });
       await typeSend('approve:1');
       await page.getByText(SENTENCE(1), { exact: true }).first().waitFor({ state: 'attached', timeout: 20000 });
       assert.ok(calls.find((c) => c.last === 'approve:1')?.rule, 'the request carries the prompt rule');
@@ -304,7 +313,9 @@ try {
       await quietButton.waitFor({ timeout: 20000 });
       const askTurn = Number(await approve.evaluate((e) => e.closest('[data-turn-tail]').getAttribute('data-turn-tail')));
       await until(() => quietDone === 1, 'the tools-only turn of the subagent result', 30000);
-      await until(async () => (await quietButton.count()) === 1 && Number(await approve.evaluate((e) => e.closest('[data-turn-tail]').getAttribute('data-turn-tail'))) > askTurn, 'the button under the tools-only turn\'s end');
+      // The button moves from the old tail to the new one. An element that left the page after Playwright found it has no
+      // tail: NaN is not greater, so `until` reads again.
+      await until(async () => (await quietButton.count()) === 1 && Number(await approve.evaluate((e) => e.closest('[data-turn-tail]')?.getAttribute('data-turn-tail'))) > askTurn, 'the button under the tools-only turn\'s end');
       assert.equal(await approve.count(), 1, 'one button group');
       await once(QUIET, 'button', 'a tools-only turn after the block');
 
