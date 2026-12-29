@@ -175,7 +175,9 @@ try {
       const approve = page.locator('[data-composer-plus-approve]');
 
       // 1–2. The rule in the request; an answer with an `onay` block gets one Approve button in dsh's turn tail.
-      await page.locator('button:visible', { hasText: 'New Session' }).first().click(); await pause(600);
+      // With an empty home, dsh opens a blank chat itself. Do not click "New Session": dsh 0.2.1 keeps that blank chat open
+      // until the Host makes the new one, so on a loaded machine the text goes into the chat that dsh then leaves.
+      await page.locator('[data-row-key^="session:"][aria-selected="true"]').first().waitFor({ timeout: 20000 });
       await typeSend('approve:1');
       await page.getByText(SENTENCE(1), { exact: true }).first().waitFor({ state: 'attached', timeout: 20000 });
       assert.ok(calls.find((c) => c.last === 'approve:1')?.rule, 'the request carries the prompt rule');

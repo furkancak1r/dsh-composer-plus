@@ -66,7 +66,7 @@ Goal: a block that asks for a branch or worktree removal, and that the approval 
 3. `npm test` on Node 26 and Node 22, and the two browser tests on dsh 0.2.1-rc.2 and 0.3.0-rc.5, headless. (done; `npm test` ran again on both versions after phase 2)
    - Then main moved two times. Each merge got `npm test` on both versions again, and one test fault was corrected (see "The red run of 232 of 234"). (done)
 4. One review round on the final diff. Each finding P0 to P4 is corrected, with a test for P0, P1 and P2. No second round. (done)
-   - After the corrections, `npm test` passed on both versions. The browser tests on the corrected tree are open (see "Browser tests on the corrected tree").
+   - After the corrections, `npm test` passed on both Node versions, and both browser tests passed on both dsh versions (see "Browser tests on the corrected tree").
 5. Push, five CI jobs (`test`, `test-node22`, `browser (0.2.1-rc.2)`, `browser (0.3.0-rc.5)`, `test-windows`), merge into main, main push, main CI. (open)
 
 ## Allowed paths
@@ -107,15 +107,22 @@ Refused during the corrections: the tool `edit` on `docs/features.json`, for one
 
 1. 0.2.1-rc.2: failed in step 8b. The test read the turn number of the button while the button moved to the new turn, and `closest` gave null. Correction in the test: a missing tail makes `until` read again. The condition stays the same. The next run on 0.2.1-rc.2 passed.
 2. 0.3.0-rc.5: failed in step 5. After a reload, the text "approve:3" did not get to the model, and the picture shows an empty composer. The load average of the Mac was 77. Correction in the test: `typeSend` waits until the composer takes text, and it checks the text before Enter. The next run on 0.3.0-rc.5 passed at a load of 83.
-3. 0.2.1-rc.2, with both corrections: failed in step 1. The model got "approve:1", but the picture shows an empty "New Session", and the chat "Login fix" is in the list. The load was 56. NOT corrected.
+3. 0.2.1-rc.2, with both corrections: failed in step 1. The model got "approve:1", but the picture shows an empty "New Session", and the chat "Login fix" is in the list. The load was 56. Correction in the test: it does not click "New Session" now. With an empty home, dsh opens a blank chat itself, and the test waits for the selected row of that chat.
 
-Inference for number 3: the test types 600 ms after the click on "New Session". The text went into the composer from before the click, and then the new session opened. Not proven. The state that shows an open new session, on both versions, is not known yet.
+Cause of number 3, read in the code of dsh and not measured in a run: 0.2.1-rc.2 (`connectBlank` in `dsh-client-ui-workspace/lib/client.js`) keeps the first blank chat open until the Host makes the new one. The text went into the first chat, and then the new one opened. 0.3.0-rc.5 (`createInWorkspace` in `src/client/navigation.ts`) uses the blank chat again, so a wait for another chat id would hang there.
 
-The load came mostly from test runs in other worktrees and projects. This branch did not start them and did not stop them. The two corrections of the test came after the one review round, so no reviewer read them.
+With the three corrections, one run of each, headless, exit 0 (2026-12-29, 11:15 to 11:19):
 
-## Last checkpoint (2026-12-29, about 11:00, main `91b48587` in the branch)
+| Test | 0.2.1-rc.2 | 0.3.0-rc.5 |
+| --- | --- | --- |
+| `browser-approve-button` | PASS, load 24 | PASS, load 35 |
+| `browser-approval-card` | PASS, load 55 | PASS, load 316 |
 
-Phases 1 to 4 are done, but the browser tests on the corrected tree are open. Phase 5 is open. Nothing is pushed.
+The load came mostly from test runs in other worktrees and projects. This branch did not start them and did not stop them. The three corrections of the test came after the one review round, so no reviewer read them.
+
+## Last checkpoint (2026-12-29, about 11:20, main `91b48587` in the branch)
+
+Phases 1 to 4 are done. Phase 5 is open. Nothing is pushed.
 
 Auto review refused the first commit of the review corrections (tool `bash`): the owner had to confirm the wording of the Limits pages and of `docs/features.json` in the chat, with the names of the document files. The commit was not sent again before the approval.
 
@@ -143,9 +150,8 @@ Passed, each with exit 0:
 
 Next steps:
 
-1. Correct number 3 of "Browser tests on the corrected tree": after the click on "New Session", wait for the state of the new session, not for a fixed time. First find that state on both dsh versions.
-2. Run both browser tests on both dsh versions, one after the other. Commit the result.
-3. Phase 5. First `git fetch origin main`. When main moved, merge it by hand and run `npm test` on both Node versions again. No second review round.
+1. Merge origin/main `16420614` by hand and run `npm test` on both Node versions again. No second review round.
+2. Phase 5: push, five CI jobs, merge into main, main push, main CI.
 
 Work for phase 2:
 
@@ -167,7 +173,7 @@ Work for phase 2:
 - CI did not run on this branch.
 - The failure of `active-count` was not reproduced. Its cause is an inference.
 - Other tests also call `apply()` and delete their folder directly at the end (for example `unread`, `resume-restart` and `content-search`). They did not fail in these runs, and this branch does not change them.
-- `test/browser-approve-button.mjs` has no passed run on 0.2.1-rc.2 with both corrections of the test. `test/browser-approval-card.mjs` did not run after the corrections of the review.
+- The third correction of `test/browser-approve-button.mjs` has one passed run on each dsh version. The run on 0.2.1-rc.2 had a load of 24, and the failed run had a load of 56. The cause comes from the code of dsh, not from a run.
 - Left in `~/Library/Caches/fix-approve-button-strict-parser/tmp`: 480 `cp-quiet-*` folders and four folders of failed browser runs (`dsh-approve-nYm2gT`, `-bclJbj`, `-VzVVmO`, `-powfjE`). The approval names no folder removal, so they stay.
 - The two browser tests have no step for a removal block that the guard refuses. Only the unit tests check that case.
 - Inference: when a Damon chat starts in another window or on the phone, this window learns it only at its next read of `assistant-status`. Until then it can show a button for a sentence that the guard refuses. The guard itself still refuses the command.
