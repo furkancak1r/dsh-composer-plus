@@ -655,8 +655,12 @@ find(dTree, (n) => n.t === 'button' && n.p.className === 'cp-st-link')[0].p.onCl
   const win = summaryWin(tr); assert.ok(win, 'the open icon opens the window');
   assert.equal(find(tr, (n) => n.p?.['data-composer-plus-summary-open'] !== undefined)[0].p['aria-expanded'], true);
   assert.equal(find(win.t(win.p), (n) => n.p?.className === 'cp-sm-card').length, 8, '8 projects, 8 cards');
-  win.p.onClose(); await new Promise((r) => setTimeout(r, 5)); tr = panel();
-  assert.equal(summaryWin(tr), undefined, 'closed'); assert.equal(focused.at(-1), 'cp-td-s-assistant-summary-open', 'the focus goes back to the open icon');
+  // The focus goes back in the draw that removes the window, once, and not in a timer: on a slow page, a timer ran after you
+  // (or a test) had moved the focus to Refresh, and took it away (browser-status-refresh in CI, 2026-12-29).
+  const back = focused.length; win.p.onClose(); tr = panel();
+  assert.equal(summaryWin(tr), undefined, 'closed'); assert.deepEqual(focused.slice(back), ['cp-td-s-assistant-summary-open'], 'the focus goes back to the open icon in the same draw');
+  await new Promise((r) => setTimeout(r, 5)); tr = panel();
+  assert.equal(focused.length, back + 1, 'no later focus: the control that you go to next keeps it');
   // A newer summary that Get summary did not ask for (a morning summary) comes while the window is closed: still closed.
   summary = { at: NOW + 11, show: true, projects: [{ project: 'acme-web', text: 'Newer.' }] }; await store.load('s-assistant');
   assert.equal(summaryWin(panel()), undefined, 'a new summary opens no window');

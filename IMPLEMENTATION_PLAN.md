@@ -1,3 +1,46 @@
+# Summary window: its close does not take the focus from Refresh (branch fix/status-refresh-focus-race, base main 451e8b2b, 2026-12-29; not live)
+
+Goal: after the summary window closes, the focus stays on the control that the user goes to next. `test/browser-status-refresh.mjs` does not fail at "Enter keeps the focus on Refresh".
+
+Approval of the owner (this chat, 2026-12-29): first prove why the focus leaves "Yenile", correct it on a new branch, one review round, merge into main and push. It does not cover the live copy, a release, an npm publish, or the removal of a branch or worktree.
+
+## Cause
+
+- `closeSummaryWindow` gave the focus back to the open icon of the summary row in a `setTimeout` of 0 ms.
+- When that timer ran late, the user (or the test) was already on Refresh. The timer then moved the focus to the open icon.
+- The main run `52498210244` (attempt 1) failed in this way in both browser jobs: the focus was on "Özeti kartlar olarak aç", not on "Yenile". Attempt 2 was green.
+
+## Change
+
+- The panel gives the focus back in a layout effect, in the same draw that removes the window. There is no timer.
+- The targets are the same as before: the open icon, or the title of the panel when the icon is not there.
+- When dsh asks a question at that time, the focus still goes to the question.
+
+## Evidence
+
+- A scratch copy of the browser test did the same steps many times on dsh 0.3.0-rc.5 and recorded each focus change.
+- Code of main: without a delay, 0 of 40 rounds failed. The timer always ran first, and the smallest margin was 3.5 ms.
+- Code of main, with the timer 35 to 60 ms later: in 47 of 72 rounds the timer ran after the focus on Refresh. The focus was lost in each of these 47 rounds. One round with a delay of 40 ms gave the same failure as CI.
+- The new check in `assistant-todos-client` is red with the `client.js` of main on Node 26.15.1 and Node 22.24.0. It is green with this branch on both versions.
+- This branch, the same 72 rounds: 0 failed, and no round had a focus timer. In each round, the focus was back on the open icon before the test moved it to Refresh. The delay thus had nothing to act on.
+- `browser-status-refresh` and `browser-summary-cards` pass on dsh 0.2.1-rc.2 and 0.3.0-rc.5 (headless, Node 26.15.1, one run each).
+
+## Open steps
+
+1. Full suite on Node 26 and Node 22, then one review round.
+2. Push the branch and get five green CI jobs.
+3. Merge into main, push main, and get five green CI jobs. The branch gets no commit after the merge, so the final report gives these results.
+
+## Open, not part of this branch
+
+- The Kararlar window, the suggestions window and the canvas give the focus back with the same timer. No failure was measured there. This needs a separate task.
+
+## Not verified
+
+- Why the timer was late on the CI runner. There is no trace from that run, and the delay in the measurement is artificial.
+
+---
+
 # Suggestion cards: no late card after the switch-off or Stop (branch fix/assistant-suggestions-off-race, base main 51d62286, 2026-12-29; not live)
 
 Goal: when the user switches the to-do list off while Damon saves suggestion cards, no card stays in `assistant-suggestions.json`.

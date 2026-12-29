@@ -7185,6 +7185,15 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
           .find((e) => e.checkVisibility?.() ?? e.getClientRects?.().length > 0);
         (shown ?? globalThis.document?.getElementById?.(`cp-td-${sessionId}-menu`))?.focus?.();
       }, [asked, canvas, decideOpen, summaryOpen, suggestOpen]);
+      // The summary window closed (closeSummaryWindow): the focus goes back to the row's open icon in the same draw, else to
+      // the panel's title. Not in a timer: one that ran late took the focus from the control that you went to meanwhile.
+      const summaryBack = React.useRef(false);
+      React.useLayoutEffect(() => {
+        const back = !summaryOpen && summaryBack.current; summaryBack.current = false;
+        if (!back) return;
+        const doc = globalThis.document; const id = `cp-td-${sessionId}`;
+        (doc?.getElementById?.(`${id}-summary-open`) ?? doc?.getElementById?.(canvas ? `${id}-view` : id))?.focus?.();
+      }, [summaryOpen]);
       // dsh's İşlem akışı tab (otherView) shows in the chat body that the canvas covers: a switch to it closes the canvas.
       const other = React.useSyncExternalStore(watchBody, () => otherView(host));
       React.useEffect(() => { if (other) setCanvas(false); }, [other]);
@@ -7712,9 +7721,8 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       }
       const openId = `${headId}-summary-open`;
       const closeSummaryWindow = () => {
+        summaryBack.current = !focusSeat.current; // dsh's question closed the canvas meanwhile: the focus goes there
         setSummaryOpen(false);
-        if (focusSeat.current) return; // dsh's question closed the canvas meanwhile: the focus goes there
-        setTimeout(() => { const doc = globalThis.document; (doc?.getElementById?.(openId) ?? doc?.getElementById?.(homeId))?.focus?.(); }, 0);
       };
       const summaryDialog = !summaryOpen || summary === null || createPortal === undefined || globalThis.document?.body == null ? null
         : createPortal(React.createElement(SummaryDialog, { sessionId, summary, waiting: asking, t, lang, onClose: closeSummaryWindow,
