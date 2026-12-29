@@ -45,9 +45,23 @@ Goal: a block that asks for a branch or worktree removal, and that the approval 
 - "dosyayı sil", "test klasöründeki geçici dosyalar silinsin", "dal main'e alınsın; yorum kaldırılsın", "daldaki eski dosya silinsin", "sil ve yeniden oluştur" and "Approve: delete the files in test/fixtures …" keep the button.
 - Rejected: a refusal of each name with `*` (in the older design). Its reason is not recorded, so it is not verified.
 
+### The removal guard is off (step 2 of the continuation)
+
+- Question: does the new rule hide a button without need when the removal guard is off? Answer from the code: yes. `installRemovalGuard` lets each command run when Assistant is off or when there is no Damon chat, but the button and the Host note still called `approvalGap`.
+- Host: `removalGuardOn(assistant)` in `index.js` is the one condition for the guard and for the note. `approveRuleNote(body, products, guard)` skips only `approvalGap` when `guard` is false. The condition is read again for each answer.
+- Client: no new route and no new field. The existing `assistant-status` store has `has()`. `60-apply.js` gives this state to `setRemovalGuard` in `30-core.js`. The check stays strict until the Host answers, and an error answer keeps the last state.
+- When the state changes, the client reads the answers on the screen again. A change of `deployProducts` now does this too.
+- Rejected: a new field in the approval route. The existing route already gives the state, so `docs/ROUTES.md` does not change.
+
+### The old parser and the new parser (step 3 of the continuation)
+
+- `test/fixtures/approval-kinds-16af43c8.mjs` is a frozen copy of the old parser, because CI has a shallow checkout. `test/approval-parser.test.mjs` compares both parsers and is in `test:all`.
+- Result: 60,000 random sentences with a fixed seed give equal results. No sentence that the old parser refused passes now. `approvalGap` never reports a kind that the guard accepts.
+- Coverage: no kind 44,457, branch 5,097, worktree 2,695, both 7,751, gaps 15,119. A control with a looser parser is found 775 times, so the test can fail.
+
 ## Phases
 
-1. Tests first, red on the unchanged code. Then the module, the fragment and the two calls. (open)
+1. Tests first, red on the unchanged code. Then the module, the fragment and the two calls. Then the two parts above. (done: `35ee75c3`, `c468a051`)
 2. The prompt sentence, `docs/features.json`, `docs/limits/*`, the generated documents and `tether/FEATURES.md`. (open)
 3. `npm test` on Node 26 and Node 22, and the two browser tests on dsh 0.2.1-rc.2 and 0.3.0-rc.5, headless. (open)
 4. One review round on the final diff. Each finding P0 to P4 is corrected, with a test for P0, P1 and P2. No second round. (open)
@@ -55,11 +69,38 @@ Goal: a block that asks for a branch or worktree removal, and that the approval 
 
 ## Allowed paths
 
-`index.js`, `src/approval-kinds.mjs`, `src/client/25-approval-kinds.js` (generated), `src/client/30-core.js`, `src/client/manifest.json`, `client.js` (generated), `scripts/build-client.mjs`, `test/approve-button.test.mjs`, `test/tether-approve.test.mjs`, `test/fixtures/approval-blocks.json`, `docs/features.json`, `docs/limits/*.md`, the generated documents, `tether/FEATURES.md` and this file.
+`index.js`, `package.json` (only `test:all`), `src/approval-kinds.mjs`, `src/client/10-core.js`, `src/client/25-approval-kinds.js` (generated), `src/client/30-core.js`, `src/client/60-apply.js`, `src/client/manifest.json`, `client.js` (generated), `scripts/build-client.mjs`, `test/approve-button.test.mjs`, `test/approval-parser.test.mjs`, `test/tether-approve.test.mjs`, `test/fixtures/approval-blocks.json`, `test/fixtures/approval-kinds-16af43c8.mjs`, `docs/features.json`, `docs/limits/*.md`, the generated documents, `tether/FEATURES.md` and this file.
+
+## Last checkpoint (2026-12-29, 08:57, commit `c468a051`)
+
+Phase 1 is done. Phases 2 to 5 are open. Nothing is pushed, and no review ran. The approval ends today at 20:00.
+
+Passed on `c468a051` with Node 26.15.1, each with exit 0:
+
+- `node test/<name>.test.mjs` for `approval-parser`, `approve-button`, `reply-cards`, `assistant-bot-client`, `assistant-client`, `removal-guard`, `assistant-guards`, `toggles`, `tether-approve`, `option-picks`, `option-picks-ui` and `architecture`.
+- `node scripts/build-client.mjs --check`.
+
+Work for phase 2:
+
+1. `APPROVE_SECTION` in `index.js`: add one sentence about the form of a removal. The clause is Turkish, for example "dal ve geçici klasörü silinsin (canlı değil)". The parentheses hold nothing else, and the clause has no doubt word. Another form shows only as code. The section keeps one `onay` example block. Add an assertion for the sentence in `test/approve-button.test.mjs`.
+2. `docs/features.json`, entry `approveButton`: change `llms` and `how` in 13 languages. Then run `npm run build:readme`. Each README and feature page stays below 409,600 bytes.
+3. `docs/limits/<lang>.md` in 13 languages: add one item after the item about the stop words of the Approve button. It tells these facts:
+   - A block that asks for a branch or worktree removal gets a button only when the removal guard would accept the sentence. The sentence must be Turkish.
+   - Another block shows as code, and the agent gets the reason.
+   - While Assistant is off, or when there is no Damon chat, that guard is off and the button stays.
+   - This is a word check. It does not find another delete verb (for example "temizle") or a language other than Turkish and English, so the button stays.
+4. `tether/FEATURES.md`, row `approveButton`: the row says that the phone has the same rule as the Mac. Correct it and add the gap: the phone still shows a button for a removal that the guard refuses.
+
+For phase 3, the local paths of the two dsh versions, Playwright and Node 22 are not located yet. The browser tests are `test/browser-approve-button.mjs` and `test/browser-approval-card.mjs`: `PLAYWRIGHT=<path> node <test> <dsh bin.js>`.
 
 ## Not verified
 
 - One command of 2026-12-29 was refused: tool `bash`, by the branch and worktree removal guard, because it could not read the quotes of a search command. The command only searched files. It was not sent again and not done in another way. So the sentences of `test/removal-guard.test.mjs` are not listed in the table here. That test itself still runs in `npm test`.
+- A second command of 2026-12-29 was refused: tool `bash`, by the same guard, because it could not read all of the command. It was not sent again and not done in another way. So no run compared the frozen parser with the parser of main. The evidence is only the read of `index.js` in main at `16af43c8`, from which the frozen copy was written.
+- The tests of the part "The removal guard is off" had no red run on the old behavior. The first run stopped at the missing export `removalGuardOn`, before the assertions.
+- `npm test` on Node 26 and Node 22, the browser tests and CI did not run on `35ee75c3` or later.
+- Not checked: did origin/main move after `16af43c8`? No fetch ran in this work.
+- Inference: when a Damon chat starts in another window or on the phone, this window learns it only at its next read of `assistant-status`. Until then it can show a button for a sentence that the guard refuses. The guard itself still refuses the command.
 
 # Alerts, approval check, queue reason and two browser tests (2026-12-28; not live)
 
