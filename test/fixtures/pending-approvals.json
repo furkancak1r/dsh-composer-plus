@@ -141,6 +141,41 @@
    "name": "a quote of the sentence is no send",
    "log": [{ "answer": "```onay\nOnaylıyorum: testleri çalıştır.\n```" }, { "user": "> Onaylıyorum: testleri çalıştır.\n\nBu ne kadar sürer?" }],
    "pending": ["Onaylıyorum: testleri çalıştır."]
+  },
+  {
+   "name": "a live deploy line: a click on another approval keeps it",
+   "log": [{ "answer": "```onay\nCANLI DEPLOY DEMO 15c101d7 ŞİMDİ\n```\n\n```onay\nOnaylıyorum: testleri çalıştır.\n```\n\n```onay\nOnaylıyorum: README dosyasını güncelle.\n```" }, { "user": "Onaylıyorum: testleri çalıştır.\nonay-jetonu: 2026-12-29-cp-0011223344556677-2" }, { "answer": "Testler geçti." }],
+   "pending": ["CANLI DEPLOY DEMO 15c101d7 ŞİMDİ", "Onaylıyorum: README dosyasını güncelle."]
+  },
+  {
+   "name": "a live deploy line: a message that you type ends it, the others stay",
+   "log": [{ "answer": "```onay\nOnaylıyorum: CANLI DEPLOY DEMO 15c101d7 SAAT 21:10\n```\n\n```onay\nOnaylıyorum: testleri çalıştır.\n```" }, { "user": "Rapor nerede?" }],
+   "pending": ["Onaylıyorum: testleri çalıştır."]
+  },
+  {
+   "name": "a live deploy line: words beside a sent sentence end it",
+   "log": [{ "answer": "```onay\nCANLI DEPLOY DEMO 15c101d7 ŞİMDİ\n```\n\n```onay\nOnaylıyorum: testleri çalıştır.\n```" }, { "user": "Onaylıyorum: testleri çalıştır.\nSonra raporu göster." }],
+   "pending": []
+  },
+  {
+   "name": "a live deploy line: a message without text (an image) ends it",
+   "log": [{ "answer": "```onay\nCANLI DEPLOY DEMO 15c101d7 ŞİMDİ\n```\n\n```onay\nOnaylıyorum: testleri çalıştır.\n```" }, { "user": "" }],
+   "pending": ["Onaylıyorum: testleri çalıştır."]
+  },
+  {
+   "name": "a live deploy line: no problem is a typed message too",
+   "log": [{ "answer": "```onay\nCANLI DEPLOY DEMO 15c101d7 ŞİMDİ\n```" }, { "user": "Sorun yok" }],
+   "pending": []
+  },
+  {
+   "name": "a live deploy line: a rollback of the typed message does not bring it back",
+   "log": [{ "answer": "```onay\nCANLI DEPLOY DEMO 15c101d7 ŞİMDİ\n```" }, { "user": "Rapor nerede?" }, { "answer": "Rapor klasörde." }, { "rollback": 1 }],
+   "pending": []
+  },
+  {
+   "name": "a newer live deploy line for the same product replaces the older one, another product stays",
+   "log": [{ "answer": "```onay\nCANLI DEPLOY DEMO 15c101d7 ŞİMDİ\n```\n\n```onay\nCANLI DEPLOY SHOP 15c101d7 ŞİMDİ\n```" }, { "answer": "```onay\nCANLI DEPLOY DEMO 54e0a07e ŞİMDİ\n```" }],
+   "pending": ["CANLI DEPLOY DEMO 54e0a07e ŞİMDİ", "CANLI DEPLOY SHOP 15c101d7 ŞİMDİ"]
   }
  ]
 }

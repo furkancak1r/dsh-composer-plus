@@ -6,8 +6,8 @@
 //   message stays.
 // - The Assistant news note: do not write an unchanged block again, the Approval card keeps it until the user's next message.
 // - The client (real client.js chatOffer): a newer turn without a text answer (tools only, dsh's closing is null) keeps
-//   the button of the older block, under that turn's end; not after your message, a rollback of the block or in a fork's
-//   inherited part. Option buttons do not change.
+//   the button of the older block, under that turn's end; also after your message (since 2026-12-29); not after a rollback
+//   of the block or in a fork's inherited part. Option buttons do not change.
 import assert from 'node:assert/strict'; import { readFileSync } from 'node:fs';
 import { approveSection, ASSISTANT_SECTION, APPROVE_SECTION, assistantNewsNote } from '../index.js';
 
@@ -61,8 +61,9 @@ assert.equal(offer.seq, 40, 'under the newest turn\'s end (the seq that dsh give
 assert.equal(offer.options[0].from, 20, 'the block stays in its own answer');
 assert.deepEqual(sentences(chatOffer(chat(...base, news(30), toolsOnly(2, 40), news(50), toolsOnly(3, 60)), [], 0, parseApprovals)), [S], 'also after two such turns');
 // The same exclusions as for a newer answer with text.
-assert.equal(chatOffer(chat(...base, user(30), toolsOnly(2, 40)), [], 0, parseApprovals), undefined, 'your message after the block: none');
-assert.deepEqual(sentences(chatOffer(chat(...base, user(30), toolsOnly(2, 40)), [[30, 35]], 0, parseApprovals)), [S], 'your message withdrawn (rollback): the button comes back');
+// Until 2026-12-29 each message of yours ended the block. Now only a send, a newer block, a withdrawal or 24 hours end it.
+assert.deepEqual(sentences(chatOffer(chat(...base, user(30), toolsOnly(2, 40)), [], 0, parseApprovals)), [S], 'your message after the block: the button stays');
+assert.deepEqual(sentences(chatOffer(chat(...base, user(30), toolsOnly(2, 40)), [[30, 35]], 0, parseApprovals)), [S], 'your message withdrawn (rollback): the button stays');
 assert.equal(chatOffer(quiet, [[15, 25]], 0, parseApprovals), undefined, 'the block withdrawn (rollback): none');
 assert.equal(chatOffer(quiet, [], 25, parseApprovals), undefined, 'a fork\'s inherited block: none');
 assert.equal(chatOffer(quiet, [], 45, parseApprovals), undefined, 'a fork\'s inherited turn: none');

@@ -34,6 +34,7 @@ The task covers the fix on this branch, one review round, the branch push, the C
 9. `approvalNeverJoined`, the 500-character limit and the limit of five blocks per answer do not change.
 10. The Host's readers of the last reply (`askNow`, `busyOf`) do not change.
 11. After a send, the buttons of the chat stay off for 500 ms (`APPROVAL_PAUSE_MS`). The other approvals move up after a click, and the second click of a double click must not send the next one.
+12. A strict live deploy line (`CANLI DEPLOY <PRODUCT> <SHA> ŞİMDİ` or `SAAT HH:MM`) keeps its old limit. Each message that the user types ends it, also an image without text and "Sorun yok". A message that holds only the sentences of other approvals (a click) does not end it. The strict line has no token line, so its product is its token: a newer line for the same product replaces it. The rule reads the strict line only. A looser live sentence ("canlı sunucuya deploy et") follows decision 4, because it is no deploy approval for the deploy gate.
 
 ## Allowed paths
 
@@ -63,27 +64,30 @@ No user-visible text changes. When one must change, the work stops and the repor
 - What dsh's queue does with a sent message on a reload.
 - Whether dsh loads older answers of a chat later. `readSaid` keeps its first reading of a message, and that reading uses the answers that the page had then.
 
-## State (2026-12-30, 00:35, the chat stops here at about 150 tool calls)
+## State (2026-12-30, 00:45)
 
-Phase 1, Composer Plus: the code is written and `client.js` is built. Phase 1 is not closed, because old tests are red.
+Phase 1, Composer Plus: closed. The code is written, `client.js` is built, and `npm test` ends with 237 of 237 (exit code 0).
 
 Evidence (Node 26.15.1):
 
 - `test/pending-approvals.test.mjs` on the client code of `ca727d96`: 27 failures (19 of the 28 table cases and all 8 screen cases).
-- The same test on this branch: green (28 table cases, the reply, the Onay card, tick boxes, reload, expiry, failed send).
-- `test/option-picks.test.mjs` and `test/reply-cards.test.mjs`: green.
+- The same test on this branch: green (35 table cases, 7 of them for decision 12; the reply, the Onay card, tick boxes, reload, expiry, failed send). It is in `test:all` now.
 
-Red now, each test stops at its first failure:
+Changed expectations of old tests. Each one stated the old rule; no input changed:
 
-- `test/approve-tickboxes.test.mjs`: the test sends again at once, in the 500 ms pause. Give its store a pause of 0 (`createOptionPicks(send, 0)`). The case "sent: the controls go" must then expect the unticked sentence as a single button.
-- `test/approve-button.test.mjs`: an older answer now keeps its approval, so the first check sees two buttons. Change only the checks that state the old rule (decision 3), and give the reason in the test.
-- `test/onay-no-repeat.test.mjs`: "your message after the block: none" states the old rule. Another message ends no approval now.
+- `test/approve-tickboxes.test.mjs`: "sent: the controls go" expected nothing under the answer. It expects the unticked sentence as a single button now.
+- `test/onay-no-repeat.test.mjs`: "your message after the block" expected no button. It expects the button now. The rollback case beside it has the same result as before.
+- `test/approve-button.test.mjs`, one older approval that was not sent stays beside the newest one: the first draw, the running chat, the draw after the send, the draw after a failed send, and the live sentence.
+- `test/approve-button.test.mjs`, "a newer turn: the older approval gives none": the approval stays after another message.
+- `test/approve-button.test.mjs`, "two answers with blocks: one button, the newest" (three checks): both approvals show, the newest first (decision 3).
+- `test/approve-button.test.mjs`, a newest block that is too long: the older approval stays, because it is another approval.
+- Four stores in `test/approve-tickboxes.test.mjs` and `test/approve-button.test.mjs` have a pause of 0, because the checks send again at once. `test/pending-approvals.test.mjs` checks the 500 ms.
 
-Not run: `npm test`, the Host tests after the move of the revoke functions, `test/tether-approve.test.mjs`, the browser tests, the iOS tests. The review round did not start. Nothing is pushed.
+Not run: the browser tests, the iOS tests. The review round did not start. Nothing is pushed.
 
 Next steps:
 
-1. Change the three tests above, add `test/pending-approvals.test.mjs` to `test:all` in `package.json`, and run `npm test`. Commit.
+1. Done: the three tests, the test list, decision 12.
 2. Tether: `Core.swift` (`onayBlocks`, `chatApprovals`, `optionPicked`, `approve`), `UI.swift` (approval row, `ApproveButtons`), `Tests.swift` (`testPendingApprovalsMatchTheMac` with `test/fixtures/pending-approvals.json`), `test/tether-approve.test.mjs`. The phone keeps one confirmation and one button for each sentence.
 3. English technical texts: `APPROVE_SECTION` and `assistantNewsNote` in `index.js`, `approveButton.llms` in `docs/features.json` (then `npm run build:readme`), `tether/FEATURES.md`.
 4. The finish condition above, in its order. Then one review round, its fixes, the push, the CI of the branch, the merge and the CI of main.

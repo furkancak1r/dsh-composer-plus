@@ -6,8 +6,9 @@
 //   reason and keeps the button; a sent answer shows none; never for a user message.
 // - The Assistant chat (owner, 2026-11-11: "onay butonu çıkmıyor kod bloğu çıkıyor"): the answer that asks for the approval
 //   is in the middle of its turn when a subagent's result or Assistant news continues the turn; its sentence still gets
-//   the button under the turn's end. An answer of an earlier turn gets it too when only Assistant news or a subagent's
-//   result came after it. An answer that you already answered (your message after it) or a withdrawn one gets none.
+//   the button under the turn's end. An answer of an earlier turn gets it too, also after another message of yours and
+//   beside a newer block (Furkan, 2026-12-29; decision 3 of that plan). A sent approval, a replaced one, one that you took
+//   back and a withdrawn answer get none (test/pending-approvals.test.mjs).
 // - The feature through plugin.apply: on by default; switched off, its slot goes.
 // - Host: the prompt section with the `onay` rule, on by default; the switch route removes and adds it.
 // - Host: the block stays at most APPROVAL_MAX characters (the same value as the client's); a too long block gets one note
@@ -575,14 +576,15 @@ const user = (seq, text) => ({ kind: 'user', anchorSeq: seq, data: { seq, text }
 const chat = (...nodes) => ({ nodes: new Map(nodes.map((n, i) => [`k${i}`, n])) });
 let session = { blank: false, running: false, subagent: null, removed: false };
 let input = { phase: 'plain', draft: '', attachmentIds: [] };
-const OLD = block('Onaylıyorum: feature/eski dalını sil.');
+const OLD_ASK = 'Onaylıyorum: feature/eski dalını sil.'; const OLD = block(OLD_ASK);
 const NEW = `Done.\n\n${block(PUSH)}`;
 let view = chat(tail(1, 10, OLD), user(15, block('Onaylıyorum: kullanıcı mesajı.')), tail(2, 20, NEW));
 const rbState = { spans: [], withdrawn: [], rewind: false, busy: false, error: null, redo: null, inherited: 0 };
 const rollback = { of: () => rbState, subscribe: () => () => {} };
 const check = createRollbackCheck(async () => true);
 const sent = []; let gate; let failNext = false;
-const picks = createOptionPicks(async (id, text) => { sent.push([id, text]); if (gate) await gate; if (failNext) { failNext = false; throw new Error('conversation.send failed: busy'); } });
+// No pause after a send (0): these checks click again at once. test/pending-approvals.test.mjs checks the pause.
+const picks = createOptionPicks(async (id, text) => { sent.push([id, text]); if (gate) await gate; if (failNext) { failNext = false; throw new Error('conversation.send failed: busy'); } }, 0);
 const hooks = { useSession: (sel) => sel(session), useInput: (sel) => sel(input), useChat: (sel) => sel(view) };
 const cell = (seq, C = ApproveButtons) => mount(C, { sessionId: 'A', turn: {}, seq, ...hooks, picks, check, rollback, t });
 const newest = cell(20); const older = cell(10);
@@ -591,21 +593,22 @@ await flush();
 let out = newest.render();
 assert.equal(out.p.role, 'group'); assert.equal(out.p['aria-label'], 'approve.group'); assert.equal(out.p['data-composer-plus-approve'], '20');
 let buttons = buttonsOf(out);
-assert.equal(buttons.length, 1); assert.deepEqual(texts(buttons[0]), ['approve.button', PUSH], 'the button: "Approve" and the sentence that it sends');
+// Until 2026-12-29 only the newest block had a button. Now the older approval, which you did not send, stays after it.
+assert.deepEqual(buttons.map((b) => b.p.title), [PUSH, OLD_ASK]); assert.deepEqual(texts(buttons[0]), ['approve.button', PUSH], 'the button: "Approve" and the sentence that it sends');
 assert.equal(buttons[0].p.title, PUSH); assert.equal(buttons[0].p.type, 'button');
-assert.equal(older.render(), null, 'an older answer shows no button');
+assert.equal(older.render(), null, 'the older answer itself shows no button: all are under the newest one');
 assert.equal(cell(15).render(), null, 'a user message shows no button');
 assert.equal(cell(20, OptionPicks).render(), null, 'an approval block gives no option buttons');
 // Composer text: hidden. A running chat used to hide it too (2026-12-10: the button vanished while the chat
 // worked again, so the owner had to copy-paste the sentence); approvals now stay clickable while running.
 input = { ...input, draft: 'hm' }; assert.equal(newest.render(), null, 'a draft hides the button'); input = { ...input, draft: '' };
-session = { ...session, running: true }; assert.equal(buttonsOf(newest.render()).length, 1, 'while the chat runs again: the button stays (2026-12-10)');
+session = { ...session, running: true }; assert.equal(buttonsOf(newest.render()).length, 2, 'while the chat runs again: the buttons stay (2026-12-10)');
 // 2026-12-15 (the Onay card was not there while the chat had the block): each event of the running turn is a new state
 // of the chat; the button stays while the Host is asked again, also when the next event comes before its answer.
 { const before = view;
   for (const seq of [24, 26, 28]) {
     view = chat(...before.nodes.values(), { kind: 'context', anchorSeq: seq, data: { seq } });
-    assert.equal(buttonsOf(newest.render()).length, 1, `a new event (${seq}) of the running turn: the button stays before the Host answers`);
+    assert.equal(buttonsOf(newest.render()).length, 2, `a new event (${seq}) of the running turn: the buttons stay before the Host answers`);
   }
   await flush(); view = before; }
 session = { ...session, running: false };
@@ -635,14 +638,14 @@ buttons = buttonsOf(newest.render()); buttons[0].p.onClick(); buttons[0].p.onCli
 assert.ok(buttonsOf(newest.render()).every((b) => b.p.disabled === true), 'off while the sentence is sent');
 assert.deepEqual(sent, [['A', PUSH]], 'one message: the exact sentence');
 release(); await flush(); gate = undefined;
-assert.equal(newest.render(), null, 'a sent answer shows no button');
+assert.deepEqual(buttonsOf(newest.render()).map((b) => b.p.title), [OLD_ASK], 'a sent approval shows no button, the other one stays');
 assert.equal(await picks.pick('A', chatOffer(view, [], 0, parseApprovals), 1), false, 'a direct second send of the same answer: refused');
 assert.equal(sent.length, 1, 'still one message');
 // A new answer with a new block: the button comes back for it; a failed send shows the reason and keeps the button.
 view = chat(...view.nodes.values(), user(22, PUSH), tail(3, 30, block('Onaylıyorum: feature/z dalını sil.')));
 const third = cell(30); third.render(); await flush();
 failNext = true; buttonsOf(third.render())[0].p.onClick(); await flush();
-out = third.render(); assert.equal(buttonsOf(out).length, 1, 'the button stays after a failed send');
+out = third.render(); assert.equal(buttonsOf(out).length, 2, 'the button stays after a failed send');
 assert.equal(out.c.at(-1).p.role, 'alert'); assert.equal(texts(out.c.at(-1)).join(''), 'approve.failed:{"error":"conversation.send failed: busy"}');
 buttonsOf(third.render())[0].p.onClick(); await flush();
 assert.deepEqual(sent.at(-1), ['A', 'Onaylıyorum: feature/z dalını sil.'], 'the retry sends');
@@ -650,7 +653,7 @@ assert.deepEqual(sent.at(-1), ['A', 'Onaylıyorum: feature/z dalını sil.'], 't
 const PUBLISH = 'Onaylıyorum: npm publish çalıştır.';
 view = chat(...view.nodes.values(), user(32, 'x'), tail(4, 40, block(PUBLISH)));
 const live = cell(40); live.render(); await flush();
-buttons = buttonsOf(live.render()); assert.equal(buttons.length, 1, 'a live sentence: one button');
+buttons = buttonsOf(live.render()); assert.deepEqual(buttons.map((b) => b.p.title), [PUBLISH, OLD_ASK], 'a live sentence: its own button, beside the one that still waits');
 assert.deepEqual(texts(buttons[0]), ['approve.button', PUBLISH]);
 buttons[0].p.onClick(); await flush(); assert.deepEqual(sent.at(-1), ['A', PUBLISH], 'a click sends the live sentence');
 newest.unmount(); older.unmount(); third.unmount(); live.unmount();
@@ -669,8 +672,9 @@ newest.unmount(); older.unmount(); third.unmount(); live.unmount();
   const answered = chat(user(100, 'x'), step(9, 3, 110, ASK), user(113, CAT), step(9, 4, 115, 'Done.'), tail(9, 115, 'Done.'));
   assert.equal(chatOffer(answered, [], 0, parseApprovals), undefined, 'an answer before your newest message: you answered it');
   const later = chat(user(100, 'x'), step(9, 3, 110, ASK), ctx(112), step(9, 4, 115, 'Done.'), tail(9, 115, 'Done.'), user(116, 'y'), step(10, 1, 120, 'Ok.'), tail(10, 120, 'Ok.'));
-  assert.equal(chatOffer(later, [], 0, parseApprovals), undefined, 'a newer turn: the older approval gives none');
-  assert.deepEqual(chatOffer(later, [[116, 130]], 0, parseApprovals)?.options.map((o) => o.message), [CAT], 'your later message withdrawn (rollback): the button comes back');
+  // Until 2026-12-29 your next message ended the approval.
+  assert.deepEqual(chatOffer(later, [], 0, parseApprovals)?.options.map((o) => o.message), [CAT], 'another message of yours and a newer turn: the approval stays');
+  assert.deepEqual(chatOffer(later, [[116, 130]], 0, parseApprovals)?.options.map((o) => o.message), [CAT], 'your later message withdrawn (rollback): the button stays');
   const twice = chat(user(100, 'x'), step(9, 3, 110, ASK), ctx(112), step(9, 4, 115, `Still waiting:\n\n${block(CAT)}`), tail(9, 115, `Still waiting:\n\n${block(CAT)}`));
   assert.deepEqual(chatOffer(twice, [], 0, parseApprovals)?.options.map((o) => [o.n, o.message]), [[1, CAT]], 'the same sentence twice: one button');
   assert.equal(chatOffer(mid, [[105, 111]], 0, parseApprovals), undefined, 'a withdrawn answer gives none');
@@ -705,20 +709,20 @@ newest.unmount(); older.unmount(); third.unmount(); live.unmount();
   assert.equal(cell(110).render(), null, 'not twice: the earlier answer itself shows none');
   midButtons[0].p.onClick(); await flush(); assert.deepEqual(sent.at(-1), ['A', CAT], 'a click sends the sentence');
   cellMid.unmount();
-  // One button at a time (the owner, 2026-11-12: "tek seferde tek onay butonu gösterilsin ve hepsi tek butonda yer alsın"):
-  // two answers with blocks after one user message (a subagent's result between them) give only the newest block.
+  // The rule of 2026-11-12 ("tek seferde tek onay butonu gösterilsin ve hepsi tek butonda yer alsın") gave only the newest
+  // block. Since 2026-12-29 each approval has its own state: two answers with blocks give both, the newest first.
   const X = 'Onaylıyorum: X dalını push et.'; const XY = 'Onaylıyorum: X dalını push et ve Y dalını main ile birleştir.';
   const both = chat(user(100, 'x'), step(9, 1, 105, block(X)), ctx(107), step(9, 2, 110, block(XY)), tail(9, 110, block(XY)));
-  assert.deepEqual(chatOffer(both, [], 0, parseApprovals)?.options.map((o) => o.message), [XY], 'two answers with blocks: one button, the newest');
+  assert.deepEqual(chatOffer(both, [], 0, parseApprovals)?.options.map((o) => o.message), [XY, X], 'two answers with blocks: both, the newest first');
   const quiet = chat(...both.nodes.values(), ctx(112), step(10, 1, 120, 'Subagent done.'), tail(10, 120, 'Subagent done.'));
   const quietOffer = chatOffer(quiet, [], 0, parseApprovals);
-  assert.deepEqual(quietOffer?.options.map((o) => o.message), [XY], 'a later answer without a block keeps that button');
+  assert.deepEqual(quietOffer?.options.map((o) => o.message), [XY, X], 'a later answer without a block keeps the buttons');
   assert.equal(quietOffer.seq, 120, 'under the newest turn\'s end');
-  assert.deepEqual(chatOffer(quiet, [[108, 111]], 0, parseApprovals)?.options.map((o) => o.message), [X], 'the newest block withdrawn (rollback): the older block offers again');
+  assert.deepEqual(chatOffer(quiet, [[108, 111]], 0, parseApprovals)?.options.map((o) => o.message), [X], 'the newest block withdrawn (rollback): the older block stays');
   const tooLong = chat(user(100, 'x'), step(9, 1, 105, block(X)), ctx(107), step(9, 2, 110, block(`Onaylıyorum: ${'y '.repeat(250)}`)), tail(9, 110, block(`Onaylıyorum: ${'y '.repeat(250)}`)));
-  assert.equal(chatOffer(tooLong, [], 0, parseApprovals), undefined, 'the newest block gets no button (too long): the older block does not come back');
+  assert.deepEqual(chatOffer(tooLong, [], 0, parseApprovals)?.options.map((o) => o.message), [X], 'the newest block gets no button (too long): the older one, another approval, stays');
   view = quiet; const cellQuiet = cell(120); cellQuiet.render(); await flush();
-  assert.deepEqual(buttonsOf(cellQuiet.render()).map((b) => b.p.title), [XY], 'rendered: one button');
+  assert.deepEqual(buttonsOf(cellQuiet.render()).map((b) => b.p.title), [XY, X], 'rendered: one button for each approval');
   cellQuiet.unmount();
 }
 
@@ -794,7 +798,7 @@ newest.unmount(); older.unmount(); third.unmount(); live.unmount();
   const LIVE = 'Onaylıyorum: canlı sunucuya deploy et.';
   view = chat(user(200, 'x'), tail(20, 210, `Ready.\n\n${block(CARD)}`)); input = { phase: 'plain', draft: '', attachmentIds: [] }; session = { blank: false, running: false, subagent: null, removed: false };
   const cardSent = [];
-  const cardPicks = createOptionPicks(async (id, text) => { cardSent.push([id, text]); });
+  const cardPicks = createOptionPicks(async (id, text) => { cardSent.push([id, text]); }, 0); // no pause after a send, as above
   const offers = createCardOffers();
   const props = { sessionId: 'D', ...hooks, picks: cardPicks, check: createRollbackCheck(async () => true), rollback, t, offers };
   // OnayCodeBlocks publishes the chat's offer (also while the composer has text) for the Onay card.
@@ -1084,7 +1088,7 @@ newest.unmount(); older.unmount(); third.unmount(); live.unmount();
   const names = [['garden ios', true], ['garden', false]]; // the Host's list: garden-ios is excluded, garden is not
   const OUT = "Onaylıyorum (canlı değil): garden-ios dalı main'e alınsın."; const IN = "Onaylıyorum (canlı değil): garden dalı main'e alınsın.";
   input = { phase: 'plain', draft: '', attachmentIds: [] }; session = { blank: false, running: false, subagent: null, removed: false };
-  const sent = []; const picks = createOptionPicks(async (id, text) => { sent.push(text); }); const offers = createCardOffers();
+  const sent = []; const picks = createOptionPicks(async (id, text) => { sent.push(text); }, 0); const offers = createCardOffers(); // no pause, as above
   const props = { sessionId: 'E', ...hooks, picks, check: createRollbackCheck(async () => true), rollback, t, offers }; // its own chat: no tab of 'D' is chosen
   let excluded = { names, projects: ['a'] }; const at = Date.now();
   const store = { of: () => Object.freeze({ items: [], tasks: [], projects: [{ id: 'a', title: 'garden-ios', chats: [] }, { id: 'b', title: 'garden', chats: [] }], excluded, summary: null, outage: null, at, busy: false, error: null, errorKind: null, refreshing: false, ask: null, shown: false }),

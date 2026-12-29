@@ -11811,11 +11811,12 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
     let removalGuard = true;
     const setRemovalGuard = (on) => { if (on !== removalGuard) { removalGuard = on; approvalRules.changed(); } };
     const isDeployLine = (folded) => { const m = DEPLOY_LINE.exec(folded); return m !== null && (deployProducts.length === 0 || deployProducts.includes(m[1])); };
+    const gateFold = (text) => text.normalize('NFC').toLocaleLowerCase('tr').replace(/ı/g, 'i').replace(/ş/g, 's').replace(/[^\S\n]/g, ' ').trim();
     const passesGate = (text) => {
       const held = (re) => re.test(text.toLocaleLowerCase('tr')) || re.test(text.toLowerCase());
       const flat = text.normalize('NFC').trim().replace(/\s+/g, ' ');
       if (APPROVAL_STOP.test(flat.toLocaleLowerCase('tr')) || APPROVAL_STOP.test(flat.toLowerCase())) return false;
-      const folded = text.normalize('NFC').toLocaleLowerCase('tr').replace(/ı/g, 'i').replace(/ş/g, 's').replace(/[^\S\n]/g, ' ').trim();
+      const folded = gateFold(text);
       const scope = folded.replace(APPROVAL_SCOPE_OFF, ' ');
       if (APPROVAL_LIVE_WORD.test(scope) && held(APPROVAL_HOLD)) return false;
       return !DEPLOY_ASK.test(scope) || isDeployLine(folded);
@@ -11986,30 +11987,37 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
     const approvalLines = (text) => `\n${String(text ?? '').replace(/\r\n?/g, '\n').split('\n').filter((line) => !FENCE_LINE.test(line))
       .map((line) => approvalFold(line).replace(/^onay-jetonu: ?([A-Za-z0-9-]+)\.?$/u, 'onay-jetonu: $1')).filter((line) => line !== '').join('\n')}\n`;
     const onayLists = new WeakMap(); // a settled answer's blocks → its `onay` blocks (each chat change reads all answers again)
-    /** The `onay` blocks of an answer as `{ body, sentence, lines, token }`, also the ones that get no button. */
+    /** The `onay` blocks of an answer as `{ body, sentence, lines, token, deploy }`, also the ones that get no button. A
+     * strict live deploy line (`deploy`) has no token line, so its product is its token: a newer line for that product
+     * replaces it. */
     const onayListOf = (blocks) => {
       let list = onayLists.get(blocks);
       if (list === undefined) {
         onayLists.set(blocks, list = onayBlocks(answerText(blocks)).filter((body) => body !== '').map((body) => {
-          const parsed = approvalTokenOf(body); const sentence = parsed === null ? body : parsed.sentence;
-          return { body, sentence: approvalFold(sentence), lines: approvalLines(sentence), token: /^onay-jetonu:[ \t]*([A-Za-z0-9-]+)/u.exec(parsed?.tokenLine ?? '')?.[1] };
+          const parsed = approvalTokenOf(body); const text = parsed === null ? body : parsed.sentence; const sentence = approvalFold(text);
+          const product = DEPLOY_LINE.exec(gateFold(sentence))?.[1];
+          return { body, sentence, lines: approvalLines(text), deploy: product !== undefined, token: product === undefined ? /^onay-jetonu:[ \t]*([A-Za-z0-9-]+)/u.exec(parsed?.tokenLine ?? '')?.[1] : `canli-deploy-${product}` };
         }));
       }
       return list;
     };
-    const saidReads = new WeakMap(); // a message's data → { lines, read }
+    const saidReads = new WeakMap(); // a message's data → { count, lines, typed, read }
     /** Your message for the approvals before it: `lines` (approvalLines) and `read` (revokeRead, the Host's rule for a
      * message that takes an approval back; null when nothing is left to read). The sentences that the message sends
-     * (`known`: the `onay` blocks before it) and their token lines are left out first, so one approval does not take
-     * another one back ("onaylama kartını güncelle"). "Sorun yok" is no stop here; the Host's guards read it as before. */
-    const readSaid = (data, known) => {
+     * (the `onay` blocks of the `answers` before it) and their token lines are left out first, so one approval does not take
+     * another one back ("onaylama kartını güncelle"). "Sorun yok" is no stop here; the Host's guards read it as before.
+     * `typed`: the message is more than a click on approvals (other words, or no text: an image). The message is read again
+     * when the chat has more answers with blocks (`count`). */
+    const readSaid = (data, answers) => {
       let said = saidReads.get(data);
-      if (said === undefined) {
+      if (said?.count !== answers.length) {
         const lines = approvalLines(typeof data.text === 'string' ? data.text : (Array.isArray(data.content) ? data.content : []).filter((b) => b?.type === 'text' && typeof b.text === 'string').map((b) => b.text).join(''));
         let rest = lines;
-        for (const block of known().sort((a, b) => b.lines.length - a.lines.length)) while (rest.includes(block.lines)) rest = rest.replace(block.lines, '\n');
-        rest = rest.replace(/^onay-jetonu:.*$/gmu, '').replace(/(?<![\p{L}\p{N}])sorun yok(?![\p{L}\p{N}])/giu, ' ').trim();
-        saidReads.set(data, said = { lines, read: rest === '' ? null : revokeRead(rest) });
+        for (const block of answers.filter((a) => a.seq < data.seq).flatMap((a) => a.list).sort((a, b) => b.lines.length - a.lines.length)) while (rest.includes(block.lines)) rest = rest.replace(block.lines, '\n');
+        rest = rest.replace(/^onay-jetonu:.*$/gmu, '').trim();
+        const typed = rest !== '' || lines.trim() === '';
+        rest = rest.replace(/(?<![\p{L}\p{N}])sorun yok(?![\p{L}\p{N}])/giu, ' ').trim();
+        saidReads.set(data, said = { count: answers.length, lines, typed, read: rest === '' ? null : revokeRead(rest) });
       }
       return said;
     };
@@ -12021,6 +12029,8 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
      * - a newer block has the same token or the same sentence, also a block that gets no button;
      * - a later message takes it back (readSaid, revokeWordOf);
      * - its answer is older than APPROVAL_TTL_MS.
+     * A strict live deploy line (DEPLOY_LINE) keeps its old, shorter limit too: each message that you type ends it. A click
+     * on another approval does not.
      * A rollback of the message or of the newer block does not bring it back. The same sentence in an answer after the
      * send is a new approval. An answer that a rollback withdrew (`spans`), one that you stopped and a fork's inherited one
      * (`from`) give none. `key` names an approval in its answer (`from`): the token, or the sentence when it has none or
@@ -12043,14 +12053,14 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
       for (const { seq, time, list } of ordered) {
         const offers = seq >= from && !stopped.has(seq) && !inSpans(spans, seq) && !(time + APPROVAL_TTL_MS <= now);
         for (const option of offers ? approvalsOf(list.filter((b, i) => list.findIndex((x) => x.sentence === b.sentence) === i).map((b) => b.body)) : []) {
-          const { token, sentence, lines } = list.find((b) => b.body === option.message);
+          const { token, sentence, lines, deploy } = list.find((b) => b.body === option.message);
           if (tokens.has(token) || sentences.has(sentence)) continue;
           const named = token !== undefined && list.every((b) => b.token !== token || b.sentence === sentence);
           const stems = contentWordsOf(sentence);
           const left = said.some((data) => {
             if (data.seq <= seq) return false;
-            const { lines: text, read } = readSaid(data, () => ordered.filter((a) => a.seq < data.seq).flatMap((a) => a.list));
-            return text.includes(lines) || (named && text.includes(`\nonay-jetonu: ${token}\n`)) || (read !== null && revokeWordOf(read, stems) !== undefined);
+            const { lines: text, typed, read } = readSaid(data, ordered);
+            return (deploy && typed) || text.includes(lines) || (named && text.includes(`\nonay-jetonu: ${token}\n`)) || (read !== null && revokeWordOf(read, stems) !== undefined);
           });
           if (!left) out.push({ ...option, n: out.length + 1, from: seq, key: named ? `t:${token}` : `s:${sentence}`, ...(Number.isFinite(time) ? { until: time + APPROVAL_TTL_MS } : {}) });
         }
