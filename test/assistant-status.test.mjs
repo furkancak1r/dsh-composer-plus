@@ -435,7 +435,8 @@ try {
   // until the day ends. A turn end that dsh's quit or an AIProxy outage stopped keeps the task (no ended row in the bot's
   // map), and the row is stopped while its chat does not run.
   let outageLeft; const outage = { takes: (session, reason) => reason?.error?.message === 'outage', onLeft: (fn) => { outageLeft = fn; } };
-  // No news note in this test: its 250 ms timer reads the logs too, so the copy counters below would count it on a slow run.
+  // No news note in this test: its 250 ms timer also reads the log of a task without an answer, so the `copies` counter
+  // below would count it on a slow run.
   const timing = { ...ASSISTANT_NEWS, batch: 1e7, taskBatch: 1e7 };
   const bot = installAssistantBot(ctx, home, assistant, { now: () => clock, outage, timing }); await bot.ready;
   const turnEnd = (id, reason, ...before) => {
