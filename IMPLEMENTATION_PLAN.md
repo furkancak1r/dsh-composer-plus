@@ -45,13 +45,18 @@ Only the two newest runs (`ca727d96`, `17d3dba5`) have 7 browser scripts. The lo
 
 ## Decisions
 
-1. Split the seven scripts into three parts for each dsh version. This comes first, before the caches, because the smoke step is the largest part of the time. The parts run on separate runners and not in parallel on one runner: two scripts use port 3277, and status-refresh has limits of 100 ms and 1000 ms.
+1. Split the seven scripts into four parts for each dsh version. This comes first, before the caches, because the smoke step is the largest part of the time. The parts run on separate runners and not in parallel on one runner: two scripts use port 3277, and status-refresh has limits of 100 ms and 1000 ms. assistant-renew alone takes 82 s, so more parts do not help. The four parts take about 82, 87, 85 and 88 s on 0.3.0-rc.5 (sums of the times above). Three parts take up to 121 s.
 2. `test/browser-inventory.test.mjs` proves that each smoke script runs exactly one time for each dsh version. `CI_JOBS` changes in the same commit.
-3. Then look at the install step again, with its own measurement. More browser jobs also mean more chances for a slow apt download.
+3. Keep the system packages (.deb files) in a cache, because more browser jobs also mean more chances for a slow apt download. The key has the version of the runner image: the packages replace packages of that image. On a cache hit, `playwright install-deps --dry-run` proves that no package is missing. Otherwise the step uses apt, as before.
+4. Keep the npm downloads in a cache. npm still asks the registry for the newest matching versions, so the tested versions do not change. The task suggested the lock file as the key, but this repository has no lock file. The key has the dsh version and the image version. This change goes out again when the measurement shows no win.
+5. Install only the headless shell (`--only-shell`). No smoke script starts the full Chrome for Testing: four use the default headless shell, and three use `channel: 'chrome'` of the runner image.
+6. No cache of the browser: its download takes about 8 s, and the Playwright documentation advises against it.
+
+Safety of the cache: a cache of a pull request has the scope `refs/pull/.../merge`, and main cannot restore it (GitHub documentation, "Restrictions for accessing a cache"). `test/release-gate.test.mjs` fails when `release.yml` names a cache.
 
 ## Not verified
 
-- The number of free parallel jobs of this account.
+- The plan of this account. A run now has 11 jobs in place of 5. The Free plan runs at most 20 jobs at the same time, so a second run at the same time can wait.
 - That the scripts do not depend on an earlier script of the same job.
 
 ---

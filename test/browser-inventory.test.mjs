@@ -135,16 +135,34 @@ assert.equal(new Set(classified).size, classified.length, 'no browser test is cl
 assert.deepEqual([...classified].sort(), onDisk, 'every browser test is in the smoke set or MANUAL (and nothing extra)');
 for (const [file, reason] of Object.entries(MANUAL)) assert.ok(reason.trim() !== '', `${file}: a manual reason`);
 const workflow = readFileSync(new URL('../.github/workflows/test.yml', import.meta.url), 'utf8');
-// The shell text of the smoke step runs here for each part of the matrix, with a `node` that only prints its script. So
-// each smoke script runs one time for each dsh version, and a script that fails makes its part fail.
+// The shell text of a step of test.yml runs here with functions that only print their arguments (GitHub runs `bash -e`).
+const runStep = (name, functions, env) => {
+  const text = /run: \|\n((?: {10}.*\n)+)/.exec(workflow.split(`- name: ${name}`)[1])[1].replaceAll('${{ matrix.dsh }}', 'X');
+  const { status, stdout } = spawnSync('bash', ['-e', '-c', `${functions}\n${text}`], { cwd: '/', env: { ...process.env, ...env }, encoding: 'utf8' });
+  return { status, lines: stdout.trim().split('\n') };
+};
+// Each smoke script runs one time for each dsh version, and a script that fails makes its part fail.
 const parts = /^        part: \[([^\]]+)\]$/m.exec(workflow)?.[1].split(',').map((value) => value.trim()) ?? [];
-const smokeStep = /^          PART: \$\{\{ matrix\.part \}\}\n        run: \|\n((?: {10}.*\n)+)/m.exec(workflow)?.[1] ?? '';
-const runPart = (part, red = '') => spawnSync('bash', ['-e', '-c', `node() { echo "$1 $2"; [ "$1" != "$RED" ]; }\n${smokeStep}`],
-  { cwd: '/', env: { ...process.env, PART: part, RED: red }, encoding: 'utf8' });
-const calls = parts.flatMap((part) => { const { status, stdout } = runPart(part); assert.equal(status, 0, `part ${part}`); return stdout.trim().split('\n'); });
+const runPart = (part, red = '') => runStep('Browser smoke tests', 'node() { echo "$1 $2"; [ "$1" != "$RED" ]; }', { PART: part, RED: red });
+const calls = parts.flatMap((part) => { const { status, lines } = runPart(part); assert.equal(status, 0, `part ${part}`); return lines; });
 assert.deepEqual(calls.sort(), SMOKE.map((file) => `test/${file} //node_modules/@deepseek-ai/dsh/lib/bin.js`).sort(), 'the parts run each smoke script one time');
 for (const file of SMOKE) assert.equal(parts.filter((part) => runPart(part, `test/${file}`).status !== 0).length, 1, `CI is red when ${file} fails`);
 assert.equal(runPart('9').status, 1, 'a part without scripts is red');
+assert.ok(workflow.includes('PART: ${{ matrix.part }}'), 'the smoke step gets the part of the matrix');
+// The system packages come from the cache only when the cache has all of them. Otherwise apt gets them, as without a cache.
+const install = (cached, red = '') => runStep('Install browser test tools', ['npm', 'npx', 'sudo', 'mkdir', 'cp'].map((name) => `${name}() { echo "${name} $*"; [ "${name} $*" != "$RED" ]; }`).join('\n'),
+  { HOME: '/h', DEBS_CACHED: cached, RED: red });
+const NPM = 'npm i --no-save playwright @deepseek-ai/dsh@X';
+const DPKG = 'sudo dpkg -i /h/debs/*.deb';
+const CHECK = 'npx playwright install-deps --dry-run chromium';
+const APT = ['sudo apt-get update', 'npx playwright install-deps chromium', 'mkdir -p /h/debs', 'cp /var/cache/apt/archives/*.deb /h/debs'];
+const BROWSER = 'npx playwright install --only-shell chromium';
+assert.deepEqual(install('true'), { status: 0, lines: [NPM, DPKG, CHECK, 'The system packages came from the cache', BROWSER] }, 'a cache hit does not use the mirror');
+assert.deepEqual(install(''), { status: 0, lines: [NPM, ...APT, BROWSER] }, 'no cache');
+assert.deepEqual(install('true', DPKG), { status: 0, lines: [NPM, DPKG, ...APT, BROWSER] }, 'a damaged package in the cache');
+assert.deepEqual(install('true', CHECK), { status: 0, lines: [NPM, DPKG, CHECK, ...APT, BROWSER] }, 'a package that the cache does not have');
+assert.deepEqual(install('', APT[3]), { status: 0, lines: [NPM, ...APT, 'The runner image has all system packages', BROWSER] }, 'nothing to keep is not an error');
+for (const red of [NPM, APT[0], APT[1], BROWSER]) assert.notEqual(install('', red).status, 0, `CI is red when "${red}" fails`);
 const dshVersions = /^        dsh: \[([^\]]+)\]$/m.exec(workflow)?.[1].split(',').map((value) => value.trim().replace(/^['"]|['"]$/g, ''));
 assert.deepEqual(dshVersions, DSH_VERSIONS, 'the browser job runs each dsh version in the matrix');
 assert.match(workflow, /strategy:\s*\n\s+fail-fast: false\s*\n\s+matrix:\s*\n\s+dsh:/, 'the browser matrix keeps each version result');

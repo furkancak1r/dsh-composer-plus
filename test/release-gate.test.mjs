@@ -19,6 +19,7 @@ const matrix = (key) => new RegExp(`^        ${key}: \\[([^\\]]+)\\]$`, 'm').exe
 const browserJobs = matrix('dsh').flatMap((v) => matrix('part').map((part) => `browser (${v}, ${part})`));
 const jobNames = [...testYml.split(/^jobs:$/m)[1].matchAll(/^  ([\w-]+):$/gm)].flatMap(([, id]) => (id === 'browser' ? browserJobs : [id]));
 assert.deepEqual([...CI_JOBS].sort(), jobNames.sort(), 'CI_JOBS is the job list of test.yml');
+assert.doesNotMatch(read('.github/workflows/release.yml'), /cache/i, 'the publish restores no cache: a cache of test.yml must not reach npm');
 
 // --- CI: invented answers of the GitHub API ---
 const done = (name, conclusion = 'success') => ({ name, status: 'completed', conclusion });
