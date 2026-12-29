@@ -15,8 +15,9 @@ const URL_OF = (id) => `https://github.test/runs/${id}`;
 // The gate names exactly the jobs of test.yml: a new or renamed job must come into the gate too.
 const testYml = read('.github/workflows/test.yml');
 assert.doesNotMatch(testYml, /^    name:/m, 'a job-level name: replaces the job id in the GitHub answer: write that name in CI_JOBS and in this check');
-const versions = /^        dsh: \[([^\]]+)\]$/m.exec(testYml)[1].split(',').map((v) => v.trim().replaceAll("'", ''));
-const jobNames = [...testYml.split(/^jobs:$/m)[1].matchAll(/^  ([\w-]+):$/gm)].flatMap(([, id]) => (id === 'browser' ? versions.map((v) => `browser (${v})`) : [id]));
+const matrix = (key) => new RegExp(`^        ${key}: \\[([^\\]]+)\\]$`, 'm').exec(testYml)[1].split(',').map((v) => v.trim().replaceAll("'", ''));
+const browserJobs = matrix('dsh').flatMap((v) => matrix('part').map((part) => `browser (${v}, ${part})`));
+const jobNames = [...testYml.split(/^jobs:$/m)[1].matchAll(/^  ([\w-]+):$/gm)].flatMap(([, id]) => (id === 'browser' ? browserJobs : [id]));
 assert.deepEqual([...CI_JOBS].sort(), jobNames.sort(), 'CI_JOBS is the job list of test.yml');
 
 // --- CI: invented answers of the GitHub API ---

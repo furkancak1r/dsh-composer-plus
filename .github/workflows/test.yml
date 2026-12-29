@@ -31,6 +31,8 @@ jobs:
       fail-fast: false
       matrix:
         dsh: ['0.2.1-rc.2', '0.3.0-rc.5']
+        # Each part is a separate runner. The parts take about the same time (IMPLEMENTATION_PLAN.md, "Faster CI").
+        part: [1, 2, 3]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -45,15 +47,25 @@ jobs:
         env:
           PLAYWRIGHT: ${{ github.workspace }}/node_modules/playwright
           CP_CHROMIUM_SANDBOX: '0'
+          PART: ${{ matrix.part }}
         run: |
           BIN="$PWD/node_modules/@deepseek-ai/dsh/lib/bin.js"
-          node test/browser-pdos.mjs "$BIN"
-          node test/browser-assistant-renew.mjs "$BIN"
-          node test/browser-suggestions.mjs "$BIN"
-          node test/browser-reply-look.mjs "$BIN"
-          node test/browser-dismiss-task.mjs "$BIN"
-          node test/browser-status-refresh.mjs "$BIN"
-          node test/browser-harness-ideas.mjs "$BIN"
+          case "$PART" in
+            1)
+              node test/browser-pdos.mjs "$BIN"
+              node test/browser-assistant-renew.mjs "$BIN"
+              ;;
+            2)
+              node test/browser-suggestions.mjs "$BIN"
+              node test/browser-reply-look.mjs "$BIN"
+              ;;
+            3)
+              node test/browser-dismiss-task.mjs "$BIN"
+              node test/browser-status-refresh.mjs "$BIN"
+              node test/browser-harness-ideas.mjs "$BIN"
+              ;;
+            *) echo "No smoke tests for part $PART"; exit 1 ;;
+          esac
 
   test-windows:
     runs-on: windows-latest

@@ -2,6 +2,7 @@
 // (run by the `browser` job in .github/workflows/test.yml on each dsh version in its matrix) or in MANUAL with the
 // reason it is run by hand. A new browser test must be classified here, so none of them silently stops being run.
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { readFileSync, readdirSync } from 'node:fs';
 
 const SMOKE = [
@@ -134,7 +135,16 @@ assert.equal(new Set(classified).size, classified.length, 'no browser test is cl
 assert.deepEqual([...classified].sort(), onDisk, 'every browser test is in the smoke set or MANUAL (and nothing extra)');
 for (const [file, reason] of Object.entries(MANUAL)) assert.ok(reason.trim() !== '', `${file}: a manual reason`);
 const workflow = readFileSync(new URL('../.github/workflows/test.yml', import.meta.url), 'utf8');
-for (const file of SMOKE) assert.ok(workflow.includes(file), `CI runs ${file}`);
+// The shell text of the smoke step runs here for each part of the matrix, with a `node` that only prints its script. So
+// each smoke script runs one time for each dsh version, and a script that fails makes its part fail.
+const parts = /^        part: \[([^\]]+)\]$/m.exec(workflow)?.[1].split(',').map((value) => value.trim()) ?? [];
+const smokeStep = /^          PART: \$\{\{ matrix\.part \}\}\n        run: \|\n((?: {10}.*\n)+)/m.exec(workflow)?.[1] ?? '';
+const runPart = (part, red = '') => spawnSync('bash', ['-e', '-c', `node() { echo "$1 $2"; [ "$1" != "$RED" ]; }\n${smokeStep}`],
+  { cwd: '/', env: { ...process.env, PART: part, RED: red }, encoding: 'utf8' });
+const calls = parts.flatMap((part) => { const { status, stdout } = runPart(part); assert.equal(status, 0, `part ${part}`); return stdout.trim().split('\n'); });
+assert.deepEqual(calls.sort(), SMOKE.map((file) => `test/${file} //node_modules/@deepseek-ai/dsh/lib/bin.js`).sort(), 'the parts run each smoke script one time');
+for (const file of SMOKE) assert.equal(parts.filter((part) => runPart(part, `test/${file}`).status !== 0).length, 1, `CI is red when ${file} fails`);
+assert.equal(runPart('9').status, 1, 'a part without scripts is red');
 const dshVersions = /^        dsh: \[([^\]]+)\]$/m.exec(workflow)?.[1].split(',').map((value) => value.trim().replace(/^['"]|['"]$/g, ''));
 assert.deepEqual(dshVersions, DSH_VERSIONS, 'the browser job runs each dsh version in the matrix');
 assert.match(workflow, /strategy:\s*\n\s+fail-fast: false\s*\n\s+matrix:\s*\n\s+dsh:/, 'the browser matrix keeps each version result');
