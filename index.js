@@ -17733,13 +17733,18 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
       async execute(args, exec) {
         const id = mine(exec);
         if (id === undefined) throw refused('This tool works only in the Composer Plus assistant chat.', 403);
-        // The user stopped the open request in the panel (suggestStop): its subagent's result sets no cards.
-        if (suggestAsks.get(id)?.stopped) throw refused('The user stopped this "Get suggestions" request in the status panel: set no cards and start no new work for it. Write nothing in the chat about it: when this turn has no other reply, reply with only `[quiet]`.');
+        // The checks come after this wait, and no other wait is between them and the write. A switch-off or a Stop during
+        // the wait thus leaves no late card in the file.
+        const ask = suggestAsks.get(id);
+        await assistant.excluded?.refresh();
+        if (!on) throw refused('The user switched the to-do list off: the panel shows no suggestions. Write nothing in the chat about it: when this turn has no other reply, reply with only `[quiet]`.');
+        // The user stopped the open request in the panel (suggestStop): its subagent's result sets no cards. A new click
+        // during the wait replaces the request, so the check also reads the request from before the wait.
+        if (ask?.stopped || suggestAsks.get(id)?.stopped) throw refused('The user stopped this "Get suggestions" request in the status panel: set no cards and start no new work for it. Write nothing in the chat about it: when this turn has no other reply, reply with only `[quiet]`.');
         const { items: cleaned, blocked } = cleanSuggestions(args?.suggestions);
         // The click chose projects: only their suggestions become cards, each with the project's own name.
         const scope = suggestScope.get(id);
         const { items: scoped, outside } = scopeSuggestions(cleaned, scope);
-        await assistant.excluded?.refresh();
         const items = visible(scoped, suggestionOf); const off = scoped.length - items.length;
         if (off > 0 && items.length === 0) throw refused(`The user excluded the ${off === 1 ? 'project of this suggestion' : `projects of these ${off} suggestions`} from Damon: the panel shows no suggestion about an excluded project. Give suggestions for other projects.`);
         const names = (scope ?? []).map((p) => JSON.stringify(p.title)).join(', ');
