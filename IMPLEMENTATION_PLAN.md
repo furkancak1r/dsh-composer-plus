@@ -67,6 +67,237 @@ is done and its findings are corrected, and the CI jobs `test`, `test-node22`, `
 ## Allowed paths
 `src/user-words.mjs`, `index.js`, `test/`, `package.json`, `docs/`, `README*.md`, `llms.txt`, `tether/FEATURES.md` and this file.
 
+# Assistant to-do list: the switch-off waits until the saved suggestions are gone (branch fix/assistant-suggestions-late-write, base main 16420614, 2026-12-29; not live)
+
+Goal: `assistant-status` and `assistant-suggest` must not fail with `ENOTEMPTY` when they remove their temporary folder.
+
+Approval of the owner (this chat, 2026-12-29): correct the fault on a new branch, one review round, merge into main and push. It does not cover the live copy, a release, an npm publish, or the removal of a branch or worktree.
+
+## Cause (a product fault, not only a test fault)
+
+- `POST {on: false}` of the to-do list called `apply(false)`, and that called `suggestions.clear()`. Nothing waited for its promise.
+- `clear()` makes the folder, writes a temporary file and renames it to `assistant-suggestions.json`. The route answered before these steps. The test then removed its folder during the write.
+- Effect for the user: when dsh ended directly after the switch-off, the old cards stayed on the disk until the next dsh start. No card shows while the switch is off. A failed write gave no message.
+
+## Change
+
+- `apply(false)` returns the promise of the write, and the route waits for it. The start with a saved "off" waits for it too.
+- When the write fails, the switch still goes off, and the log names the reason.
+- Rejected: a retry of `rm`, a longer wait and an ignored error. They hide the late write.
+
+## Evidence
+
+- A probe on the code of main (Node 22.24.0): in 20 of 20 runs, the old cards were still on the disk when the switch-off answered.
+- The new check in `assistant-suggest` reads the file directly after the answer. It is red on the code of main on Node 22.24.0 and Node 26.15.1, and green after the change. It needs no load.
+- Load before the change, Node 22.24.0, 40 runs at the same time: `assistant-status` failed 2 of 200 with `ENOTEMPTY`. One of the two folders still had `assistant-suggestions.json`.
+
+## Not verified
+
+- A lower failure rate under load. Later load runs gave 0 failures on main and on the branch: 400 runs of each test on each Node version, and 600 runs of each test on Node 22 with 120 at the same time. These counts show no difference. The new check is the proof.
+- A direct measurement of `rm` after the switch-off. The removal guard refused that command, and the step stopped there.
+
+## Checks
+
+- `assistant-suggest`, `-status`, `-todos`, `-morning`, `-panel`, `-renew`, `-queue-start` and `-queue-dispatch` pass on Node 22.24.0 and Node 26.15.1.
+- Full suite before the review: `npm test` on Node 26.15.1 gave 233 of 233, and `scripts/test.mjs` on Node 22.24.0 gave 233 of 233.
+- origin/main `19345519` is merged (`27b795bf`). On that commit, the full suite gave 234 of 234 on Node 26.15.1 and on Node 22.24.0.
+
+## Review (one round, on `27b795bf`)
+
+- P0 0, P1 0, P2 0, P3 0, P4 3. All three are text findings, and all three are corrected: the comment of `apply` (a failed write also settles the promise), the log text (the file can be empty already), and the effect for the user in this plan.
+- Outside this change, open: `status_suggestions_set` waits before its write and does not check the switch again. When the switch goes off during that wait, the new cards stay in the file. The reviewer read this in the code and did not run it. The fault is older than this branch.
+
+## Open steps
+
+1. Push the branch and get five green CI jobs.
+2. Merge into main, push main, and get five green CI jobs. The branch gets no commit after the merge, so the final report gives these results.
+
+# Release 1.57.0 (branch chore/release-composer-plus-1-57-0, base main 16420614, main 19345519 merged in, 2026-12-29)
+
+Goal: publish the changes since v1.56.0 (`50dd3a9e`) on GitHub and npm, then make the live copy equal to the release commit.
+
+Approval (Furkan, 2026-12-29, typed in the chat of this work): "Onaylıyorum: Composer Plus 1.57.0 sürümünü main'in CI'dan geçen son commit'inden yayınla (GitHub release ve npm), canlı kopyayı yedekle ve bu sürümün commit'ine güncelle, DSH'yi ben yeniden açacağım." It names no public PR and no removal of a branch or worktree. The owner restarts DSH.
+
+## Decisions
+
+- Minor bump, because there are new features: the tick boxes of the Approve button, the card of a task without an answer, the reason of a `Queue:` command, and the memory log.
+- The notes say the known limits. Auto review can refuse a joined approval message (not verified). The word list of the Approve button knows only Turkish and English words. The memory log is a measurement that does not correct the heap stop.
+- The notes also have the wider scope of a merge approval (`MERGE_MAIN_LINES.after_review`) and the projects that the user switched off for Damon (main `19345519`).
+- The notes do not have the changes that only CI and the release workflow use (#36, #37).
+- `test/release-notes.test.mjs` now reads the labels from the language packs and compares the name of each bullet at its position. The table that a person copied for each release is gone.
+- `test/complete.test.mjs` waited 10 ms for the start of a model call. It now waits for the call. With 24 runs at the same time, the old test failed in 8 of 60 runs and the new test in 0 of 60.
+- Changed files: `package.json`, the two version notes in each of the 13 READMEs, `release-notes.json`, `test/release-notes.test.mjs`, `test/complete.test.mjs` and this file. No product code.
+
+## Review (one round on 0f28195c: P0 0, P1 0, P2 2, P3 6, P4 5; all corrected)
+
+1. P2: the notes said that a sensitive approval always keeps its own button. The word list does not know other words or languages, and all boxes are ticked at first. The notes now say both, and a test checks the English text.
+2. P2: the wider scope of a merge approval was not in the notes. It has its own bullet now, with a test.
+3. P3: the notes were too wide or had no limit in five places: the `Queue:` command, the full log of the old Damon chat, dsh 0.2.0 and 0.2.1, parallel reviewers in one folder, and more than five approval sentences. Each limit is in the notes now.
+4. P3: a wrong label could pass the test. The test now compares each bullet name with its label.
+5. P4: the queue sentence, the memory log details, the chat line of a task without an answer, some words of the translations, and this plan are corrected.
+
+Open, not part of this release: the word list itself (`approvalNeverJoined` in `src/client/30-core.js`). A removal or a message in another language can be in the group of tick boxes. This needs a separate task.
+
+## Open steps
+
+1. Done: the one review round, and the full tests on the merged code (`255b4a81`): 234 of 234 on Node 26.15.1 and on Node 22. An earlier run on `0f28195c` had 228 of 233 at a load average of about 200. `complete` is corrected (see above). `tether-gateway`, `blocked-commands`, `assistant` and `assistant-task-guards` passed alone and in both full runs. Probable cause (inference): their time limits under that load.
+2. Merge into main, push main, five green CI jobs on the release commit.
+3. GitHub release `v1.57.0` with `active.txt` and `installed.txt`. `release.yml` publishes to npm. This is its first real run with the CI gate and the single publish.
+4. Back up the live copy, copy the whole files of the release commit, and get `MATCH` from `scripts/live-copy-check.mjs`.
+5. Check the GitHub `releases/latest` tag and `https://registry.npmjs.org/dsh-composer-plus/1.57.0`. Tell the owner whether the awesome-dsh-plugin line needs a change. Send no PR without a new approval.
+
+The final report gives the results of steps 2 to 5, because the branch gets no commit after the merge into main.
+
+---
+
+# Excluded projects do not reach Damon or his panel (2026-12-29; not live)
+
+Goal: a project that the user marked "does not report to Damon" (for example diktece-ios and aiproxy) must not come to Damon or to his panel. Branch `fix/damon-excluded-project-leaks`, base `16af43c8` (equal to origin/main at the start). The task approves the branch push, the merge into main and the main push after green CI. Not approved: an update of the live copy, a release, npm publish, or removal of a branch or folder. No Tether code. Do not touch `fix/queue-review-user-tools` and `fix/approve-button-strict-parser`.
+
+State: phases 1 to 4 are done. Phase 2 is `2699e18d`, phase 3 is `8a7efc29`, phase 4 is `004cf9e7` and `9604a37c`. The Host half uses one rule (`excludedRule` and `excludedChoice` in `index.js`) in the bot, Damon's tools, the panel and the queue. The panel leaves out the approvals of excluded projects, and their buttons stay under the reply. Phase 5: the one review round is done, and its 8 findings and 3 suspicions are corrected (see "Record of phase 5"). origin/main `16420614` is merged into the branch, and the full `npm test` passed on the merged content (`test:all: 234/234 passed`, exit 0). Open: the branch push, the branch CI, the merge into main and the CI of main.
+
+## Acceptance criteria
+
+1. A chat of an excluded project sends Damon no note (finished turn, question, approval, wait). The branch and worktree projects of that project are excluded too.
+2. The Damon panel shows no approval, To-do, Running or Done card of an excluded project, also not from an item that exists already. No stored item is deleted. When the project is included again, its items show again.
+3. Damon learns of the exclusion from his tools. `chats_list` leaves such chats out by default or marks them. `todo_list_add`, `status_summary_set` and `status_suggestions_set` refuse such an item and give the reason in English.
+4. The backlog queue starts no work for an excluded project.
+5. When the user names the excluded project in the Assistant chat, Damon can still read its chat and send it a message.
+6. Nothing changes for included projects.
+7. Each criterion has one test, and the new tests fail on the old code (proved with a test copy).
+
+## Phases (one at a time)
+
+1. Read the code and write this plan. Done.
+2. Host: one shared exclusion check and its uses in `index.js` (bot, tools, panel, queue). Done: these tests pass: `assistant`, `assistant-bot`, `assistant-todos`, `assistant-status`, `assistant-suggest`, `assistant-queue-start`, `assistant-guards`, `assistant-panel`. The new behavior has no test of its own yet (phase 4).
+3. Client: the offer filter in `src/client/10-core.js`, then `npm run build:client`. Done, see "Record of phase 3".
+4. Tests, the old-code proof, `tether/FEATURES.md`, and `docs/features.json` when its text is wrong. Then the builds and `npm test`. Done, see "Record of phase 4".
+5. One review round, corrections with tests, the record here, branch CI, merge, main CI.
+
+## Cause, read in the code
+
+- There are two separate checks. The bot (`notifyOffFor` in `installAssistantBot`) compares only the exact folder of the root chat. `hiddenFor` in `installAssistant` is stronger, but only automation chats use it.
+- Neither check knows worktrees. A chat in `<repo>/.worktrees/<name>` of an excluded project is a different folder, so it sends notes. The bot also ignores symlinked paths and the project membership of a chat.
+- `hold` in the bot looks only at live chats. A chat that is not live passes.
+- `chats_list` and `chat_read` show excluded chats without a mark. `chat_send` and `chat_new` promise a note that never comes.
+- `todo_list_add`, `status_summary_set` and `status_suggestions_set` accept each project.
+- The panel (`status()` and `view()`) applies no exclusion to projects, tasks, items, summary, suggestions or the outage line. Damon's own prompt gets the same items (`todoContext`, the open-items note, `oldApproval` in the guards, `suggestMessage`).
+- The backlog queue has no exclusion check. `eligible` covers most paths, but `requested` lets a `Queue:` item of the user pass without `eligible`.
+- The approval card comes from an `onay` block in Damon's own reply. The client shows it without a project check.
+
+## Design
+
+One factory in `index.js` holds the only rule. Its input is the opt-out data, the workspace list and a header and parent lookup. It gives the title of the excluded project, or nothing:
+
+- `folder(path)`: the exact path, the real path, the main worktree of the real path (`mainWorktreeOf`), or a path below `<excluded>/.worktrees/` when the folder is gone.
+- `project(id)` and `chat(id, cwd, parent)`: the chat or its root is off, the project membership of the chat or its root, and their folders.
+- `item({ projectId, sourceSessionId, project, text })`: the ids first, then the name rule.
+- Name rule, only for things without a project id: the text names an excluded project (title or folder name, whole word, folded case) and names no included project. A name that an included project also has never counts (criterion 6).
+- No file or git work when nothing is off.
+
+Uses:
+
+- The opt-out maps move to the assistant handle (`assistant.excluded`). The bot, the to-do part and the guards use that object. `hiddenFor` uses the same rule with a fresh read and stays closed for automation chats when the data is unreadable.
+- Bot: `add`, `hold` and `flush` use the shared check by chat id, also for a chat that is not live.
+- Panel: the Host filters when it reads. Storage does not change. A `POST` that suggests work for an excluded project is refused, and git details of an excluded project answer 404.
+- Suggestions: the client sends the index of the visible item. The Host maps it back to the stored index before it removes the item.
+- Queue: the check goes into `eligible` and `requested`. A switch change refreshes the backlog. The attempt ledger does not change.
+- Client: the `GET` answer gets `excluded` (ids and names, only when not empty). `StatusPanel` removes the `onay` options of these projects in one place. No option left means no card.
+
+## Design of phase 3
+
+All places are in `src/client/10-core.js`, if no other file is named.
+
+- Finding: while the panel shows, `offers.hasStack` removes the Approve button under the reply (`ApproveButtons` and `OnayCodeBlocks` in `30-core.js`). `ReplyCard` also removes the sentence itself. A filter in the panel alone thus removes an approval from the screen completely. That is against criterion 5. So the reply must show the options that the panel leaves out.
+- Store (`createTodos`): `excluded` in `EMPTY` and in the patch of `load`. It is null when the feature is off or `data.excluded.names` is not a list. Keep the old object when the content is equal, so that an effect does not run at each read.
+- A copy of `foldProject`, `projectKey` and `excludedIn` near `suggestBlocked`. A test compares the copy with the Host code.
+- `offerPart(shown, names, out)`: the same offer with only the options of excluded projects (`out` true) or without them (`out` false), or undefined when no option is left. `picks.pick` and `picks.approve` accept such a copy: they use only `options`, `seq` and `latest`.
+- `createCardOffers`: `exclude(id, names)` and `excludedOf(id)`. `StatusPanel` writes the names in an effect.
+- `StatusPanel`: `rawOffer` becomes `offerPart(offer, names, false)`. The A key must send `offer.options[0].n`, not 1, because the number of a filtered option can be another one. `sgAll` leaves out the projects of `excluded.projects`. The `all` list does not change: the project picker shows only active projects, and the Host filters these.
+- Reply: a hook gives the whole offer without a panel, and `offerPart(shown, names, true)` with a panel. `ApproveButtons`, `OnayCodeBlocks` and `ReplyFeed` use it. `ReplyCard` gets it as `replyOffer`, with the default `stacked ? undefined : offerNow`, and removes a sentence only when the panel shows it.
+- Checked: `60-apply.js` had no such reload. See "Record of phase 3".
+
+## Record of phase 3 (done, `8a7efc29`)
+
+- `offerPart` divides an offer into the part of the panel and the part of the reply. Each approval sentence counts alone. An option list is one question and stays whole. The options keep their numbers.
+- `offers.stack(id, names)` takes the names of the excluded projects, in place of the planned `exclude(id, names)`. `useReplyPart` in `30-core.js` gives the reply the part that the panel leaves out. `OptionPicks`, `ApproveButtons`, `OnayCodeBlocks` and `ReplyFeed` use it.
+- The A key sends the number of the option that the panel shows. Get suggestions does not offer an excluded project.
+- The panel reads its lists again at once when the user changes a project in the sidebar or in Settings. The switch of one chat in the chat header does not start a read: its effect shows at the next read of the panel.
+- Canvas: the Updates island shows an excluded sentence as text without a button. The button is under the reply in the chat.
+- Queue: an exclusion during a running backlog review denied the tools of all items of that review, and the end of the turn used the one attempt of the excluded item. Now the other items still start. The excluded item keeps its attempt and starts after the user includes the project again (`leftOut` in `index.js`). A chat that the queue started before the exclusion runs on.
+
+## Record of phase 4 (done)
+
+| Criterion | Test |
+|---|---|
+| 1, 2, 3, 5, 6 | `test/assistant-excluded.test.mjs`, one test for each. A sixth test compares the name rule of the client with the Host on random texts. |
+| 2, approval card, option list and Get suggestions | `test/approve-button.test.mjs` (panel, reply button, a mixed answer, the A key) and `test/reply-cards.test.mjs` (`replyOffer`, `replyChoice`). `test/assistant-project-scope.test.mjs` tests the `excluded` field in `createTodos`. |
+| 4 | `test/assistant-queue-start.test.mjs`, five tests: excluded before the review, excluded during the review, and three for a command (see "Record of phase 5"). |
+
+- Old-code proof: an import hook gave the new tests the `index.js` and `client.js` of `16af43c8` from git. No copy was on the disk. All six tests of `assistant-excluded` and both queue tests failed. The new part of `approve-button`, `reply-cards` and `assistant-project-scope` failed too. Limit: `approve-button` stops at its first new check (the old panel gives no names to the card stack), so the later checks of that block did not run on the old code.
+- Docs: the `assistantNotify` text in 13 languages said only that an excluded project sends nothing. It now also names the panel, the lists, the queue and the button under the reply. `llms`, the `assistant-todos` route text, `docs/ROUTES.md` and the gap row in `tether/FEATURES.md` are updated. `docs/limits/` has no text about this switch and did not change.
+
+## Choices
+
+- Criterion 3: `chats_list` leaves excluded chats out by default and writes their count. When its `project` argument names an excluded project, it lists the chats with an `excluded` mark. Reason: Damon does not start on them alone, but he can find them when the user names the project.
+- Criterion 5: `chat_read` and `chat_send` work for an excluded chat. Their results say that the project is excluded, that no note comes, and that Damon reads the reply with `chat_read`. Reason: a refusal would break an explicit request of the user, and the Host cannot check safely whether the user named the project.
+- A chat that is off by itself counts as excluded too, because `hiddenFor` does this today.
+- The late-round news (`checkLate`) stays as it is. It reports the scheduler, not a project.
+- A damaged or unreadable opt-out file does not change Damon's own tools: they keep the choice that was known before. Automation chats stay closed then, as before.
+- Name rule: "-", "_" and a space are the same in a name ("Diktece iOS" is "diktece-ios"), and "-" and "_" are a part of a word ("aiproxy-xhigh" is not "aiproxy"). A text does not match a name of 3 characters or less, or a name with a suffix without an apostrophe.
+- Ordinary names (the rest of finding 3): a name with only words of the fixed list `ORDINARY_WORDS` in `index.js` ("test", "web-server") counts in a text only when the text means the project (`meansProject`): its label, `[name]`, the whole text, or the name in quotes next to the word "project" or "repository". The folder path and the project id count for each project. The Host sends the mark of an ordinary name to the panel, so the word list is only in `index.js`.
+- Rejected: the words of the language packs as the list (a measurement found "mergen" and "corvidkv" in it), and the macOS word list (it has "tether", "verso" and "bilge", and another computer does not have it).
+- The assistant's own folder is not a name in this rule, so an item that says "Damon" is never hidden.
+
+## Checks
+
+- New file `test/assistant-excluded.test.mjs`, in `test:all`: a real git worktree, a symlinked folder, a removed worktree folder, the switch off and on again, the suggestion index, and an included project next to an excluded one.
+- Queue: `test/assistant-queue-start.test.mjs`. Offer filter: see the table in "Record of phase 4".
+- `test/assistant.test.mjs` has the check "Damon still sees them". It is against criterion 3 and changes on purpose. The rules for automation chats and for a broken file stay.
+- Old-code proof: the new tests run against the `16af43c8` code (see "Record of phase 4").
+- Tether: the Host filters also apply to its Status sheet. One gap row goes into `tether/FEATURES.md`: the phone does not filter an old `onay` block of an excluded project.
+
+## Record of phase 5 (findings corrected; open: push, branch CI, merge, main CI)
+
+The one review round examined `git diff 16af43c8 9604a37c`. Result: 0 P0, 0 P1, 1 P2, 5 P3, 2 P4. No second round is allowed. All 8 findings are corrected. "Red first" means that the test failed before the correction.
+
+1. P2, `item` in `excludedRule` (`index.js`): the text could exclude a line of an included project (criterion 6). Example: aiproxy is excluded, and `{project: 'Composer Plus', text: 'Continues after the aiproxy outage.'}` was excluded. Now the ids count first, then only the project name. The text counts only without a project name. Test: `assistant-excluded`, red first.
+2. P3, `item` in `excludedRule`: a stored item showed again when its excluded project left the dsh list (a removed worktree project). Now `assistant-projects.json` (owner-only) keeps the folder, the title and the main worktree of each project that dsh listed. Test: `assistant-excluded`.
+3. P3, `excludedIn`: a project name that is an ordinary word ("test") hides unrelated texts. Now such a name counts only when the text means the project (see "Choices"), and the refusal of `todo_list_add` tells Damon to give the `projectId`. Test: `assistant-excluded` (the second test 6, test 8 and the comparison with the client), red first. Limits, in the `llms` text: a text such as "Merge the test branch" without a `projectId` shows also when the project "test" is excluded, and an ordinary word that is not in the list still counts as a project name.
+4. P3, the project list of the news opt-out route: a worktree or symlink project of an excluded project showed as "reports to Damon". Now the route gives `inherited` (the title of the main project). The sidebar and Settings show such a project as off and locked, with that title. Tests: `assistant-excluded` (Host) and `assistant-bot-client` (client). The client checks were not seen red.
+5. P3, `src/client/50-settings-ui.js`: while Assistant news is off, the exclusion works but had no control. Now the project list shows in this state too. Test: `assistant-bot-client`, red first.
+6. P3, `offerPart` (`src/client/10-core.js`): a click on one of two tick-box approvals ended the offer, so the other one lost its button. Now such a group stays together under the reply when one of its sentences is about an excluded project. An approval that is never joined keeps its own button at its own place. Test: `approve-button`, red first.
+7. P4, `sgOff` (`src/client/10-core.js`): with the panel filter on an excluded project, Get suggestions asked about the other projects. Now there is no picker and no request, in the panel and in the window. The button is off, and its title gives the reason. Tests: `assistant-todos-client` (red first) and `decision-dialog`.
+8. P4, docs text and hints: the text in 13 languages now says "an approval whose text names the project". The hints in `60-apply.js` and in the 11 language files name the panel, the to-do list and the queue.
+
+The review had three suspicions without proof. All three were real and are corrected:
+
+- `leftOut` was never cleared for a pending `Queue:` or handover job, so an exclusion and a new inclusion could lose the command. Now `onChange` clears it. Test: `assistant-queue-start`. An import hook gave the test the `index.js` of `ebdcc9c6` from git, and the test failed there. In the same way, tests 6 to 10 of `assistant-excluded` failed.
+- After a failed first read, the panel showed an excluded approval. Now the panel takes no approval and no option list before its first good read, and the button stays under the reply. Test: `approve-button`, red first.
+- The limit of 100 to-do items also counted hidden items. Now it counts only shown items, and a second limit is 1000 stored items. Test: `assistant-excluded`, red first.
+
+Merge of origin/main `16420614` (the memory log, the tools of a typed message during a queue review and the cleanup of the panel test):
+
+- Five files had a conflict: `index.js`, `package.json`, `llms.txt`, `test/assistant-queue-start.test.mjs` and this plan. Both sides stay. `npm run build:readme` wrote `llms.txt` again.
+- The merge showed one fault in the two parts together. Main keeps a command for a later review when the user types a message during its review (`putBack`, `parked`). An exclusion and a new inclusion at that time lost the command, because `leftOut` kept its entries.
+- Correction in `index.js`: `onChange` also reads the parked jobs, and the end of a command's review clears `leftOut` for its entries. An item whose project is excluded now stays refused (`requested`, `eligible`).
+- Two new tests in `assistant-queue-start` ("a command whose review the user typed in …" and "a command that waits behind a newer command …"). Both failed before the correction, and both pass after it.
+- This correction came after the one review round. No reviewer read it.
+
+Done: the branch is merged into main (`19345519`). The release section above has the CI of main.
+
+## Not verified
+
+- Which projects are excluded on this Mac now, and whether one of them has an ordinary name. The settings file was not read.
+- How the diktece-ios chat reached Damon in the real incident. The code shows open paths (worktree chats, `chats_list` and `chat_read`, the queue). The log of that chat was not read.
+- Whether the live copy has the same exclusion code as this branch. `node scripts/live-copy-check.mjs` was not run.
+- The direct desktop handover when the user excludes the project while the handover runs. The code refuses it before the start (`valid`, `scope`, `handoverEligible`, `eligible`), but no test covers this order.
+- The look in a real window. No screenshot and no browser test was made for the excluded state of the panel and the canvas.
+- The reload of an open panel after a click in the sidebar (`offProjects` in `60-apply.js`). No test covers it.
+- The translations of the new docs text and of the new interface texts. No native speaker read them.
+
+---
+
 # Assistant panel test: ENOTEMPTY at the end (branch fix/assistant-panel-temp-cleanup, base main a7ed83db, 2026-12-29; not live)
 
 Goal: `test/assistant-panel.test.mjs` must not fail when it removes its temporary folder. Main CI run 52464142517, attempt 1, job `test-node22` (Node v22.24.0) failed there: all checks passed, then `ENOTEMPTY` on `rmdir`, 232 of 233 tests passed.
@@ -126,7 +357,7 @@ With the 503 check, the test always fails without the disposers, also without lo
 
 ## Open steps
 
-1. Branch push, CI, merge into main, main CI.
+1. Done: branch push, CI, the merge into main (`16420614`) and main CI (run 52473703954).
 2. A separate task for `assistant-status` and `assistant-suggest`.
 
 # Queue review: a message that the user types can use its tools (2026-12-29; not live)
@@ -198,10 +429,7 @@ Approval of the owner (Assistant chat, 2026-12-29, valid until 20:00 Istanbul ti
 
 - 2026-12-29 09:57: origin/main `a7ed83db` (`feat/heap-memory-log`) is merged into the branch. Only this file had a conflict: both sections stay. `index.js` got only the two lines of the memory log. On the merged code, `npm test` gave 233 of 233 on Node 26.15.1 and on Node 22, and `QUEUE_RACE=1` of `browser-dismiss-task` passed on 0.2.1-rc.2 and 0.3.0-rc.5.
 
-Open steps, in this order:
-
-1. Push the branch and read the five CI jobs on the last commit.
-2. Merge into main, push main, and read the five main CI jobs. The approval ends at 20:00 Istanbul time. The result of these steps is in the report of the chat, because the branch gets no commit after the merge.
+Done: branch push, CI and the merge into main (`91b48587`).
 
 ## Not verified
 
@@ -257,8 +485,8 @@ The standing approval of the owner covers commits, one review round, the branch 
 
 ## Open steps
 
-1. Branch push, CI, merge into main, main CI.
-2. The live copy needs a separate approval. The log starts at the first dsh start after that copy.
+1. Done: branch CI, the merge into main (`a7ed83db`) and main CI (attempt 2: `assistant-panel` failed once with ENOTEMPTY, and another branch corrected that test).
+2. The live copy gets it with release 1.57.0 (section above). The log starts at the first dsh start after that copy.
 
 ---
 
