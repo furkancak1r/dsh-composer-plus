@@ -214,19 +214,41 @@ async function start() {
   await page.locator('[data-composer-input]').waitFor({ timeout: 20000 });
   return wid;
 }
+// CPU_RATE=<n> makes the page n times slower while Settings opens, and prints how long that took (a busy machine, on purpose).
 const settings = async () => {
+  if (!process.env.CPU_RATE) return openSettings();
+  const cdp = await context.newCDPSession(page);
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: Number(process.env.CPU_RATE) });
+  try { await openSettings(); } finally { await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 }); await cdp.detach(); }
+};
+const openSettings = async () => {
   await pause(400);
   const direct = page.getByRole('button', { name: 'Settings', exact: true });
   if (await direct.isVisible()) await direct.click();
   else { await page.getByRole('button', { name: 'Account menu', exact: true }).click(); await page.getByRole('menuitem', { name: /^Settings/ }).click(); }
   const item = page.getByText('Composer Plus', { exact: true });
   await item.waitFor({ timeout: 10000 });
+  const shown = page.locator('[data-composer-plus-settings]');
+  const tries = [];
+  const began = Date.now();
   for (let i = 0; i < 3; i++) {
-    try { await item.click({ timeout: 5000 }); } catch { await pause(300); continue; }
-    if (await page.locator('[data-composer-plus-settings]').waitFor({ timeout: 4000 }).then(() => true, () => false)) return;
+    // On a busy machine a click can reach the page and still end with a timeout. So the page decides, not the click: without
+    // this look, the test said "did not open" while the settings were on the screen (CPU_RATE=60, dsh 0.3.0-rc.5).
+    // The look after a failed click does not wait, so the time limits stay as they were.
+    const failed = await item.click({ timeout: 5000 }).then(() => undefined, (e) => String(e).slice(0, 600));
+    const clicked = Date.now() - began;
+    if (failed ? await shown.isVisible() : await shown.waitFor({ timeout: 4000 }).then(() => true, () => false)) {
+      if (process.env.CPU_RATE) console.log(`  settings: try ${i + 1}, ${failed ? 'click timed out' : 'clicked'} after ${clicked} ms, open after ${Date.now() - began} ms`);
+      return;
+    }
+    tries.push(failed ?? 'clicked, but the page did not show in 4 s');
     await pause(300);
   }
-  throw Error('Composer Plus settings did not open');
+  // The message shows what the page had, so a failure on another machine names its cause.
+  const state = await page.evaluate(() => ({ path: location.pathname, focus: document.activeElement?.outerHTML.slice(0, 200),
+    dialogs: [...document.querySelectorAll('[role="dialog"]')].map((d) => d.innerText.slice(0, 600)), text: document.body.innerText.slice(0, 1500) }))
+    .catch((e) => String(e));
+  throw Error('Composer Plus settings did not open: ' + JSON.stringify({ tries, state, errors }, null, 1));
 };
 const closeSettings = async () => {
   const s = page.locator('[data-composer-plus-settings]');

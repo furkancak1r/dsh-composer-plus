@@ -85,6 +85,10 @@ tests, `package.json` (test list), `.github/workflows/test.yml` with `test/brows
      `test/review-lock.test.mjs` is red on the old code.
    - Test: the fake reviewer wrote `README.md` without a read. dsh 0.2.1-rc.2 refuses that write, so the file did not change. The
      fake reviewer now reads the file first.
+   - Test, "Composer Plus settings did not open": on a slow page, a click can open the settings and still end with a timeout. The
+     old test did not look at the page after such a click. With `CPU_RATE=60` (page 60 times slower while Settings opens) on
+     0.3.0-rc.5, it failed with this message while the settings were on the screen. The test now looks at the page after each click.
+     No time limit changed. If the settings do not open, the message has the state of the page.
 2. `browser-t3code-ideas` on 0.3.0-rc.5 (6.65 ms of style work per key, limit 5 ms) had a product cause.
    - The note field of the reject card was a controlled textarea. React also wrote `defaultValue` on each key, which changes the
      child text node. The browser then checked the `:has()` rules of the chat again: 292 elements per key on 0.3.0-rc.5 and 161 on
@@ -113,6 +117,14 @@ tests, `package.json` (test list), `.github/workflows/test.yml` with `test/brows
 - `browser-t3code-ideas`: green on both versions (15:41, load 22.6, above the start limit of 15). This run was before the last edit,
   which empties the note when the field opens.
 - `npm test`: exit 0, 236 of 236, 162 s (15:46, load 7.2 to 12.5), on the working tree of the first commit.
+- `browser-harness-ideas`: 5 of 5 in a row on 0.2.1-rc.2 (16:09, load 5.9) and 5 of 5 on 0.3.0-rc.5 (16:11, load 4.3).
+- `browser-t3code-ideas`: 5 of 5 in a row on 0.3.0-rc.5 (16:12, load 3.5) and 5 of 5 on 0.2.1-rc.2 (16:16, load 6.2), with the last
+  edit of the note field.
+- `browser-review-lock` before its last edit: 3 green runs on 0.3.0-rc.5 and 2 on 0.2.1-rc.2. "Did not open" did not come back.
+- `browser-review-lock`, page slower while Settings opens, 0.3.0-rc.5: open 1.1 to 1.5 s after the first look at 6 times, 3.1 to 5.2 s
+  at 20 times. At 40 times, two clicks timed out with the settings open, and the test continued. That run then stopped at the click
+  on the account menu (10 s limit), so 40 times is above the range of this test.
+- `npm test` with the corrected `browser-review-lock`: exit 0, 236 of 236, 152 s (16:40, load 6.8 at the start).
 
 ## CI decision
 `browser-harness-ideas` is now in the `browser` job and in SMOKE of `test/browser-inventory.test.mjs`. It takes 20 to 23 s per version
@@ -120,15 +132,16 @@ on this Mac. `browser-t3code-ideas` (about 48 s per version) and `browser-review
 changed, so `CI_JOBS` stays.
 
 ## Not verified
-- One failure of `browser-review-lock` on 0.3.0-rc.5 (15:23, load 5.8 at the start and 81 one minute later): "Composer Plus settings
-  did not open". It did not return in the one later run. Its cause is not known. Missing evidence: a second failure with its page state,
-  or the 5 green runs.
+- The failure of `browser-review-lock` on 0.3.0-rc.5 at 15:23 (load 5.8 at the start and 81 one minute later) had the cause above. The
+  message is the same and the load was high, but the old test kept no page state. Missing evidence: the page state of that run.
 - The time that `browser-harness-ideas` adds in CI. Missing evidence: a CI run of this branch.
 - The typing cost of the other controlled text areas of Composer Plus. They were not measured.
 
 ## Open steps
-1. Run each of the three tests 5 times in a row on both dsh versions, on the final code. Read `uptime` before each run and start only
-   below a load of 15. Only single runs exist now.
+1. Open: `browser-review-lock` 5 times in a row on both dsh versions, on the final code, at normal page speed. There is no such run
+   yet. After 3 equal results on 0.3.0-rc.5, the loop guard of the chat told the agent not to repeat that call and not to send it in
+   another form. The runs with `CPU_RATE` looked for the cause and do not count here. Furkan must allow the repeated runs. The merge
+   into main waits for them. Read `uptime` before each run and start only below a load of 15.
 2. Do one review round on the final diff with a separate read-only reviewer. Correct all findings and add a test for each P0, P1 and P2.
 3. Push the branch, wait for green CI, merge into main, push main and watch the CI of main.
 4. Delete the own files in `~/Library/Caches/fix-failing-browser-tests/tmp`.
