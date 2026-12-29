@@ -71,7 +71,7 @@ Goal: a block that asks for a branch or worktree removal, and that the approval 
 
 ## Allowed paths
 
-`index.js`, `package.json` (only `test:all`), `src/approval-kinds.mjs`, `src/client/10-core.js`, `src/client/25-approval-kinds.js` (generated), `src/client/30-core.js`, `src/client/60-apply.js`, `src/client/manifest.json`, `client.js` (generated), `scripts/build-client.mjs`, `test/approve-button.test.mjs`, `test/approval-parser.test.mjs`, `test/tether-approve.test.mjs`, `test/fixtures/approval-blocks.json`, `test/fixtures/approval-kinds-16af43c8.mjs`, `docs/features.json`, `docs/limits/*.md`, the generated documents, `tether/FEATURES.md` and this file. For the red runs of `npm test`: `test/quiet-replies.test.mjs`, `test/active-count.test.mjs`, `test/tether-push-text.test.mjs`, `test/tether-gateway.test.mjs`, `test/assistant.test.mjs` and `test/blocked-commands.test.mjs`. For the red browser runs: `test/browser-approve-button.mjs`.
+`index.js`, `package.json` (only `test:all`), `src/approval-kinds.mjs`, `src/client/10-core.js`, `src/client/25-approval-kinds.js` (generated), `src/client/30-core.js`, `src/client/60-apply.js`, `src/client/manifest.json`, `client.js` (generated), `scripts/build-client.mjs`, `test/approve-button.test.mjs`, `test/approval-parser.test.mjs`, `test/tether-approve.test.mjs`, `test/fixtures/approval-blocks.json`, `test/fixtures/approval-kinds-16af43c8.mjs`, `docs/features.json`, `docs/limits/*.md`, the generated documents, `tether/FEATURES.md` and this file. For the red runs of `npm test`: `test/quiet-replies.test.mjs`, `test/active-count.test.mjs`, `test/tether-push-text.test.mjs`, `test/tether-gateway.test.mjs`, `test/assistant.test.mjs`, `test/blocked-commands.test.mjs` and `test/assistant-task-guards.test.mjs`. For the red browser runs: `test/browser-approve-button.mjs`.
 
 ## The red run of 232 of 234
 
@@ -89,6 +89,7 @@ Goal: a block that asks for a branch or worktree removal, and that the approval 
 - `tether-gateway`: this mutant row checks only the slow phone. On a loaded Mac, the fast reader also needs more than its 967 ms (the failed run read 19,267,584 of 20,971,520 bytes). The rows "gateway" and "mutant: no idle timer" still check the fast reader.
 - `complete`: main has the same correction since `f160bdb3`, so this branch takes the file of main.
 - With the corrections, on the merge `ec033c00`: 235 of 235 on Node 26.15.1 (220 s) and on Node 22 (224 s), exit 0. These two runs had an own correction of `complete`, which also waited for the model call.
+- On the merge `dfb79265`, a run on Node 26 gave 234 of 235: `assistant-task-guards` failed with the same cause ("a long log is fast", 207 ms of 200 ms wall time). Its two limits are CPU budgets now, by the same rule. Measured at a load of 184: "a long log" 0.47 of 20 units on Node 26 and 0.69 on Node 22, and "onay" x 25 000 0.44 of 200 units and 1.70. The test prints both values.
 
 ## Review (one round, separate read-only reviewer, on `907350d6` against `91b48587`): P0 0, P1 0, P2 2, P3 3, P4 4
 
@@ -129,7 +130,9 @@ With the three corrections, one run of each, headless, exit 0 (2026-12-29, 11:15
 
 The load came mostly from test runs in other worktrees and projects. This branch did not start them and did not stop them. The three corrections of the test came after the one review round, so no reviewer read them.
 
-## Last checkpoint (2026-12-29, about 11:55, main `19345519` in the branch)
+On the merge `dfb79265`, both tests ran again on both dsh versions, headless, one after the other (2026-12-29, 12:13 to 12:16): four times PASS, exit 0.
+
+## Last checkpoint (2026-12-29, about 12:17, main `a15ae523` in the branch)
 
 Phases 1 to 4 are done. Phase 5 is open. Nothing is pushed.
 
@@ -152,6 +155,7 @@ Merges of main into the branch:
 - `91b48587` (`fix/queue-review-user-tools`), commit `907350d6`: only this file had a conflict, and both sections stay.
 - `16420614`, commit `73f880f2`: only this file had a conflict, and both sections stay. See "The red run of 229 of 234".
 - `19345519` (`fix/damon-excluded-project-leaks`), commit `ec033c00`: this file had a conflict (both sections stay), and `test:all` in `package.json` had one (`approval-parser` and `assistant-excluded` both stay). 235 of 235 on both Node versions, with the test corrections.
+- `a15ae523` (release 1.57.0), commit `dfb79265`: only this file had a conflict, and both sections stay. With the correction of `assistant-task-guards`: 235 of 235 on Node 26.15.1 (246 s) and on Node 22 (412 s), exit 0.
 
 Passed, each with exit 0:
 
@@ -161,9 +165,8 @@ Passed, each with exit 0:
 
 Next steps:
 
-1. Merge origin/main `a15ae523` (release 1.57.0) and run `npm test` on both Node versions again. No second review round.
-2. Run the two browser tests again on both dsh versions, because `19345519` changed `src/client/10-core.js`, `30-core.js` and `60-apply.js` after the last browser runs.
-3. Phase 5: push, five CI jobs, merge into main, main push, main CI.
+1. Phase 5: push, five CI jobs, merge into main, main push, main CI. The final report gives their results, because the branch gets no commit after the merge into main.
+2. If main moves before the merge: merge it by hand and run `npm test` on both Node versions again. No second review round.
 
 Work for phase 2:
 
@@ -183,7 +186,7 @@ Work for phase 2:
 - A second command of 2026-12-29 was refused: tool `bash`, by the same guard, because it could not read all of the command. It was not sent again and not done in another way. So no run compared the frozen parser with the parser of main. The evidence is only the read of `index.js` in main at `16af43c8`, from which the frozen copy was written.
 - A third command of 2026-12-29 was refused: tool `bash`, by the same guard, because a variable was in the place of a program. The command only ran six test files. It was not sent again. The full `npm test`, the next planned step, ran these files later.
 - No reviewer read the test corrections of "The red run of 229 of 234". They came after the one review round.
-- Other tests still have fixed limits in wall time (for example `assistant` "many unclosed quotes", `assistant-task-guards`, `assistant-pending-ask`, `reply-image`, `protected-files` and `assistant-todos-client`). They passed and stay as they are. They can fail at a very high load.
+- Other tests still have fixed limits in wall time (for example `assistant` "many unclosed quotes", `assistant-pending-ask`, `reply-image`, `protected-files` and `assistant-todos-client`). They passed and stay as they are, because the approval names only failed tests. They can fail at a very high load.
 - The tests of the part "The removal guard is off" had no red run on the old behavior. The first run stopped at the missing export `removalGuardOn`, before the assertions.
 - CI did not run on this branch.
 - The failure of `active-count` was not reproduced. Its cause is an inference.
