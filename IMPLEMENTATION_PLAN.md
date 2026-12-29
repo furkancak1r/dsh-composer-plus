@@ -1,4 +1,4 @@
-# Assistant status test: the news timer changes the copy counter (branch fix/assistant-status-news-timer, base main 51d62286, 2026-12-29; not live)
+# Assistant status test: the news timer changes the copy counter (branch fix/assistant-status-news-timer, base main 51d62286, main 0ed40190 merged in, 2026-12-29; not live)
 
 Goal: `test/assistant-status.test.mjs` does not fail with `an unchanged log with the alert: no new copy` (`2 !== 0`) on a slow run.
 
@@ -18,8 +18,8 @@ Approval of the owner (2026-12-29, typed in the chat): this correction on a new 
 
 - A test copy recorded the stack of each `slice` and waited 400 ms between the reads. It was red on Node 22.24.0 and Node 26.15.1 without load, and both copies came from `flush`. The same copy with the correction was green on both versions.
 - Load, 40 runs at the same time, 160 runs on each version: main `51d62286` failed 2 (Node 22) and 8 (Node 26), all with this message. The earlier branch with the same correction failed 0 and 0.
-
 - Load on this branch (`bdeaa81d`), the same 160 runs on each version: 0 failed on Node 22.24.0 and 0 on Node 26.15.1.
+- Full suite before the merge of `0ed40190`: 234 of 234 on Node 22.24.0. Node 26.15.1 gave 233 of 234. The name of the failed test is not known, because the command kept only the last lines of the output.
 
 ## Review (one round on c8746434: P0 0, P1 0, P2 0, P3 1, P4 3; all corrected)
 
@@ -33,6 +33,210 @@ The findings change text only, so no new test is necessary.
 ## Open steps
 
 1. Full suite on the merged content, push, CI, merge, main CI. The branch gets no commit after the merge, so the final report gives the last results.
+
+# Approve button: the same removal check as the guard (2026-12-29; not live)
+
+Branch `fix/approve-button-strict-parser`, base main `16af43c8`. The approval of the owner (`onay-jetonu: 2026-12-28-pr-cp-2`, typed on 2026-12-29) covers: the strict check of the button, the update of `test/approve-button.test.mjs`, tests, one review, branch push, CI, merge and main push. It ends on 2026-12-29 at 20:00. Not live: no live copy, no release, no npm publish, no removal of a branch or folder.
+
+Goal: a block that asks for a branch or worktree removal, and that the approval parser of the removal guard refuses, gets no Approve button. The assistant gets the reason.
+
+## Invariants
+
+- The guard accepts nothing more than before. Its rules do not change.
+- The STOP list, the HOLD list, the strict `CANLI DEPLOY` line, the limit of 500 characters and the `onay-jetonu:` line keep their behavior.
+- No Tether code changes. No new UI text.
+
+## Acceptance criteria
+
+1. The button check and the guard use one parser source, with no second copy of the rules.
+2. A refused block shows only as code. The assistant gets one short English note with the reason.
+3. "(canlı değil)" stays valid in a block.
+4. A table of the old accepted and refused sentences gives the same guard result before and after.
+5. The old gate checks stay (see the invariants).
+6. `test/approve-button.test.mjs` has the new tests, and its three wrong expectations are corrected.
+
+## The difference before the change, in code
+
+- Guard: `removalApprovals` (`index.js`) reads a typed message with `approvalKinds`, and `installRemovalGuard` refuses the command when no kind is named.
+- Button: `approvable` and `passesGate` (`src/client/30-core.js`) check the length, the characters, STOP, HOLD and the deploy line. They do not call `approvalKinds`.
+- Host note: `approveRuleNote` (`index.js`) makes the same checks as the button. It does not call `approvalKinds`.
+- Measured on `16af43c8`: the three sentences below, "dal ve geçici klasörü silinsin (canlı değil, deploy ayrı onayla)" and "Approve: delete the branch fix/x and its worktree." name no kind in `approvalKinds`, and `approveRuleNote` gives no note.
+
+## The three old expectations, and why each one was wrong
+
+1. `GOOD[0]`, "PR Addon S01 dalı ve geçici klasörü silinsin (main'e alındı, canlı değil)." The guard takes out only the exact note "(canlı değil)". Here "değil" stays in a clause of its own with no branch word before it, so the parser names nothing. The button promised an approval that the guard refuses.
+2. `SAFE`, "“feature/x” dalını sil – sonra main → origin’e push et…". A dash does not end a clause, and "sonra" is a doubt word after the branch word, so the guard denies the branch.
+3. The Host note test, "dal silinsin (main'e alındı, canlı değil)." It expected no note. The cause is the same as in number 1.
+
+`test/fixtures/approval-blocks.json` has the sentences 1 and 2 with a button. The XCTest of Tether reads `sentences` of the same rows, and Tether keeps the old rule. So `sentences` stays, and the two rows get `mac: []`, the result of the Mac. `test/tether-approve.test.mjs` reads `mac` when a row has it. The approval names only `test/approve-button.test.mjs`. This second test change is a direct result of the same rule, and the report names it.
+
+## Design
+
+- `src/approval-kinds.mjs` holds the parser from `index.js` and the fold of a typed message (`relayFold`). `index.js` imports it and still exports `approvalKinds`.
+- `approvalGap(text)` in the same module answers: which kinds does the block ask to remove, which of them does `approvalKinds` not name, and which word is the reason. It returns undefined when nothing is missing.
+- `scripts/build-client.mjs` makes `src/client/25-approval-kinds.js` from the module. `--check` fails when the fragment is stale.
+- `approvable` (client) and `approveRuleNote` (Host) call `approvalGap`. In the Host it comes after the hold word and the deploy line, and before the advice.
+- What counts as a request: a sil/kaldır form in the same clause as a branch or worktree word. Not a negated form or the noun (silmeden, kaldırma), and not a participle (silinen). A kind word before a comma ("dal, geçici klasörü silinsin") and a verb without its own object ("dal main'e alınsın, push edilsin ve silinsin") count too.
+- The parser is Turkish only, so an English request ("delete the branch") is refused too. The note gives the Turkish form.
+- "dosyayı sil", "test klasöründeki geçici dosyalar silinsin", "dal main'e alınsın; yorum kaldırılsın", "daldaki eski dosya silinsin", "sil ve yeniden oluştur" and "Approve: delete the files in test/fixtures …" keep the button.
+- Rejected: a refusal of each name with `*` (in the older design). Its reason is not recorded, so it is not verified.
+
+### The removal guard is off (step 2 of the continuation)
+
+- Question: does the new rule hide a button without need when the removal guard is off? Answer from the code: yes. `installRemovalGuard` lets each command run when Assistant is off or when there is no Damon chat, but the button and the Host note still called `approvalGap`.
+- Host: `removalGuardOn(assistant)` in `index.js` is the one condition for the guard and for the note. `approveRuleNote(body, products, guard)` skips only `approvalGap` when `guard` is false. The condition is read again for each answer.
+- Client: no new route and no new field. The existing `assistant-status` store has `has()`. `60-apply.js` gives this state to `setRemovalGuard` in `30-core.js`. The check stays strict until the Host answers, and an error answer keeps the last state.
+- When the state changes, the client reads the answers on the screen again. A change of `deployProducts` now does this too.
+- Rejected: a new field in the approval route. The existing route already gives the state, so `docs/ROUTES.md` does not change.
+
+### The old parser and the new parser (step 3 of the continuation)
+
+- `test/fixtures/approval-kinds-16af43c8.mjs` is a frozen copy of the old parser, because CI has a shallow checkout. `test/approval-parser.test.mjs` compares both parsers and is in `test:all`.
+- Result: 60,000 random sentences with a fixed seed give equal results. No sentence that the old parser refused passes now. `approvalGap` never reports a kind that the guard accepts.
+- Coverage: no kind 44,457, branch 5,097, worktree 2,695, both 7,751, gaps 14,860 (15,119 before the corrections of the review). A control with a looser parser is found 775 times, so the test can fail.
+
+## Phases
+
+1. Tests first, red on the unchanged code. Then the module, the fragment and the two calls. Then the two parts above. (done: `35ee75c3`, `c468a051`)
+2. The prompt sentence, `docs/features.json`, `docs/limits/*`, the generated documents and `tether/FEATURES.md`. (done)
+3. `npm test` on Node 26 and Node 22, and the two browser tests on dsh 0.2.1-rc.2 and 0.3.0-rc.5, headless. (done; `npm test` ran again on both versions after phase 2)
+   - Then main moved two times. Each merge got `npm test` on both versions again, and one test fault was corrected (see "The red run of 232 of 234"). (done)
+4. One review round on the final diff. Each finding P0 to P4 is corrected, with a test for P0, P1 and P2. No second round. (done)
+   - After the corrections, `npm test` passed on both Node versions, and both browser tests passed on both dsh versions (see "Browser tests on the corrected tree").
+5. Push, five CI jobs (`test`, `test-node22`, `browser (0.2.1-rc.2)`, `browser (0.3.0-rc.5)`, `test-windows`), merge into main, main push, main CI. (open)
+
+## Allowed paths
+
+`index.js`, `package.json` (only `test:all`), `src/approval-kinds.mjs`, `src/client/10-core.js`, `src/client/25-approval-kinds.js` (generated), `src/client/30-core.js`, `src/client/60-apply.js`, `src/client/manifest.json`, `client.js` (generated), `scripts/build-client.mjs`, `test/approve-button.test.mjs`, `test/approval-parser.test.mjs`, `test/tether-approve.test.mjs`, `test/fixtures/approval-blocks.json`, `test/fixtures/approval-kinds-16af43c8.mjs`, `docs/features.json`, `docs/limits/*.md`, the generated documents, `tether/FEATURES.md` and this file. For the red runs of `npm test`: `test/quiet-replies.test.mjs`, `test/active-count.test.mjs`, `test/tether-push-text.test.mjs`, `test/tether-gateway.test.mjs`, `test/assistant.test.mjs`, `test/blocked-commands.test.mjs` and `test/assistant-task-guards.test.mjs`. For the red browser runs: `test/browser-approve-button.mjs`.
+
+## The red run of 232 of 234
+
+- One run of `npm test` gave 232 of 234. `quiet-replies` and `active-count` failed. This branch does not change the code that they test.
+- Cause for `quiet-replies`, reproduced one time in 400 runs with 40 at the same time: `ENOTEMPTY` from the `rmSync` at the end of the test. After the disposers, the Host still writes `unread.json` and `resume.json` into the temporary folder. In all 480 runs, the late write also made the deleted folder again.
+- `active-count` also calls `apply()` and deleted its folder in the same way. 480 runs did not show its failure again, so the same cause is an inference.
+- Correction, only in the two tests: they delete the folder at the exit of the process, as `test/temp-home.mjs` does. No product code changed.
+- After it: 800 runs of `quiet-replies` and 400 runs of `active-count`, 40 at the same time. No error, and no folder stayed.
+
+## The red run of 229 of 234
+
+- One run of `npm test` on Node 26, on the merge `73f880f2`, gave 229 of 234 in 880 s at a load of 110 to 235. `tether-push-text`, `tether-gateway` (row "mutant: fixed deadline"), `complete`, `assistant` (`mergeWords`) and `blocked-commands` (nested commands) failed. This branch does not change the code that they test.
+- Cause: each of the five had a fixed limit in wall time, and a loaded Mac needs more time.
+- `tether-push-text`, `assistant` and `blocked-commands`: the limits are CPU budgets now, with `assertFast` of `test/perf.mjs` and its rule (the old milliseconds divided by 10). Measured at a load of 208, in calibration units: 0.01 to 0.17 of 20, 0.01 to 1.8 of 50, and 3.6 of 200, 23.7 of 400 and 25.7 of 400. The rows `near`, `turkishPast` and `quotes` of `assistant` passed, but their values are not measured.
+- `tether-gateway`: this mutant row checks only the slow phone. On a loaded Mac, the fast reader also needs more than its 967 ms (the failed run read 19,267,584 of 20,971,520 bytes). The rows "gateway" and "mutant: no idle timer" still check the fast reader.
+- `complete`: main has the same correction since `f160bdb3`, so this branch takes the file of main.
+- With the corrections, on the merge `ec033c00`: 235 of 235 on Node 26.15.1 (220 s) and on Node 22 (224 s), exit 0. These two runs had an own correction of `complete`, which also waited for the model call.
+- On the merge `dfb79265`, a run on Node 26 gave 234 of 235: `assistant-task-guards` failed with the same cause ("a long log is fast", 207 ms of 200 ms wall time). Its two limits are CPU budgets now, by the same rule. Measured at a load of 184: "a long log" 0.47 of 20 units on Node 26 and 0.69 on Node 22, and "onay" x 25 000 0.44 of 200 units and 1.70. The test prints both values.
+
+## Review (one round, separate read-only reviewer, on `907350d6` against `91b48587`): P0 0, P1 0, P2 2, P3 3, P4 4
+
+A second round is forbidden. The rules of the guard did not change: the corrections are only in the part of `src/approval-kinds.mjs` that the button reads.
+
+- P2-1, corrected with tests: "dalını silmeni onaylıyorum" and its forms (silmenizi, silmeyi, silmene, kaldırmanı) kept the button, but the guard refuses them.
+- P2-2, corrected with tests: a delete form that belongs to the noun after it ("silinecek dosyalar listelensin", "Sil düğmesi eklensin") took the branch of the part before it, so the button went without need.
+- P3-1, corrected with tests: "branchini", "branchi", "çalışma ağacı" and the folder of a branch in its own part ("dalı sil, klasörünü de sil") are found.
+- P3-2, corrected with tests: "remove … and merge the branch", "main'e al ve eski log dosyasını sil", "dal notu" and "worktree listesi" keep the button.
+- P3-3, corrected in 13 languages: the Limits pages said that each removal is refused. A routine removal needs no approval (`found.routine` in `installRemovalGuard`).
+- P4-1 and P4-2, corrected in 13 languages: the text next to "canlı değil" in the parentheses, and only the direct English form.
+- P4-3, corrected: the feature text of tr, es, pt-BR and fr uses "worktree", as the Limits page does.
+- P4-4, recorded here as an open product item: after its disposers, the Host still writes `unread.json` and `resume.json`. The two tests only stop to depend on it. This branch does not change it.
+- Frozen parser: the reviewer compared `test/fixtures/approval-kinds-16af43c8.mjs` with `index.js` at `16af43c8` by reading and with `git diff --color-moved`. The code is equal.
+
+Red before the correction: 13 of the new rows for a refused removal, and 8 of the new rows that must keep the button. Three rows came after that red run, so their result on the old code is not measured: "güncellensin, main'e al ve sil", "ardından silinmesini onaylıyorum" and "eski notu sil". The other new rows were green before and only guard against a new fault.
+
+The first form of the P3-2 correction was too wide: "dal kalıcı silinsin" got its button back. A comparison with the code of `907350d6` found it. The rule now uses a fixed list of nouns, and two rows test it. Limit: a noun that is not in this list ("dal özeti silinsin") still loses the button. That is the safe side.
+
+Refused during the corrections: the tool `edit` on `docs/features.json`, for one more sentence in the `llms` text. The reason: the owner must confirm this document wording. No finding needs that sentence. It was not sent again and not done in another way, so the `llms` text stays as it was.
+
+## Browser tests on the corrected tree
+
+`test/browser-approve-button.mjs`, headless, one run after the other:
+
+1. 0.2.1-rc.2: failed in step 8b. The test read the turn number of the button while the button moved to the new turn, and `closest` gave null. Correction in the test: a missing tail makes `until` read again. The condition stays the same. The next run on 0.2.1-rc.2 passed.
+2. 0.3.0-rc.5: failed in step 5. After a reload, the text "approve:3" did not get to the model, and the picture shows an empty composer. The load average of the Mac was 77. Correction in the test: `typeSend` waits until the composer takes text, and it checks the text before Enter. The next run on 0.3.0-rc.5 passed at a load of 83.
+3. 0.2.1-rc.2, with both corrections: failed in step 1. The model got "approve:1", but the picture shows an empty "New Session", and the chat "Login fix" is in the list. The load was 56. Correction in the test: it does not click "New Session" now. With an empty home, dsh opens a blank chat itself, and the test waits for the selected row of that chat.
+
+Cause of number 3, read in the code of dsh and not measured in a run: 0.2.1-rc.2 (`connectBlank` in `dsh-client-ui-workspace/lib/client.js`) keeps the first blank chat open until the Host makes the new one. The text went into the first chat, and then the new one opened. 0.3.0-rc.5 (`createInWorkspace` in `src/client/navigation.ts`) uses the blank chat again, so a wait for another chat id would hang there.
+
+With the three corrections, one run of each, headless, exit 0 (2026-12-29, 11:15 to 11:19):
+
+| Test | 0.2.1-rc.2 | 0.3.0-rc.5 |
+| --- | --- | --- |
+| `browser-approve-button` | PASS, load 24 | PASS, load 35 |
+| `browser-approval-card` | PASS, load 55 | PASS, load 316 |
+
+The load came mostly from test runs in other worktrees and projects. This branch did not start them and did not stop them. The three corrections of the test came after the one review round, so no reviewer read them.
+
+On the merge `dfb79265`, both tests ran again on both dsh versions, headless, one after the other (2026-12-29, 12:13 to 12:16): four times PASS, exit 0.
+
+On the merge `ea883283`, the same four runs again (2026-12-29, until 12:27): four times PASS, exit 0.
+
+## Last checkpoint (2026-12-29, 12:27, main `51d62286` in the branch)
+
+Phases 1 to 4 are done. Phase 5 is open. Nothing is pushed.
+
+Auto review refused the first commit of the review corrections (tool `bash`): the owner had to confirm the wording of the Limits pages and of `docs/features.json` in the chat, with the names of the document files. The commit was not sent again before the approval.
+
+Approval for that wording (the owner sent it in this chat on 2026-12-29, 11:10): "Onaylıyorum (canlı değil): Composer Plus onay düğmesi dalında, yalnız onay gerektiren kaldırma işinin reddedildiğini ve approveButton için dal ve worktree kaldırma cümlesinin geçerli biçimlerini anlatan metin docs/features.json, 13 dildeki docs/limits, docs/features ve tether/FEATURES.md dosyalarında commit edilsin; review düzeltmeleri, tarayıcı testi düzeltmesi, plan kaydı, dal push'u, CI, main ve main push'u dahil."
+
+Approval in force (the owner typed it in the Assistant chat on 2026-12-29, `onay-jetonu: 2026-12-29-onay-dugmesi-3`): "Onaylıyorum (canlı değil): Composer Plus onay düğmesi dalında tam test (npm test) Node 26 ve Node 22 ile gerektiği kadar yeniden çalıştırılsın, düşen testler kalıcı düzeltilsin, güncel main dala alınıp commit edilsin; tek review ve düzeltmeleri, plan kaydı, dal push'u, CI, main ve main push'u dahil".
+
+Approval for the documents (the same day, `onay-jetonu: 2026-12-29-onay-dugmesi-2`): "Onaylıyorum (canlı değil): Composer Plus onay düğmesi dalında, dal ve worktree kaldırma onayının Türkçe biçimini anlatan belge metni İngilizce, Çince, Türkçe, İspanyolca, Portekizce (Brezilya), Fransızca, Almanca, Rusça, Japonca, Korece, Endonezce, Vietnamca, Hintçe yazılsın; docs/features.json, docs/limits, llms.txt, üretilen belgeler, tether/FEATURES.md ve plan commit edilsin; tek review, dal push'u, CI, main ve main push'u dahil".
+
+Refused steps that a later approval solved:
+
+- The tool `edit` on `docs/features.json` and the tool `bash` for the commit: the older approval did not name the document wording. Approval `-2` names both, and both passed after it.
+- The tool `bash` for a new run of `npm test`: approval `-3` names it, and it passed after it.
+
+Merges of main into the branch:
+
+- `a7ed83db` (`feat/heap-memory-log`), commit `a6d8abcd`: 234 of 234 on Node 26 and on Node 22.
+- `91b48587` (`fix/queue-review-user-tools`), commit `907350d6`: only this file had a conflict, and both sections stay.
+- `16420614`, commit `73f880f2`: only this file had a conflict, and both sections stay. See "The red run of 229 of 234".
+- `19345519` (`fix/damon-excluded-project-leaks`), commit `ec033c00`: this file had a conflict (both sections stay), and `test:all` in `package.json` had one (`approval-parser` and `assistant-excluded` both stay). 235 of 235 on both Node versions, with the test corrections.
+- `a15ae523` (release 1.57.0), commit `dfb79265`: only this file had a conflict, and both sections stay. With the correction of `assistant-task-guards`: 235 of 235 on Node 26.15.1 (246 s) and on Node 22 (412 s), exit 0.
+- `51d62286` (`fix/assistant-suggestions-late-write`), commit `ea883283`: only this file had a conflict, and both sections stay. 235 of 235 on Node 26.15.1 (144 s) and on Node 22 (115 s), exit 0.
+
+Passed, each with exit 0:
+
+- With the corrections of the review: `npm test` on Node 26.15.1: 234 of 234. `scripts/test.mjs` on Node 22.24.0 (`/opt/homebrew/opt/node@22/bin/node`): 234 of 234. Both ran before the change of `test/browser-approve-button.mjs`, which `npm test` does not run.
+- On `907350d6`, before the corrections of the review: the same two commands, 234 of 234 each.
+- On `907350d6`: `test/browser-approve-button.mjs` and `test/browser-approval-card.mjs`, headless: PASS on 0.2.1-rc.2 and on 0.3.0-rc.5. The port 3207 is fixed, so run them one after the other. `PLAYWRIGHT` is `node_modules/playwright` of the Mergen project. The dsh paths are `~/Documents/testdeepseekharness/work/dsh-0.2.1-rc.2` and `~/ai-maintenance/dsh-composer-plus/dsh/0.3.0-rc.5`. `TMPDIR` is `~/Library/Caches/fix-approve-button-strict-parser/tmp`.
+
+Next steps:
+
+1. Phase 5: push, five CI jobs, merge into main, main push, main CI. The final report gives their results, because the branch gets no commit after the merge into main.
+2. If main moves before the merge: merge it by hand and run `npm test` on both Node versions again. No second review round.
+
+Work for phase 2:
+
+1. (done: `ce4088e4`) `APPROVE_SECTION` in `index.js` has one sentence about the form of a removal, with an assertion in `test/approve-button.test.mjs`. The test was red before the sentence.
+2. (done) `docs/features.json`, entry `approveButton`: `llms` and `how` in 13 languages. `npm run build:readme` wrote the 13 feature pages and `llms.txt`. The largest page has 339,753 bytes (limit 409,600).
+3. (done) `docs/limits/<lang>.md` in 13 languages: one item after the item about the stop words of the Approve button. It tells these facts:
+   - A block that asks for a branch or worktree removal gets a button only when the removal guard would accept the sentence. The sentence must be Turkish.
+   - A question, a doubt word (for example "sonra") or other text in the parentheses makes the guard refuse it. The doubt word can be at any place: `approvalGap` also reports "sonra dal silinsin" and "test sonra yazılsın, dal silinsin".
+   - Another block shows as code, and the agent gets the reason.
+   - While Assistant is off, or when there is no Damon chat, that guard is off and the button stays.
+   - This is a word check. It does not find another delete verb (for example "temizle") or a language other than Turkish and English, so the button stays.
+4. (done) `tether/FEATURES.md`: the row `approveButton` no longer says that the phone has the whole rule of the Mac. The gap is in that row and in "Assistant chat: gaps": the phone still shows a button for a removal that the guard refuses. Checked in the code: `tether/ios/Sources/Core.swift` has the STOP and HOLD lists and no removal check.
+
+## Not verified
+
+- One command of 2026-12-29 was refused: tool `bash`, by the branch and worktree removal guard, because it could not read the quotes of a search command. The command only searched files. It was not sent again and not done in another way. So the sentences of `test/removal-guard.test.mjs` are not listed in the table here. That test itself still runs in `npm test`.
+- A second command of 2026-12-29 was refused: tool `bash`, by the same guard, because it could not read all of the command. It was not sent again and not done in another way. So no run compared the frozen parser with the parser of main. The evidence is only the read of `index.js` in main at `16af43c8`, from which the frozen copy was written.
+- A third command of 2026-12-29 was refused: tool `bash`, by the same guard, because a variable was in the place of a program. The command only ran six test files. It was not sent again. The full `npm test`, the next planned step, ran these files later.
+- No reviewer read the test corrections of "The red run of 229 of 234". They came after the one review round.
+- Other tests still have fixed limits in wall time (for example `assistant` "many unclosed quotes", `assistant-pending-ask`, `reply-image`, `protected-files` and `assistant-todos-client`). They passed and stay as they are, because the approval names only failed tests. They can fail at a very high load.
+- The tests of the part "The removal guard is off" had no red run on the old behavior. The first run stopped at the missing export `removalGuardOn`, before the assertions.
+- CI did not run on this branch.
+- The failure of `active-count` was not reproduced. Its cause is an inference.
+- Other tests also call `apply()` and delete their folder directly at the end (for example `unread`, `resume-restart` and `content-search`). They did not fail in these runs, and this branch does not change them.
+- The third correction of `test/browser-approve-button.mjs` has three passed runs on each dsh version. The first passed run on 0.2.1-rc.2 had a load of 24, and the failed run had a load of 56. The cause comes from the code of dsh, not from a run.
+- CI does not run `browser-approve-button` and `browser-approval-card`: `test/browser-inventory.test.mjs` lists both as manual. Only the local runs above check them.
+- Left in `~/Library/Caches/fix-approve-button-strict-parser/tmp`: 480 `cp-quiet-*` folders and four folders of failed browser runs (`dsh-approve-nYm2gT`, `-bclJbj`, `-VzVVmO`, `-powfjE`). The approval names no folder removal, so they stay.
+- The two browser tests have no step for a removal block that the guard refuses. Only the unit tests check that case.
+- Inference: when a Damon chat starts in another window or on the phone, this window learns it only at its next read of `assistant-status`. Until then it can show a button for a sentence that the guard refuses. The guard itself still refuses the command.
+
+---
 
 # Assistant to-do list: the switch-off waits until the saved suggestions are gone (branch fix/assistant-suggestions-late-write, base main 16420614, 2026-12-29; not live)
 
@@ -78,6 +282,8 @@ Approval of the owner (this chat, 2026-12-29): correct the fault on a new branch
 
 1. Push the branch and get five green CI jobs.
 2. Merge into main, push main, and get five green CI jobs. The branch gets no commit after the merge, so the final report gives these results.
+
+---
 
 # Release 1.57.0 (branch chore/release-composer-plus-1-57-0, base main 16420614, main 19345519 merged in, 2026-12-29)
 
@@ -510,7 +716,7 @@ The three parts that were open are done in `2365259c`:
 - Cause in `index.js`: the `user/message` event calls `cancelReview()`, which sets `active.stopped` and keeps `active` until `turn/end`. The `tools/pre-execute` hook and the guard in `protect` thus refuse each tool of this chat until the turn ends.
 - The old failure of `browser-dismiss-task` ("timed out: two failed tasks") had the same receipt. That this moment caused it is an inference: that run did not record what the model got.
 - Rejected: a message between dsh's `inbox.claim` and the `agent/pre-step` hook. A fixed-timing run made this moment two times, and the message started each time.
-- The owner approved the proposal on 2026-12-29: when a message of the user comes into the review turn, the queue releases its own block, and the normal permission checks stay. The start time does not change. The correction is in the first section of this file.
+- The owner approved the proposal on 2026-12-29: when a message of the user comes into the review turn, the queue releases its own block, and the normal permission checks stay. The start time does not change. The correction is in the section "Queue review: a message that the user types can use its tools".
 - An earlier attempt of the `QUEUE_RACE=1` check ended at its time limit while it waited for the review turn. The cause is not verified.
 
 ### Tests
@@ -560,7 +766,7 @@ The three parts that were open are done in `2365259c`:
 - All 11 findings are corrected: P0 0, P1 0, P2 1, P3 4, P4 6.
 - origin/main was `06868ce1` at the fetch before this correction, so no merge into the branch was necessary.
 
-## Phase 2 (open, blocked)
+## Phase 2 (continued in the section "Approve button: the same removal check as the guard", 2026-12-29)
 
 Phase 2 is blocked: Auto review refused the tool `apply_patch` for the red test of this phase in `test/approve-button.test.mjs`. Its reason: the patch adds a test that expects a specific guard behavior. The call was not sent again, and the work was not done in another way. No file of phase 2 changed. It needs the explicit approval of the owner in the chat.
 
@@ -586,7 +792,7 @@ Phase 2 is blocked: Auto review refused the tool `apply_patch` for the red test 
 
 1. Done: the branch push, the merge into main (`16af43c8`) and the main push. The five jobs of main CI passed.
 2. Phase 2 (approval check): the owner approved it on 2026-12-29. Another branch does it.
-3. The product fault of phase 4 is corrected on `fix/queue-review-user-tools` (first section of this file).
+3. The product fault of phase 4 is corrected on `fix/queue-review-user-tools` (section "Queue review: a message that the user types can use its tools").
 4. `~/Library/Caches/cp-alerts-queue-tests-1228` (made by the earlier chat of this task) still exists.
 
 ## Allowed paths

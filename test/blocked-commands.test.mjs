@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { assertFast } from './perf.mjs';
 import { BLOCKED_PATH, BLOCK_MAX, BLOCK_RULE_MAX, blockedHit, installBlockedCommands, parseRules, shellCommands, wildMatch } from '../index.js';
 import { isGrantedAsk } from '../tether/gateway/server.mjs';
 
@@ -115,18 +116,16 @@ assert.equal(rule('ls -la\tsrc\nnpm install\r\n'), undefined, 'plain commands pa
 // "-Command\r" is -Command and its text runs (from bash; the pwsh tool reads \r as a newline).
 for (const text of ['pwsh -Command\r "npm publish"', 'pwsh -c\r "npm publish"', 'powershell /c\r "npm publish"']) assert.equal(rule(text), 'npm publish', JSON.stringify(text));
 
-// Time: a long command is read in linear time; deep nesting stops at the depth limit.
+// Time: a long command is read in linear time; deep nesting stops at the depth limit. The budgets are CPU time in
+// calibration units (test/perf.mjs): 4000 ms of wall time failed at a load of 235 (2026-12-29).
 {
   const one = [{ rule: 'npm publish', mode: 'block' }];
-  let t = Date.now();
-  assert.equal(blockedHit(one, `echo ${'a'.repeat(1 << 20)} && npm publish`)?.rule, 'npm publish');
-  assert.ok(Date.now() - t < 2000, `1 MB command: ${Date.now() - t} ms`);
-  t = Date.now();
-  blockedHit(one, '$('.repeat(200000)); blockedHit(one, 'eval '.repeat(100000)); blockedHit(one, 'bash -c "'.repeat(50000)); blockedHit(one, '<<A\n'.repeat(50000));
-  assert.ok(Date.now() - t < 4000, `nested commands: ${Date.now() - t} ms`);
-  t = Date.now();
-  blockedHit(Array.from({ length: BLOCK_MAX }, (_, i) => ({ rule: `x${i}* y* z*`, mode: 'block' })), 'a b c; '.repeat(100000));
-  assert.ok(Date.now() - t < 4000, `50 rules × 100k commands: ${Date.now() - t} ms`);
+  const long = `echo ${'a'.repeat(1 << 20)} && npm publish`;
+  assert.equal(assertFast('1 MB command', 200, () => blockedHit(one, long), 3).value?.rule, 'npm publish');
+  const nested = ['$('.repeat(200000), 'eval '.repeat(100000), 'bash -c "'.repeat(50000), '<<A\n'.repeat(50000)];
+  assertFast('nested commands', 400, () => { for (const text of nested) blockedHit(one, text); }, 3);
+  const rules = Array.from({ length: BLOCK_MAX }, (_, i) => ({ rule: `x${i}* y* z*`, mode: 'block' }));
+  assertFast('50 rules × 100k commands', 400, () => blockedHit(rules, 'a b c; '.repeat(100000)), 3);
 }
 
 // The gate and the route, with fake dsh services.

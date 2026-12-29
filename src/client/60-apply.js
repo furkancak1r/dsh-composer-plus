@@ -4009,7 +4009,9 @@
         const approveSwitch = createMobile(APPROVE_ROUTE);
         approveSwitch.subscribe(() => { const p = approveSwitch.getSnapshot().products; if (p !== undefined) setDeployProducts(p); });
         if (typeof fetch === 'function') approveSwitch.refresh();
-        feature('approveButton', () => [ctx.slots.inject('conversation.chat.turnTail', () => ctx.slots.register({
+        // The removal guard needs a Damon chat; an unknown state (no answer yet, an error) keeps the last rule.
+        assistantStatus.subscribe(() => { const has = assistantStatus.has(); if (has !== undefined) setRemovalGuard(has); });
+        feature('approveButton', () => [...watchAssistantStatus(), ctx.slots.inject('conversation.chat.turnTail', () => ctx.slots.register({
           name: 'conversation.chat.turnTail',
           id: 'approve-button',
           order: 101,
