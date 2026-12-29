@@ -75,7 +75,8 @@ Finish condition: each of the three tests passes 5 times in a row on dsh 0.2.1-r
 one review round is done and its findings are corrected, and the CI jobs pass on the last commit of the branch and on main.
 
 Allowed paths: `src/review-lock.mjs`, `src/client/*` and `client.js` (generated), `index.js`, the three browser tests, their unit
-tests, `package.json` (test list), `.github/workflows/test.yml` with `test/browser-inventory.test.mjs`, and this file.
+tests, `package.json` (test list), `.github/workflows/test.yml` with `test/browser-inventory.test.mjs`, and this file. Furkan added
+`test/assistant-renew.test.mjs` on 2026-12-29.
 
 ## Findings and corrections
 1. `browser-review-lock` had three causes: two on 0.2.1-rc.2 and one on a slow page (measured on 0.3.0-rc.5).
@@ -133,20 +134,30 @@ tests, `package.json` (test list), `.github/workflows/test.yml` with `test/brows
     not read directly before run 4 on 0.3.0-rc.5: the last value was 4.7 at 17:24, and a run of 8 unit tests came between.
   - `browser-t3code-ideas`: not run again. The corrections changed only comments in `src/client/30-core.js`.
   - `npm test`: **red two times**, exit 1, 235 of 236 (17:00, load 4.4, 137 s; 17:05, load 13.8, 198 s). See the next section.
+- After the correction of `assistant-renew` (the content of the commit that adds this line): `npm test` on Node 26.15.1, 236 of 236,
+  118 s (17:53, load 5.1). `scripts/test.mjs` on Node 22.24.0, first on PATH, 236 of 236, 133 s (17:55, load 6.2).
 
-## Open failure: `test/assistant-renew.test.mjs` (not a browser test)
+## Corrected after the review round: `test/assistant-renew.test.mjs` (not a browser test)
 - Both runs failed in the same way: all checks of the file passed, then `ENOTEMPTY` on `rmdir` of `storages/dsh-composer-plus` when the
   test removed its temporary folder.
-- This branch does not change that test or `index.js`, which the test imports. `index.js` also loads `src/review-lock.mjs`, which this
-  branch changes. The test does not install the review lock. The two full runs before the review corrections were green, so a link to
-  this branch is not excluded by a measurement.
+- This branch does not change `index.js`, which has the late write. The test does not install the review lock, which this branch changes.
 - Measured in the test (17:20 to 17:25, temporary lines in the test file): the late write is `assistant-projects.json`. It was not in the
   folder at the last check and came 1 ms later. The last fake dsh start asks for the excluded projects 6 to 12 ms before the end of the
   test (`refreshBacklog`, `ruleNow`, `rule`, `remember`), and `remember` starts this write without a wait. `37ff5e17` (2026-12-29, on
   main) added the write.
 - So the cause is not the queue timer of the section "Assistant panel test: ENOTEMPTY at the end". That timer runs about 250 ms after the
   start, when the folder is gone already. The disposers alone do not stop the write of `assistant-projects.json`.
-- Open: the name of the file that is in the folder when `rm` fails. The failure did not occur in the measured runs.
+- The failure with its file (17:38, temporary lines): the last start and the removal ran on 60 copies of the folder. One removal failed
+  with `ENOTEMPTY`, and the only file in the folder was `assistant-projects.json`.
+- It is a fault of the test: it removed the folder while its fake dsh still ran. In the product, a lost write of this file loses only the
+  memory of the project folders (comment at `excludedChoice`). The product code did not change.
+- Correction: the fake dsh keeps its disposers. `stop()` runs them before each new start and before the removal. Then it waits until
+  `assistant-projects.json` has each project. If that does not occur in 5 s, the test fails with the content of the file. There is no
+  retry of the removal and no ignored error.
+- Proof (17:44, temporary lines): in the 1500 ms after the last check, the old flow changed `assistant-projects.json` and the corrected
+  flow changed no file. With the wait, 0 of 60 removals failed. With only the disposers, 0 of 60 failed too, so the counts of 60 do not
+  separate the two. The code and the run of 17:44 do.
+- No review looked at this correction, because the one review round was before it.
 
 ## Review (one round, separate read-only agent, on `3cb47095`: P0 0, P1 0, P2 0, P3 2, P4 3; all corrected)
 1. P3, `src/review-lock.mjs`: a run with an unknown parent was dropped without a log line. The log now names it, and the unit test checks
@@ -168,18 +179,16 @@ changed, so `CI_JOBS` stays.
   message is the same and the load was high, but the old test kept no page state. Missing evidence: the page state of that run.
 - The time that `browser-harness-ideas` adds in CI. Missing evidence: a CI run of this branch.
 - The typing cost of the other controlled text areas of Composer Plus. They were not measured.
-- The writer of the late file in `assistant-renew`, and if the test also fails on `07c1022b`. Missing evidence: a trace of the write and
-  runs on that commit.
+- That `assistant-renew` also fails on `07c1022b`. The write is in that commit, but no run measured it there.
 - A real subagent run with an unknown parent. Only the unit test has this case.
 - The effect of a skipped read in `createMobile` on Assistant to-dos, Remote computers and Project memory. A POST that never ends also
   stops later reads of that store. The reviewer found no concrete case.
 - That dsh shows the same chat in two views, which is the reason in the `setText('')` comment. Only the shared store is confirmed.
 
 ## Open steps
-Nothing is pushed or merged. The branch does not meet its finish condition.
-1. Correct `test/assistant-renew.test.mjs` (Furkan added it to this branch on 2026-12-29). Then `npm test` must end with exit 0.
-2. Fetch origin/main, push the branch, wait for green CI, merge into main, push main and watch the CI of main.
-3. Delete the own files in `~/Library/Caches/fix-failing-browser-tests/tmp`.
+The local checks of the finish condition are done. At this commit, nothing is pushed or merged. Furkan approved the steps below.
+1. Fetch origin/main, push the branch, wait for green CI, merge into main, push main and watch the CI of main.
+2. Delete the own files in `~/Library/Caches/fix-failing-browser-tests/tmp`.
 
 # The user's typed words in delegated tasks (branch fix/delegate-typed-user-message, base main 16420614, 2026-12-29; not live)
 
