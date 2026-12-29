@@ -12,16 +12,42 @@ Approval of the owner (this chat, 2026-12-29): first confirm the fault with a te
 
 ## Change
 
-- The wait is now before all checks, and the tool also checks the switch. No other wait is between the checks and the write.
-- A write that is in the queue before the switch-off is not a problem: the clear comes after it in the same queue.
+- The wait is now before all checks except the check of the chat (403), and the tool also checks the switch. No other wait is between the checks and the write.
+- A new click during the wait replaces the request. The tool thus also checks the request that it read before the wait.
+- A write that is in the queue before the switch-off is not a problem: the clear comes after it in the same queue. This is not true for Stop, because Stop clears nothing (see "Limits").
 
 ## Evidence
 
 - The new check in `assistant-suggest` holds the wait open, switches the list off (or stops the request), and then lets the tool continue. On the code of main, it is red on Node 26.15.1 and Node 22.24.0, for the switch-off and for Stop: the late card is in the file.
+- origin/main `0ed40190` is merged (`0abc229e`). On that commit, the full suite gave 235 of 235 on Node 26.15.1 and on Node 22.24.0.
+
+## Review (one round, on `0abc229e`)
+
+P0 0, P1 0, P2 0, P3 1, P4 2. All three are corrected:
+
+- P3: a stopped request could still save its card when a new click came during the wait. The new check for it was red on `0abc229e` on both Node versions, and it is green after the correction.
+- P4: a reference in the plan of the earlier branch pointed to the wrong section after the merge.
+- P4: the code comment and "Change" were not exact.
+
+After the corrections, `assistant-suggest`, `-status`, `-todos`, `-panel`, `-morning` and `-renew` pass alone on both Node versions. The full suite gave 235 of 235 on Node 22.24.0 and 234 of 235 on Node 26.15.1. The red test was `assistant-renew.test.mjs` (see "Open, not part of this branch").
+
+## Open, not part of this branch
+
+- `assistant-renew.test.mjs` can fail with `ENOTEMPTY` when it removes its folder, after all its checks passed. This branch does not change that test, and the test does not call `status_suggestions_set`. The branch `fix/assistant-status-news-timer` saw the same failure on Node 22.24.0 with the `index.js` of main `0ed40190`. No run listed the files that stayed, so the late writer is not known. This needs a separate task.
+
+## Limits
+
+- When Stop comes during the file write itself, the card stays in the file, and the route still answers `{stopped: true}`. This is older than this branch, and this branch does not change it.
+- When the clear fails on the disk, old cards can stay. The log names the reason.
 
 ## Not verified
 
 - How frequently the fault occurs with the real file read. The removal guard refused the command that measured it, and the step stopped there.
+
+## Open steps
+
+1. Push the branch and get five green CI jobs.
+2. Merge into main, push main, and get five green CI jobs. The branch gets no commit after the merge, so the final report gives these results.
 
 ---
 
@@ -267,7 +293,7 @@ Approval of the owner (this chat, 2026-12-29): correct the fault on a new branch
 ## Review (one round, on `27b795bf`)
 
 - P0 0, P1 0, P2 0, P3 0, P4 3. All three are text findings, and all three are corrected: the comment of `apply` (a failed write also settles the promise), the log text (the file can be empty already), and the effect for the user in this plan.
-- Outside this change: `status_suggestions_set` waits before its write and does not check the switch again. When the switch goes off during that wait, the new cards stay in the file. The section above corrects it.
+- Outside this change: `status_suggestions_set` waits before its write and does not check the switch again. When the switch goes off during that wait, the new cards stay in the file. The section "Suggestion cards: no late card after the switch-off or Stop" corrects it.
 
 State: done. The branch CI (`a11386fc`) and the CI of main (`51d62286`) gave five green jobs each.
 

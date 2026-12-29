@@ -512,6 +512,21 @@ try {
     error = await during(async () => assert.deepEqual((await post({ sessionId: 's-a', action: 'suggestStop' })).body, { stopped: true }));
     assert.deepEqual(saved(), { chats: {} }, 'Stop during the wait: no late card on the disk');
     assert.equal(error?.status, 409); assert.match(error.message, /stopped/);
+    // Review 1: a new click during the wait replaces the request. The call of a stopped request still saves no card, and
+    // the new request stays open.
+    const click = async () => { clock += 1; assert.equal((await post({ sessionId: 's-a', action: 'suggest' })).status, 200); };
+    const stop = async () => assert.deepEqual((await post({ sessionId: 's-a', action: 'suggestStop' })).body, { stopped: true });
+    for (const [name, steps] of [['Stop, the call, a new click', [click]], ['the call, Stop, a new click', [stop, click]]]) {
+      error = await during(async () => { for (const step of steps) await step(); });
+      assert.deepEqual(saved(), { chats: {} }, `${name}: no late card on the disk`);
+      assert.equal(error?.status, 409, name); assert.match(error.message, /stopped/, name);
+      r = await get(); assert.equal(r.body.suggestAsked, clock, `${name}: the new request is open`); assert.equal(r.body.suggestStopped, undefined, name);
+    }
+    // The call came with no request: the click and Stop during the wait still leave no card.
+    await sw(false); await sw(true);
+    error = await during(async () => { await click(); await stop(); });
+    assert.deepEqual(saved(), { chats: {} }, 'the call, a click, Stop: no late card on the disk');
+    assert.equal(error?.status, 409); assert.match(error.message, /stopped/);
   }
   // The cards file cannot be written: the switch still goes off, and the log names the reason.
   await mkdir(`${cardsFile}.${process.pid}.tmp`); warned.length = 0;
