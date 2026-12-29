@@ -1,3 +1,41 @@
+# Release 1.57.0 (branch chore/release-composer-plus-1-57-0, base main 16420614, main 19345519 merged in, 2026-12-29)
+
+Goal: publish the changes since v1.56.0 (`50dd3a9e`) on GitHub and npm, then make the live copy equal to the release commit.
+
+Approval (Furkan, 2026-12-29, typed in the chat of this work): "Onaylıyorum: Composer Plus 1.57.0 sürümünü main'in CI'dan geçen son commit'inden yayınla (GitHub release ve npm), canlı kopyayı yedekle ve bu sürümün commit'ine güncelle, DSH'yi ben yeniden açacağım." It names no public PR and no removal of a branch or worktree. The owner restarts DSH.
+
+## Decisions
+
+- Minor bump, because there are new features: the tick boxes of the Approve button, the card of a task without an answer, the reason of a `Queue:` command, and the memory log.
+- The notes say the known limits. Auto review can refuse a joined approval message (not verified). The word list of the Approve button knows only Turkish and English words. The memory log is a measurement that does not correct the heap stop.
+- The notes also have the wider scope of a merge approval (`MERGE_MAIN_LINES.after_review`) and the projects that the user switched off for Damon (main `19345519`).
+- The notes do not have the changes that only CI and the release workflow use (#36, #37).
+- `test/release-notes.test.mjs` now reads the labels from the language packs and compares the name of each bullet at its position. The table that a person copied for each release is gone.
+- `test/complete.test.mjs` waited 10 ms for the start of a model call. It now waits for the call. With 24 runs at the same time, the old test failed in 8 of 60 runs and the new test in 0 of 60.
+- Changed files: `package.json`, the two version notes in each of the 13 READMEs, `release-notes.json`, `test/release-notes.test.mjs`, `test/complete.test.mjs` and this file. No product code.
+
+## Review (one round on 0f28195c: P0 0, P1 0, P2 2, P3 6, P4 5; all corrected)
+
+1. P2: the notes said that a sensitive approval always keeps its own button. The word list does not know other words or languages, and all boxes are ticked at first. The notes now say both, and a test checks the English text.
+2. P2: the wider scope of a merge approval was not in the notes. It has its own bullet now, with a test.
+3. P3: the notes were too wide or had no limit in five places: the `Queue:` command, the full log of the old Damon chat, dsh 0.2.0 and 0.2.1, parallel reviewers in one folder, and more than five approval sentences. Each limit is in the notes now.
+4. P3: a wrong label could pass the test. The test now compares each bullet name with its label.
+5. P4: the queue sentence, the memory log details, the chat line of a task without an answer, some words of the translations, and this plan are corrected.
+
+Open, not part of this release: the word list itself (`approvalNeverJoined` in `src/client/30-core.js`). A removal or a message in another language can be in the group of tick boxes. This needs a separate task.
+
+## Open steps
+
+1. Done: the one review round, and the full tests on the merged code (`255b4a81`): 234 of 234 on Node 26.15.1 and on Node 22. An earlier run on `0f28195c` had 228 of 233 at a load average of about 200. `complete` is corrected (see above). `tether-gateway`, `blocked-commands`, `assistant` and `assistant-task-guards` passed alone and in both full runs. Probable cause (inference): their time limits under that load.
+2. Merge into main, push main, five green CI jobs on the release commit.
+3. GitHub release `v1.57.0` with `active.txt` and `installed.txt`. `release.yml` publishes to npm. This is its first real run with the CI gate and the single publish.
+4. Back up the live copy, copy the whole files of the release commit, and get `MATCH` from `scripts/live-copy-check.mjs`.
+5. Check the GitHub `releases/latest` tag and `https://registry.npmjs.org/dsh-composer-plus/1.57.0`. Tell the owner whether the awesome-dsh-plugin line needs a change. Send no PR without a new approval.
+
+The final report gives the results of steps 2 to 5, because the branch gets no commit after the merge into main.
+
+---
+
 # Excluded projects do not reach Damon or his panel (2026-12-29; not live)
 
 Goal: a project that the user marked "does not report to Damon" (for example diktece-ios and aiproxy) must not come to Damon or to his panel. Branch `fix/damon-excluded-project-leaks`, base `16af43c8` (equal to origin/main at the start). The task approves the branch push, the merge into main and the main push after green CI. Not approved: an update of the live copy, a release, npm publish, or removal of a branch or folder. No Tether code. Do not touch `fix/queue-review-user-tools` and `fix/approve-button-strict-parser`.
@@ -132,7 +170,7 @@ Merge of origin/main `16420614` (the memory log, the tools of a typed message du
 - Two new tests in `assistant-queue-start` ("a command whose review the user typed in …" and "a command that waits behind a newer command …"). Both failed before the correction, and both pass after it.
 - This correction came after the one review round. No reviewer read it.
 
-Next step: push the branch, wait for all CI jobs, merge into main, push main and read the CI of main.
+Done: the branch is merged into main (`19345519`). The release section above has the CI of main.
 
 ## Not verified
 
@@ -205,7 +243,7 @@ With the 503 check, the test always fails without the disposers, also without lo
 
 ## Open steps
 
-1. Branch push, CI, merge into main, main CI.
+1. Done: branch push, CI, the merge into main (`16420614`) and main CI (run 52473703954).
 2. A separate task for `assistant-status` and `assistant-suggest`.
 
 # Queue review: a message that the user types can use its tools (2026-12-29; not live)
@@ -277,10 +315,7 @@ Approval of the owner (Assistant chat, 2026-12-29, valid until 20:00 Istanbul ti
 
 - 2026-12-29 09:57: origin/main `a7ed83db` (`feat/heap-memory-log`) is merged into the branch. Only this file had a conflict: both sections stay. `index.js` got only the two lines of the memory log. On the merged code, `npm test` gave 233 of 233 on Node 26.15.1 and on Node 22, and `QUEUE_RACE=1` of `browser-dismiss-task` passed on 0.2.1-rc.2 and 0.3.0-rc.5.
 
-Open steps, in this order:
-
-1. Push the branch and read the five CI jobs on the last commit.
-2. Merge into main, push main, and read the five main CI jobs. The approval ends at 20:00 Istanbul time. The result of these steps is in the report of the chat, because the branch gets no commit after the merge.
+Done: branch push, CI and the merge into main (`91b48587`).
 
 ## Not verified
 
@@ -336,8 +371,8 @@ The standing approval of the owner covers commits, one review round, the branch 
 
 ## Open steps
 
-1. Branch push, CI, merge into main, main CI.
-2. The live copy needs a separate approval. The log starts at the first dsh start after that copy.
+1. Done: branch CI, the merge into main (`a7ed83db`) and main CI (attempt 2: `assistant-panel` failed once with ENOTEMPTY, and another branch corrected that test).
+2. The live copy gets it with release 1.57.0 (section above). The log starts at the first dsh start after that copy.
 
 ---
 
