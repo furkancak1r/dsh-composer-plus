@@ -71,7 +71,7 @@ Goal: a block that asks for a branch or worktree removal, and that the approval 
 
 ## Allowed paths
 
-`index.js`, `package.json` (only `test:all`), `src/approval-kinds.mjs`, `src/client/10-core.js`, `src/client/25-approval-kinds.js` (generated), `src/client/30-core.js`, `src/client/60-apply.js`, `src/client/manifest.json`, `client.js` (generated), `scripts/build-client.mjs`, `test/approve-button.test.mjs`, `test/approval-parser.test.mjs`, `test/tether-approve.test.mjs`, `test/fixtures/approval-blocks.json`, `test/fixtures/approval-kinds-16af43c8.mjs`, `docs/features.json`, `docs/limits/*.md`, the generated documents, `tether/FEATURES.md` and this file. For the red run of `npm test`: `test/quiet-replies.test.mjs` and `test/active-count.test.mjs`. For the red browser runs: `test/browser-approve-button.mjs`.
+`index.js`, `package.json` (only `test:all`), `src/approval-kinds.mjs`, `src/client/10-core.js`, `src/client/25-approval-kinds.js` (generated), `src/client/30-core.js`, `src/client/60-apply.js`, `src/client/manifest.json`, `client.js` (generated), `scripts/build-client.mjs`, `test/approve-button.test.mjs`, `test/approval-parser.test.mjs`, `test/tether-approve.test.mjs`, `test/fixtures/approval-blocks.json`, `test/fixtures/approval-kinds-16af43c8.mjs`, `docs/features.json`, `docs/limits/*.md`, the generated documents, `tether/FEATURES.md` and this file. For the red runs of `npm test`: `test/quiet-replies.test.mjs`, `test/active-count.test.mjs`, `test/tether-push-text.test.mjs`, `test/tether-gateway.test.mjs`, `test/assistant.test.mjs` and `test/blocked-commands.test.mjs`. For the red browser runs: `test/browser-approve-button.mjs`.
 
 ## The red run of 232 of 234
 
@@ -80,6 +80,15 @@ Goal: a block that asks for a branch or worktree removal, and that the approval 
 - `active-count` also calls `apply()` and deleted its folder in the same way. 480 runs did not show its failure again, so the same cause is an inference.
 - Correction, only in the two tests: they delete the folder at the exit of the process, as `test/temp-home.mjs` does. No product code changed.
 - After it: 800 runs of `quiet-replies` and 400 runs of `active-count`, 40 at the same time. No error, and no folder stayed.
+
+## The red run of 229 of 234
+
+- One run of `npm test` on Node 26, on the merge `73f880f2`, gave 229 of 234 in 880 s at a load of 110 to 235. `tether-push-text`, `tether-gateway` (row "mutant: fixed deadline"), `complete`, `assistant` (`mergeWords`) and `blocked-commands` (nested commands) failed. This branch does not change the code that they test.
+- Cause: each of the five had a fixed limit in wall time, and a loaded Mac needs more time.
+- `tether-push-text`, `assistant` and `blocked-commands`: the limits are CPU budgets now, with `assertFast` of `test/perf.mjs` and its rule (the old milliseconds divided by 10). Measured at a load of 208, in calibration units: 0.01 to 0.17 of 20, 0.01 to 1.8 of 50, and 3.6 of 200, 23.7 of 400 and 25.7 of 400. The rows `near`, `turkishPast` and `quotes` of `assistant` passed, but their values are not measured.
+- `tether-gateway`: this mutant row checks only the slow phone. On a loaded Mac, the fast reader also needs more than its 967 ms (the failed run read 19,267,584 of 20,971,520 bytes). The rows "gateway" and "mutant: no idle timer" still check the fast reader.
+- `complete`: main has the same correction since `f160bdb3`, so this branch takes the file of main.
+- With the corrections, on the merge `ec033c00`: 235 of 235 on Node 26.15.1 (220 s) and on Node 22 (224 s), exit 0. These two runs had an own correction of `complete`, which also waited for the model call.
 
 ## Review (one round, separate read-only reviewer, on `907350d6` against `91b48587`): P0 0, P1 0, P2 2, P3 3, P4 4
 
@@ -120,7 +129,7 @@ With the three corrections, one run of each, headless, exit 0 (2026-12-29, 11:15
 
 The load came mostly from test runs in other worktrees and projects. This branch did not start them and did not stop them. The three corrections of the test came after the one review round, so no reviewer read them.
 
-## Last checkpoint (2026-12-29, about 11:20, main `91b48587` in the branch)
+## Last checkpoint (2026-12-29, about 11:55, main `19345519` in the branch)
 
 Phases 1 to 4 are done. Phase 5 is open. Nothing is pushed.
 
@@ -141,6 +150,8 @@ Merges of main into the branch:
 
 - `a7ed83db` (`feat/heap-memory-log`), commit `a6d8abcd`: 234 of 234 on Node 26 and on Node 22.
 - `91b48587` (`fix/queue-review-user-tools`), commit `907350d6`: only this file had a conflict, and both sections stay.
+- `16420614`, commit `73f880f2`: only this file had a conflict, and both sections stay. See "The red run of 229 of 234".
+- `19345519` (`fix/damon-excluded-project-leaks`), commit `ec033c00`: this file had a conflict (both sections stay), and `test:all` in `package.json` had one (`approval-parser` and `assistant-excluded` both stay). 235 of 235 on both Node versions, with the test corrections.
 
 Passed, each with exit 0:
 
@@ -150,8 +161,9 @@ Passed, each with exit 0:
 
 Next steps:
 
-1. Merge origin/main `16420614` by hand and run `npm test` on both Node versions again. No second review round.
-2. Phase 5: push, five CI jobs, merge into main, main push, main CI.
+1. Merge origin/main `a15ae523` (release 1.57.0) and run `npm test` on both Node versions again. No second review round.
+2. Run the two browser tests again on both dsh versions, because `19345519` changed `src/client/10-core.js`, `30-core.js` and `60-apply.js` after the last browser runs.
+3. Phase 5: push, five CI jobs, merge into main, main push, main CI.
 
 Work for phase 2:
 
@@ -169,6 +181,9 @@ Work for phase 2:
 
 - One command of 2026-12-29 was refused: tool `bash`, by the branch and worktree removal guard, because it could not read the quotes of a search command. The command only searched files. It was not sent again and not done in another way. So the sentences of `test/removal-guard.test.mjs` are not listed in the table here. That test itself still runs in `npm test`.
 - A second command of 2026-12-29 was refused: tool `bash`, by the same guard, because it could not read all of the command. It was not sent again and not done in another way. So no run compared the frozen parser with the parser of main. The evidence is only the read of `index.js` in main at `16af43c8`, from which the frozen copy was written.
+- A third command of 2026-12-29 was refused: tool `bash`, by the same guard, because a variable was in the place of a program. The command only ran six test files. It was not sent again. The full `npm test`, the next planned step, ran these files later.
+- No reviewer read the test corrections of "The red run of 229 of 234". They came after the one review round.
+- Other tests still have fixed limits in wall time (for example `assistant` "many unclosed quotes", `assistant-task-guards`, `assistant-pending-ask`, `reply-image`, `protected-files` and `assistant-todos-client`). They passed and stay as they are. They can fail at a very high load.
 - The tests of the part "The removal guard is off" had no red run on the old behavior. The first run stopped at the missing export `removalGuardOn`, before the assertions.
 - CI did not run on this branch.
 - The failure of `active-count` was not reproduced. Its cause is an inference.

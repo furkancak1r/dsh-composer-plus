@@ -2,6 +2,7 @@
 // Tether's own alert show plain text, the first line that says something, without Markdown. One table:
 // test/fixtures/push-text.json (the iOS PushTextTests read it too). The gateway's Turkish titles are Tether's own words.
 import assert from 'node:assert/strict'; import { readFileSync } from 'node:fs';
+import { assertFast } from './perf.mjs';
 import { pushText, PUSH_LINE, PUSH_WORDS } from '../tether/gateway/server.mjs';
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
@@ -15,9 +16,9 @@ assert.equal(pushText(onay, PUSH_WORDS.tr['Approval waits']), 'Onay bekliyor');
 assert.equal(pushText(undefined), '');
 assert.equal(pushText('```onay\nOnaylıyorum: x\n'), 'Approval waits', 'an open onay block');
 // A long line cannot keep the Host busy (review 2026-11-24: 100,000 `[` took 3.5 s): each line is cut first.
+// 20 calibration units of CPU time (test/perf.mjs): 200 ms of wall time failed at a load of 235 (2026-12-29).
 for (const long of ['['.repeat(100000), '!['.repeat(50000), '<a '.repeat(40000), `a ${'**x'.repeat(40000)}`]) {
-  const t = performance.now(); const s = pushText(long);
-  assert.ok(performance.now() - t < 200, `${long.slice(0, 3)}…: ${Math.round(performance.now() - t)} ms`);
+  const { value: s } = assertFast(`${long.slice(0, 3)}…`, 20, () => pushText(long), 3);
   assert.ok([...s].length <= PUSH_LINE);
 }
 assert.equal([...pushText('界'.repeat(5000))].length, PUSH_LINE, 'cut by code point');
