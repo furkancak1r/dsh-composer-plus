@@ -12,7 +12,9 @@ globalThis.document = { visibilityState: 'visible', querySelector: () => null, q
 const tick = async () => { for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r)); };
 
 let assistantOn = true; let statusId = 's-assistant'; const switches = { free: { on: true, active: true }, notify: { on: false, scope: 'automations' } }; const posts = [];
-let notifyProjects = [{ project: '/demo/acme-web', title: 'acme-web', off: false }, { project: '/demo/weather-cli', title: 'weather-cli', off: true }];
+let notifyProjects = [{ project: '/demo/acme-web', title: 'acme-web', off: false }, { project: '/demo/weather-cli', title: 'weather-cli', off: true }, { project: '/demo/acme-tree', title: 'acme-tree', off: false }];
+// As the Host: the worktree acme-tree has no choice of its own while its main project acme-web is excluded.
+const listed = () => { const main = notifyProjects.find((p) => p.project === '/demo/acme-web'); return notifyProjects.map((p) => (p.project === '/demo/acme-tree' && !p.off && main.off ? { ...p, inherited: main.title } : p)); };
 const projectPosts = [];
 const notifyChatState = { on: true, notify: true, sessionId: 's-web', off: false, chatOff: false, projectOff: false, cwd: '/demo/acme-web' };
 let statusReads = 0;
@@ -27,7 +29,7 @@ globalThis.fetch = async (url, init) => {
       notifyProjects = notifyProjects.map((p) => (p.project === body.project ? { ...p, off: body.off } : p));
       return Response.json({ on: true, notify: true, project: body.project, off: body.off });
     }
-    return Response.json({ on: true, notify: true, projects: notifyProjects });
+    return Response.json({ on: true, notify: true, projects: listed() });
   }
   if (u.startsWith('/api/composer-plus.assistant-notify-chat?')) return Response.json(notifyChatState);
   for (const [k, route] of [['free', '/api/composer-plus.assistant-free'], ['notify', '/api/composer-plus.assistant-notify']]) {
@@ -224,6 +226,7 @@ assert.deepEqual(posts.at(-1), ['notify', { on: true }]); assert.equal(toggles.g
   assert.equal(el.t(old), null, 'no scope from the Host: no menu');
   await settings.inject().setFeature('assistantNotify', false); await tick();
   assert.equal(scopeEl(), undefined, 'no menu while news is off');
+  assert.ok(find(tree(), (n) => typeof n.t === 'function' && n.t.name === 'AssistantNotifyProjects'), 'the project list stays while news is off: an excluded project is out of the panel and the queue too');
   await settings.inject().setFeature('assistantNotify', true); await tick();
 }
 // The project list is the Host's choice, not the Tell me about menu's: it shows without a scope (an older Host) and its
@@ -243,6 +246,36 @@ assert.deepEqual(posts.at(-1), ['notify', { on: true }]); assert.equal(toggles.g
   assert.equal(await el.p.store.toggle({ project: '/demo/acme-web', off: false }), true);
   assert.deepEqual(projectPosts, [{ project: '/demo/acme-web', off: true }], 'one project change');
   assert.ok(find(projectsEl().t(projectsEl().p), (n) => n.t === 'button' && n.p['aria-pressed'] === true), 'the project shows off after its toggle');
+  // A worktree of the excluded project shows as off with the name of its main project, and its own switch does nothing.
+  await tick();
+  const rowOf = (title) => find(projectsEl().t(projectsEl().p), (n) => n.t === 'button' && String(n.p['aria-label']).startsWith(`${title}: `));
+  const tree1 = rowOf('acme-tree');
+  assert.deepEqual([tree1.p['aria-pressed'], tree1.p['aria-disabled'], tree1.p['aria-label'], tree1.p.title], [true, true, 'acme-tree: assistantNotify.project.off', 'assistantNotify.project.inheritedHint'], 'the worktree: off and read-only');
+  assert.match(text(tree1), /acme-web/, 'with the name of the main project');
+  tree1.p.onClick(); await tick();
+  assert.equal(projectPosts.length, 1, 'a click on it sends nothing');
+  // The sidebar rows show the same (fake rows, and a useState that keeps the hosts between two draws).
+  {
+    const [markOpts, Markers] = entry('shell.overlay', 'assistant-notify-projects'); const real = [React.useState, globalThis.document.querySelectorAll];
+    const rows = ['w-main', 'w-tree'].map((id) => ({ children: [], getAttribute: () => `workspace:${id}`, querySelector() { return this.children[0] ?? null; }, insertBefore(el) { this.children.unshift(el); } }));
+    const cells = []; let hook = 0;
+    React.useState = (v) => { const i = hook++; if (!(i in cells)) cells[i] = v; return [cells[i], (x) => { cells[i] = x; }]; };
+    globalThis.document.querySelectorAll = (q) => (q.includes('data-row-key') ? rows : []);
+    globalThis.document.createElement = () => ({ isConnected: true, style: {}, setAttribute() {}, remove() {} });
+    const items = [{ workspaceId: 'w-main', path: '/demo/acme-web', title: 'acme-web' }, { workspaceId: 'w-tree', path: '/demo/acme-tree/', title: 'acme-tree' }];
+    const draw = () => { hook = 0; return Markers({ ...markOpts.inject(), useWorkspaces: (f) => f({ items }), t }); };
+    draw(); const marks = draw().c.flat().filter((n) => n?.t === 'Portal').map((n) => n.c[0]);
+    assert.deepEqual(marks.map((b) => [b.p['data-composer-plus-damon-project-row'], b.p['aria-pressed'], b.p['aria-disabled'], b.p.title]),
+      [['off', true, undefined, 'assistantNotify.project.offHint'], ['off', true, true, 'assistantNotify.project.inheritedHint']], 'the sidebar: the main project has its switch, the worktree shows its state');
+    let stopped = 0; marks[1].p.onClick({ preventDefault() {}, stopPropagation() { stopped++; } }); await tick();
+    assert.deepEqual([projectPosts.length, stopped], [1, 1], 'a click on the worktree marker sends nothing and does not open the row');
+    [React.useState, globalThis.document.querySelectorAll] = real; delete globalThis.document.createElement;
+  }
+  // The main project reports again: its worktree has its own switch again, also when a read of the list still ran at the click.
+  void el.p.store.load();
+  assert.equal(await el.p.store.toggle({ project: '/demo/acme-web', off: true }), true); await tick();
+  assert.deepEqual([rowOf('acme-tree').p['aria-pressed'], rowOf('acme-tree').p['aria-disabled']], [false, undefined], 'included again');
+  assert.equal(await el.p.store.toggle({ project: '/demo/acme-web', off: false }), true); await tick();
   // The chat header's switches menu: a project exclusion makes the notify row read-only (the reason is its description);
   // no notify row in the Damon chat; no button without an active row or in a subagent chat.
   const [chipOpts, Switches] = entry('conversation.session.header.utilities', 'assistant-notify-chat');

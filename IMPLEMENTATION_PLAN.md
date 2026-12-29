@@ -2,7 +2,7 @@
 
 Goal: a project that the user marked "does not report to Damon" (for example diktece-ios and aiproxy) must not come to Damon or to his panel. Branch `fix/damon-excluded-project-leaks`, base `16af43c8` (equal to origin/main at the start). The task approves the branch push, the merge into main and the main push after green CI. Not approved: an update of the live copy, a release, npm publish, or removal of a branch or folder. No Tether code. Do not touch `fix/queue-review-user-tools` and `fix/approve-button-strict-parser`.
 
-State: phases 1 to 4 are done. Phase 2 is `2699e18d`, phase 3 is `8a7efc29`, phase 4 is `004cf9e7` and `9604a37c`. The full `npm test` passed on the content of `9604a37c` (233 of 233). The Host half uses one rule (`excludedRule` and `excludedChoice` in `index.js`) in the bot, Damon's tools, the panel and the queue. The panel leaves out the approvals of excluded projects, and their buttons stay under the reply. Phase 5 is open: the one review round is done, and its 8 findings are not corrected (see "Record of phase 5"). Nothing is pushed or merged. Next: correct the findings.
+State: phases 1 to 4 are done. Phase 2 is `2699e18d`, phase 3 is `8a7efc29`, phase 4 is `004cf9e7` and `9604a37c`. The Host half uses one rule (`excludedRule` and `excludedChoice` in `index.js`) in the bot, Damon's tools, the panel and the queue. The panel leaves out the approvals of excluded projects, and their buttons stay under the reply. Phase 5: the one review round is done, and its 8 findings and 3 suspicions are corrected (see "Record of phase 5"). The full `npm test` passed on the corrected content before the merge of origin/main (233 of 233). Open: the merge of origin/main, the branch push, the branch CI, the merge into main and the CI of main.
 
 ## Acceptance criteria
 
@@ -103,26 +103,29 @@ All places are in `src/client/10-core.js`, if no other file is named.
 - Old-code proof: the new tests run against the `16af43c8` code (see "Record of phase 4").
 - Tether: the Host filters also apply to its Status sheet. One gap row goes into `tether/FEATURES.md`: the phone does not filter an old `onay` block of an excluded project.
 
-## Record of phase 5 (open: 8 findings, then push, branch CI, merge, main CI)
+## Record of phase 5 (findings corrected; open: push, branch CI, merge, main CI)
 
-The one review round examined `git diff 16af43c8 9604a37c`. Result: 0 P0, 0 P1, 1 P2, 5 P3, 2 P4. No second round is allowed. The proposed corrections come from the review. The main chat did not repeat its probes. All findings are open:
+The one review round examined `git diff 16af43c8 9604a37c`. Result: 0 P0, 0 P1, 1 P2, 5 P3, 2 P4. No second round is allowed. All 8 findings are corrected. "Red first" means that the test failed before the correction.
 
-1. P2, `item` in `excludedRule` (`index.js`): the text can exclude a line of an included project (criterion 6). Example: aiproxy is excluded, and `{project: 'Composer Plus', text: 'Continues after the aiproxy outage.'}` is excluded, because the name is not the exact project name. `status_summary_set` then refuses the call with a false reason. Correction: when `project` is not empty, test only that name. Use the text only without a project. Add a test with a near name.
-2. P3, `item` in `excludedRule`: a stored item shows again when its excluded project leaves the dsh list (for example a removed worktree project), because the id is then unknown. Correction: remember the project path of the item or of the id.
-3. P3, `excludedIn`: a project name that is an ordinary word ("test") hides unrelated texts, or shows a text about an excluded project when "test" is an included project. Correction: the refusal of `todo_list_add` tells Damon to give the `projectId` of the correct project. Document the limit.
-4. P3, the project list of the news opt-out route: a worktree or symlink project of an excluded project shows as "reports to Damon" in the sidebar and in Settings, but the chat header shows it as excluded and locked. Correction: also return the inherited state, and show it read-only with the name of the main project.
-5. P3, `src/client/50-settings-ui.js`: when Assistant news is off, the exclusion still works, but no control for it shows. Correction: show the project list in Settings also while the feature is off.
-6. P3, `offerPart` (`src/client/10-core.js`): one answer with two joinable approvals, one of them about an excluded project, now has two places. A click on one ends the offer, so the other approval loses its button. Before, both went out in one message. Correction: keep a mixed joinable group together under the reply. Add a check for the second approval after the first click.
-7. P4, `sgFiltered` (`src/client/10-core.js`): when the panel filter is on a project that the user then excludes, Get suggestions asks about the other projects. Correction: no picker and no request in this state.
-8. P4, docs text and two hints in `60-apply.js`: an approval keeps its button under the reply only when its text names the project. The hints speak only of news. Correction: "An approval that names the project" in `docs/features.json`, and longer hints, in all 13 languages.
+1. P2, `item` in `excludedRule` (`index.js`): the text could exclude a line of an included project (criterion 6). Example: aiproxy is excluded, and `{project: 'Composer Plus', text: 'Continues after the aiproxy outage.'}` was excluded. Now the ids count first, then only the project name. The text counts only without a project name. Test: `assistant-excluded`, red first.
+2. P3, `item` in `excludedRule`: a stored item showed again when its excluded project left the dsh list (a removed worktree project). Now `assistant-projects.json` (owner-only) keeps the folder, the title and the main worktree of each project that dsh listed. Test: `assistant-excluded`.
+3. P3, `excludedIn`: a project name that is an ordinary word ("test") hides unrelated texts. Now the refusal of `todo_list_add` tells Damon to give the `projectId`. The limit stays and is in the `llms` text. Test: `assistant-excluded`.
+4. P3, the project list of the news opt-out route: a worktree or symlink project of an excluded project showed as "reports to Damon". Now the route gives `inherited` (the title of the main project). The sidebar and Settings show such a project as off and locked, with that title. Tests: `assistant-excluded` (Host) and `assistant-bot-client` (client). The client checks were not seen red.
+5. P3, `src/client/50-settings-ui.js`: while Assistant news is off, the exclusion works but had no control. Now the project list shows in this state too. Test: `assistant-bot-client`, red first.
+6. P3, `offerPart` (`src/client/10-core.js`): a click on one of two tick-box approvals ended the offer, so the other one lost its button. Now such a group stays together under the reply when one of its sentences is about an excluded project. An approval that is never joined keeps its own button at its own place. Test: `approve-button`, red first.
+7. P4, `sgOff` (`src/client/10-core.js`): with the panel filter on an excluded project, Get suggestions asked about the other projects. Now there is no picker and no request, in the panel and in the window. The button is off, and its title gives the reason. Tests: `assistant-todos-client` (red first) and `decision-dialog`.
+8. P4, docs text and hints: the text in 13 languages now says "an approval whose text names the project". The hints in `60-apply.js` and in the 11 language files name the panel, the to-do list and the queue.
 
-Not proven by the review: `leftOut` is never cleared for a pending `Queue:` or handover job, so an exclusion and a new inclusion in that time can lose the command. If the first read of the panel fails, an excluded approval can show until a read succeeds. The limit of 100 to-do items also counts hidden items.
+The review had three suspicions without proof. All three were real and are corrected:
+
+- `leftOut` was never cleared for a pending `Queue:` or handover job, so an exclusion and a new inclusion could lose the command. Now `onChange` clears it. Test: `assistant-queue-start`. An import hook gave the test the `index.js` of `ebdcc9c6` from git, and the test failed there. In the same way, tests 6 to 10 of `assistant-excluded` failed.
+- After a failed first read, the panel showed an excluded approval. Now the panel takes no approval and no option list before its first good read, and the button stays under the reply. Test: `approve-button`, red first.
+- The limit of 100 to-do items also counted hidden items. Now it counts only shown items, and a second limit is 1000 stored items. Test: `assistant-excluded`, red first.
 
 Next steps:
 
-1. Correct findings 1 to 8. The P2 correction needs a test. Run `npm run build:client`, `npm run build:locales`, `npm run build:readme` and `npm test`. Write the state of each finding here and commit.
-2. Merge origin/main (`a7ed83db`, the memory log) into the branch. `git merge-tree` shows conflicts in `IMPLEMENTATION_PLAN.md` and in the `test:all` line of `package.json`. Keep both sides, by hand with the edit tool. Run `npm test` again.
-3. Push the branch, wait for all CI jobs, merge into main, push main and read the CI of main.
+1. Merge origin/main (`91b48587`: the memory log and the tools of a typed message during a queue review) into the branch. Keep both sides, by hand with the edit tool. Build the generated files again and run `npm test` again.
+2. Push the branch, wait for all CI jobs, merge into main, push main and read the CI of main.
 
 ## Not verified
 
@@ -131,7 +134,7 @@ Next steps:
 - The direct desktop handover when the user excludes the project while the handover runs. The code refuses it before the start (`valid`, `scope`, `handoverEligible`, `eligible`), but no test covers this order.
 - The look in a real window. No screenshot and no browser test was made for the excluded state of the panel and the canvas.
 - The reload of an open panel after a click in the sidebar (`offProjects` in `60-apply.js`). No test covers it.
-- The translations of the new docs text. No native speaker read them.
+- The translations of the new docs text and of the new interface texts. No native speaker read them.
 
 # Alerts, approval check, queue reason and two browser tests (2026-12-28; not live)
 

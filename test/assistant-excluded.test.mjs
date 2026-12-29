@@ -5,7 +5,7 @@
 import './temp-home.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { readFileSync, realpathSync } from 'node:fs';
+import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -30,14 +30,15 @@ const CHATS = { 's-ios': { cwd: at('garden-ios') }, 's-tree': { cwd: TREE }, 's-
   's-copy': { cwd: root, parentSession: 's-tree' }, 's-garden': { cwd: at('garden') }, 's-acme': { cwd: at('acme-web') } };
 
 let homes = 0;
-/** One dsh with Assistant, its bot and its panel. `exclude(off)`: the switch of the project in Settings. */
-async function start() {
-  const home = at(`home-${++homes}`); const dir = join(home, 'storages', 'dsh-composer-plus');
+/** One dsh with Assistant, its bot and its panel. `exclude(off)`: the switch of the project in Settings. `home`: the home
+ * of an earlier start (a dsh restart), `extra`: more projects in dsh's list. */
+async function start({ home = at(`home-${++homes}`), extra = [] } = {}) {
+  const dir = join(home, 'storages', 'dsh-composer-plus');
   await mkdir(dir, { recursive: true }); await writeFile(join(dir, 'assistant.json'), JSON.stringify({ sessionId: 's-a' }));
   const agents = new Map(); const routes = new Map(); const listeners = new Map(); const contexts = new Map(); const prompts = []; const steers = [];
   const workspaces = [
     { id: 'w-ios', title: 'garden-ios', path: at('garden-ios'), sessionIds: ['s-ios'] }, { id: 'w-tree', title: 'fix-login', path: TREE, sessionIds: ['s-tree'] },
-    { id: 'w-garden', title: 'garden', path: at('garden'), sessionIds: ['s-garden'] }, { id: 'w-acme', title: 'acme-web', path: at('acme-web'), sessionIds: ['s-acme'] }];
+    { id: 'w-garden', title: 'garden', path: at('garden'), sessionIds: ['s-garden'] }, { id: 'w-acme', title: 'acme-web', path: at('acme-web'), sessionIds: ['s-acme'] }, ...extra];
   const newAgent = (id, header) => {
     const registered = new Map(); const log = [];
     const agent = { id, status: 'idle', log, registered, session: { id, header, inheritedEventCount: 0, snapshotEvents: () => log },
@@ -68,7 +69,7 @@ async function start() {
   assert.deepEqual((await call(host.ASSISTANT_NOTIFY_PATH, { scope: 'all' })).body, { on: true, scope: 'all' });
   const emit = (id, type, data = {}, time = Date.now()) => { const e = { seq: agents.get(id).log.length, type, data, time }; agents.get(id).log.push(e); for (const fn of listeners.get('session/event')) fn(agents.get(id).session, e); };
   return {
-    agents, assistant, bot, todos, contexts, damon, prompts, steers, workspaces, emit, call,
+    home, dir, agents, assistant, bot, todos, contexts, damon, prompts, steers, workspaces, emit, call,
     tool: (name, args) => damon.registered.get(name).execute(args, { agent: damon }),
     panel: async () => (await call(host.ASSISTANT_TODOS_PATH, undefined, '?sessionId=s-a&refresh=1')).body,
     exclude: async (off = true) => assert.equal((await call(host.ASSISTANT_NOTIFY_CHAT_PATH, { project: at('garden-ios'), off })).body.off, off),
@@ -194,7 +195,71 @@ test('6. the name rule never hides an included project', () => {
   assert.equal(hit(one, { projectId: 'b', text: 'garden-ios' }), false, 'the project id decides'); assert.equal(hit(one, { projectId: 'a', text: 'garden' }), true);
   assert.equal(hit(rule('/p/notes'), 'Notes'), false, 'an included project has the same name'); assert.equal(hit(rule('/p/notes'), { projectId: 'c' }), true);
   assert.equal(hit(rule('/p/app'), 'the app works'), false, 'a short name counts only as a project name'); assert.equal(hit(rule('/p/app'), { project: 'App' }), true);
+  // A project name decides before the text: a line of an included project can name an excluded one.
+  assert.equal(hit(one, { project: 'garden', text: 'Continues after the garden-ios outage.' }), false, 'an included project');
+  assert.equal(hit(one, { project: 'Kitchen', text: 'Continues after the garden-ios outage.' }), false, 'a name that dsh does not know');
+  assert.equal(hit(one, { project: 'garden-ios', text: 'garden is ready' }), true); assert.equal(hit(one, { project: 'garden-ios (fix-login)', text: 'Ready' }), true, 'the name in a longer project name');
   assert.equal(rule().any, false);
+});
+
+test('7. a project that left dsh\'s list stays excluded, also after a dsh restart, and its items come back with the switch', async () => {
+  // A worktree outside `.worktrees/`: when its folder is gone, only the memory of the Host knows its repository.
+  const far = at('far-tree'); git(at('garden-ios'), 'worktree', 'add', '-q', '-b', 'fix/far', far);
+  const extra = [{ id: 'w-far', title: 'far-tree', path: far, sessionIds: [] }];
+  const h = await start({ extra }); const texts = async (x = h) => (await x.panel()).items.map((i) => i.text);
+  await h.tool('todo_list_add', { text: 'Far step', projectId: 'w-far' }); await h.tool('todo_list_add', { text: 'Tree step', projectId: 'w-tree' });
+  await h.tool('todo_list_add', { text: 'Main step', projectId: 'w-ios' }); await h.tool('todo_list_add', { text: 'Garden step', projectId: 'w-garden' });
+  const file = join(h.dir, 'assistant-projects.json');
+  await until(() => { try { return JSON.parse(readFileSync(file, 'utf8'))['w-far']?.main === at('garden-ios'); } catch { return false; } }, 'the project is remembered');
+  if (process.platform !== 'win32') assert.equal(statSync(file).mode & 0o777, 0o600, 'an owner-only file');
+  const written = statSync(file).mtimeMs; await h.panel(); await pause(30); assert.equal(statSync(file).mtimeMs, written, 'no write without a change');
+
+  await h.exclude(); assert.deepEqual(await texts(), ['Garden step']);
+  git(at('garden-ios'), 'worktree', 'remove', far);
+  for (const id of ['w-far', 'w-tree', 'w-ios']) h.workspaces.splice(h.workspaces.findIndex((w) => w.id === id), 1);
+  assert.deepEqual(await texts(), ['Garden step'], 'the projects left the list');
+  assert.equal(h.assistant.excluded.rule().chat('s-old', far)?.title, 'garden-ios', 'a chat of the removed worktree');
+
+  // The restart: this dsh never listed the worktree project, and the project is excluded again after its removal.
+  const next = await start({ home: h.home });
+  assert.deepEqual(await texts(next), ['Garden step'], 'after a restart');
+  await next.exclude(false); assert.deepEqual((await texts(next)).sort(), ['Far step', 'Garden step', 'Main step', 'Tree step'], 'nothing was deleted');
+  await next.exclude(); assert.deepEqual(await texts(next), ['Garden step'], 'excluded after it left the list');
+});
+
+test('8. a text that names an excluded and an included project needs a projectId', async () => {
+  const h = await start(); await h.exclude(); const add = (args) => h.tool('todo_list_add', args);
+  await assert.rejects(add({ text: 'Compare garden-ios with garden' }), (e) => /The user excluded the project "garden-ios" from Damon/.test(e.message) && /call todo_list_add again with the projectId/.test(e.message));
+  assert.deepEqual(h.todos.store.of('s-a'), []);
+  await add({ text: 'Compare garden-ios with garden', projectId: 'w-garden' });
+  assert.deepEqual((await h.panel()).items.map((i) => i.text), ['Compare garden-ios with garden'], 'the projectId decides, so the panel shows it');
+  // A project name that is an ordinary word: the refusal tells the way, and the projectId of the other project works.
+  const w = h.workspaces.find((x) => x.id === 'w-ios'); w.title = 'login';
+  await assert.rejects(add({ text: 'Test the login page' }), /projectId of that project/); await add({ text: 'Test the login page', projectId: 'w-acme' });
+  // An item that is on the list already can still change its owner.
+  await h.exclude(false); await add({ text: 'garden and login' }); await h.exclude();
+  assert.match(await add({ text: 'garden and login', owner: 'agent' }), /^Already on the list/);
+});
+
+test('9. the project list of Settings names the excluded project of a worktree and of a symlink', async () => {
+  const h = await start({ extra: [{ id: 'w-link', title: 'link', path: at('link'), sessionIds: [] }] });
+  const rows = async () => Object.fromEntries((await h.call(host.ASSISTANT_NOTIFY_CHAT_PATH)).body.projects.map((p) => [p.title, [p.off, p.inherited]]));
+  const free = { 'garden-ios': [false, undefined], 'fix-login': [false, undefined], garden: [false, undefined], 'acme-web': [false, undefined], link: [false, undefined] };
+  assert.deepEqual(await rows(), free);
+  await h.exclude(); assert.deepEqual(await rows(), { ...free, 'garden-ios': [true, undefined], 'fix-login': [false, 'garden-ios'], link: [false, 'garden-ios'] });
+  await h.exclude(false); assert.deepEqual(await rows(), free);
+});
+
+test('10. hidden items take no place in the to-do list, and a restart keeps them', async () => {
+  const h = await start(); const max = host.TODO_LIMITS.items;
+  await h.todos.store.change('s-a', () => ({ list: Array.from({ length: max }, (_, i) => ({ id: i.toString(16).padStart(8, '0'), text: `Step ${i}`, owner: 'user', created: i, projectId: 'w-ios' })) }));
+  const add = (text, x = h) => x.tool('todo_list_add', { text, projectId: 'w-garden' });
+  await assert.rejects(add('Water the plants'), /Remove one first/, 'the list is full');
+  await h.exclude(); await add('Water the plants');
+  const next = await start({ home: h.home }); await add('Buy seeds', next);
+  assert.deepEqual((await next.panel()).items.map((i) => i.text), ['Water the plants', 'Buy seeds']);
+  await next.exclude(false); assert.equal((await next.panel()).items.length, max + 2, 'nothing was deleted');
+  await assert.rejects(add('One more', next), /Remove one first/);
 });
 
 test('the panel\'s copy of the name rule gives the answer of the Host', () => {

@@ -859,6 +859,18 @@ try {
     assert.ok(!JSON.stringify(await h.step(h.markers.splice(0))).includes(last)); h.idle(); await pause(450);
     assert.equal(h.markers.length, 0);
   });
+  await test('a command that waits for its review keeps its work when its project is excluded and included again', async () => {
+    const h = await excludedHarness('excluded-wait');
+    // An item of the user: only the command starts it, so the backlog cannot hide a lost command.
+    const id = await h.add('Check the garden-ios build', undefined, 'user');
+    h.request('Do this for me: Check the garden-ios build');
+    h.agent.status = 'running'; // Damon works on another turn: the command waits
+    await h.exclude(true); await h.exclude(false);
+    h.agent.status = 'idle'; h.idle();
+    assert.ok((await h.begin()).includes(id), 'the review starts');
+    assert.equal((await h.attempt('subagent', h.argsFor(id, 'Check the garden-ios build'))).gate, 'allow');
+    h.finish();
+  });
   console.log('assistant-queue-start: ok');
 } finally {
   await Promise.all(homes.map(home => rm(home, { recursive: true, force: true })));

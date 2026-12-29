@@ -996,9 +996,19 @@ newest.unmount(); older.unmount(); third.unmount(); live.unmount();
   buttonsOf(cell(ApproveButtons, 800))[0].p.onClick(); await flush(); assert.deepEqual(sent, [OUT], 'the button sends the exact sentence');
   tree = await show(810, block(IN));
   assert.deepEqual([inPanel(tree), under(810)], [[IN], []], 'an included project: as before, only in the panel');
-  // Both in one answer: each sentence has its button at one place, and the A key sends the sentence that the panel shows.
+  // Two sentences of one answer that go in one message (the tick boxes): a send ends the whole offer, so they stay together
+  // under the reply when one of them is about an excluded project, and one click sends both.
   tree = await show(820, `${block(OUT)}\n${block(IN)}`);
-  assert.deepEqual([inPanel(tree), under(820)], [[IN], [OUT]], 'a mixed answer: each sentence at one place');
+  assert.deepEqual([inPanel(tree), find(tree, (n) => n.t?.name === 'ApprovalGroup').length], [[], 0], 'a mixed tick-box answer: nothing in the panel');
+  const boxes = find(cell(ApproveButtons, 820), (n) => n.t?.name === 'ApprovalGroup')[0];
+  assert.deepEqual(boxes.p.offer.options.map((o) => o.text), [OUT, IN], 'both are tick boxes under the reply');
+  assert.equal(await picks.approve('E', boxes.p.offer, [1, 2]), true);
+  assert.ok(sent.length === 2 && sent[1].includes(OUT) && sent[1].includes(IN), 'one message with both sentences'); sent.length = 1;
+  // A sentence that is never joined (a release) keeps its own button: each sentence has its button at one place, and the A
+  // key sends the sentence that the panel shows.
+  const REL = 'Onaylıyorum (canlı değil): garden-ios sürümü hazırlansın.';
+  tree = await show(825, `${block(REL)}\n${block(IN)}`);
+  assert.deepEqual([inPanel(tree), under(825)], [[IN], [REL]], 'a mixed answer of single sentences: each sentence at one place');
   const realNow = Date.now; let clock = realNow() + 20000; Date.now = () => clock;
   try {
     const key = () => find(panel.render(), (n) => n.t === 'section' && n.p['data-composer-plus-todos'] === '')[0].p.onKeyDown({ key: 'a', preventDefault() {}, target: { closest: () => null } });
@@ -1018,6 +1028,18 @@ newest.unmount(); older.unmount(); third.unmount(); live.unmount();
   // Included again: the panel has everything as before.
   excluded = null; tree = await show(850, `${block(OUT)}\n${block(IN)}`);
   assert.deepEqual([cell(ApproveButtons, 850), suggestIds(tree)], [null, ['a', 'b']], 'no exclusion: nothing under the reply');
+  // The first read of the panel failed: it does not know the excluded projects, so it takes no approval and no option list.
+  excluded = { names, projects: ['a'] }; const good = store.of; const readable = await show(860, block(OUT));
+  assert.deepEqual(inPanel(readable), []); unstack();
+  store.of = () => ({ ...good(), items: null, projects: [], excluded: null, error: 'HTTP 500', errorKind: 'read' });
+  { const fx = []; React.useLayoutEffect = (f, deps) => { if (deps?.length === 3 && deps[0] === 'E') fx.push([f, deps]); };
+    let failed; try { failed = panel.render(); } finally { React.useLayoutEffect = keep; }
+    const stack = fx.find(([, deps]) => typeof deps[1] === 'boolean'); const off = stack[0]();
+    assert.ok(find(failed, (n) => n.p?.role === 'alert').length > 0, 'the panel shows the reason');
+    assert.deepEqual([inPanel(failed), under(860), offers.hasStack('E')], [[], [OUT], false], 'the approval is under the reply, not in the panel');
+    view = chat(user(870, 'q'), tail(870, 871, 'garden-ios: which one?\n\n**Seçenekler:**\n1. garden-ios first\n2. Later')); for (let i = 0; i < 2; i++) { dock.render(); choices.render(); await flush(); }
+    assert.deepEqual([count(panel.render()), buttonsOf(cell(OptionPicks, 870)).length], ['', 2], 'the option list too'); off?.(); }
+  store.of = good; tree = await show(880, block(IN)); assert.deepEqual([inPanel(tree), under(880)], [[IN], []], 'after a good read: as before');
   unstack(); dock.unmount(); choices.unmount(); panel.unmount();
 }
 

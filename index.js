@@ -13485,48 +13485,60 @@ const queueAuthorized = new WeakSet();
 const folderKey = (path) => (isText(path, 4096) && isAbsolute(path) ? path.replace(/(.)[\\/]+$/, '$1') : undefined);
 /** A project name to compare: foldProject, and "-", "_" and a space are the same ("Diktece iOS" is "diktece-ios"). */
 const projectKey = (name) => foldProject(name).replace(/[-_\s]+/g, ' ').trim();
-/** The excluded project that `text` names, when it names no included project. `names`: `[projectKey, the excluded project
- * or a falsy value for an included one]`, the longest first, so "diktece-ios" is not "diktece". A whole word only ("-" and
- * "_" are a part of the word, so "aiproxy-xhigh" is not "aiproxy"). The same rule is in client.js (excludedIn;
- * test/assistant-excluded.test.mjs compares them). */
-export function excludedIn(text, names) {
-  if (!names.some(([, hit]) => hit)) return undefined;
+/** The projects that `text` names, in its order: the excluded project, or a falsy value for an included one. `names`:
+ * `[projectKey, that value]`, the longest first, so "diktece-ios" is not "diktece". A whole word only ("-" and "_" are a
+ * part of the word, so "aiproxy-xhigh" is not "aiproxy"). */
+function projectsIn(text, names) {
+  if (!names.some(([, hit]) => hit)) return [];
   const words = names.map(([key]) => key.split(' ').map((w) => w.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&')).join('[-_\\s]+'));
   const found = [...foldProject(text).matchAll(new RegExp(`(?<![\\p{L}\\p{N}_-])(?:${words.join('|')})(?![\\p{L}\\p{N}_-])`, 'gu'))];
-  const hits = found.map((m) => names.find(([key]) => key === projectKey(m[0]))?.[1]);
+  return found.map((m) => names.find(([key]) => key === projectKey(m[0]))?.[1]);
+}
+/** The excluded project that `text` names, when it names no included project. The same rule is in client.js (excludedIn;
+ * test/assistant-excluded.test.mjs compares them). */
+export function excludedIn(text, names) {
+  const hits = projectsIn(text, names);
   return hits.length > 0 && hits.every(Boolean) ? hits[0] : undefined;
 }
-const NOTHING_EXCLUDED = Object.freeze({ any: false, folder() {}, project() {}, inProject() {}, chat() {}, item() {}, names: () => [] });
+const NOTHING_EXCLUDED = Object.freeze({ any: false, folder() {}, project() {}, inProject() {}, chat() {}, item() {}, named() {}, names: () => [] });
 /** The only rule for "does not report to Damon", for one moment (make a new one for each read: it keeps what it read from
  * the disk). `chats` and `projects`: the switched-off chat ids and folders (a Set or a Map), `list`: dsh's workspaces,
- * `known(id)`: `{cwd, parent}` of a chat, `own`: the assistant's folder. Each function gives the excluded project
- * `{title, path, label}` (a chat that is off by itself: only `label`), or undefined. No disk work when nothing is off. */
-export function excludedRule({ chats, projects, list, known = () => undefined, own }) {
+ * `known(id)`: `{cwd, parent}` of a chat, `own`: the assistant's folder, `places`: project id → `{path, title, main}` of
+ * each project that dsh listed before (excludedChoice). Each function gives the excluded project `{title, path, label}` (a
+ * chat that is off by itself: only `label`), or undefined. No disk work when nothing is off. */
+export function excludedRule({ chats, projects, list, known = () => undefined, own, places = new Map() }) {
   if (chats.size === 0 && projects.size === 0) return NOTHING_EXCLUDED;
   const real = (path) => { try { return realpathSync(path); } catch { return undefined; } };
+  // The projects that left dsh's list. Their items, chats and names still belong to them.
+  const listed = new Set(list.map((w) => w?.id));
+  const gone = [...places].filter(([id]) => !listed.has(id)).map(([id, p]) => ({ id, title: p.title, path: p.path }));
+  const mains = new Map([...places.values()].filter((p) => p.main !== undefined).map((p) => [p.path, p.main]));
   const offs = new Map();
   for (const path of [...projects.keys()].map(folderKey).filter(Boolean)) {
     const at = real(path) ?? path;
-    const title = todoText(list.find((w) => [path, at].includes(folderKey(w?.path)))?.title) || basename(path) || path;
+    const here = (w) => [path, at].includes(folderKey(w?.path));
+    const title = todoText((list.find(here) ?? gone.findLast(here))?.title) || basename(path) || path;
     const hit = { title, path, label: `the project ${JSON.stringify(title)}` };
     offs.set(path, hit); offs.set(at, hit);
   }
   const read = new Map();
   /** The folder of an excluded project: its path, another form of it (a symlink), or a git worktree of it (the same path
-   * in the main worktree). A path below `<project>/.worktrees/` also counts when the worktree folder is gone.
-   * ponytail: another folder below the project is not it (it can be a project of its own). */
+   * in the main worktree). When the worktree folder is gone, a path below `<project>/.worktrees/` and the folder of a
+   * project that dsh listed before (`places`) still count. ponytail: another folder below the project is not it (it can be
+   * a project of its own). */
   const folder = (raw) => {
     const path = folderKey(raw);
     if (path === undefined || offs.size === 0) return undefined;
     if (!read.has(path)) {
       const at = real(path);
-      let main = offs.has(path) || offs.has(at) || at === undefined ? undefined : mainWorktreeOf(at);
+      let main = offs.has(path) || offs.has(at) ? undefined : at === undefined ? mains.get(path) : mainWorktreeOf(at);
       if (main === undefined) { const m = /^(.+?)[\\/]\.worktrees[\\/][^\\/]+(.*)$/.exec(path); if (m) main = m[1] + m[2]; }
       read.set(path, offs.get(path) ?? offs.get(at) ?? offs.get(main) ?? (main === undefined ? undefined : offs.get(real(main))));
     }
     return read.get(path);
   };
-  const project = (id) => folder(list.find((w) => w?.id === id)?.path);
+  const pathOf = (id) => (id === undefined ? undefined : (list.find((w) => w?.id === id) ?? places.get(id))?.path);
+  const project = (id) => folder(pathOf(id));
   // A chat with a parent (a Branch tree copy, a fork, a side chat) follows its root too.
   const rootOf = (id, parent) => {
     let at = id; let up = parent; const seen = new Set([id]);
@@ -13562,19 +13574,24 @@ export function excludedRule({ chats, projects, list, known = () => undefined, o
       for (const key of [hit.title, basename(hit.path)].map(projectKey).filter(Boolean)) { exact.set(key, hit); if (key.length > 3) free.set(key, hit); }
     }
     for (const { keys, hit } of rows) if (hit !== undefined) for (const key of keys) if (!exact.has(key)) exact.set(key, hit);
+    for (const w of gone) { const hit = mine.includes(folderKey(w.path)) ? undefined : folder(w.path); if (hit !== undefined) for (const key of [w.title, basename(w.path)].map(projectKey).filter(Boolean)) if (!exact.has(key)) exact.set(key, hit); }
     for (const { keys, hit } of rows) if (hit === undefined) for (const key of keys) { exact.set(key, undefined); if (key.length > 3) free.set(key, undefined); }
     made = { exact, free: [...free].sort((a, b) => b[0].length - a[0].length) };
     return made;
   };
-  /** A to-do item, a suggestion, a summary line or a task: a registered project id decides, then the project name, then
-   * (without a known project) the text. */
+  /** A to-do item, a suggestion, a summary line or a task: the id of a project that dsh lists or listed decides, then the
+   * project name. The text decides only when there is no project name: a line of an included project can name an excluded
+   * one. */
   const item = ({ projectId, project: name, text } = {}) => {
-    if (projectId !== undefined && list.some((w) => w?.id === projectId)) return project(projectId);
+    if (pathOf(projectId) !== undefined) return project(projectId);
     if (offs.size === 0) return undefined;
     const key = projectKey(name);
-    return key !== '' && names().exact.has(key) ? names().exact.get(key) : excludedIn(`${name ?? ''} ${text ?? ''}`, names().free);
+    if (key === '') return excludedIn(text ?? '', names().free);
+    return names().exact.has(key) ? names().exact.get(key) : excludedIn(name, names().free);
   };
-  return { any: true, folder, project, inProject, chat, item, names: () => (offs.size === 0 ? [] : names().free) };
+  /** The first excluded project that `text` names, also next to an included one (todo_list_add asks for a projectId). */
+  const named = (text) => (offs.size === 0 ? undefined : projectsIn(text ?? '', names().free).find(Boolean));
+  return { any: true, folder, project, inProject, chat, item, named, names: () => (offs.size === 0 ? [] : names().free) };
 }
 /** `{cwd, parent}` of a chat by its id, from dsh's chat list (excludedRule's `known` for a chat that is not loaded). */
 const listedChats = (items) => {
@@ -13590,6 +13607,32 @@ export function excludedChoice(ctx, dir, own) {
   const get = serviceGetter(ctx);
   const store = settingsStore(join(dir, 'assistant-notify-chats.json'), (v, missing) => (missing || plainObject(v) ? { off: plainObject(v?.off) ? v.off : {}, projects: plainObject(v?.projects) ? v.projects : {} } : undefined), true);
   let chats = new Map(); let projects = new Map();
+  /* The folder, the title and the main worktree of each project that dsh listed, in `assistant-projects.json` (owner-only):
+   * the items of a project that leaves the list (a removed worktree) keep their project. Written only when a project is new
+   * or changed. A failed write or a damaged file loses only this memory: the choice above has its own file. */
+  const placeStore = settingsStore(join(dir, 'assistant-projects.json'), (v) => (plainObject(v) ? Object.fromEntries(Object.entries(v)
+    .filter(([id, p]) => validProjectId(id) && plainObject(p) && folderKey(p.path) !== undefined && typeof p.title === 'string' && (p.main === undefined || folderKey(p.main) !== undefined))) : {}), true);
+  const places = new Map();
+  let placesLoaded = false; // before that, a new entry would replace a saved one without its main worktree
+  const placesRead = placeStore.read().then((saved) => { for (const [id, p] of Object.entries(saved)) places.set(id, p); }, () => {}).then(() => { placesLoaded = true; });
+  const remember = (list) => {
+    if (!placesLoaded) return;
+    let changedPlaces = false;
+    for (const w of list) {
+      const path = folderKey(w?.path); const title = String(w?.title ?? '').slice(0, 512); const old = places.get(w?.id);
+      if (path === undefined || !validProjectId(w.id) || (old?.path === path && old.title === title)) continue;
+      let main = old?.path === path ? old.main : undefined;
+      try { main = mainWorktreeOf(realpathSync(path)) ?? main; } catch { /* the folder is gone */ }
+      places.set(w.id, { path, title, ...(main === undefined ? {} : { main }) });
+      changedPlaces = true;
+    }
+    if (!changedPlaces) return;
+    const listed = new Set(list.map((w) => w?.id));
+    placeStore.change((saved) => {
+      const all = Object.entries({ ...saved, ...Object.fromEntries(places) });
+      return Object.fromEntries([...all.filter(([id]) => !listed.has(id)).slice(-PLACES_MAX), ...all.filter(([id]) => listed.has(id))]);
+    }).catch(() => {});
+  };
   const changed = new Set();
   const tell = () => { for (const fn of changed) { try { fn(); } catch { /* the choice is saved */ } } };
   const load = async () => {
@@ -13600,7 +13643,7 @@ export function excludedChoice(ctx, dir, own) {
     projects = new Map(Object.entries(s.projects).filter(([k, t]) => isText(k, 4096) && Number.isFinite(t)));
     if (JSON.stringify([[...chats], [...projects]]) !== before) tell();
   };
-  const ready = load().catch(() => {});
+  const ready = Promise.all([load().catch(() => {}), placesRead]).then(() => {});
   let queue = ready;
   const next = (work) => { const done = queue.then(work); queue = done.catch(() => {}); return done; };
   /** `field`: "off" (a chat id) or "projects" (a folder). `time` undefined: include it again. */
@@ -13615,10 +13658,13 @@ export function excludedChoice(ctx, dir, own) {
   const known = (id) => { const h = get('agents')?.get?.(id)?.session?.header; return h === undefined ? undefined : { cwd: h.cwd, parent: h.parentSession }; };
   const rule = (more, offChats = chats, offProjects = projects) => {
     let list = []; try { list = get('workspaceRegistry')?.list?.() ?? []; } catch { /* no projects */ }
-    return excludedRule({ chats: offChats, projects: offProjects, list, own, known: more === undefined ? known : (id) => { const a = known(id); const b = more(id); return { cwd: a?.cwd ?? b?.cwd, parent: a?.parent ?? b?.parent }; } });
+    remember(list);
+    return excludedRule({ chats: offChats, projects: offProjects, list, own, places, known: more === undefined ? known : (id) => { const a = known(id); const b = more(id); return { cwd: a?.cwd ?? b?.cwd, parent: a?.parent ?? b?.parent }; } });
   };
   return { ready, chats: () => chats, projects: () => projects, set, refresh: () => next(load).catch(() => {}), rule, onChange: (fn) => { changed.add(fn); } };
 }
+/** The projects that left dsh's list and that excludedChoice still knows. */
+const PLACES_MAX = 1000;
 const excludedNote = (hit) => `The user excluded ${hit.label} from Damon`;
 const EXCLUDED_LIST_NOTE = 'The chats of a project that the user excluded from Damon are left out, and `excluded` is their count. Only when the user asks about such a project, give its exact name or folder path as `project`: then its chats show with `excluded: true`.';
 const excludedReply = (hit) => `${excludedNote(hit)}, so you get no note. When the user asks for the reply, read it with chat_read. Add no to-do item, summary or suggestion for it.`;
@@ -15814,8 +15860,9 @@ export function installAssistantBot(ctx, home, assistant, { dir = join(home, 'st
   switchRoute(ASSISTANT_NOTIFY_PATH, notifySwitch, setNotify, notifyRead,
     { key: 'scope', valid: (v) => NOTIFY_SCOPES.includes(v), write: async (scope) => { await notifyStore.change((s) => ({ ...s, scope })); setScope(scope); } });
   // Per-chat / per-project news opt-outs: GET ?sessionId= → this chat's state; GET (no id) → the project list
-  // (workspace folders plus folders switched off); POST {sessionId, off} / POST {project, off} toggles one,
-  // and switching off also drops news that is already queued for it.
+  // (workspace folders plus folders switched off; `inherited`: the name of the excluded project that a worktree or a
+  // symlink belongs to, so its own switch has no effect); POST {sessionId, off} / POST {project, off} toggles one, and
+  // switching off also drops news that is already queued for it.
   ctx.connection.fetch.register({
     path: ASSISTANT_NOTIFY_CHAT_PATH, methods: ['GET', 'POST'], requestBody: 'buffered',
     fetch: async (request) => {
@@ -15828,10 +15875,12 @@ export function installAssistantBot(ctx, home, assistant, { dir = join(home, 'st
             const { root, cwd, off, chatOff, projectOff } = notifyStateOf(id);
             return json({ on: notifyOn, notify: notifyOn, sessionId: id, root: root !== id, off, chatOff, projectOff, cwd: cwd ?? '' });
           }
-          const byPath = new Map();
+          const byPath = new Map(); const rule = excluded.rule();
           for (const w of get('workspaceRegistry')?.list?.() ?? []) {
             const p = folderKey(w?.path);
-            if (p !== undefined) byPath.set(p, { project: p, title: isText(w?.title, 512) ? w.title : basename(p), off: excluded.projects().has(p) });
+            if (p === undefined) continue;
+            const off = excluded.projects().has(p); const main = off ? undefined : rule.folder(p);
+            byPath.set(p, { project: p, title: isText(w?.title, 512) ? w.title : basename(p), off, ...(main === undefined ? {} : { inherited: main.title }) });
           }
           for (const p of excluded.projects().keys()) if (!byPath.has(p)) byPath.set(p, { project: p, title: basename(p), off: true });
           return json({ on: notifyOn, notify: notifyOn, projects: [...byPath.values()] });
@@ -17015,7 +17064,8 @@ export function installAssistantProgressGuard(ctx, assistant) {
  * gives the item to itself), one click removes it. */
 export const ASSISTANT_AUTO_QUEUE_PATH = '/api/composer-plus.assistant-auto-queue';
 export const ASSISTANT_TODOS_PATH = '/api/composer-plus.assistant-todos';
-export const TODO_LIMITS = { text: 500, items: 100, reason: 200, option: 120, options: 5 };
+/** `items`: the items that a list shows. `stored`: with the hidden items of excluded projects. */
+export const TODO_LIMITS = { text: 500, items: 100, stored: 1000, reason: 200, option: 120, options: 5 };
 export const TODO_SECTION = `# Assistant to-do list (Composer Plus)
 The user keeps a to-do list in this chat and sees it as cards above the chat (the status panel). The runtime context gives the items, each with its id and owner, as they were at the start of this turn (or at the user's last change); the results of your own todo_list_add and todo_list_remove calls show your changes in this turn. Keep the list current: it is the user's view of the open work.
 - When the user tells you a task that they have in mind, add it with todo_list_add (owner "user"). The user does an item of owner "user": do not do it and do not ask about it, unless the user mentions it.
@@ -17082,8 +17132,9 @@ const todoItem = (v) => {
 export const todoList = {
   /** Adds `text` with `owner` ("user" when not given). The same text in the same project (case and accents left out) already on the list:
    * only its owner changes, and only when `owner` is given. `waiting`: a short reason marks an item of owner "agent" as
-   * waiting for the user (a new reason keeps the start time), "" clears it, undefined keeps it; owner "user" clears it. */
-  add(list, { text: raw, projectId, owner, waiting: rawWaiting, options: rawOptions, critical: rawCritical }, { id = randomBytes(4).toString('hex'), now = Date.now() } = {}) {
+   * waiting for the user (a new reason keeps the start time), "" clears it, undefined keeps it; owner "user" clears it.
+   * `shown`: how many items the user can see and remove (the items of an excluded project take no place). */
+  add(list, { text: raw, projectId, owner, waiting: rawWaiting, options: rawOptions, critical: rawCritical }, { id = randomBytes(4).toString('hex'), now = Date.now(), shown = list.length } = {}) {
     if (projectId !== undefined && !validProjectId(projectId)) throw refused('Invalid projectId.', 400);
     const text = todoText(raw);
     if (!isText(text, TODO_LIMITS.text)) throw refused(`text is 1 to ${TODO_LIMITS.text} characters.`, 400);
@@ -17116,7 +17167,8 @@ export const todoList = {
       const item = { ...rest, owner: next, ...(critical ? { critical: true } : {}), ...(waiting === undefined ? {} : { waiting }), ...(kept === undefined ? {} : { options: kept }) };
       return { list: list.map((i) => (i === same ? item : i)), item, added: false };
     }
-    if (list.length >= TODO_LIMITS.items) throw refused(`The list has ${TODO_LIMITS.items} items. Remove one first.`);
+    if (shown >= TODO_LIMITS.items) throw refused(`The list has ${shown} items. Remove one first.`);
+    if (list.length >= TODO_LIMITS.stored) throw refused(`The list has ${list.length} items with the hidden ones of the projects that the user excluded from Damon. Remove one first.`);
     while (list.some((i) => i.id === id)) id = randomBytes(4).toString('hex');
     const item = { id, text, owner: next, created: now, ...(critical ? { critical: true } : {}), ...(projectId === undefined ? {} : { projectId }), ...(waiting === undefined ? {} : { waiting }), ...(kept === undefined ? {} : { options: kept }) };
     return { list: [...list, item], item, added: true };
@@ -17149,7 +17201,7 @@ export function todoStore(file) {
     if (!plainObject(saved)) return;
     for (const [id, items] of Object.entries(saved)) {
       if (!isText(id, 128) || !Array.isArray(items)) continue;
-      const list = items.map(todoItem).filter(Boolean).slice(0, TODO_LIMITS.items);
+      const list = items.map(todoItem).filter(Boolean).slice(0, TODO_LIMITS.stored);
       if (list.length > 0 && !lists.has(id)) lists.set(id, list);
     }
   }).catch((error) => (error?.code === 'ENOENT' ? undefined : rename(file, `${file}.broken-${Date.now()}`).catch(() => {})));
@@ -17426,7 +17478,7 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
         let rest = [];
         await rawTodos.change(key, (list) => {
           const more = late.filter((i) => !list.some((o) => o.id === i.id || (o.projectId === i.projectId && todoKey(o.text) === todoKey(i.text))));
-          const room = TODO_LIMITS.items - list.length;
+          const room = Math.max(0, TODO_LIMITS.items - list.length);
           rest = more.slice(room);
           return { list: [...list, ...more.slice(0, room)] };
         });
@@ -17552,9 +17604,13 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
           }
           if (projectId !== undefined && !knownProject(projectId, registry)) throw refused('Unknown projectId.', 400);
           const rule = assistant.excluded?.rule() ?? NOTHING_EXCLUDED;
-          const hit = (source === undefined ? undefined : rule.chat(source)) ?? rule.item({ projectId, text: args?.text });
-          if (hit !== undefined) throw refused(`${excludedNote(hit)}: the to-do list takes no item about it. The list did not change.`);
-          return decision(todoList.add(current, { projectId, text: args?.text, owner: args?.owner ?? undefined, critical: args?.critical ?? undefined, waiting: args?.waiting ?? undefined, options: args?.options ?? undefined }));
+          // Without a projectId only the text tells the project. A new item that names an excluded project is refused, also
+          // when it names an included one too: an exact projectId is the way to tell them apart.
+          const isNew = !current.some((i) => i.projectId === projectId && todoKey(i.text) === todoKey(todoText(args?.text)));
+          const hit = (source === undefined ? undefined : rule.chat(source)) ?? rule.item({ projectId, text: args?.text })
+            ?? (projectId === undefined && isNew ? rule.named(args?.text) : undefined);
+          if (hit !== undefined) throw refused(`${excludedNote(hit)}: the to-do list takes no item about it. The list did not change.${projectId !== undefined ? '' : ' If the item is about another project, call todo_list_add again with the projectId of that project (chats_list gives it). If it is about no project, write the text without this project name.'}`);
+          return decision(todoList.add(current, { projectId, text: args?.text, owner: args?.owner ?? undefined, critical: args?.critical ?? undefined, waiting: args?.waiting ?? undefined, options: args?.options ?? undefined }, { shown: visible(current, undefined, rule).length }));
         });
         if (added) {
           try { await onTodoChange?.({ action: 'add', chatId: id, item }); } catch { /* sync never fails the tool */ }
@@ -18366,6 +18422,7 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
   // The user excluded a project (its items leave the queue now) or included it again. A review that already runs goes on
   // for its other items: an entry of the excluded project starts no work (itemsFor) and keeps its one attempt (turn/end),
   // so a later review starts it when the user includes the project again. A chat that the queue already started runs on.
+  // A job that still waits for its review has no such later review for a command, so its entries come back at once.
   const leftOut = new WeakSet(); // the entries of jobs whose project was excluded since the job began
   assistant.excluded?.onChange(() => {
     ruleKept = undefined;
@@ -18373,6 +18430,7 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
     for (const job of [active?.job, state.pending]) for (const entry of job?.entries ?? []) {
       const item = store.of(job.id).find(i => fingerprint(i) === entry.key);
       if (item !== undefined && rule.item(item) !== undefined) leftOut.add(entry);
+      else if (job !== active?.job) leftOut.delete(entry);
     }
     checking?.abort(); // it looks again (runReview)
     scheduleReview();
@@ -19090,7 +19148,7 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
     onSwitch: (fn) => { switched.add(fn); },
     // Programmatic list writes for the PDOS sync (no onTodoChange: syncs never echo back).
     syncAdd: async (chatId, text, owner, waiting) => {
-      const { item } = await store.change(chatId, (list) => todoList.add(list, { text, owner, ...(waiting !== undefined ? { waiting } : {}) }));
+      const { item } = await store.change(chatId, (list) => todoList.add(list, { text, owner, ...(waiting !== undefined ? { waiting } : {}) }, { shown: visible(list).length }));
       scheduleReview();
       return item;
     },

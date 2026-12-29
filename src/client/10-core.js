@@ -4730,7 +4730,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       + `[${TODOS_ATTR}] .cp-dc-open{margin-top:6px;padding:6px 4px;font-size:12px;color:var(--dsw-alias-label-secondary)}[${TODOS_ATTR}] .cp-dc-open>span[aria-hidden]{color:var(--dsw-alias-state-warn-primary,#f59e0b)}`
       // Get suggestions: the row under the Kararlar button (its look, no gap), its state line (an empty live region keeps
       // its place for screen readers, with no height).
-      + `[${TODOS_ATTR}] .cp-sg-open{margin-top:0;padding:6px 4px;font-size:12px;color:var(--dsw-alias-label-secondary)}`
+      + `[${TODOS_ATTR}] .cp-sg-open{margin-top:0;padding:6px 4px;font-size:12px;color:var(--dsw-alias-label-secondary)}[${TODOS_ATTR}] .cp-sg-open:disabled{opacity:.5;cursor:default}`
       + `[${TODOS_ATTR}] .cp-sg-line{padding:0 4px}[${TODOS_ATTR}] .cp-sg-line:empty{position:absolute;width:1px;height:1px;margin:0;padding:0;overflow:hidden;clip-path:inset(50%)}`
       + `[${TODOS_ATTR}] .cp-dc-badge{min-width:18px;padding:0 5px;border-radius:999px;background:var(--dsw-alias-state-business-primary,#3b6cf6);color:var(--dsw-alias-label-primary-foreground,#fff);font-size:11px;font-weight:700;line-height:18px;text-align:center;font-variant-numeric:tabular-nums}`
       + `[${TODOS_ATTR}] .cp-td-btn{flex:none;display:grid;place-items:center;width:26px;height:26px;padding:0;border:0;border-radius:999px;background:none;color:var(--dsw-alias-label-tertiary);font:inherit;cursor:pointer}`
@@ -5629,14 +5629,17 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       return hits.length > 0 && hits.every(Boolean);
     }
     /** The part of a chat's offer (`{ offer, state, empty }`) that is about excluded projects (`out`: true) or the rest
-     * (false), or undefined when nothing is left. Each approval sentence counts alone; an option list (no `from`) is one
-     * question, so it stays whole. The options keep their numbers: Option picks' store takes such a part as it takes the
-     * whole offer. */
+     * (false), or undefined when nothing is left. An approval sentence with its own button counts alone. The sentences
+     * with tick boxes (approvalChoices' `group`) go in one message, and a send ends the whole offer: one that is about an
+     * excluded project keeps the group under the reply. An option list (no `from`) is one question, so it stays whole.
+     * The options keep their numbers: Option picks' store takes such a part as it takes the whole offer. */
     function offerPart(shown, names, out) {
       if (shown === undefined || !names?.some(([, hit]) => hit)) return out ? undefined : shown;
       const { options, topic } = shown.offer;
       const about = options[0]?.from === undefined ? excludedIn([topic, ...options.map((o) => o.text)].join('\n'), names) : undefined;
-      const kept = options.filter((o) => (about ?? excludedIn(o.text, names)) === out);
+      const hit = (o) => excludedIn(o.text, names);
+      const { group } = approvalChoices(options); const joint = group.some(hit);
+      const kept = options.filter((o) => (about ?? (group.includes(o) ? joint : hit(o))) === out);
       return kept.length === 0 ? undefined : kept.length === options.length ? shown : { ...shown, offer: { ...shown.offer, options: kept } };
     }
     const CARD_SYMBOL = { onay: '●', sorun: '▲', senden: '◆', karar: '◇', suruyor: '○', bitti: '✓' };
@@ -6099,8 +6102,8 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
      * then the panel row's badge shows them). One click on a card sends "Öneri: <title> — <text>" (never an
      * approval or a decision: suggestionMessage); a sent card leaves the list at once (decide.suggested, per chat). 2026-12-15:
      * its own "Öneri getir" / "Yeni öneri getir" (`onAsk`) asks for new cards; while a request runs, "Durdur" (`onStop`)
-     * is in its place (one element, so the focus stays on it) and the last cards stay. `projects`, `picked`, `onPick`: the
-     * project dropdown over the ask button (SuggestProjects), not while a request runs. */
+     * is in its place (one element, so the focus stays on it) and the last cards stay. Without `onAsk` there is no ask
+     * button. `projects`, `picked`, `onPick`: the project dropdown over it (SuggestProjects), not while a request runs. */
     function SuggestionsDialog({ sessionId, suggest, sgAsk, decide, setDecide, picks, t, lang, onClose, onDismiss, onAsk, onStop, projects = [], picked = [], onPick }) {
       const ref = React.useRef(null); const down = React.useRef(false);
       const close = React.useRef(onClose); close.current = onClose;
@@ -6163,7 +6166,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       const stopOff = !(sgAsk?.state === 'waiting' || sgAsk?.state === 'asking');
       const sgAct = sgWait
         ? React.createElement('button', { key: 'sg-act', type: 'button', className: 'cp-dc-btn', 'data-dc': 'suggest-stop', 'aria-disabled': stopOff, onClick: () => { if (!stopOff && ready()) void onStop?.(); } }, t('suggest.stop'))
-        : React.createElement('button', { key: 'sg-act', type: 'button', className: 'cp-dc-btn', 'data-primary': '', 'data-dc': 'suggest', title: t('suggest.rowHint', { name: ASSISTANT_NAME }), onClick: () => { if (ready()) void onAsk?.(); } },
+        : onAsk === undefined ? null : React.createElement('button', { key: 'sg-act', type: 'button', className: 'cp-dc-btn', 'data-primary': '', 'data-dc': 'suggest', title: t('suggest.rowHint', { name: ASSISTANT_NAME }), onClick: () => { if (ready()) void onAsk(); } },
           t(sgItems.length > 0 ? 'suggest.again' : 'suggest.row'));
       return React.createElement('dialog', { ref, [DECIDE_ATTR]: '', [SUGGEST_ATTR]: '', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': titleId, ...backdropClose(ref, down, () => close.current()) },
         React.createElement('style', null, DECIDE_CSS),
@@ -7015,8 +7018,10 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
         return { ...loaded, projects: [...projects.values()] };
       }, [loaded, projectsNative, knownNative]);
       // An approval or an option list about an excluded project is not in the panel: its button stays under the reply.
+      // Before the first good read (also when that read failed), the panel does not know these projects: it takes none.
       const names = loaded.excluded?.names;
-      const rawOffer = offerPart(React.useSyncExternalStore(offers.subscribe, () => offers.of(sessionId)), names, false);
+      const known = loaded.items !== null;
+      const rawOffer = offerPart(React.useSyncExternalStore(offers.subscribe, () => (known ? offers.of(sessionId) : undefined)), names, false);
       const name = ASSISTANT_NAME;
       const assistantProjectId = assistantWorkspaceId ?? (() => {
         const found = projectsNative.filter((p) => p.chats?.some((c) => c.id === sessionId));
@@ -7176,7 +7181,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       const decide = projectId ? { ...decisions, error: null } : decisions;
       const setDecide = (f) => setDecideOf(sessionId, f);
       const shownAt = React.useRef({ key: null, at: 0 }); // the active item and when it became active (the key guard)
-      const choiceNow = offerPart(React.useSyncExternalStore(offers.subscribe, () => offers.choiceOf?.(sessionId)), names, false);
+      const choiceNow = offerPart(React.useSyncExternalStore(offers.subscribe, () => (known ? offers.choiceOf?.(sessionId) : undefined)), names, false);
       const kids = typeof useSessions === 'function' ? useSessions((list) => childIdsOf(list, sessionId).join(' ')) : '';
       const cwd = typeof useSessions === 'function' ? useSessions((list) => list?.byId?.[sessionId]?.cwd) : undefined; // a relative image's folder (reply cards)
       // The delegated chats (chat_new, chat_send) too: their turns and waits change their rows (2026-11-16: a live deploy
@@ -7203,9 +7208,9 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
         const ids = new Set(noteIds.split(' ')); const keep = (m) => new Map([...m].filter(([id]) => ids.has(id)));
         if ([...decide.answered.keys(), ...decide.drafts.keys()].some((id) => !ids.has(id))) setDecide((d) => ({ ...d, answered: keep(d.answered), drafts: keep(d.drafts) }));
       }, [noteIds, decide.answered, decide.drafts]);
-      // The stack holds the chat's Approve button only while it shows (before its first read, the reply keeps it).
+      // The stack holds the chat's Approve button only after its first good read (before it, the reply keeps the button).
       const drawn = !(state.items === null && state.error === null);
-      React.useLayoutEffect(() => (drawn ? offers.stack(sessionId, names) : undefined), [sessionId, drawn, names]);
+      React.useLayoutEffect(() => (known ? offers.stack(sessionId, names) : undefined), [sessionId, known, names]);
       React.useLayoutEffect(() => { if (!canvas || !drawn) return undefined; host.setAttribute?.(CANVAS_ATTR, 'open'); return () => host.removeAttribute?.(CANVAS_ATTR); }, [host, canvas, drawn]);
       // The answer to your Get summary (Damon, 2026-11-27) opens the summary window by itself, once per request, while this
       // panel shows (an answer that came before it mounted opens nothing), unless you closed the row while it waited, the
@@ -7576,16 +7581,17 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       const sgReady = state.sgAsk?.state === 'done' && sgAgain && state.suggest.at >= state.sgAsk.asked;
       // Its projects: every project of dsh without Damon's own folder and the excluded ones. A chosen project that dsh no
       // longer has goes. The panel's project filter hides the cards of the other projects, so under it the request is for
-      // that project only.
+      // that project only; when that project does not report to Damon (`sgOff`), nothing can be asked.
       const sgAll = all.projects.filter((p) => p.id !== assistantProjectId && !loaded.excluded?.projects.includes(p.id)).map((p) => ({ id: p.id, label: projectTitle(p) }));
+      const sgOff = Boolean(projectId) && loaded.excluded?.projects.includes(projectId) === true;
       const sgFiltered = projectId ? sgAll.filter((p) => p.id === projectId) : [];
-      const sgProjects = sgFiltered.length > 0 ? sgFiltered : sgAll;
+      const sgProjects = sgOff ? [] : sgFiltered.length > 0 ? sgFiltered : sgAll;
       const sgPicked = sgFiltered.length > 0 ? [projectId] : sgChosen.filter((id) => sgProjects.some((p) => p.id === id));
       const pickSuggest = sgFiltered.length > 0 ? undefined : (ids) => { suggestPicks.set(sessionId, ids); setSgChosen(ids); };
       const suggestRow = [
         React.createElement('button', { key: 'suggest', id: `${headId}-suggest`, type: 'button', className: 'cp-td-group cp-sg-open', 'data-composer-plus-suggest': '', 'aria-busy': sgWait,
-          ...(sgOpens ? { 'aria-haspopup': 'dialog', 'aria-expanded': suggestOpen } : { title: t('suggest.rowHint', { name }) }),
-          onClick: () => { if (sgOpens) { setSuggestOpen(true); if (state.suggest) sgMarkSeen(state.suggest.at); } else void store.askSuggest(sessionId, sgPicked); } },
+          ...(sgOpens ? { 'aria-haspopup': 'dialog', 'aria-expanded': suggestOpen } : sgOff ? { disabled: true, title: t('assistantNotify.project.off') } : { title: t('suggest.rowHint', { name }) }),
+          onClick: () => { if (sgOpens) { setSuggestOpen(true); if (state.suggest) sgMarkSeen(state.suggest.at); } else if (!sgOff) void store.askSuggest(sessionId, sgPicked); } },
         sgWait ? React.createElement('span', { className: 'cp-st-spin', 'aria-hidden': true }) : React.createElement('span', { 'aria-hidden': true }, '✦'),
         React.createElement('span', null, t(sgOpens ? 'suggest.title' : 'suggest.row')),
         sgUnseen ? React.createElement('span', { className: 'cp-dc-badge', 'data-suggest-count': '' }, String(sgValid.length)) : null),
@@ -7696,7 +7702,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       const suggestDialog = !suggestOpen || createPortal === undefined || globalThis.document?.body == null ? null
         : createPortal(React.createElement(SuggestionsDialog, { sessionId, suggest: state.suggest, sgAsk: state.sgAsk, decide, setDecide, picks, t, lang, onClose: closeSuggestWindow,
           projects: sgProjects, picked: sgPicked, onPick: pickSuggest,
-          onDismiss: (index, at, item) => store.dismissSuggest(sessionId, index, at, item), onAsk: () => store.askSuggest(sessionId, sgPicked), onStop: () => store.stopSuggest(sessionId) }), globalThis.document.body, `${sessionId}-suggest`);
+          onDismiss: (index, at, item) => store.dismissSuggest(sessionId, index, at, item), onAsk: sgOff ? undefined : () => store.askSuggest(sessionId, sgPicked), onStop: () => store.stopSuggest(sessionId) }), globalThis.document.body, `${sessionId}-suggest`);
       const summaryCard = !state.shown ? null : React.createElement('div', { id: `${headId}-summary-card`, className: 'cp-st-summary', role: 'region', 'aria-labelledby': `${headId}-summary`, 'aria-busy': asking,
         'data-opens': String(summary !== null),
         // A click on the row opens the window; not a click on its buttons and not the end of a text selection in the row
