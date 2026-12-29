@@ -48,7 +48,7 @@ import { installMemoryLog } from './src/memory-log.mjs';
 import { installPdos } from './src/pdos/routes/host-routes.mjs';
 import { switchStore } from './src/pdos/store/switch-store.mjs';
 import { installIntentEngine } from './src/intent-engine.mjs';
-import { approvalGap, approvalKinds, END, relayFold, TR_ANY_BRANCH, TR_ANY_WORKTREE, trFold, WORD } from './src/approval-kinds.mjs';
+import { APPROVAL_STOP, approvalGap, approvalKinds, contentWordsOf, END, relayFold, REVOKE_SHORT_MAX, REVOKE_WORD_MIN, revokeRead, revokeWordOf, stopWordOf, TR_ANY_BRANCH, TR_ANY_WORKTREE, trFold, WORD } from './src/approval-kinds.mjs';
 export { approvalKinds };
 import { patchPaths, relativeInside, isRootChat, argsOf, PROTECT_READS, PROTECT_WRITES, toolTarget, toolFiles, textOutput, ASSISTANT_NAME, json, isText, plainObject, refused } from './src/host/tools.mjs';
 export { patchPaths, toolFiles, ASSISTANT_NAME };
@@ -12581,44 +12581,11 @@ export const APPROVAL_HOLD = new RegExp(String.raw`(?<![\p{L}\p{N}])(?:(?<!\p{L}
  * ("Stop butonu", "iptal ekranı", "silme betiği", "geri alınsın", "olmasın diye") loses the button too. It replaces the
  * narrower lists of 2026-11-16/19 ("dur" after a condition, the revoke forms): each of their words is in this list.
  * ponytail: a copy, not an import (CI and npm test have no plugin; a test must not read the real dsh home). Upgrade:
- * when the plugin's STOP list changes, copy it again here, in client.js and in Tether's Core.swift (approvalStop); the
- * tests check that these three copies are equal, and test/approve-button.test.mjs compares them with the plugin's file
- * when AUTO_REVIEW_PLUGIN names it. */
-export const APPROVAL_STOP = /(?<![\p{L}\p{N}])(dur|durdur\p{L}*|durun|bekle|bekleyelim|iptal\p{L}*|yapma|etme|kurma|yayınlama|gönderme|silme|atma|başlatma|\p{L}+m[ae]y(?:ın|in|alım|elim)|\p{L}+m[ae]s[ıi]n|ertele\p{L}*|vazgeç\p{L}*|geri al\p{L}*|geri çek\p{L}*|bırak|hayır|kalsın|yok|gerek yok|onay vermedim|onaylamıyorum|stop|cancel|do not|don't)(?![\p{L}\p{N}])/u;
-const stopWordOf = (text) => { const t = text.normalize('NFC').trim().replace(/\s+/g, ' '); return (APPROVAL_STOP.exec(t.toLocaleLowerCase('tr')) ?? APPROVAL_STOP.exec(t.toLowerCase()))?.[0]; };
-/* The later-message revoke cut (owner, 2026-12-16): a later human message drops an earlier approval only when the
- * message is short (at most REVOKE_SHORT_MAX folded characters), has an explicit revoke phrase (REVOKE_PHRASE), or
- * shares a content word of at least REVOKE_WORD_MIN letters with the approved quote. Before this cut, any stop
- * word in any later message cancelled every approval (a feature request with "gerek yok" did). Words are folded
- * as trFold (Turkish lower case; İ, I and ı and accents folded) and compared by their stems, the first
- * REVOKE_WORD_MIN letters (review round 1: "hazırlık" and "hazırlığı", "klasörü" and "klasörünü" are the same work).
- * Stop words (found before the fold, as Auto review reads them: "kalsın") and the approval frame words (REVOKE_FRAME,
- * stems: the scope phrases "canlı değil", "yalnız yerel") never count as the shared word.
- * ponytail: stem sharing only. A long paraphrase that names the same work with none of its stems is caught only
- * when it is short or explicit (the removal gate also reads the kind words, see removalApprovals). Upgrade: a model
- * check of the later message against the approval. */
-export const REVOKE_SHORT_MAX = 60;
-export const REVOKE_WORD_MIN = 5;
-const REVOKE_FRAME = new Set(['onayl', 'canli', 'degil', 'yalni', 'yerel', 'ayric', 'sadec', 'simdi', 'hemen']);
-/** Explicit revoke phrases, on the trFold text (ı to i, accents lost): an approval taken back, in any length. The
- * whole words dur, durdur…, durun, stop and cancel too (review round 1; they can be over-read in a name such as
- * "Stop butonu": over-deny is accepted). A bare "iptal" is not one: it is also a noun in feature names ("iptal
- * ekranı"); "iptal et", "iptal ediyorum" are. */
-const REVOKE_PHRASE = /(?<![\p{L}\p{N}])(?:onay\p{L}*\s+(?:geri\s+(?:al|cek)|kaldir)|geri\s+(?:al|cek)\p{L}*\s+onay|onaylam\p{L}*|onay\s+verm\p{L}*|vazgec\p{L}*|iptal\s+e[dt]\p{L}*|(?:dur|durdur\p{L}*|durun|stop|cancel)(?![\p{L}\p{N}]))/u; // at a word start: linear (review round 2)
-const stemOf = (word) => [...word].slice(0, REVOKE_WORD_MIN).join('');
-/** The stems of the content words (REVOKE_WORD_MIN letters or more after the fold, no stop word, no frame word) of `text`. */
-const contentWordsOf = (text) => new Set((String(text ?? '').replace(/\p{Cf}/gu, '').normalize('NFC').toLocaleLowerCase('tr').match(/[\p{L}\p{N}]+/gu) ?? [])
-  .filter((w) => stopWordOf(w) === undefined).map(trFold).filter((w) => [...w].length >= REVOKE_WORD_MIN).map(stemOf).filter((s) => !REVOKE_FRAME.has(s)));
-/** A later message, read once for the revoke cut: its folded text, explicit revoke phrase, stop word, length and stems. */
-const revokeRead = (text) => {
-  const t = trFold(text);
-  return { t, phrase: REVOKE_PHRASE.exec(t)?.[0], word: stopWordOf(String(text ?? '')), short: [...t].length <= REVOKE_SHORT_MAX,
-    stems: (t.match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => [...w].length >= REVOKE_WORD_MIN).map(stemOf) };
-};
-/** The word or phrase of a later message (`read`, from revokeRead) that revokes an approval whose content stems are
- * `stems`, or undefined when the message does not revoke it under the cut above. */
-const revokeWordOf = (read, stems) => read.phrase
-  ?? (read.word !== undefined && (read.short || read.stems.some((s) => stems.has(s))) ? read.word : undefined);
+ * when the plugin's STOP list changes, copy it again into src/approval-kinds.mjs (the Host and client.js use that one)
+ * and into Tether's Core.swift (approvalStop); the tests check that these copies are equal, and
+ * test/approve-button.test.mjs compares them with the plugin's file when AUTO_REVIEW_PLUGIN names it. The later-message
+ * revoke cut (revokeRead, revokeWordOf) is in the same module: the Approve button reads it too. */
+export { APPROVAL_STOP, REVOKE_SHORT_MAX, REVOKE_WORD_MIN };
 /** A to-do text that the Kararlar dialog shows as a decision without options: client.js DECISION_TEXT after its foldLive. */
 const decisionText = (text) => /^(?:karar ver|decide)\b|karar ver\s*:/u.test(String(text ?? '').normalize('NFC').toLocaleLowerCase('tr').replace(/ı/g, 'i').replace(/ş/g, 's').replace(/ğ/g, 'g').trim());
 /** The not-live scope phrases of an approval, on the folded text: "canlı değil", "(canlı) deploy ayrı onayla", "yalnız yerel".

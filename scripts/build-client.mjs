@@ -1,6 +1,6 @@
 // Byte-preserving client bundle: concatenates the fragments in src/client/manifest.json into client.js.
 // One fragment is generated first: 25-approval-kinds.js is src/approval-kinds.mjs in a function, so the Approve button
-// and the Host's removal guard have one parser source.
+// and the Host have one source for the removal parser, the stop words and the rule that takes an approval back.
 // Usage: node scripts/build-client.mjs [--check]
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -11,9 +11,9 @@ const manifestFile = new URL('src/client/manifest.json', root);
 const kindsFragment = new URL('src/client/25-approval-kinds.js', root);
 export const buildKindsFragment = (source = readFileSync(new URL('src/approval-kinds.mjs', root), 'utf8')) => [
   '    // GENERATED from src/approval-kinds.mjs. Do not edit: change the module, then run npm run build:client.',
-  '    const approvalGap = (() => {',
+  '    const { APPROVAL_STOP, approvalGap, contentWordsOf, revokeRead, revokeWordOf } = (() => {',
   source.replace(/^export /gm, '').trimEnd(),
-  '    return approvalGap;',
+  '    return { APPROVAL_STOP, approvalGap, contentWordsOf, revokeRead, revokeWordOf };',
   '    })();',
   '',
 ].join('\n');

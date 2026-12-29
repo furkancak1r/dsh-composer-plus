@@ -24,15 +24,16 @@ The task covers the fix on this branch, one review round, the branch push, the C
 3. A newer answer with other blocks does not hide an older approval. This replaces the rule of 2026-11-12 ("only the newest block"). Reason: the task names four ways to leave the list, and this is not one of them. The agent must not repeat an unchanged request, so a hidden approval would not come back.
 4. An approval leaves the list in four ways:
    - Sent: a later user message has its token line, or its sentence as whole lines. A quote ("> ") does not count. A message that a rollback withdrew still counts, so the approval does not become clickable again.
-   - Replaced: a newer block has the same key.
+   - Replaced: a newer block has the same token or the same sentence, also when that block has no button or a rollback withdrew it.
    - Withdrawn: a later user message withdraws it under the Host's rule (`revokeWordOf`). The functions move to `src/approval-kinds.mjs`, so the Host and the browser use one source. The sentences of sent approvals are not read as a withdrawal. "Sorun yok" is no withdrawal.
    - Expired: 24 hours after its answer. The 12 hours of `RELAY_WINDOW_MS` start at the user's message, not at the question. With 12 hours, an approval of the evening would lose its button before the next morning.
 5. The store keeps the sent keys of each chat, also in localStorage. dsh's queue can hold a sent message, so the chat does not show it at once. A reload in that time must not bring the button back.
 6. Tick boxes hold only the safe sentences of one answer, as before. An older answer has its own group, so no old sentence is ticked beside a new one. An unticked sentence stays pending and stays unticked.
-7. Fence lines: a "```onay" line inside an open `onay` block starts the next block. The gate also refuses each text with a fence line.
+7. Fence lines: the block parser does not change. The gate (`approvable`) refuses each text with a fence line, so such a block gets no button. This is stricter than before.
 8. While a turn runs, or after you stopped it, the pending approvals stay under the newest finished turn. A stopped answer gives no approval of its own.
 9. `approvalNeverJoined`, the 500-character limit and the limit of five blocks per answer do not change.
 10. The Host's readers of the last reply (`askNow`, `busyOf`) do not change.
+11. After a send, the buttons of the chat stay off for 500 ms (`APPROVAL_PAUSE_MS`). The other approvals move up after a click, and the second click of a double click must not send the next one.
 
 ## Allowed paths
 
@@ -53,10 +54,39 @@ No user-visible text changes. When one must change, the work stops and the repor
 - After the update, unsent approvals of the last 24 hours show their buttons again. Each one still needs a click.
 - An approval that the user gave in other words ("tamam yap") stays in the list until it expires.
 - When the user removes a sent approval from dsh's queue, its button does not come back.
+- During the 500 ms after a send, the Kararlar dialog cannot send either (`say` answers `busy`).
 
 ## Not verified
 
 - Whether the two messages with fence lines came from a button or from a manual copy. The test shows only that a button could send them.
+- Whether a real dsh gives each answer a time in `finalNode.time` or `data.time`. An answer without a time does not expire.
+- What dsh's queue does with a sent message on a reload.
+- Whether dsh loads older answers of a chat later. `readSaid` keeps its first reading of a message, and that reading uses the answers that the page had then.
+
+## State (2026-12-30, 00:35, the chat stops here at about 150 tool calls)
+
+Phase 1, Composer Plus: the code is written and `client.js` is built. Phase 1 is not closed, because old tests are red.
+
+Evidence (Node 26.15.1):
+
+- `test/pending-approvals.test.mjs` on the client code of `ca727d96`: 27 failures (19 of the 28 table cases and all 8 screen cases).
+- The same test on this branch: green (28 table cases, the reply, the Onay card, tick boxes, reload, expiry, failed send).
+- `test/option-picks.test.mjs` and `test/reply-cards.test.mjs`: green.
+
+Red now, each test stops at its first failure:
+
+- `test/approve-tickboxes.test.mjs`: the test sends again at once, in the 500 ms pause. Give its store a pause of 0 (`createOptionPicks(send, 0)`). The case "sent: the controls go" must then expect the unticked sentence as a single button.
+- `test/approve-button.test.mjs`: an older answer now keeps its approval, so the first check sees two buttons. Change only the checks that state the old rule (decision 3), and give the reason in the test.
+- `test/onay-no-repeat.test.mjs`: "your message after the block: none" states the old rule. Another message ends no approval now.
+
+Not run: `npm test`, the Host tests after the move of the revoke functions, `test/tether-approve.test.mjs`, the browser tests, the iOS tests. The review round did not start. Nothing is pushed.
+
+Next steps:
+
+1. Change the three tests above, add `test/pending-approvals.test.mjs` to `test:all` in `package.json`, and run `npm test`. Commit.
+2. Tether: `Core.swift` (`onayBlocks`, `chatApprovals`, `optionPicked`, `approve`), `UI.swift` (approval row, `ApproveButtons`), `Tests.swift` (`testPendingApprovalsMatchTheMac` with `test/fixtures/pending-approvals.json`), `test/tether-approve.test.mjs`. The phone keeps one confirmation and one button for each sentence.
+3. English technical texts: `APPROVE_SECTION` and `assistantNewsNote` in `index.js`, `approveButton.llms` in `docs/features.json` (then `npm run build:readme`), `tether/FEATURES.md`.
+4. The finish condition above, in its order. Then one review round, its fixes, the push, the CI of the branch, the merge and the CI of main.
 
 ---
 
