@@ -1076,7 +1076,8 @@
     }
     /** Per-project news opt-outs, shared by the Settings list and the sidebar rows: a project whose chats never send
      * news to Damon, on top of the per-chat header switch. One change at a time (a second toggle is refused); a failure
-     * keeps the saved choice and its reason. */
+     * keeps the saved choice and its reason. A row with `inherited` (a worktree or a symlink of an excluded project: that
+     * project's name) has no choice of its own. */
     function createNotifyProjects(request = (init) => fetch(ASSISTANT_NOTIFY_CHAT_ROUTE, init)) {
       let state = { projects: null, busy: false, error: null };
       let loading = null;
@@ -1090,7 +1091,7 @@
         if (!response.ok) throw new Error(data?.error ?? `HTTP ${response.status}`);
         return data;
       };
-      return {
+      const store = {
         getSnapshot: () => state,
         subscribe: (fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; },
         /** The project list; a read that already runs is shared (Settings and the sidebar start together). A read
@@ -1108,7 +1109,7 @@
         },
         /** Switch one project off (or on). False when one change still runs; the answer merges that one project. */
         async toggle(p) {
-          if (typeof p?.project !== 'string' || state.busy) return false;
+          if (typeof p?.project !== 'string' || p.inherited !== undefined || state.busy) return false;
           const mine = ++seq;
           set({ busy: true, error: null });
           try {
@@ -1118,13 +1119,24 @@
             const projects = known ? state.projects.map((x) => (x.project === p.project ? { ...x, off: data.off === true } : x))
               : [...(state.projects ?? []), { project: p.project, title: p.project.split(/[\\/]/).filter(Boolean).at(-1) ?? p.project, off: data.off === true }];
             set({ busy: false, projects });
+            // The rows of its worktrees change with it. A read from before the click has the old rows: read after it.
+            void Promise.resolve(loading).then(() => store.load());
             return true;
           } catch (error) { if (seq === mine) set({ busy: false, error: String(error?.message ?? error) }); return false; }
         },
       };
+      return store;
     }
+    /** How a project row of the Settings list and of the sidebar shows: a row with `inherited` is off and read-only. */
+    const notifyRow = (p, t) => {
+      const held = p.inherited !== undefined; const off = held || p.off === true;
+      return { off, label: t(off ? 'assistantNotify.project.off' : 'assistantNotify.project.on'),
+        props: { 'aria-pressed': off, ...(held ? { 'aria-disabled': true } : {}),
+          title: held ? t('assistantNotify.project.inheritedHint', { project: p.inherited }) : t(off ? 'assistantNotify.project.offHint' : 'assistantNotify.project.onHint') } };
+    };
     /** The Settings list under Assistant news: every workspace folder with its Damon switch. It stays when the
-     * Tell me about menu cannot show (an older dsh without Menu), since the choice is the Host's. */
+     * Tell me about menu cannot show (an older dsh without Menu) and while Assistant news is off: an excluded project is
+     * also out of the status panel, the to-do list and the queue. */
     function AssistantNotifyProjects({ store, t }) {
       const state = React.useSyncExternalStore(store.subscribe, store.getSnapshot);
       React.useEffect(() => { store.load(); }, []);
@@ -1134,12 +1146,11 @@
       return React.createElement('div', { 'data-composer-plus-notify-projects': '', style: { marginTop: 10 } },
         React.createElement('div', { style: { fontSize: 12, color: 'var(--dsw-alias-label-secondary)', marginBottom: 4 } }, t('assistantNotify.projects')),
         React.createElement('div', { style: { fontSize: 12, color: 'var(--dsw-alias-label-tertiary)', marginBottom: 6 } }, t('assistantNotify.projectsHint')),
-        projects.map((p) => React.createElement('div', { key: p.project, style: { display: 'flex', alignItems: 'center', gap: 8, padding: '3px 0' } },
+        projects.map((p) => [p, notifyRow(p, t)]).map(([p, { off, label, props }]) => React.createElement('div', { key: p.project, style: { display: 'flex', alignItems: 'center', gap: 8, padding: '3px 0' } },
           React.createElement('span', { style: { flex: 1, fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, p.title),
-          React.createElement('button', { type: 'button', 'aria-pressed': p.off, disabled: state.busy, title: p.off ? t('assistantNotify.project.offHint') : t('assistantNotify.project.onHint'),
-            'aria-label': `${p.title}: ${p.off ? t('assistantNotify.project.off') : t('assistantNotify.project.on')}`,
-            style: { display: 'inline-flex', alignItems: 'center', gap: 4, minHeight: 28, padding: '0 8px', border: 0, borderRadius: 'var(--dsw-radius-sm, 6px)', background: 'none', color: p.off ? 'var(--dsw-alias-state-warn-label,#b25000)' : 'var(--dsw-alias-label-secondary)', font: 'inherit', fontSize: 13, lineHeight: '20px', whiteSpace: 'nowrap', cursor: 'pointer' },
-            onClick: () => void store.toggle(p) }, p.off ? '◌' : '●', ' ', p.off ? t('assistantNotify.project.off') : t('assistantNotify.project.on')))),
+          React.createElement('button', { type: 'button', ...props, disabled: state.busy, 'aria-label': `${p.title}: ${label}`,
+            style: { display: 'inline-flex', alignItems: 'center', gap: 4, minHeight: 28, padding: '0 8px', border: 0, borderRadius: 'var(--dsw-radius-sm, 6px)', background: 'none', color: off ? 'var(--dsw-alias-state-warn-label,#b25000)' : 'var(--dsw-alias-label-secondary)', font: 'inherit', fontSize: 13, lineHeight: '20px', whiteSpace: 'nowrap', cursor: p.inherited === undefined ? 'pointer' : 'default' },
+            onClick: () => void store.toggle(p) }, off ? '◌' : '●', ' ', label, p.inherited === undefined ? null : ` · ${p.inherited}`))),
         failed);
     }
     const DAMON_PROJECT = 'data-composer-plus-damon-project';
@@ -1163,13 +1174,12 @@
         if (typeof row?.path !== 'string' || !host.isConnected) continue;
         const path = row.path.replace(/(.)[\\/]+$/, '$1');
         const p = byPath.get(path) ?? { project: path, title: row.title, off: false };
-        const off = p.off === true;
-        portals.push(createPortal(React.createElement('button', { type: 'button', title: off ? t('assistantNotify.project.offHint') : t('assistantNotify.project.onHint'),
-          'aria-label': `${row.title ?? path}: ${off ? t('assistantNotify.project.off') : t('assistantNotify.project.on')}`, 'aria-pressed': off,
+        const { off, label, props } = notifyRow(p, t);
+        portals.push(createPortal(React.createElement('button', { type: 'button', ...props, 'aria-label': `${row.title ?? path}: ${label}`,
           disabled: state.busy, 'data-composer-plus-damon-project-row': off ? 'off' : 'on',
-          style: { display: 'inline-flex', alignItems: 'center', gap: 4, minHeight: 22, padding: '0 6px', border: 0, borderRadius: 'var(--dsw-radius-sm, 6px)', background: 'none', color: off ? 'var(--dsw-alias-state-warn-label,#b25000)' : 'var(--dsw-alias-label-tertiary)', font: 'inherit', fontSize: 11, lineHeight: '16px', whiteSpace: 'nowrap', cursor: 'pointer' },
+          style: { display: 'inline-flex', alignItems: 'center', gap: 4, minHeight: 22, padding: '0 6px', border: 0, borderRadius: 'var(--dsw-radius-sm, 6px)', background: 'none', color: off ? 'var(--dsw-alias-state-warn-label,#b25000)' : 'var(--dsw-alias-label-tertiary)', font: 'inherit', fontSize: 11, lineHeight: '16px', whiteSpace: 'nowrap', cursor: p.inherited === undefined ? 'pointer' : 'default' },
           onPointerDown: (event) => event.stopPropagation(),
-          onClick: (event) => { event.preventDefault(); event.stopPropagation(); void projects.toggle(p); } }, off ? `◌ ${t('assistantNotify.project.off')}` : '●'), host, key));
+          onClick: (event) => { event.preventDefault(); event.stopPropagation(); void projects.toggle(p); } }, off ? `◌ ${label}` : '●'), host, key));
       }
       return React.createElement(React.Fragment, null, React.createElement('style', { 'data-composer-plus-damon-project-css': '' }, DAMON_PROJECT_CSS), ...portals);
     }

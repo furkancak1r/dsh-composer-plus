@@ -83,12 +83,15 @@ assert.deepEqual(Object.keys(odd), ['pt-BR'], 'only language ids'); assert.equal
 assert.equal(shippedNotes(text({ version: '1.2.3', notes: { en: 'a'.repeat(NOTES_MAX + 9) } }), '1.2.3').en.length, NOTES_MAX);
 // The 1.57.0 release: the English notes name each change that the user sees, with the limits that the user must know.
 // Behavior is tested elsewhere: test/approve-tickboxes, assistant-status, assistant-queue-start, assistant-panel,
-// corvid-former-chat, review-lock, instruction-check and memory-log (.test.mjs).
+// assistant-excluded, corvid-former-chat, review-lock, instruction-check and memory-log (.test.mjs).
 const en = file.notes.en;
 assert.match(en, /two or more safe approval sentences[^\n]*only the ticked sentences[^\n]*500 characters[^\n]*keep their own button[^\n]*not verified[^\n]*`onay-jetonu`/, 'the English notes describe the tick boxes and their limit');
-assert.match(en, /ends with no answer[^\n]*`Queue:` command starts no work/, 'the English notes describe the two status panel changes');
+assert.match(en, /all are ticked at first[^\n]*keep their own button when[^\n]*read each ticked sentence[^\n]*more than five/, 'the English notes say when a sentence can be in the group');
+assert.match(en, /\*\*Merge approval:\*\*[^\n]*also covers[^\n]*branch push[^\n]*does not cover a live deploy/, 'the English notes describe the scope of a merge approval');
+assert.match(en, /ends with no answer[^\n]*`Queue:` command names an item that already had its attempt/, 'the English notes describe the two status panel changes');
 assert.match(en, /\*\*Memory log:\*\*[^\n]*`storages\/dsh-composer-plus\/memory-log\.jsonl`[^\n]*no chat text[^\n]*does not correct the stop/, 'the English notes say what the memory log holds and that it is no fix');
 assert.match(en, /\*\*Damon chat change:\*\*[^\n]*active scheduled tasks stay[^\n]*you delete the Damon chat yourself[^\n]*full log/, 'the English notes describe the Damon chat change');
+assert.match(en, /\*\*Projects switched off for Damon:\*\*[^\n]*not in the status panel[^\n]*Nothing is deleted[^\n]*keeps its button under the reply/, 'the English notes describe the projects that are switched off for Damon');
 assert.match(en, /type during a review can use its own tools with the normal approvals/, 'the English notes describe Automatic queue review');
 assert.match(en, /follows each reviewer[^\n]*denies during a review/, 'the English notes describe Review lock');
 assert.match(en, /line break at the end of a file no longer counts/, 'the English notes describe Instruction file check');
@@ -99,12 +102,20 @@ const label = (id, key) => {
   if (id === 'en' || id === 'zh') return inClient(key)[id === 'en' ? 0 : 1];
   return Object.values(JSON.parse(read(`locales/${id}.json`))).find((texts) => typeof texts?.[key] === 'string')?.[key];
 };
+// null: Memory log, Merge approval, Damon chat change and Projects switched off for Damon have no label in the app.
+const BULLETS = ['feature.approveButton', 'feature.assistantTodos', null, null, null, null, 'feature.assistantAutoQueue', 'feature.reviewLock', 'feature.instructionCheck'];
 for (const id of NOTES_LANGUAGES) {
-  for (const key of ['feature.approveButton', 'feature.assistantTodos', 'status.task.noReply', 'feature.assistantAutoQueue', 'feature.reviewLock', 'feature.instructionCheck']) {
+  const names = [...file.notes[id].matchAll(/^- \*\*(.+?)\s?[:：]\*\*/gm)].map((m) => m[1]);
+  assert.equal(names.length, BULLETS.length, `${id}: each bullet starts with a bold name`);
+  for (const [i, key] of BULLETS.entries()) {
+    if (key === null) continue;
     const name = label(id, key);
     assert.ok(name, `${id}: the app has the label ${key}`);
-    assert.ok(file.notes[id].includes(`**${name}`), `${id}: the notes name "${name}" with its app label`);
+    assert.equal(names[i], name, `${id}: bullet ${i + 1} has the app label of ${key}`);
   }
+  const ended = label(id, 'status.task.noReply');
+  assert.ok(ended, `${id}: the app has the label status.task.noReply`);
+  assert.ok(file.notes[id].includes(`**${ended}**`), `${id}: the notes have the line "${ended}"`);
 }
 assert.notEqual(label('en', 'feature.reviewLock'), label('zh', 'feature.reviewLock'), 'en and zh are two texts of client.js');
 console.log(`release notes checks passed (${NOTES_LANGUAGES.length} languages)`);

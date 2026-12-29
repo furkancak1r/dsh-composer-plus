@@ -597,6 +597,8 @@ for (const h of hooks) h?.off?.(); assert.equal(dialog.open, false); assert.equa
     for (const state of ['asking', 'waiting', 'stopping']) assert.equal(chooserIn(windowOf({ state, asked: 1 })).length, 0, `${state}: no dropdown`);
     for (const state of ['stopped', 'late', 'done']) assert.equal(chooserIn(windowOf({ state, asked: 1 })).length, 1, `${state}: the dropdown is back`);
     assert.equal(chooserIn(windowOf(null, { projects: [] })).length, 0, 'no projects: no dropdown'); assert.equal(chooserIn(windowOf(null, { projects: undefined })).length, 0);
+    const asksIn = (tr) => find(tr, (n) => n.p?.['data-dc'] === 'suggest').length;
+    assert.deepEqual([asksIn(windowOf(null)), asksIn(windowOf(null, { onAsk: undefined }))], [1, 0], 'without onAsk (a project that does not report to Damon): no ask button');
   }
 
   // With a decision on screen, the suggestion cards come after the card area; still no ask button.

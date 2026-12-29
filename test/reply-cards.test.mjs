@@ -236,6 +236,20 @@ const chatOf = (nodes) => ({ nodes: new Map(nodes.map((n) => [n.key, n])) });
   const stacked = draw({ stacked: true });
   assert.equal(find(stacked, (n) => n.t === 'button').length, 0);
   assert.ok(!text(stacked).includes(sentence), 'the current approval belongs to the panel');
+  // Excluded projects: what the panel leaves out (`replyOffer`, `replyChoice`) keeps its buttons on the reply. The other
+  // sentence of the same reply is in the panel, so the reply does not show it.
+  {
+    const OUT = "Onaylıyorum (canlı değil): garden-ios dalı main'e alınsın.";
+    const two = { ...card, text: `**Hazır.**\n\n\`\`\`onay\n${OUT}\n\`\`\`\n\n\`\`\`onay\n${sentence}\n\`\`\`\n\n**Seçenekler:**\n1. Hemen al (Önerilen)\n2. Yarın al` };
+    const options = [OUT, sentence].map((s, i) => ({ n: i + 1, text: s, label: s, message: s, from: 42 }));
+    const whole = { ...offerNow, offer: { ...offerNow.offer, options } }; const part = { ...whole, offer: { ...whole.offer, options: [options[0]] } };
+    const from = picked.length; const mixed = draw({ card: two, stacked: true, offerNow: whole, replyOffer: part, replyChoice: choiceNow });
+    const approve = find(mixed, (n) => n.t === 'button' && n.p['data-composer-plus-approve'] === 'reply');
+    assert.deepEqual([approve.map((b) => b.p.title), text(mixed).includes(OUT), text(mixed).includes(sentence)], [[OUT], true, false], 'one Onayla: the excluded project');
+    approve[0].p.onClick(); assert.deepEqual(picked.slice(from), [['s', 42, 1]], 'it sends the option of the whole offer');
+    assert.equal(find(mixed, (n) => n.t === 'button' && n.p.className === 'cp-rc-opt').length, 2, 'the option buttons that the panel leaves out');
+    picked.length = from; reads.length = 0;
+  }
   let tr = draw();
   assert.equal(tr.t, 'article'); assert.equal(tr.p['data-unread'], ''); assert.equal(tr.p['data-newest'], ''); assert.equal(tr.p.tabIndex, 0, 'a card takes the focus');
   assert.equal(text(find(tr, (n) => n.p.className === 'cp-rc-new')[0]), 'replies.new', 'the New label');
