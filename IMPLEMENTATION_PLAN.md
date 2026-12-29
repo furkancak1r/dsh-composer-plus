@@ -62,8 +62,8 @@ Goal: a block that asks for a branch or worktree removal, and that the approval 
 ## Phases
 
 1. Tests first, red on the unchanged code. Then the module, the fragment and the two calls. Then the two parts above. (done: `35ee75c3`, `c468a051`)
-2. The prompt sentence, `docs/features.json`, `docs/limits/*`, the generated documents and `tether/FEATURES.md`. (open)
-3. `npm test` on Node 26 and Node 22, and the two browser tests on dsh 0.2.1-rc.2 and 0.3.0-rc.5, headless. (open)
+2. The prompt sentence, `docs/features.json`, `docs/limits/*`, the generated documents and `tether/FEATURES.md`. (done)
+3. `npm test` on Node 26 and Node 22, and the two browser tests on dsh 0.2.1-rc.2 and 0.3.0-rc.5, headless. (done; `npm test` ran again on both versions after phase 2)
 4. One review round on the final diff. Each finding P0 to P4 is corrected, with a test for P0, P1 and P2. No second round. (open)
 5. Push, five CI jobs (`test`, `test-node22`, `browser (0.2.1-rc.2)`, `browser (0.3.0-rc.5)`, `test-windows`), merge into main, main push, main CI. (open)
 
@@ -71,34 +71,43 @@ Goal: a block that asks for a branch or worktree removal, and that the approval 
 
 `index.js`, `package.json` (only `test:all`), `src/approval-kinds.mjs`, `src/client/10-core.js`, `src/client/25-approval-kinds.js` (generated), `src/client/30-core.js`, `src/client/60-apply.js`, `src/client/manifest.json`, `client.js` (generated), `scripts/build-client.mjs`, `test/approve-button.test.mjs`, `test/approval-parser.test.mjs`, `test/tether-approve.test.mjs`, `test/fixtures/approval-blocks.json`, `test/fixtures/approval-kinds-16af43c8.mjs`, `docs/features.json`, `docs/limits/*.md`, the generated documents, `tether/FEATURES.md` and this file.
 
-## Last checkpoint (2026-12-29, 08:57, commit `c468a051`)
+## Last checkpoint (2026-12-29, 09:42, the documents of phase 2)
 
-Phase 1 is done. Phases 2 to 5 are open. Nothing is pushed, and no review ran. The approval ends today at 20:00.
+Phases 1, 2 and 3 are done. Phases 4 and 5 are open. Nothing is pushed, and no review ran.
 
-Passed on `c468a051` with Node 26.15.1, each with exit 0:
+Approval in force (the owner typed it in the Assistant chat on 2026-12-29, `onay-jetonu: 2026-12-29-onay-dugmesi-2`): "Onaylıyorum (canlı değil): Composer Plus onay düğmesi dalında, dal ve worktree kaldırma onayının Türkçe biçimini anlatan belge metni İngilizce, Çince, Türkçe, İspanyolca, Portekizce (Brezilya), Fransızca, Almanca, Rusça, Japonca, Korece, Endonezce, Vietnamca, Hintçe yazılsın; docs/features.json, docs/limits, llms.txt, üretilen belgeler, tether/FEATURES.md ve plan commit edilsin; tek review, dal push'u, CI, main ve main push'u dahil".
 
-- `node test/<name>.test.mjs` for `approval-parser`, `approve-button`, `reply-cards`, `assistant-bot-client`, `assistant-client`, `removal-guard`, `assistant-guards`, `toggles`, `tether-approve`, `option-picks`, `option-picks-ui` and `architecture`.
-- `node scripts/build-client.mjs --check`.
+Earlier in this phase, Auto review refused the tool `edit` on `docs/features.json` and the tool `bash` for the commit, because the older approval did not name the document wording. The approval above names both. The `edit` passed after it.
+
+Passed, each with exit 0:
+
+- On the tree of this checkpoint: `npm test` on Node 26.15.1: 233 of 233. `scripts/test.mjs` on Node 22.24.0 (`/opt/homebrew/opt/node@22/bin/node`): 233 of 233.
+- On the code of `ce4088e4` (only documents changed after it): `test/browser-approve-button.mjs` and `test/browser-approval-card.mjs`, headless: PASS on 0.2.1-rc.2 and on 0.3.0-rc.5. `PLAYWRIGHT` is `node_modules/playwright` of the Mergen project. The dsh paths are `~/Documents/testdeepseekharness/work/dsh-0.2.1-rc.2` and `~/ai-maintenance/dsh-composer-plus/dsh/0.3.0-rc.5`. `TMPDIR` is `~/Library/Caches/fix-approve-button-strict-parser/tmp`.
+
+Next steps:
+
+1. Phase 4 on the final diff (`git diff 16af43c8`). The one review round is not used yet. The reviewer also compares the frozen parser with the rules in `index.js` at `16af43c8` by reading.
+2. Phase 5.
 
 Work for phase 2:
 
-1. `APPROVE_SECTION` in `index.js`: add one sentence about the form of a removal. The clause is Turkish, for example "dal ve geçici klasörü silinsin (canlı değil)". The parentheses hold nothing else, and the clause has no doubt word. Another form shows only as code. The section keeps one `onay` example block. Add an assertion for the sentence in `test/approve-button.test.mjs`.
-2. `docs/features.json`, entry `approveButton`: change `llms` and `how` in 13 languages. Then run `npm run build:readme`. Each README and feature page stays below 409,600 bytes.
-3. `docs/limits/<lang>.md` in 13 languages: add one item after the item about the stop words of the Approve button. It tells these facts:
+1. (done: `ce4088e4`) `APPROVE_SECTION` in `index.js` has one sentence about the form of a removal, with an assertion in `test/approve-button.test.mjs`. The test was red before the sentence.
+2. (done) `docs/features.json`, entry `approveButton`: `llms` and `how` in 13 languages. `npm run build:readme` wrote the 13 feature pages and `llms.txt`. The largest page has 339,753 bytes (limit 409,600).
+3. (done) `docs/limits/<lang>.md` in 13 languages: one item after the item about the stop words of the Approve button. It tells these facts:
    - A block that asks for a branch or worktree removal gets a button only when the removal guard would accept the sentence. The sentence must be Turkish.
+   - A question, a doubt word (for example "sonra") or other text in the parentheses makes the guard refuse it. The doubt word can be at any place: `approvalGap` also reports "sonra dal silinsin" and "test sonra yazılsın, dal silinsin".
    - Another block shows as code, and the agent gets the reason.
    - While Assistant is off, or when there is no Damon chat, that guard is off and the button stays.
    - This is a word check. It does not find another delete verb (for example "temizle") or a language other than Turkish and English, so the button stays.
-4. `tether/FEATURES.md`, row `approveButton`: the row says that the phone has the same rule as the Mac. Correct it and add the gap: the phone still shows a button for a removal that the guard refuses.
-
-For phase 3, the local paths of the two dsh versions, Playwright and Node 22 are not located yet. The browser tests are `test/browser-approve-button.mjs` and `test/browser-approval-card.mjs`: `PLAYWRIGHT=<path> node <test> <dsh bin.js>`.
+4. (done) `tether/FEATURES.md`: the row `approveButton` no longer says that the phone has the whole rule of the Mac. The gap is in that row and in "Assistant chat: gaps": the phone still shows a button for a removal that the guard refuses. Checked in the code: `tether/ios/Sources/Core.swift` has the STOP and HOLD lists and no removal check.
 
 ## Not verified
 
 - One command of 2026-12-29 was refused: tool `bash`, by the branch and worktree removal guard, because it could not read the quotes of a search command. The command only searched files. It was not sent again and not done in another way. So the sentences of `test/removal-guard.test.mjs` are not listed in the table here. That test itself still runs in `npm test`.
 - A second command of 2026-12-29 was refused: tool `bash`, by the same guard, because it could not read all of the command. It was not sent again and not done in another way. So no run compared the frozen parser with the parser of main. The evidence is only the read of `index.js` in main at `16af43c8`, from which the frozen copy was written.
 - The tests of the part "The removal guard is off" had no red run on the old behavior. The first run stopped at the missing export `removalGuardOn`, before the assertions.
-- `npm test` on Node 26 and Node 22, the browser tests and CI did not run on `35ee75c3` or later.
+- CI did not run on this branch.
+- The two browser tests have no step for a removal block that the guard refuses. Only the unit tests check that case.
 - Not checked: did origin/main move after `16af43c8`? No fetch ran in this work.
 - Inference: when a Damon chat starts in another window or on the phone, this window learns it only at its next read of `assistant-status`. Until then it can show a button for a sentence that the guard refuses. The guard itself still refuses the command.
 
