@@ -1,3 +1,61 @@
+# Summary window: its close does not take the focus from Refresh (branch fix/status-refresh-focus-race, base main 451e8b2b, 2026-12-29; not live)
+
+Goal: after Esc, × or a click outside closes the summary window, the focus stays on the control that the user goes to next. `test/browser-status-refresh.mjs` does not fail at "Enter keeps the focus on Refresh".
+
+Approval of the owner (this chat, 2026-12-29): first prove why the focus leaves "Yenile", correct it on a new branch, one review round, merge into main and push. It does not cover the live copy, a release, an npm publish, or the removal of a branch or worktree.
+
+## Cause
+
+- `closeSummaryWindow` gave the focus back to the open icon of the summary row in a `setTimeout` of 0 ms.
+- When that timer ran late, the user (or the test) was already on Refresh. The timer then moved the focus to the open icon.
+- The main run `52498210244` (attempt 1) failed in this way in both browser jobs: the focus was on "Özeti kartlar olarak aç", not on "Yenile". Attempt 2 was green.
+
+## Change
+
+- The panel gives the focus back in a layout effect, in the same draw that removes the window. There is no timer.
+- The targets are the same as before: the open icon. When the icon is not there, the target is the title of the panel, or the canvas itself while the canvas is open.
+- When dsh asks a question at that time, the focus still goes to the question.
+
+## Evidence
+
+- A scratch copy of the browser test did the same steps many times on dsh 0.3.0-rc.5 and recorded each focus change.
+- Code of main: without a delay, 0 of 40 rounds failed. The timer always ran first, and the smallest margin was 3.5 ms.
+- Code of main, with the timer 35 to 60 ms later: in 47 of 72 rounds the timer ran after the focus on Refresh. The focus was lost in each of these 47 rounds. One round with a delay of 40 ms gave the same failure as CI.
+- The new check in `assistant-todos-client` is red with the `client.js` of main on Node 26.15.1 and Node 22.24.0. It is green with this branch on both versions.
+- This branch, the same 72 rounds: 0 failed, and no round had a focus timer. In each round, the focus was back on the open icon before the test moved it to Refresh. The delay thus had nothing to act on.
+- `browser-status-refresh` and `browser-summary-cards` pass on dsh 0.2.1-rc.2 and 0.3.0-rc.5 (headless, Node 26.15.1, one run each, on `97876529`).
+- Full suite on `97876529`: 235 of 235 on Node 26.15.1 and on Node 22.24.0.
+
+## Review (one round, on `97876529`)
+
+P0 0, P1 0, P2 0, P3 1, P4 2. All three are corrected:
+
+- P3: the unit check did not prove when the focus returns, and no CI check proved the return. The unit check now also makes sure that the focus does not move before the draw. The CI test `browser-status-refresh` now makes sure that the focus is on the open icon after each close with Esc.
+- P4: no test covered the target on the canvas. The unit test now closes the window on the canvas without the open icon.
+- P4: this section and the code comment did not name the canvas target. This section did not name the timer of the project link.
+
+Scratch copies with a fault prove each new check. A focus before the draw and the wrong target on the canvas are each red in the unit test. A focus that never returns is red in `browser-status-refresh` on dsh 0.3.0-rc.5. With this branch, the unit test is green on both Node versions, and `browser-status-refresh` is green on both dsh versions.
+
+After the corrections (`68f0b6ac`), the full suite gave 235 of 235 on Node 26.15.1 and on Node 22.24.0. The six browser tests of the CI job pass on this Mac on dsh 0.2.1-rc.2 and 0.3.0-rc.5.
+
+Then origin/main `cca545b7` is merged. The only conflict was in this file, and both sections stay. That merge changes no client code of this branch.
+
+On the merged content (`bf6ccaa2`), the full suite gave 236 of 236 on Node 26.15.1 and on Node 22.24.0. The six browser tests of the CI job pass on this Mac on dsh 0.2.1-rc.2 and 0.3.0-rc.5 (headless, Node 26.15.1, one run each).
+
+## Open steps
+
+1. Merge into main, push main, and get five green CI jobs. The branch is not pushed, because a branch push needs its own approval. The first CI run is thus the run of main. The branch gets no commit after the merge, so the final report gives these results.
+
+## Open, not part of this branch
+
+- The Kararlar window, the suggestions window and the canvas give the focus back with the same timer. A project link in the summary window moves the focus to the project row with the same timer. No failure was measured there. This needs a separate task.
+
+## Not verified
+
+- Why the timer was late on the CI runner. There is no trace from that run, and the delay in the measurement is artificial.
+
+---
+
 # The user's typed words in delegated tasks (branch fix/delegate-typed-user-message, base main 16420614, 2026-12-29; not live)
 
 Approval, typed by Furkan in the Assistant chat (2026-12-29): "Composer Plus'ta yazdığım mesaj, Damon'ın ajanlara verdiği

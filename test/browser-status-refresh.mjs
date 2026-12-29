@@ -183,7 +183,11 @@ try {
       const spoken = () => panel.locator('[role="status"][aria-live="polite"]:not([data-composer-plus-active])').innerText();
       // The answer to Özet getir opens the summary window by itself (Damon, 2026-11-27; test/browser-summary-cards.mjs): Esc closes it.
       const win = page.locator('dialog[data-composer-plus-summary]');
-      const closeWin = async () => { await win.waitFor({ timeout: 5000 }); await page.keyboard.press('Escape'); await win.waitFor({ state: 'detached', timeout: 3000 }); };
+      // The focus is back on the row's open icon as soon as the window is gone (no timer that could take it from Refresh later).
+      const closeWin = async () => {
+        await win.waitFor({ timeout: 5000 }); await page.keyboard.press('Escape'); await win.waitFor({ state: 'detached', timeout: 3000 });
+        assert.equal(await page.evaluate(() => document.activeElement?.hasAttribute('data-composer-plus-summary-open')), true, 'Esc gives the focus back to the open icon of the summary row');
+      };
 
       // 1. Setup: no summary card by default.
       await page.locator('button[aria-label="Damon"]').click();
