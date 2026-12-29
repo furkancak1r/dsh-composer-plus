@@ -16,6 +16,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SUBAGENT_LINES } from '../index.js';
+import { withWords, wordsBlock } from '../src/user-words.mjs';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 export const APPROVAL = "Onaylıyorum (canlı değil): montaj testi dalı main'e alınsın ve servis betiği test servisinde denensin.";
@@ -183,7 +184,9 @@ export async function fakeModel(calls = [], lang = 'tr', { onRequest } = {}) {
       const say = (t) => { send({ role: 'assistant', content: t }); send({}, 'stop'); res.end('data: [DONE]\n\n'); };
       // A subagent prompt of the Damon chat must end with the fixed lines (index.js SUBAGENT_LINES): the Host refuses it
       // without them. The child still sees its DEMO-… word first.
-      const lined = (name, args) => (name === 'subagent' || name === 'subagent_fork' ? { ...args, prompt: `${args.prompt}\n\n${SUBAGENT_LINES.join('\n')}` } : args);
+      // `typed`: the message that the user typed in this turn. The Host refuses a subagent prompt without it, and it refuses
+      // the words of a message that no user typed (a request id such as "seed-…").
+      const lined = (name, { typed, ...args }) => (name === 'subagent' || name === 'subagent_fork' ? { ...args, prompt: withWords(`${args.prompt}\n\n${SUBAGENT_LINES.join('\n')}`, typed === undefined ? undefined : wordsBlock(typed)) } : args);
       const tools = (list) => { send({ role: 'assistant', tool_calls: list.map(([name, args], index) => ({ index, id: `call_${randomUUID().slice(0, 8)}`, type: 'function', function: { name, arguments: JSON.stringify(lined(name, args)) } })) }); send({}, 'tool_calls'); res.end('data: [DONE]\n\n'); };
       const all = msgs.map((m) => textOf(m.content)).join('\n');
       if (/session title/i.test(textOf(msgs.at(-1)?.content))) return say('Demo chat');
@@ -313,7 +316,7 @@ export async function fakeModel(calls = [], lang = 'tr', { onRequest } = {}) {
       // user sends ("Görev: <title>" / "Task: <title>" on its first line) starts a replacement and dismisses that card in
       // the same turn (todo_list_remove with task), as the prompt rule asks.
       if (damonStep && newest.trim() === 'DEMO-FAILED-TASKS') {
-        return step === 0 ? tools(['Derleme kontrolü', 'Rapor dışa aktarma'].map((d) => ['subagent', { description: d, prompt: `DEMO-FAIL: ${d}`, ...bg }])) : say('[quiet]');
+        return step === 0 ? tools(['Derleme kontrolü', 'Rapor dışa aktarma'].map((d) => ['subagent', { description: d, prompt: `DEMO-FAIL: ${d}`, typed: newest, ...bg }])) : say('[quiet]');
       }
       if (damonStep && newest.trim() === 'DEMO-EMPTY-TASK') return step === 0 ? tools([['subagent', { description: 'Günlük özet', prompt: 'DEMO-EMPTY: daily summary.', ...bg }]]) : say('[quiet]');
       // A background note (a finished subagent, Assistant news): the cards show it, so the reply is only [quiet].
@@ -329,7 +332,7 @@ export async function fakeModel(calls = [], lang = 'tr', { onRequest } = {}) {
       if (images !== null) return say(`**İki ekran görüntüsü.** Örnek kartın önceki ve sonraki hâli.\n\n![İlk görünüm](<${images[1]}/ilk görünüm.png>)\n![Bir tıklamadan sonra](<${images[1]}/bir tıklamadan sonra.png>)\n\n---\n\n**Kenar durumları.** Göreli yol, eksik dosya ve PDF.\n\n![Göreli](resim/goreli.png)\n\n![Eksik görüntü](<${images[1]}/yok.png>)\n\n![Rapor](<${images[1]}/rapor.pdf>)`);
       if (demoNote !== null) return say(lang === 'en' ? `**Sample update ${demoNote[1]}.** This card shows the order; no real work ran.` : `**Örnek güncelleme ${demoNote[1]}.** Bu kart sırayı göstermek için var; gerçek bir iş yapılmadı.`);
       const card = damonStep ? /^(?:Görev|Task): (.+)$/m.exec(newest) : null;
-      if (card !== null && step === 0) return tools([['subagent', { description: `${card[1]} (yeniden)`, prompt: 'DEMO-DONE second: retry.', ...bg }], ['todo_list_remove', { task: card[1], reason: 'yedek ajan başlatıldı' }]]);
+      if (card !== null && step === 0) return tools([['subagent', { description: `${card[1]} (yeniden)`, prompt: 'DEMO-DONE second: retry.', typed: newest, ...bg }], ['todo_list_remove', { task: card[1], reason: 'yedek ajan başlatıldı' }]]);
       if (card !== null) return say('Yeni ajanı başlattım ve hatalı kartı kaldırdım.');
       if (newest.trim() === S.approval) return say(S.approved);
       return say(S.other);

@@ -18,6 +18,7 @@ import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { withoutWords } from '../src/user-words.mjs';
 const require = createRequire(import.meta.url);
 if (!process.env.PLAYWRIGHT || process.argv.length < 3) throw Error('Set PLAYWRIGHT and pass one or more dsh CLI entry paths');
 const { chromium } = require(process.env.PLAYWRIGHT);
@@ -40,7 +41,8 @@ const fake = createServer((req, res) => {
     const all = msgs.map((m) => textOf(m.content)).join('\n');
     if (/session title/i.test(textOf(msgs.at(-1)?.content)) || /You predict the next message|You complete the message that the user is typing|label a coding task/.test(all)) return say('Demo chat');
     const own = msgs.filter((m) => m.role === 'user').map((m) => textOf(m.content)).filter((t) => !/^<|^Current runtime context|^Time sampled|^Task discipline:|^Composer Plus: /.test(t.trim()));
-    const newest = own.at(-1) ?? '';
+    // Without the user's words that the Host copies into the task: the task chat answers the text around them.
+    const newest = withoutWords(own.at(-1) ?? '');
     const after = msgs.at(-1)?.role === 'tool';
     if (/\[Composer Plus → Assistant news\]/.test(newest)) return say('[quiet]');
     if (newest.includes('Start the deploy task')) return after ? say('Started the task.') : call('chat_new', { project: 'acme-web', text: 'TASK-JOB run the deploy', title: 'Deploy acme' });

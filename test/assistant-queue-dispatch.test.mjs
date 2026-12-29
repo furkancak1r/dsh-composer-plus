@@ -47,7 +47,7 @@ try {
       permissionPresets: { current: () => 'workspace-write', resolve: () => ({ sandbox: 'workspace-write', approval: 'ask' }) },
       sessionPersistence: { stat: async id => agents.has(id) ? { header: { id } } : undefined },
     })[name],
-    on: (name, fn) => { listeners.push([name, fn]); return () => {}; },
+    on: (name, fn, options) => { listeners[options?.prepend ? 'unshift' : 'push']([name, fn]); return () => {}; }, // the order of dsh
     effect: () => {},
     inject: (deps, setup) => { setup({ systemPrompt: { section: () => () => {}, context: () => () => {} } }); return { dispose: () => {} }; },
     connection: { fetch: { register: (route) => { routes.set(route.path, route); return async () => {}; } } },
@@ -263,6 +263,21 @@ try {
   assert.equal((await preExecute('chat_new', chatNew(fourth, 'Fourth project work', 'Fourth project work', { branch: true }))).kind, 'allow', 'the supplied call needs no card');
   assert.equal(guard(lastExec), undefined);
   assert.equal((await preExecute('chat_new', chatNew(fourth, 'Fourth project work', 'Fourth project work', { branch: true }))).kind, 'deny', 'one time');
+  finish();
+  await pause(350);
+  assert.equal(markers.length, 0);
+
+  // The supplied subagent call goes as the queue wrote it, also after a message that the user typed in the review turn.
+  // Damon's own subagent call in that turn needs the words of the message.
+  const fifth = (await bot.store.change(agent.id, list => todoList.add(list, { text: 'Fifth task', owner: 'agent' }))).item.id;
+  status('idle');
+  assert.ok((await begin()).startsWith('Review backlog to-do IDs ' + fifth + '.'));
+  event('user/message', typed('Also count the open reports.'));
+  const ownTask = await preExecute('subagent', subagentArgs('count', 'Count the open reports'));
+  assert.equal(ownTask.kind, 'deny', 'a task of the message needs its words');
+  assert.ok(ownTask.reason.includes('Also count the open reports.'), 'the refusal gives the words');
+  assert.equal((await preExecute('subagent', subagentArgs(fifth, 'Fifth task'))).kind, 'allow', 'the supplied call needs no words');
+  assert.equal(guard(lastExec), undefined);
   finish();
   await pause(350);
   assert.equal(markers.length, 0);

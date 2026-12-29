@@ -28,6 +28,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SUBAGENT_LINES } from '../index.js';
+import { withWords, wordsBlock } from '../src/user-words.mjs';
 const require = createRequire(import.meta.url);
 if (!process.env.PLAYWRIGHT || process.argv.length < 3) throw Error('Set PLAYWRIGHT and pass one or more dsh CLI entry paths');
 const { chromium } = require(process.env.PLAYWRIGHT);
@@ -86,10 +87,11 @@ const fake = createServer((req, res) => {
       res.write(`data: ${JSON.stringify({ id: 'x', object: 'chat.completion.chunk', created: 1, model: parsed.model, choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] })}\n\n`);
       res.end('data: [DONE]\n\n'); return;
     }
-    // The assistant: the import prompt starts one background subagent with the prompt as its task.
+    // The assistant: the import prompt starts one background subagent with the prompt as its task (the message of the user,
+    // word for word between the marker lines, as the Host asks).
     if (names.includes('subagent') && /memory_import_sources/.test(lastUser) && toolsDone.length === 0) {
       const bg = (parsed.tools ?? []).find((t) => t.function?.name === 'subagent')?.function?.parameters?.properties?.run_in_background !== undefined;
-      return call(res, parsed.model, 'subagent', { description: 'Memory import', prompt: `${lastUser}\n\n${SUBAGENT_LINES.join('\n')}`, ...(bg ? { run_in_background: true } : {}) });
+      return call(res, parsed.model, 'subagent', { description: 'Memory import', prompt: withWords(`Do the memory import.\n\n${SUBAGENT_LINES.join('\n')}`, wordsBlock(lastUser)), ...(bg ? { run_in_background: true } : {}) });
     }
     if (tool !== undefined) toolResults.push(String(typeof tool.content === 'string' ? tool.content : (tool.content ?? []).map((c) => c.text ?? '').join('')));
     res.write(`data: ${JSON.stringify({ id: 'x', object: 'chat.completion.chunk', created: 1, model: parsed.model, choices: [{ index: 0, delta: { role: 'assistant', content: 'ok' }, finish_reason: null }] })}\n\n`);

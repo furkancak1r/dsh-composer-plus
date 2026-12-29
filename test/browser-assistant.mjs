@@ -43,6 +43,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SUBAGENT_LINES } from '../index.js';
+import { withoutWords, withWords, wordsBlock } from '../src/user-words.mjs';
 const require = createRequire(import.meta.url);
 if (!process.env.PLAYWRIGHT || process.argv.length < 3) throw Error('Set PLAYWRIGHT and pass one or more dsh CLI entry paths');
 const { chromium } = require(process.env.PLAYWRIGHT);
@@ -92,7 +93,8 @@ const fake = createServer((req, res) => {
     const results = msgs.slice(lastUser + 1).filter((m) => m.role === 'tool').map((m) => textOf(m.content));
     // The newest user message decides (dsh adds its runtime-context notes as user messages too: skip them).
     const own = msgs.filter((m) => m.role === 'user').map((m) => textOf(m.content)).filter((t) => !contextOnly(t));
-    const newest = own.at(-1) ?? '';
+    // Without the user's words that the Host copies into a chat_send message: the other chat answers the text around them.
+    const newest = withoutWords(own.at(-1) ?? '');
     const task = /SCHEDULE REMINDER|Drink water now/.test(newest) ? 'due' : /\[Composer Plus → Assistant news\]/.test(newest) ? 'news' : Object.keys(TASK).find((k) => newest.includes(TASK[k]))
       ?? (newest.includes('weather report please') ? 'W' : newest.includes('assistant tool test') ? 'A' : newest.includes('build the login page') ? 'A' : '?');
     // dsh 0.2.3+ keeps a chat's first system message and withdraws a disposed section with a later notice (upgrade guide
@@ -140,7 +142,7 @@ const fake = createServer((req, res) => {
     if (!after && msgs.slice(msgs.findLastIndex((m) => m.role === 'assistant') + 1).some((m) => textOf(m.content).includes('RESULT LOOP:'))) return say('Loop stopped safely.');
     if (task === 'P3' && !after) {
       const bg = (parsed.tools ?? []).find((t) => t.function?.name === 'subagent')?.function?.parameters?.properties?.run_in_background !== undefined;
-      return toolCall(res, parsed.model, 'subagent', { description: 'Repeated-result check', prompt: `CHILD LOOP: read README.md and report only verified evidence.\n\n${SUBAGENT_LINES.join('\n')}`, ...(bg ? { run_in_background: true } : {}) });
+      return toolCall(res, parsed.model, 'subagent', { description: 'Repeated-result check', prompt: withWords(`CHILD LOOP: read README.md and report only verified evidence.\n\n${SUBAGENT_LINES.join('\n')}`, wordsBlock(newest)), ...(bg ? { run_in_background: true } : {}) });
     }
     if (task === 'P3' && after) return say('Started repeated-result check.');
     // 8. The child of a topic: it answers only when the test opens its gate (stands in for long work).
@@ -158,7 +160,7 @@ const fake = createServer((req, res) => {
       calls.at(-1).delegated = true;
       // 0.2.0's tool waits unless run_in_background is true; 0.2.1+ always returns at once (no such parameter).
       const bg = (parsed.tools ?? []).find((t) => t.function?.name === 'subagent')?.function?.parameters?.properties?.run_in_background !== undefined;
-      return toolCall(res, parsed.model, 'subagent', { description: task === 'P1' ? 'Rome flights' : 'Pasta recipe', prompt: `CHILD ${task}: ${TASK[task]}\n\n${SUBAGENT_LINES.join('\n')}`, ...(bg ? { run_in_background: true } : {}) });
+      return toolCall(res, parsed.model, 'subagent', { description: task === 'P1' ? 'Rome flights' : 'Pasta recipe', prompt: withWords(`CHILD ${task}: ${TASK[task]}\n\n${SUBAGENT_LINES.join('\n')}`, wordsBlock(newest)), ...(bg ? { run_in_background: true } : {}) });
     }
     if ((task === 'P1' || task === 'P2') && after) return say(`Started ${task} in the background.`);
     return say(task === 'due' ? 'Time to drink water.' : task === 'R' ? 'I will remind you.' : `ok ${task}`);

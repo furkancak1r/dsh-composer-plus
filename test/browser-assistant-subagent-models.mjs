@@ -20,6 +20,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SUBAGENT_LINES } from '../index.js';
+import { withWords, wordsBlock } from '../src/user-words.mjs';
 const require = createRequire(import.meta.url);
 if (!process.env.PLAYWRIGHT || process.argv.length < 3) throw Error('Set PLAYWRIGHT and pass one or more dsh CLI entry paths');
 const { chromium } = require(process.env.PLAYWRIGHT);
@@ -60,7 +61,7 @@ const fake = createServer((req, res) => {
     if (results.length === 0 && tools.includes('list_subagent_models')) return tool('list_subagent_models', { provider: 'demo' });
     if (step === 0) {
       const bg = (parsed.tools ?? []).find((t) => t.function?.name === 'subagent')?.function?.parameters?.properties?.run_in_background !== undefined;
-      return tool('subagent', { description: 'Small model check', prompt: `CHILD ${chat}: say hi\n\n${SUBAGENT_LINES.join('\n')}`, provider: 'demo', model: 'demo-small', ...(bg ? { run_in_background: true } : {}) });
+      return tool('subagent', { description: 'Small model check', prompt: withWords(`CHILD ${chat}: say hi\n\n${SUBAGENT_LINES.join('\n')}`, wordsBlock(newest)), provider: 'demo', model: 'demo-small', ...(bg ? { run_in_background: true } : {}) });
     }
     return say(`Models checked ${chat}.`);
   });
@@ -201,6 +202,8 @@ try {
       assert.notEqual(fresh, assistantId, 'a new assistant chat');
       await send(page, 'MODELS fresh'); await allowUntil(page, 'Models checked fresh.');
       assert.equal(policies(fresh), 1, 'a new assistant chat has exactly one policy event');
+      // The background subagent asks the model after Damon's reply, so wait for it (as for "damon" above).
+      await until(() => children.some((c) => c.chat === 'fresh'), `the subagent of the new chat ran (${JSON.stringify(calls.find((c) => c.chat === 'fresh')?.results)})`);
       assert.deepEqual(children.filter((c) => c.chat === 'fresh').map((c) => c.model), ['demo-small'], 'its subagent runs on demo-small');
       assert.deepEqual(errors, [], 'no page errors');
       passed = true;

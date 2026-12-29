@@ -19,6 +19,7 @@ import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { withoutWords, wordsBlock } from '../src/user-words.mjs';
 const require = createRequire(import.meta.url);
 if (!process.env.PLAYWRIGHT || process.argv.length < 3) throw Error('Set PLAYWRIGHT and pass one or more dsh CLI entry paths');
 const { chromium } = require(process.env.PLAYWRIGHT);
@@ -44,7 +45,8 @@ const fake = createServer((req, res) => {
     const all = msgs.map((m) => textOf(m.content)).join('\n');
     if (/session title/i.test(textOf(msgs.at(-1)?.content)) || /You predict the next message|You complete the message that the user is typing|label a coding task/.test(all)) return say('Demo chat');
     const own = msgs.filter((m) => m.role === 'user').map((m) => textOf(m.content)).filter((t) => !/^<|^Current runtime context|^Time sampled|^Task discipline:|^Composer Plus: /.test(t.trim()));
-    const newest = own.at(-1) ?? '';
+    // Without the user's words that the Host copies into the message: the slow chat answers the text around them.
+    const newest = withoutWords(own.at(-1) ?? '');
     const after = msgs.at(-1)?.role === 'tool';
     const result = after ? textOf(msgs.at(-1).content) : '';
     if (/\[Composer Plus → Assistant news\]/.test(newest)) { if (/Got the urgent note/.test(newest)) seen.note = newest; return say('News read.'); }
@@ -134,6 +136,7 @@ try {
       const splice = spliceOf(before);
       assert.equal(splice?.data?.target, 'next-step', `dsh put the message in the running turn's next-step inbox (a steer): ${JSON.stringify(splice?.data)?.slice(0, 300)}`);
       assert.equal(typeof splice.data.inserted.find(isUrgent).source?.rpcId, 'string', 'with its request id (source.rpcId)');
+      assert.ok(textOf(splice.data.inserted.find(isUrgent).content).includes(wordsBlock('Tell the slow chat the urgent note')), 'with the message that the user typed, word for word');
       assert.ok(!before.some((e) => e.type === 'turn/end'), 'while the slow turn still runs');
       assert.match(seen.sent ?? '', /The chat runs: the message went into its running turn, and the chat reads it at its next step\./, `the tool result says where the message went: ${seen.sent?.slice(0, 300)}`);
       // 3-4. The held reply ends; the same turn answers the message, and its end wakes the assistant with the reply.
