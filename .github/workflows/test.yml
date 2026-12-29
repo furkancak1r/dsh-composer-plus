@@ -31,29 +31,70 @@ jobs:
       fail-fast: false
       matrix:
         dsh: ['0.2.1-rc.2', '0.3.0-rc.5']
+        # Each part is a separate runner. The parts take about the same time (IMPLEMENTATION_PLAN.md, "Faster CI").
+        part: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
       - run: git config --global user.email ci@example.com && git config --global user.name ci
+      # The Ubuntu mirror sent these packages at 27.5 kB/s in one run (13 minutes). They replace packages of the runner
+      # image, so the key has the image version. release.yml must not use a cache (test/release-gate.test.mjs).
+      # Limit of both caches: the first job of a new image writes them, and no later job changes them. A package that only
+      # a newer Playwright or dsh needs comes from apt or npm in each job until the next image.
+      - id: image
+        run: echo "key=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
+      - id: debs
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/debs
+          key: debs-${{ steps.image.outputs.key }}
+      # Only the downloads: npm still asks the registry for the newest matching versions. A new image starts a new cache.
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.npm
+          key: npm-browser-${{ matrix.dsh }}-${{ steps.image.outputs.key }}
       - name: Install browser test tools
+        env:
+          DEBS_CACHED: ${{ steps.debs.outputs.cache-hit }}
         run: |
           npm i --no-save playwright @deepseek-ai/dsh@${{ matrix.dsh }}
-          sudo apt-get update && npx playwright install --with-deps chromium
+          if [ "$DEBS_CACHED" = true ] && sudo dpkg -i ~/debs/*.deb && npx playwright install-deps --dry-run chromium; then
+            echo "The system packages came from the cache"
+          else
+            sudo apt-get update
+            sudo apt-get --fix-broken install -y # a dpkg that failed above can leave packages without their dependencies
+            npx playwright install-deps chromium
+            mkdir -p ~/debs
+            cp /var/cache/apt/archives/*.deb ~/debs || rm -rf ~/debs # no cache is better than a part of the packages
+          fi
+          npx playwright install --only-shell chromium
       - name: Browser smoke tests (test/browser-inventory.test.mjs)
         env:
           PLAYWRIGHT: ${{ github.workspace }}/node_modules/playwright
           CP_CHROMIUM_SANDBOX: '0'
+          PART: ${{ matrix.part }}
         run: |
           BIN="$PWD/node_modules/@deepseek-ai/dsh/lib/bin.js"
-          node test/browser-pdos.mjs "$BIN"
-          node test/browser-assistant-renew.mjs "$BIN"
-          node test/browser-suggestions.mjs "$BIN"
-          node test/browser-reply-look.mjs "$BIN"
-          node test/browser-dismiss-task.mjs "$BIN"
-          node test/browser-status-refresh.mjs "$BIN"
-          node test/browser-harness-ideas.mjs "$BIN"
+          case "$PART" in
+            1)
+              node test/browser-assistant-renew.mjs "$BIN"
+              ;;
+            2)
+              node test/browser-pdos.mjs "$BIN"
+              node test/browser-suggestions.mjs "$BIN"
+              ;;
+            3)
+              node test/browser-reply-look.mjs "$BIN"
+              node test/browser-harness-ideas.mjs "$BIN"
+              ;;
+            4)
+              node test/browser-dismiss-task.mjs "$BIN"
+              node test/browser-status-refresh.mjs "$BIN"
+              ;;
+            *) echo "No smoke tests for part $PART"; exit 1 ;;
+          esac
 
   test-windows:
     runs-on: windows-latest

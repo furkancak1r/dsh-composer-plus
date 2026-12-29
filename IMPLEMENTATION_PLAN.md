@@ -1,3 +1,134 @@
+# Faster CI (branch chore/speed-up-ci, base main ca727d96, 2026-12-30; not live)
+
+Goal: the `test` workflow ends sooner, and no test is lost. A small win is valid when it is measured. A change without a measured win goes out again.
+
+Approval of the owner (2026-12-29): "yap bunu uygula", for https://x.com/theo/status/2136193768747589704 (CI at least 2x faster, measured before and after each change). It covers the branch push, the branch CI, the merge into main and the main push. It does not cover the live copy, a release, an npm publish, or the removal of a branch or worktree.
+
+## Finish condition
+
+- `npm test` is green on this Mac.
+- `gh run list --branch chore/speed-up-ci --workflow test.yml` shows green runs with each job of `CI_JOBS`.
+- The table of medians below has the values before and after.
+- Each CI run has the same tests as before: 237 of 237 on Node 24 and on Node 22, 17 of 17 plus `ci-coverage` on Windows, and 7 browser scripts for each dsh version. A new test can only increase a count. (The count was 236 at the start. Main `395f891e` added `test/idle-chat-heap.test.mjs`.)
+
+## Limits
+
+- Do not remove, skip or weaken a test, a gate or a time limit. Do not use a paid runner or service. Do not change product code.
+- `release.yml` does not restore a cache. Each action has a full SHA with a version comment.
+- Allowed paths: `.github/workflows/test.yml`, `scripts/release-gate.mjs` (only `CI_JOBS`), `test/browser-inventory.test.mjs`, `test/ci-coverage.test.mjs`, `test/release-gate.test.mjs`, this file.
+- Do not touch the files or the CI runs of `fix/multiple-approval-buttons`, `fix/branch-guard-harmless-commands` and `test/composer-plus-performance-audit`.
+
+## Before (12 green first-attempt runs)
+
+Runs: 52548636121, 52546944293, 52518855132, 52515195659, 52514098828, 52496910194, 52496225844, 52495109734, 52492850265, 52491185865, 52487429326, 52486461367.
+
+| Item | Median (s) | Range (s) |
+| --- | --- | --- |
+| Whole run | 383.5 | 354 to 1285 |
+| browser (0.3.0-rc.5) | 371.5 | 331 to 1275 |
+| its install step | 60.5 | 43 to 926 |
+| its smoke step | 303.5 | 280 to 342 |
+| browser (0.2.1-rc.2) | 333.5 | 294 to 670 |
+| its install step | 53 | 39 to 377 |
+| its smoke step | 269.5 | 245 to 293 |
+| test | 136.5 | 119 to 162 |
+| test-node22 | 145 | 114 to 163 |
+| test-windows | 21 | 16 to 31 |
+
+Only the two newest runs (`ca727d96`, `17d3dba5`) have 7 browser scripts. The logs of the older runs that were read show 6. The smoke step with 7 scripts took 340 s and 342 s on 0.3.0-rc.5, and 293 s and 270 s on 0.2.1-rc.2.
+
+## Before, with the same 7 browser scripts (7 green first-attempt runs)
+
+This is the comparison for the time after the change. Runs: 52619053820 (main `395f891e`), 52617876911, 52616854130, 52616266544, 52615050657, 52548636121, 52546944293. The time of a run is from `createdAt` to `updatedAt`.
+
+| Item | Median (s) | Range (s) |
+| --- | --- | --- |
+| Whole run | 396 | 360 to 1285 |
+| browser (0.3.0-rc.5) | 389 | 353 to 1275 |
+| its install step | 64 | 47 to 926 |
+| its smoke step | 315 | 294 to 342 |
+| browser (0.2.1-rc.2) | 366 | 327 to 379 |
+| its install step | 60 | 46 to 68 |
+| its smoke step | 293 | 270 to 309 |
+| test | 138 | 126 to 177 |
+| test-node22 | 124 | 114 to 166 |
+| test-windows | 21 | 18 to 28 |
+
+## After (run 52626763870 on `2a49f31c`, two attempts, all 11 jobs green in each)
+
+Attempt 1 started with empty caches. Attempt 2 started with full caches. A browser cell has the time of the job, then its install step, then its smoke step.
+
+| Item | Before, median (s) | Attempt 1 (s) | Attempt 2 (s) |
+| --- | --- | --- | --- |
+| Whole run | 396 | 184 | 182 |
+| browser (0.3.0-rc.5), one job | 389 / 64 / 315 | | |
+| browser (0.3.0-rc.5, 1) | | 151 / 60 / 80 | 133 / 39 / 71 |
+| browser (0.3.0-rc.5, 2) | | 161 / 63 / 83 | 109 / 27 / 71 |
+| browser (0.3.0-rc.5, 3) | | 145 / 54 / 81 | 127 / 30 / 89 |
+| browser (0.3.0-rc.5, 4) | | 151 / 55 / 87 | 133 / 36 / 87 |
+| browser (0.2.1-rc.2), one job | 366 / 60 / 293 | | |
+| browser (0.2.1-rc.2, 1) | | 127 / 54 / 62 | 113 / 35 / 70 |
+| browser (0.2.1-rc.2, 2) | | 128 / 62 / 56 | 86 / 23 / 54 |
+| browser (0.2.1-rc.2, 3) | | 159 / 58 / 89 | 143 / 41 / 82 |
+| browser (0.2.1-rc.2, 4) | | 159 / 62 / 84 | 125 / 29 / 88 |
+| test | 138 | 132 | 129 |
+| test-node22 | 124 | 170 | 173 |
+| test-windows | 21 | 19 | 18 |
+
+The whole run is about 2.2 times faster (396 to 184 and 182 s). `test-node22` is now the longest job. This branch does not change that job.
+
+Win of each change, from the logs of the install step:
+
+| Change | Before | After | Result |
+| --- | --- | --- | --- |
+| Four parts for each dsh version | one browser job: 389 and 366 s | longest part: 161 and 159 s, then 133 and 143 s | stays; this gives the win of the whole run |
+| Cache of the system packages | apt 15 to 19 s, and 13 min 25 s in the worst job | `dpkg` and the dry run: 5 s (0.2.1-rc.2, 2) and 8 s (0.3.0-rc.5, 2) | stays; no apt download on a cache hit |
+| Cache of the npm downloads | 25 s (0.2.1-rc.2), 39 to 42 s (0.3.0-rc.5) | 14 s (0.2.1-rc.2, 2) and 15 s (0.3.0-rc.5, 2) | stays |
+| Only the headless shell | 7 to 8 s | 3 s in the same two jobs | stays |
+
+The two cache restore steps together add 1 to 8 s to a job. The caches make the browser jobs shorter, but not the whole run (184 to 182 s), because `test-node22` sets its length now.
+
+Tests in attempt 2: 237 of 237 on Node 24 and on Node 22, 17 of 17 on Windows, `ci coverage: ok` and `release gate: ok (11 CI jobs)`. Main run 52619053820 also has 237 of 237 on Node 24 and on Node 22. The 8 browser jobs are green, and `test/browser-inventory.test.mjs` proves that each of the 7 scripts is in one part. The split scripts passed in both attempts on both dsh versions, so no script needs a script that is now in another part.
+
+## Cause
+
+- The browser jobs set the length of the run, and their smoke step is about 80 % of it: seven scripts run one after the other.
+- In 3 of the 24 browser jobs, the install step took 217, 377 and 926 s. The logs show the cause: apt got 22.2 MB of packages slowly from `azure.archive.ubuntu.com` (27.5 kB/s in the worst job, 68.1 MB/s in a normal job). npm took 41 to 46 s in these jobs, which is near the normal 39 s.
+- Time of each script on 0.3.0-rc.5 (job 162579039356): pdos 24, assistant-renew 82, suggestions 63, reply-look 58, dismiss-task 26, status-refresh 62, harness-ideas 27 s.
+
+## Decisions
+
+1. Split the seven scripts into four parts for each dsh version. This comes first, before the caches, because the smoke step is the largest part of the time. The parts run on separate runners and not in parallel on one runner: two scripts use port 3277, and status-refresh has limits of 100 ms and 1000 ms. assistant-renew alone takes 82 s, so more parts do not help. The four parts take about 82, 87, 85 and 88 s on 0.3.0-rc.5 (sums of the times above). Three parts take up to 121 s.
+2. `test/browser-inventory.test.mjs` proves that the shell text of the parts runs each smoke script exactly one time for each dsh version. It also refuses an `if:`, a `continue-on-error:`, an `exclude:` and an `include:` in the browser job. `CI_JOBS` changes in the same commit.
+3. Keep the system packages (.deb files) in a cache, because more browser jobs also mean more chances for a slow apt download. The key has the version of the runner image: the packages replace packages of that image. On a cache hit, `playwright install-deps --dry-run` proves that no package is missing. Otherwise the step uses apt: `--fix-broken install` first repairs what a failed `dpkg` left. The Playwright documentation says that operating system dependencies are not cacheable. This cache holds only the downloaded files, and each job installs them again with `dpkg`.
+4. Keep the npm downloads in a cache. npm still asks the registry for the newest matching versions, so the tested versions do not change. The task suggested the lock file as the key, but this repository has no lock file. The key has the dsh version and the image version. This change goes out again when the measurement shows no win.
+5. Install only the headless shell (`--only-shell`). No smoke script starts the full Chrome for Testing: four use the default headless shell, and three use `channel: 'chrome'` of the runner image.
+6. No cache of the browser: its download takes about 8 s, and the Playwright documentation advises against it.
+
+Safety of the cache: a cache of a pull request has the scope `refs/pull/.../merge`, and main cannot restore it (GitHub documentation, "Restrictions for accessing a cache"). `test/release-gate.test.mjs` fails when `release.yml` names a cache.
+
+## Review (one round, separate read-only agent, on `2785f049`: P0 0, P1 0, P2 0, P3 2, P4 4; a second round is forbidden)
+
+| No. | Level | Place | Finding | State |
+| --- | --- | --- | --- | --- |
+| 1 | P3 | `.github/workflows/test.yml:61-65` | A `dpkg -i` that stops in the middle can leave packages without their dependencies. `apt-get install` then stops with "Unmet dependencies", so the fallback stays red until the next image. | corrected: `apt-get --fix-broken install -y` runs before `install-deps`; the test has the line |
+| 2 | P3 | `test/browser-inventory.test.mjs:141` | The test runs the shell text of the workflow with the real `PATH`. A later `rm` or `curl` in these steps would run on the developer's Mac and in the publish job. | corrected: `/bin/bash` with an empty `PATH`; a test shows that `uname` ends with 127 |
+| 3 | P4 | `.github/workflows/test.yml:67` | `cp ... \|\| echo` hides each copy failure, so an incomplete folder can go into the cache. | corrected: a failed copy removes the folder, so no cache is saved; the test has the case |
+| 4 | P4 | `test/browser-inventory.test.mjs:147-151` | The test does not see an `if:`, a `continue-on-error:` or an `exclude:` of the browser job, or a renamed `id: debs`. | corrected: the test refuses these keys, checks each step id and checks `DEBS_CACHED` |
+| 5 | P4 | `.github/workflows/test.yml:46-55` | A cache with an exact key match is not written again. A package that a newer Playwright needs comes from apt in each job until the next image. | corrected: the comment above the caches gives this limit |
+| 6 | P4 | this file, decisions 3 and 6 | The Playwright documentation also says that operating system dependencies are not cacheable. Decision 3 does not name this. | corrected: decision 3 names it |
+
+## Not verified
+
+- The plan of this account. A run now has 11 jobs in place of 5. The Free plan runs at most 20 jobs at the same time, so a second run at the same time can wait.
+- The usual time after the change. It comes from two attempts of one run, and the time before comes from 7 runs.
+- The cause of the longer `test-node22` time (170 and 173 s). The range before was 114 to 166 s.
+- `apt-get --fix-broken install` after a failed `dpkg` on a real runner. Only the test with fake commands and the apt source show it.
+- The script output of six of the eight browser jobs in attempt 2. Their green result is known, and the output of part 2 was read for both dsh versions.
+- The first main run after the merge. Main cannot restore the caches of this branch, so that run can start with empty caches.
+
+---
+
 # Branch removal guard: harmless commands pass (branch fix/branch-guard-harmless-commands, base main ca727d96, 2026-12-29; not live)
 
 Goal: the branch and worktree removal guard does not refuse a read-only branch list, or the cleanup of a temporary file that the same agent created.

@@ -11,7 +11,9 @@ import { fileURLToPath } from 'node:url';
 
 const PACKAGE_URL = 'https://registry.npmjs.org/dsh-composer-plus';
 /** The job names of .github/workflows/test.yml (the test compares both lists). */
-export const CI_JOBS = ['test', 'test-node22', 'browser (0.2.1-rc.2)', 'browser (0.3.0-rc.5)', 'test-windows'];
+export const CI_JOBS = ['test', 'test-node22', 'test-windows',
+  'browser (0.2.1-rc.2, 1)', 'browser (0.2.1-rc.2, 2)', 'browser (0.2.1-rc.2, 3)', 'browser (0.2.1-rc.2, 4)',
+  'browser (0.3.0-rc.5, 1)', 'browser (0.3.0-rc.5, 2)', 'browser (0.3.0-rc.5, 3)', 'browser (0.3.0-rc.5, 4)'];
 const POLL_MS = 30_000;
 const POLLS = 120; // one hour: npm's publish time of 1.52.1 to 1.56.0 is 4 to 26 minutes after it accepted them
 const POLLS_WITHOUT_RUN = 10; // five minutes: GitHub creates the test run together with the push
