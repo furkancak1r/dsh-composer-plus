@@ -84,6 +84,7 @@ globalThis.fetch = async (url, init) => {
     if (readFail) return Response.json({ error: readFail }, { status: 500 });
     return Response.json(q.get('sessionId') === null ? { on: switchOn } : { on: switchOn, items: switchOn ? items : [], tasks, projects, summary, outage, at: NOW,
       ...(queueIgnored === undefined ? {} : { queueIgnored }),
+      ...(excluded === undefined ? {} : { excluded }),
       ...(askedAt === null ? {} : { asked: askedAt, ...(missed ? { missed: true } : {}) }),
       ...(suggestCards === undefined ? {} : { suggest: suggestCards }), ...(sgAskedAt === null ? {} : { suggestAsked: sgAskedAt, ...(sgMissed ? { suggestMissed: true } : {}), ...(sgStopped ? { suggestStopped: true } : {}) }) });
   }
@@ -92,6 +93,7 @@ globalThis.fetch = async (url, init) => {
 
 // The assistant chat's composer (dsh's input shell): insertText at a span of the current revision, as dsh does.
 const composer = { draft: '', occurrences: [], rev: 0, inserts: [], focused: 0, submits: 0, refuse: false, stale: false };
+let excluded; // the projects that "does not report to Damon" (the Host's `{ names, projects }`)
 const shell = {
   get snapshot() { return { draft: composer.draft, attachmentIds: composer.attachmentIds ?? [], occurrences: composer.occurrences, draftRev: composer.stale ? composer.rev - 1 : composer.rev, phase: 'plain' }; },
   actions: {
@@ -959,6 +961,19 @@ const cardsOf = (tr, g) => find(tr, (n) => n.t === 'li' && n.p.className === 'cp
       panelProps.projectScope.set('w-damon'); tr = notlar({ useWorkspaces: wsDamon });
       assert.deepEqual([chooser(tr).projects.map((p) => p.id).sort(), chooser(tr).picked, typeof chooser(tr).onPick], [['w-cli', 'w-other', 'w-web'], ['w-cli'], 'function']);
       panelProps.projectScope.set(''); tr = notlar(); assert.deepEqual(chooser(tr).picked, ['w-cli']);
+      // The filter's project does not report to Damon: no request can be about it, and a request for the other projects
+      // would not be what the panel shows. So there is no dropdown and no ask, in the panel and in the window.
+      excluded = { names: [['acme web', true], ['weather cli', false]], projects: ['w-web'] }; panelProps.projectScope.set('w-web');
+      await panelProps.store.load('s-assistant'); tr = notlar(); from = posts.length;
+      assert.deepEqual([chooser(tr), sgBtn(tr).p.disabled, sgBtn(tr).p.title], [undefined, true, 'assistantNotify.project.off'], 'the button says why it is off');
+      sgBtn(tr).p.onClick(); await tick(); assert.deepEqual(posts.slice(from), [], 'no request');
+      // Cards that came before still open (their window asks for nothing new).
+      suggestCards = { at: NOW, items: [{ project: 'acme-web', title: 'Gece raporu', text: 'Her gece listele.', why: 'Fark edilmiyor.', source: 'sohbet' }] }; await panelProps.store.load('s-assistant'); tr = panel();
+      assert.notEqual(sgBtn(tr).p.disabled, true, 'the cards still open'); sgBtn(tr).p.onClick(); tr = panel();
+      assert.deepEqual([sgDlg(tr).p.projects, sgDlg(tr).p.onAsk, typeof sgDlg(tr).p.onDismiss], [[], undefined, 'function'], 'the window has no ask');
+      sgDlg(tr).p.onClose(); await new Promise((r) => setTimeout(r, 5));
+      suggestCards = undefined; excluded = undefined; panelProps.projectScope.set(''); await panelProps.store.load('s-assistant'); tr = notlar();
+      assert.deepEqual([chooser(tr).picked, sgBtn(tr).p.disabled], [['w-cli'], undefined], 'without the exclusion: as before');
       // A Host that is older than this page refuses `projects` as a bad request: "restart dsh"; any other reason shows as it is.
       sgFailCode = 400; sgFail = 'bad request'; sgBtn(tr).p.onClick(); await tick(); tr = panel();
       assert.equal(text(find(tr, (n) => n.p?.['data-suggest-state'] === 'error')[0]), 'suggest.restart');
