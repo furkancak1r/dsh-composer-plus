@@ -969,6 +969,58 @@ newest.unmount(); older.unmount(); third.unmount(); live.unmount();
   dock.unmount(); tailCell.unmount(); stack.unmount();
 }
 
+// --- Excluded projects ("does not report to Damon"): the panel shows no approval, option list or project of them. Their
+// buttons stay under the reply, so an approval that you asked for always has one button on screen. ---
+{
+  const names = [['garden ios', true], ['garden', false]]; // the Host's list: garden-ios is excluded, garden is not
+  const OUT = "Onaylıyorum (canlı değil): garden-ios dalı main'e alınsın."; const IN = "Onaylıyorum (canlı değil): garden dalı main'e alınsın.";
+  input = { phase: 'plain', draft: '', attachmentIds: [] }; session = { blank: false, running: false, subagent: null, removed: false };
+  const sent = []; const picks = createOptionPicks(async (id, text) => { sent.push(text); }); const offers = createCardOffers();
+  const props = { sessionId: 'E', ...hooks, picks, check: createRollbackCheck(async () => true), rollback, t, offers }; // its own chat: no tab of 'D' is chosen
+  let excluded = { names, projects: ['a'] }; const at = Date.now();
+  const store = { of: () => Object.freeze({ items: [], tasks: [], projects: [{ id: 'a', title: 'garden-ios', chats: [] }, { id: 'b', title: 'garden', chats: [] }], excluded, summary: null, outage: null, at, busy: false, error: null, errorKind: null, refreshing: false, ask: null, shown: false }),
+    subscribe: () => () => {}, load() {}, schedule() {}, away() {} };
+  const dock = mount(OnayCodeBlocks, props); const choices = mount(globalThis.__ap.CardChoices, props);
+  const panel = mount(StatusPanel, { projectsNative: [], knownNative: new Set(), projectId: '', sessionId: 'E', host: {}, store, openSession: () => {}, locale: () => 'en', t, composer: () => true, notify: () => {}, offers, picks });
+  const find = (tree, pred) => { const all = []; const walk = (n) => { if (Array.isArray(n)) return n.forEach(walk); if (n === null || typeof n !== 'object') return; if (pred(n)) all.push(n); (n.c ?? []).forEach(walk); }; walk(tree); return all; };
+  // The panel tells the card stack which projects it leaves out (its layout effect, which this fake React does not run).
+  let unstack; const keep = React.useLayoutEffect;
+  const drawPanel = () => { let fx; React.useLayoutEffect = (f, deps) => { if (deps?.length === 3 && deps[0] === 'E' && deps[1] === true) fx = f; }; let tree; try { tree = panel.render(); } finally { React.useLayoutEffect = keep; } assert.ok(fx, 'the stack effect'); unstack?.(); unstack = fx(); return tree; };
+  const show = async (seq, text) => { view = chat(user(seq, 'q'), tail(seq, seq + 1, text)); for (let i = 0; i < 2; i++) { dock.render(); choices.render(); await flush(); } return drawPanel(); };
+  const inPanel = (tree) => [OUT, IN].filter((s) => texts(find(tree, (n) => n.p?.['data-card'] === 'onay' && n.p.role === 'region')).includes(s));
+  const cell = (C, seq) => mount(C, { ...props, turn: {}, seq: seq + 1 }).render();
+  const under = (seq) => buttonsOf(cell(ApproveButtons, seq)).map((b) => b.p.title);
+
+  let tree = await show(800, block(OUT));
+  assert.deepEqual([inPanel(tree), under(800)], [[], [OUT]], 'an excluded project: not in the panel, its button is under the reply');
+  buttonsOf(cell(ApproveButtons, 800))[0].p.onClick(); await flush(); assert.deepEqual(sent, [OUT], 'the button sends the exact sentence');
+  tree = await show(810, block(IN));
+  assert.deepEqual([inPanel(tree), under(810)], [[IN], []], 'an included project: as before, only in the panel');
+  // Both in one answer: each sentence has its button at one place, and the A key sends the sentence that the panel shows.
+  tree = await show(820, `${block(OUT)}\n${block(IN)}`);
+  assert.deepEqual([inPanel(tree), under(820)], [[IN], [OUT]], 'a mixed answer: each sentence at one place');
+  const realNow = Date.now; let clock = realNow() + 20000; Date.now = () => clock;
+  try {
+    const key = () => find(panel.render(), (n) => n.t === 'section' && n.p['data-composer-plus-todos'] === '')[0].p.onKeyDown({ key: 'a', preventDefault() {}, target: { closest: () => null } });
+    panel.render(); clock += 1000; key(); await flush();
+  } finally { Date.now = realNow; }
+  assert.deepEqual(sent, [OUT, IN], 'A sends the sentence of the panel, not the first one of the answer');
+  // An option list is one question: about an excluded project it is under the reply and not in the panel.
+  const count = (t0) => texts(find(t0, (n) => n.p?.['data-decide-count'] !== undefined)).join('');
+  tree = await show(830, 'garden-ios: which one?\n\n**Seçenekler:**\n1. garden-ios first\n2. Later');
+  assert.equal(offers.choiceOf('E').offer.options.length, 2, 'the choice is published');
+  assert.deepEqual([count(tree), buttonsOf(cell(OptionPicks, 830)).length], ['', 2], 'an excluded project: the option buttons are under the reply');
+  tree = await show(840, 'garden: which one?\n\n**Seçenekler:**\n1. garden first\n2. Later');
+  assert.deepEqual([count(tree), cell(OptionPicks, 840)], ['1', null], 'an included project: the panel has the choice');
+  // Get suggestions: an excluded project cannot be chosen.
+  const suggestIds = (t0) => find(t0, (n) => Array.isArray(n.p?.projects) && Array.isArray(n.p.picked) && /-suggest-projects$/.test(n.p.id ?? ''))[0].p.projects.map((p) => p.id);
+  assert.deepEqual(suggestIds(tree), ['b'], 'Get suggestions: only the included project');
+  // Included again: the panel has everything as before.
+  excluded = null; tree = await show(850, `${block(OUT)}\n${block(IN)}`);
+  assert.deepEqual([cell(ApproveButtons, 850), suggestIds(tree)], [null, ['a', 'b']], 'no exclusion: nothing under the reply');
+  unstack(); dock.unmount(); choices.unmount(); panel.unmount();
+}
+
 // --- The feature through plugin.apply ---
 {
   const slots = new Map(); let setFeature;

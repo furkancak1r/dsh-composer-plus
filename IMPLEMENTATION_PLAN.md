@@ -2,7 +2,7 @@
 
 Goal: a project that the user marked "does not report to Damon" (for example diktece-ios and aiproxy) must not come to Damon or to his panel. Branch `fix/damon-excluded-project-leaks`, base `16af43c8` (equal to origin/main at the start). The task approves the branch push, the merge into main and the main push after green CI. Not approved: an update of the live copy, a release, npm publish, or removal of a branch or folder. No Tether code. Do not touch `fix/queue-review-user-tools` and `fix/approve-button-strict-parser`.
 
-State: phases 1 and 2 are done and committed (`2699e18d`). The Host half uses one rule (`excludedRule` and `excludedChoice` in `index.js`) in the bot, Damon's tools, the panel and the queue. Next: phase 3 (client offer filter, see "Design of phase 3"), then the new tests. No client code changed yet. Nothing is pushed.
+State: phases 1 to 4 are done. Phase 2 is `2699e18d`, phase 3 is `8a7efc29`, and the tests and docs of phase 4 are in the commit after it. The Host half uses one rule (`excludedRule` and `excludedChoice` in `index.js`) in the bot, Damon's tools, the panel and the queue. The panel leaves out the approvals of excluded projects, and their buttons stay under the reply. Next: phase 5 (one review round, push, branch CI, merge, main CI).
 
 ## Acceptance criteria
 
@@ -18,8 +18,8 @@ State: phases 1 and 2 are done and committed (`2699e18d`). The Host half uses on
 
 1. Read the code and write this plan. Done.
 2. Host: one shared exclusion check and its uses in `index.js` (bot, tools, panel, queue). Done: these tests pass: `assistant`, `assistant-bot`, `assistant-todos`, `assistant-status`, `assistant-suggest`, `assistant-queue-start`, `assistant-guards`, `assistant-panel`. The new behavior has no test of its own yet (phase 4).
-3. Client: the offer filter in `src/client/10-core.js`, then `npm run build:client`.
-4. Tests, the old-code proof, `tether/FEATURES.md`, and `docs/features.json` when its text is wrong. Then the builds and `npm test`.
+3. Client: the offer filter in `src/client/10-core.js`, then `npm run build:client`. Done, see "Record of phase 3".
+4. Tests, the old-code proof, `tether/FEATURES.md`, and `docs/features.json` when its text is wrong. Then the builds and `npm test`. Done, see "Record of phase 4".
 5. One review round, corrections with tests, the record here, branch CI, merge, main CI.
 
 ## Cause, read in the code
@@ -52,7 +52,7 @@ Uses:
 - Queue: the check goes into `eligible` and `requested`. A switch change refreshes the backlog. The attempt ledger does not change.
 - Client: the `GET` answer gets `excluded` (ids and names, only when not empty). `StatusPanel` removes the `onay` options of these projects in one place. No option left means no card.
 
-## Design of phase 3 (read in the code, not written yet)
+## Design of phase 3
 
 All places are in `src/client/10-core.js`, if no other file is named.
 
@@ -63,7 +63,27 @@ All places are in `src/client/10-core.js`, if no other file is named.
 - `createCardOffers`: `exclude(id, names)` and `excludedOf(id)`. `StatusPanel` writes the names in an effect.
 - `StatusPanel`: `rawOffer` becomes `offerPart(offer, names, false)`. The A key must send `offer.options[0].n`, not 1, because the number of a filtered option can be another one. `sgAll` leaves out the projects of `excluded.projects`. The `all` list does not change: the project picker shows only active projects, and the Host filters these.
 - Reply: a hook gives the whole offer without a panel, and `offerPart(shown, names, true)` with a panel. `ApproveButtons`, `OnayCodeBlocks` and `ReplyFeed` use it. `ReplyCard` gets it as `replyOffer`, with the default `stacked ? undefined : offerNow`, and removes a sentence only when the panel shows it.
-- To check: whether the panel reads again at once when the user changes the switch in Settings or in the chat header.
+- Checked: `60-apply.js` had no such reload. See "Record of phase 3".
+
+## Record of phase 3 (done, `8a7efc29`)
+
+- `offerPart` divides an offer into the part of the panel and the part of the reply. Each approval sentence counts alone. An option list is one question and stays whole. The options keep their numbers.
+- `offers.stack(id, names)` takes the names of the excluded projects, in place of the planned `exclude(id, names)`. `useReplyPart` in `30-core.js` gives the reply the part that the panel leaves out. `OptionPicks`, `ApproveButtons`, `OnayCodeBlocks` and `ReplyFeed` use it.
+- The A key sends the number of the option that the panel shows. Get suggestions does not offer an excluded project.
+- The panel reads its lists again at once when the user changes a project in the sidebar or in Settings. The switch of one chat in the chat header does not start a read: its effect shows at the next read of the panel.
+- Canvas: the Updates island shows an excluded sentence as text without a button. The button is under the reply in the chat.
+- Queue: an exclusion during a running backlog review denied the tools of all items of that review, and the end of the turn used the one attempt of the excluded item. Now the other items still start. The excluded item keeps its attempt and starts after the user includes the project again (`leftOut` in `index.js`). A chat that the queue started before the exclusion runs on.
+
+## Record of phase 4 (done)
+
+| Criterion | Test |
+|---|---|
+| 1, 2, 3, 5, 6 | `test/assistant-excluded.test.mjs`, one test for each. A sixth test compares the name rule of the client with the Host on random texts. |
+| 2, approval card, option list and Get suggestions | `test/approve-button.test.mjs` (panel, reply button, a mixed answer, the A key) and `test/reply-cards.test.mjs` (`replyOffer`, `replyChoice`). `test/assistant-project-scope.test.mjs` tests the `excluded` field in `createTodos`. |
+| 4 | `test/assistant-queue-start.test.mjs`, two tests: excluded before the review, and excluded during the review. |
+
+- Old-code proof: an import hook gave the new tests the `index.js` and `client.js` of `16af43c8` from git. No copy was on the disk. All six tests of `assistant-excluded` and both queue tests failed. The new part of `approve-button`, `reply-cards` and `assistant-project-scope` failed too. Limit: `approve-button` stops at its first new check (the old panel gives no names to the card stack), so the later checks of that block did not run on the old code.
+- Docs: the `assistantNotify` text in 13 languages said only that an excluded project sends nothing. It now also names the panel, the lists, the queue and the button under the reply. `llms`, the `assistant-todos` route text, `docs/ROUTES.md` and the gap row in `tether/FEATURES.md` are updated. `docs/limits/` has no text about this switch and did not change.
 
 ## Choices
 
@@ -78,19 +98,19 @@ All places are in `src/client/10-core.js`, if no other file is named.
 ## Checks
 
 - New file `test/assistant-excluded.test.mjs`, in `test:all`: a real git worktree, a symlinked folder, a removed worktree folder, the switch off and on again, the suggestion index, and an included project next to an excluded one.
-- Queue: `test/assistant-queue-start.test.mjs`. Offer filter: `test/assistant-todos-client.test.mjs`.
+- Queue: `test/assistant-queue-start.test.mjs`. Offer filter: see the table in "Record of phase 4".
 - `test/assistant.test.mjs` has the check "Damon still sees them". It is against criterion 3 and changes on purpose. The rules for automation chats and for a broken file stay.
-- Old-code proof: the new tests run against a temporary, untracked copy of the `16af43c8` `index.js`. The copy is deleted afterwards.
+- Old-code proof: the new tests run against the `16af43c8` code (see "Record of phase 4").
 - Tether: the Host filters also apply to its Status sheet. One gap row goes into `tether/FEATURES.md`: the phone does not filter an old `onay` block of an excluded project.
 
 ## Not verified
 
 - How the diktece-ios chat reached Damon in the real incident. The code shows open paths (worktree chats, `chats_list` and `chat_read`, the queue). The log of that chat was not read.
 - Whether the live copy has the same exclusion code as this branch. `node scripts/live-copy-check.mjs` was not run.
-- The direct desktop handover when the user excludes the project while the handover runs.
-- Whether the `assistantNotify` text in `docs/features.json` and `docs/limits/` needs a change.
-- Whether a queue turn that already runs still starts work when the user excludes the project meanwhile (`authorizedItem` and `itemsFor` in `index.js`).
-- The full `npm test` with the change of phase 2. Only the eight tests of phase 2 ran.
+- The direct desktop handover when the user excludes the project while the handover runs. The code refuses it before the start (`valid`, `scope`, `handoverEligible`, `eligible`), but no test covers this order.
+- The look in a real window. No screenshot and no browser test was made for the excluded state of the panel and the canvas.
+- The reload of an open panel after a click in the sidebar (`offProjects` in `60-apply.js`). No test covers it.
+- The translations of the new docs text. No native speaker read them.
 
 # Alerts, approval check, queue reason and two browser tests (2026-12-28; not live)
 

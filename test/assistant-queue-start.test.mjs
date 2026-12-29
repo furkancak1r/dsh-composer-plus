@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { mkdtemp, rm, readFile, writeFile, mkdir, symlink, rename, unlink } from 'node:fs/promises';
-import { mock } from 'node:test';
+import { mock, test } from 'node:test';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { ASSISTANT_TODOS_PATH, SUBAGENT_LINES, ASSISTANT_AUTO_QUEUE_PATH, installAssistantTodos, installAssistantBot, todoList } from '../index.js';
+import * as host from '../index.js';
 
 const homes = [];
 const makeHarness = async (label, existing) => {
@@ -795,6 +796,69 @@ try {
     event('user/message', messages[0]);
     h.finish();
   }
+
+  // Excluded projects ("does not report to Damon"): `a` (garden-ios) is excluded in the saved file, `b` (garden) is not.
+  // One harness per test: the file, then the same reread that each status read does.
+  const excludedHarness = async (label) => {
+    const h = await makeHarness(label);
+    const dir = join(h.home, 'dsh'); const storage = join(dir, 'storages/dsh-composer-plus'); await mkdir(storage, { recursive: true });
+    const paths = { a: join(h.home, 'garden-ios'), b: join(h.home, 'garden') };
+    for (const path of Object.values(paths)) await mkdir(path);
+    h.services.workspaceRegistry = { list: () => [{ id: 'a', title: 'garden-ios', path: paths.a }, { id: 'b', title: 'garden', path: paths.b }] };
+    h.assistant.excluded = host.excludedChoice?.(h.ctx, storage);
+    h.emit('agent/disposed', { agent: h.agent }); h.hooks.length = h.markers.length = 0;
+    await h.install(dir); await h.toggle(true);
+    return { ...h,
+      exclude: async (off) => { await writeFile(join(storage, 'assistant-notify-chats.json'), JSON.stringify({ off: {}, projects: off ? { [paths.a]: 1 } : {} })); await h.assistant.excluded?.refresh(); },
+      effects: async () => Object.keys(JSON.parse(await readFile(join(storage, 'assistant-auto-queue.json'), 'utf8')).effects).length,
+      open: (project, id, text) => h.attempt('chat_new', { project: paths[project], title: id, text, branch: true }) };
+  };
+  await test('the queue starts no work for an excluded project, and starts it after the user includes the project again', async () => {
+    const h = await excludedHarness('excluded');
+    await h.exclude(true);
+    const byId = await h.add('Fix the login', { projectId: 'a' }); const byName = await h.add('Check the garden-ios build'); const other = await h.add('Water the plants', { projectId: 'b' });
+    h.request('Earlier conversation');
+    const prompt = await h.begin();
+    assert.ok(prompt.includes(other), 'the included project'); for (const id of [byId, byName]) assert.ok(!prompt.includes(id), `${id}: excluded`);
+    assert.equal((await h.open('a', byId, 'Fix the login')).gate, 'deny'); assert.equal((await h.open('b', other, 'Water the plants')).gate, 'allow');
+    h.finish();
+    h.request('Queue: [a] Fix the login\nQueue: Check the garden-ios build');
+    await pause(450);
+    assert.equal(h.markers.length, 0, 'also not for a Queue: line'); assert.equal(await h.effects(), 1, 'the excluded items keep their one attempt');
+    await h.exclude(false);
+    const again = await h.begin();
+    for (const id of [byId, byName]) assert.ok(again.includes(id), `${id}: included again`); assert.ok(!again.includes(other));
+    assert.equal((await h.open('a', byId, 'Fix the login')).gate, 'allow');
+    h.finish();
+  });
+  await test('a project that is excluded during a review: the other item still starts, and the excluded one keeps its attempt', async () => {
+    const h = await excludedHarness('excluded-late');
+    const first = await h.add('Fix the login', { projectId: 'a' }); const other = await h.add('Water the plants', { projectId: 'b' });
+    h.request('Earlier conversation');
+    const prompt = await h.begin();
+    for (const id of [first, other]) assert.ok(prompt.includes(id));
+    await h.exclude(true);
+    assert.equal((await h.open('a', first, 'Fix the login')).gate, 'deny', 'excluded: no start');
+    assert.equal((await h.open('b', other, 'Water the plants')).gate, 'allow', 'the other item of the same review');
+    h.finish(); await pause(450);
+    assert.equal(h.markers.length, 0, 'no new review for the excluded item'); assert.equal(await h.effects(), 1, 'only the other item has an attempt');
+    await h.exclude(false);
+    const again = await h.begin();
+    assert.ok(again.includes(first) && !again.includes(other));
+    assert.equal((await h.open('a', first, 'Fix the login')).gate, 'allow');
+    h.finish();
+    // Excluded and included again before the review ends: the review does not start it, the next one does.
+    const third = await h.add('Update the icons', { projectId: 'a' });
+    h.request('Another conversation'); assert.ok((await h.begin()).includes(third));
+    await h.exclude(true); await h.exclude(false);
+    assert.equal((await h.open('a', third, 'Update the icons')).gate, 'deny');
+    h.finish(); assert.ok((await h.begin()).includes(third)); h.finish();
+    // Excluded between the wake and the start of the review: the wake starts no turn.
+    const last = await h.add('Update the texts', { projectId: 'a' });
+    h.request('One more conversation'); await h.waitWake(2); await h.exclude(true);
+    assert.ok(!JSON.stringify(await h.step(h.markers.splice(0))).includes(last)); h.idle(); await pause(450);
+    assert.equal(h.markers.length, 0);
+  });
   console.log('assistant-queue-start: ok');
 } finally {
   await Promise.all(homes.map(home => rm(home, { recursive: true, force: true })));
