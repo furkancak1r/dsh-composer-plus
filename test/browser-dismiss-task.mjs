@@ -13,10 +13,12 @@
 // PLAYWRIGHT=/path/to/playwright node test/browser-dismiss-task.mjs /path/to/dsh/lib/bin.js [...]
 // SHOTS=<folder> writes the stack before and after each dismiss.
 // The auto queue is off in these steps. With it on, a backlog review of the sample to-dos can run when the test sends its
-// message, and the queue then refuses the tools of that message (a known fault of the product, open: IMPLEMENTATION_PLAN.md).
-// QUEUE_RACE=1 checks only that fault, in place of the steps above, with the queue on: the message comes while the model
-// still answers a backlog review. It FAILS until the product is corrected, so CI does not run it.
+// message, and the queue then refuses the tools of that message: it has no mark of a message that the user typed.
+// QUEUE_RACE=1 checks only that moment, in place of the steps above, with the queue on: the user types the message while
+// the model still answers a backlog review. The message gets its tools, and the queue loses none of its own calls.
+// CI does not run it: test/assistant-queue-start.test.mjs checks the same rules without a dsh.
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 import { rm, writeFile } from 'node:fs/promises';
@@ -36,21 +38,26 @@ const browser = await chromium.launch({ headless: true, chromiumSandbox: process
 /** The moment of QUEUE_RACE=1: the fake model holds its answer to the review until the message is in the chat. */
 async function queueRace(bin, where, port, note) {
   const held = Promise.withResolvers();
-  model.state.onReview = held.resolve;
+  let reviews = 0;
+  // Only the first review waits. The model answers each later one at once.
+  model.state.onReview = (answer) => { if (++reviews === 1) held.resolve(answer); else answer(); };
   let demo;
   try {
     demo = await startDemo(bin, where, port);
     const { sessionId } = await seed(demo.url, { model });
     const { rpc, get } = await rpcOf(demo.url);
     const answer = await Promise.race([held.promise, pause(30000).then(() => { throw Error('timed out: a backlog review starts'); })]);
-    await rpc('session/prompt', { request: { requestId: `race-${Date.now()}`, sessionId, mode: 'queue', content: [{ type: 'text', text: 'DEMO-FAILED-TASKS' }] } });
+    // As the dsh window sends it: a UUID and the time zone.
+    await rpc('session/prompt', { request: { requestId: randomUUID(), clientTimeZone: 'Europe/Istanbul', sessionId, mode: 'queue', content: [{ type: 'text', text: 'DEMO-FAILED-TASKS' }] } });
     answer();
     note('race: the message came while the model answered the review');
     await until(() => calls.some((c) => c.newest.trim() === 'DEMO-FAILED-TASKS' && c.step === 2), 'the model got the two tool results');
     const receipts = Object.values(JSON.parse(readFileSync(join(where.dshHome, 'storages/dsh-composer-plus/assistant-auto-queue.json'), 'utf8')).effects).map((e) => `${e.state}${e.call === undefined ? ' without call' : ''}`);
-    note(`race: receipts of the queue: ${receipts.join(', ')}`);
+    note(`race: receipts of the queue after the message: ${receipts.join(', ') || 'none'}`);
     assert.deepEqual([...new Set(refusals)], [], 'the queue refuses no tool of the message');
     await until(async () => ((await get(`/api/composer-plus.assistant-todos?sessionId=${encodeURIComponent(sessionId)}`)).tasks ?? []).filter((t) => t.state === 'failed').length === 2, 'two failed tasks');
+    await until(() => reviews === 2, 'the next review supplies the calls that the first one did not make');
+    note('race: the next review came');
   } finally {
     delete model.state.onReview;
     if (demo) { demo.child.kill('SIGTERM'); await new Promise((r) => { if (demo.child.exitCode !== null) r(); else demo.child.once('exit', r); }); }
