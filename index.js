@@ -17873,8 +17873,10 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
     }
   });
   const switched = new Set(); // Morning summary follows this switch
+  /** Off: the promise settles when the write that removes the saved suggestions ends or fails, so the switch does not answer before it. */
   const apply = (next) => {
     on = next;
+    let cleared;
     for (const fn of switched) fn(on);
     if (on && fiber === undefined && typeof ctx.inject === 'function') {
       fiber = ctx.inject(['systemPrompt'], (sub) => {
@@ -17883,8 +17885,12 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
         sub.systemPrompt.context?.({ name: 'composer-plus:assistant-todos', order: 650, interpolate: false,
           text: (context) => (on && assistant.isAssistant(context?.agent) ? [todoContext(todoShown(context.agent.id)), nudged.has(context.agent.id) ? TODO_NUDGE : ''].filter(Boolean).join('\n\n') : '') });
       });
-    } else if (!on) { fiber?.dispose?.(); fiber = undefined; asks.clear(); suggestAsks.clear(); suggestScope.clear(); suggestions.clear(); shown.clear(); }
+    } else if (!on) {
+      fiber?.dispose?.(); fiber = undefined; asks.clear(); suggestAsks.clear(); suggestScope.clear(); shown.clear();
+      cleared = suggestions.clear().catch((error) => ctx.logger?.warn?.(`dsh-composer-plus: assistant to-do list: the saved suggestions could not be cleared: ${error?.message ?? error}`));
+    }
     mount.remount();
+    return cleared;
   };
   const ready = Promise.all([store.ready, summaries.ready, sw.read(), dismissed.ready, suggestions.ready, assistant.ready, assistant.excluded?.ready]).then(async ([, , value]) => {
     await rejoin().catch((error) => ctx.logger?.warn?.(`dsh-composer-plus: assistant to-do list: the data of an older version: ${error?.message ?? error}`));
@@ -19107,7 +19113,7 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
       let body;
       try { body = await request.json(); } catch { return json({ error: 'bad request' }, 400); }
       if (plainObject(body) && Object.keys(body).join() === 'on' && typeof body.on === 'boolean') {
-        const change = switching.then(async () => { await sw.write(body.on); apply(body.on); });
+        const change = switching.then(async () => { await sw.write(body.on); await apply(body.on); });
         switching = change.catch(() => {});
         try { await change; } catch (error) { return json({ error: String(error?.message ?? error) }, 500); }
         return json(view());
