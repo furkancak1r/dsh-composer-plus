@@ -53,14 +53,23 @@ is done and its findings are corrected, and the CI jobs `test`, `test-node22`, `
 ## Phases
 1. [x] Module, Host changes and unit tests.
 2. [x] Feature texts and limits pages (13 languages), `llms.txt`, `tether/FEATURES.md`.
-3. [ ] Full test suite, touched browser tests, one review round and its corrections.
+3. [x] Full test suite, touched browser tests, one review round and its corrections. One browser check is red, also on main (see
+   "State").
 4. [ ] Branch push, CI, merge into main, main push, main CI.
 
-## State (2026-12-29, 14:05; nothing is pushed or merged)
+## State (2026-12-29, 14:50; nothing is pushed or merged)
 - The 11 findings of the review round are corrected (see "Review"). These tests passed alone on the corrected content, exit 0:
   `user-words`, `handoff`, `assistant-renew`, `side-chat`, `worktree-chats`, `codeql-redos`, `assistant-task-guards`,
   `assistant`, `assistant-queue-dispatch`, `feature-docs`, `readme`, `readme-labels`, `tether-parity` and `routes`.
-  `node scripts/build-docs.mjs --check` passed too. The full suite and the browser tests did not run on it yet.
+  `node scripts/build-docs.mjs --check` passed too.
+- `npm test` on the corrected content (`45fc28e7`): 236 of 236, exit 0.
+- Browser tests on `45fc28e7`, headless, on dsh 0.2.1-rc.2 and 0.3.0-rc.5: `assistant`, `assistant-renew`, `assistant-steer`,
+  `assistant-subagent-models`, `assistant-todos`, `assistant-welcome`, `card-stack`, `dismiss-task`, `worktree-chats` and
+  `model-selection` pass on both versions. `t3code-ideas` (side chat) passes on 0.2.1-rc.2 and is red on 0.3.0-rc.5.
+- The red check of `t3code-ideas` is the style work for each key press in the field of **Reject with note…**: the limit is 5 ms.
+  This branch gave 8.71 and 7.53 ms, and the code of main `451e8b2b` gave 7.65 ms, so this branch is not the cause. It changes
+  no client code. In a temporary copy of the test without this limit, all other steps passed on 0.3.0-rc.5, also the side chat.
+  CI does not run this test. The cause is not known, and this branch does not correct it.
 - `npm test`: the first run passed 231 of 234 at a load average of about 180. `complete` failed on an abort check 10 ms after
   the start of a call, `blocked-commands` and `assistant` failed on a time limit. Each of the three passed alone, and the
   second full run passed 234 of 234. This branch does not change the code that the three checks measure.
@@ -113,12 +122,9 @@ or `dsh-session:` references, the translations except English, Turkish and a par
 very long Damon chat.
 
 ## Next steps
-1. Run `npm test`. Run again on both dsh versions: `assistant`, `assistant-renew`, `assistant-steer`, `assistant-subagent-models`,
-   `assistant-todos`, `assistant-welcome`, `card-stack`, `dismiss-task`, `model-selection`, `worktree-chats` and `t3code-ideas`
-   (side chat). Start a heavy run only when the 1-minute load average is below 15, one at a time.
-2. Write the results here and commit.
-3. Phase 4: fetch origin/main (it was `451e8b2b`), merge it if it moved, push the branch and read the five CI jobs by name. When
+1. Phase 4: fetch origin/main (it was `451e8b2b`), merge it if it moved, push the branch and read the five CI jobs by name. When
    all are green, merge into main, push main and read its CI. The branch gets no commit after the merge.
+2. Not in this branch: find why the style work of the note field is over its limit on dsh 0.3.0-rc.5.
 
 ## Allowed paths
 `src/user-words.mjs`, `index.js`, `test/`, `package.json`, `docs/`, `README*.md`, `llms.txt`, `tether/FEATURES.md` and this file.
