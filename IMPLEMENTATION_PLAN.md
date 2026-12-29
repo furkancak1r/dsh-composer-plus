@@ -65,16 +65,69 @@ Approval of the owner (Assistant chat, 2026-12-29, valid until 20:00 Istanbul ti
   - P4, corrected: the comment at `parked` was false for an item whose text looks like a live deploy. That item also needs its command again.
 - The two tests are red on the code of `787da78d` (temporary test copies, deleted): `off-on` and `sent` with "the command is over", and `typed-parked-blocked` with "0 !== 2". They are green after the correction. `npm test` on Node 26.15.1: 232 of 232.
 
+- 2026-12-29 09:57: origin/main `a7ed83db` (`feat/heap-memory-log`) is merged into the branch. Only this file had a conflict: both sections stay. `index.js` got only the two lines of the memory log. On the merged code, `npm test` gave 233 of 233 on Node 26.15.1 and on Node 22, and `QUEUE_RACE=1` of `browser-dismiss-task` passed on 0.2.1-rc.2 and 0.3.0-rc.5.
+
 Open steps, in this order:
 
-1. Merge origin/main into the branch (it moved to `a7ed83db`, `feat/heap-memory-log`), resolve conflicts by hand, and run the tests again.
-2. Push the branch and read the five CI jobs on the last commit.
-3. Merge into main, push main, and read the five main CI jobs. The approval ends at 20:00 Istanbul time. The result of these steps is in the report of the chat, because the branch gets no commit after the merge.
+1. Push the branch and read the five CI jobs on the last commit.
+2. Merge into main, push main, and read the five main CI jobs. The approval ends at 20:00 Istanbul time. The result of these steps is in the report of the chat, because the branch gets no commit after the merge.
 
 ## Not verified
 
 - The race with a message in the exact form of the dsh window was not run against the old code in a real dsh. The removal guard refused that command ("cannot read all of this command"). The red run in a real dsh used a message without the marks of a typed one. The unit tests show the red state for a typed message.
 - A message from a real phone was not sent. A unit test uses the form of a phone message (upper-case UUID).
+
+---
+
+# Memory log: a measurement of the JS heap (branch feat/heap-memory-log, base main 16af43c8, 2026-12-29; not live)
+
+Goal: DSH stopped 9 times from 2026-12-23 to 2026-12-29 because its JS heap was full (heapUsed 3,511 to 3,885 MB). No log shows what grows. This change adds a small log with only numbers. It is a measurement. It does not correct the crash.
+
+The standing approval of the owner covers commits, one review round, the branch push, CI, the merge and the main push. No live copy, release, npm publish, or removal of a branch or worktree. No setting, no UI text, no dependency, no Tether code.
+
+## What it does
+
+- `src/memory-log.mjs` reads `process.memoryUsage()` each second. It writes a line at the start, after 5 minutes, and when heapUsed is 250 MB more than its lowest value since the last line.
+- File: `storages/dsh-composer-plus/memory-log.jsonl` in the dsh home, owner-only. At 1 MB it becomes `memory-log.jsonl.1`, and that file is the only older one.
+- A line has: time, pid, uptime, heapUsed, external and rss in MB, the number of open chats, and the short id and event count of the 10 largest open chats.
+- The write is synchronous, so a line is on the disk before dsh can abort. No error leaves the function. Dispose stops the timer.
+
+## Facts, read in the code of the installed dsh 0.4.0-rc.1
+
+- `ctx.sessions.list()` is public: a copy of the in-memory list of live chats. `Session.seq` is public: the length of the event array. Neither one reads storage or copies a log. Both exist in 0.2.0-rc.2, 0.2.1-rc.2 and 0.3.0-rc.5 too.
+- `snapshotEvents()` makes and keeps a full copy, and `sessionQuery.observeSession` loads a closed chat. The memory log uses neither of them.
+- The cache of closed chats (`SessionObservationReader`) is private. The log cannot count it.
+
+## Decisions
+
+- No `FEATURES` switch, although `AGENTS.md` asks for one for each feature: the task says no setting, and the log has no UI.
+- A chat id that does not end with a UUID or a SHA-256 can hold free text. The log then uses the start of its hash.
+- The live copy list and `scripts/live-copy-check.mjs` read all of `src/**` as a tree. The new module is in both without a change.
+- The 5-minute line uses `process.uptime()`, so a clock change does not stop it.
+
+## Limits
+
+- A blocked event loop delays the timer. When the heap fills in one long task, dsh can stop with no new line.
+- The log shows the number of events, not their size in bytes.
+- A heap that moves by more than 250 MB between two garbage collections writes a line for each growth. The reviewer calculated about 1.4 MB for each day at 290 MB each 30 seconds. The two files then hold about 1.5 days.
+
+## Checks
+
+- `test/memory-log.test.mjs`: start line, 5-minute line, growth line, size limit, write error, dispose, no text in a line. Fake chats throw on each member other than `id` and `seq`, so a load of a chat log makes the test fail.
+- Last passing command: `npm test` on Node 26.15.1 (233 of 233), and `scripts/test.mjs` on Node 22 (233 of 233).
+- Not verified: the log file in a real isolated dsh. The removal guard refused that command, and the step stopped there.
+
+## Review (one round on 26738a0a: 1 P2, 1 P3, 2 P4; all corrected)
+
+1. P2: after a garbage collection, a second growth below the heap of the last line gave no line. The growth now counts from the lowest heap since the last line. The new test was red with the old code.
+2. P3: no test used the real memory, uptime and clock readers. One test case now does.
+3. P4: the append followed a symlink and could wait for the reader of a FIFO. It now uses `O_NOFOLLOW` and `O_NONBLOCK`, as the audit log does. A test covers both cases (not on Windows).
+4. P4: a comment gave a wrong reason for the hash of a chat id. The comment is corrected.
+
+## Open steps
+
+1. Branch push, CI, merge into main, main CI.
+2. The live copy needs a separate approval. The log starts at the first dsh start after that copy.
 
 ---
 

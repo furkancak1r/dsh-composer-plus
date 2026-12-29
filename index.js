@@ -44,6 +44,7 @@ import { installReviewLock, provideReviewLockHost, REVIEW_LOCK_PATH } from './sr
 import { desktopRequest, installDesktopRequest } from './src/desktop-request.mjs';
 import { stripHtmlTags } from './src/markup.mjs';
 import { installWatchers } from './src/watchers.mjs';
+import { installMemoryLog } from './src/memory-log.mjs';
 import { installPdos } from './src/pdos/routes/host-routes.mjs';
 import { switchStore } from './src/pdos/store/switch-store.mjs';
 import { installIntentEngine } from './src/intent-engine.mjs';
@@ -2635,6 +2636,7 @@ export function apply(ctx, config) {
   installIdeas(ctx, home);
   installContentSearch(ctx, home);
   installActiveCount(ctx, home);
+  installMemoryLog(ctx, home);
   installRollback(ctx, home, snapshots);
   installDeleteChat(ctx, home, snapshots);
   // One queue change (a move or an edit) per chat at a time.
