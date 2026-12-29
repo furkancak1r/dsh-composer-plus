@@ -9,11 +9,12 @@ Approval of the owner (relayed in the task, 2026-12-29): commits, one review rou
 ## Finish condition
 
 1. `node test/idle-chat-heap.mjs --dsh <0.4.0-alpha.1 bin.js> --node <app binary> --work <Caches folder>` ends with exit code 0 two times. Both runs give the same conclusion.
-2. Each run shows heapUsed after a forced GC for these states: closed, open and idle, idle after one turn, released, and released with an empty cold cache. It covers two chat counts and two lengths, with and without Composer Plus.
+2. Each run shows heapUsed after a forced GC for these states: closed, open and idle, idle after one turn, released at once, released after 10 s, and released with an empty cold cache. It covers two chat counts and two lengths, plus one case with large tool results, with and without Composer Plus.
 3. Each run shows MB per chat and MB per 1,000 events. The script fails when the peak RSS of a test host is above 1,500 MB.
 4. The same script ends with exit code 0 on 0.3.0-rc.5, the version of the repository tests.
 5. This section compares the numbers with the memory log of the real DSH (numbers only). It also compares two repairs, which this branch does not build.
 6. `npm test` passes. Each CI job passes on the last commit. The measurement is not in CI.
+7. `--retainers` names what holds a chat after its release, and a control run without that cause shows no holder.
 
 ## Method, and why it differs from the suggestion
 
@@ -26,49 +27,107 @@ Approval of the owner (relayed in the task, 2026-12-29): commits, one review rou
 
 ## Allowed paths
 
-`IMPLEMENTATION_PLAN.md`, `test/idle-chat-heap.mjs`, `test/idle-chat-heap-probe.mjs`.
+`IMPLEMENTATION_PLAN.md`, `test/idle-chat-heap.mjs`, `test/idle-chat-heap-probe.mjs`, `test/idle-chat-heap-retainers.mjs`.
 
 ## Risks
 
 - No 0.4.0-rc.1 command file exists outside the app. 0.4.0-alpha.1 is the nearest version that a test can start.
 - The content of the real chats is not known, because no `sessions` folder may be read. The result thus also gives the heap for each MB of JSON.
 
-## Checkpoint 1 (2026-12-29): the tool works, the measurement is not finished
+## Result 1: what holds a chat after its release
 
-Two small trial runs on 0.4.0-alpha.1 with the app binary (`--counts 2,4 --turns 3,10`) ended with exit code 0 and gave almost the same numbers. The finish condition is not met: the full matrix did not run.
+The holder is in DSH. It is not in Composer Plus and not in the probe.
 
-| Trial value | Without Composer Plus | With Composer Plus |
+DSH runs each turn in an async context that carries the agent: `dsh-agent-loop/src/agent.ts:258` (`withInitiator(this, () => this.kick())`) calls `dsh-agent/src/index.ts:586` (`initiators.run(agent, operation)`). Each timer, socket or file watcher that starts during the turn keeps that context. The context keeps the `ReactLoopAgent`, its session and all its events.
+
+| Holder (0.4.0-alpha.1, 5 chats) | How long | Source |
 |---|---|---|
-| Closed | 72.8 MB | 75.8 MB |
-| 4 open idle chats, 87 events each | 0.44 MB per chat | 0.45 MB per chat |
-| 4 open idle chats, 283 events each | 0.78 to 0.79 MB per chat | 0.79 MB per chat |
-| Line through both lengths | 0.29 MB + 1.75 MB per 1,000 events | 0.29 MB + 1.75 MB per 1,000 events |
-| After one turn, 283 events | 1.32 MB per chat | 1.41 MB per chat |
-| Freed by the release, chat without a turn | 74 to 91 % | 73 to 88 % |
-| Freed by the release, chat after a turn | 0.6 to 2.5 % | 1 to 3 % |
+| `StatWatcher`, 4 for each project folder | permanent | `watchFile` in `dsh-skill-filesystem/src/index.ts:575` |
+| `FSEvent`, 5 in total | permanent | `chokidar.watch` in `dsh-skill-filesystem/src/index.ts:607` |
+| `Timeout` in the 3,000 ms list, 5 | about 3 s | Inference: `AbortSignal.timeout` in `dsh-workspace-changes/src/git.ts:56` |
+| `TCP`, 1 | gone at the check after 7 s | Inference: the open connection to the fake model |
 
-The peak RSS was 303 to 322 MB.
+Evidence of `--retainers` (a weak reference to each agent and session, then two heap snapshots):
 
-Memory log of the real DSH (numbers only, heapUsed without a forced GC, so it includes garbage):
+- Right after the release, each chat that ran a turn is still in the heap. The chat that was only opened is not.
+- The result is the same after the probe dropped all its handles, listeners and maps.
+- From 7 s to 60 s after the release, only the first chat that ran a turn in each project folder stays. The other chats of that folder are collected.
+- Control: when the context does not carry the agent, no released chat stays and the snapshots show 0 holders.
+- 0.3.0-rc.5 gives the same result (13 permanent holders, 0 in the control), with and without Composer Plus. Its code is at `agent.ts:253` and `dsh-skill-filesystem/src/index.ts:585` and `:617`.
+- The installed app 0.4.0-rc.1 contains the same two code parts. Its behavior is not measured.
 
-- One process grew from 2,433 MB with 52 chats (12:38) to 3,712 MB with 94 chats (18:58). The ten largest chats had 71,544 and then 82,829 events.
-- The next process had 686 to 856 MB with 8 chats and about 20,600 events in the ten largest chats.
-- Inference: at the trial rate, 94 chats with about 83,000 events hold about 170 to 200 MB. Idle chats of the invented size thus do not explain 3,712 MB. Real events can be larger (not verified).
+The hold has a limit: DSH watches 128 project folders at most (`DEFAULT_WATCH_MAX_PROJECTS`). A chat with a worktree of its own is the first chat of its folder, so its release frees almost nothing while DSH watches that folder.
 
-Open question: a chat that ran a turn stays in the heap after its release, and a chat that was only opened leaves it. This also occurs without Composer Plus. The holder is thus in DSH or in the probe. The cause is not verified. A different abort signal in the probe did not change the result.
+## Result 2: the main measurement
 
-Facts for the comparison of the two repairs (code of 0.4.0-alpha.1 and of this repository):
+Two runs on 0.4.0-alpha.1 and one on 0.3.0-rc.5 (`--counts 5,15 --turns 15,75`, app binary, 1-minute load 2.1 to 2.8) ended with exit code 0. The two runs on 0.4.0-alpha.1 differ by 0.1 MB or less. The values of 0.3.0-rc.5 differ by 0.9 MB or less. The second run, the run on 0.3.0-rc.5 and its `--retainers` run ran at the same time.
 
-- `resolveAgent` gives a plugin only the agent, not the `dispose` handle. Composer Plus opens chats at many places and never releases one.
+15 chats on 0.4.0-alpha.1. "Without / with" means without and with Composer Plus. Large results have 500 lines (about 40 kB), the others 40 lines.
+
+| Value | 423 events | 2,103 events | 423 events, large results |
+|---|---|---|---|
+| JSON of a chat | 0.63 MB | 3.0 MB | 2.52 MB |
+| Heap, chats closed (without / with) | 72.8 / 75.8 MB | 72.8 / 75.8 MB | 73.9 / 76.5 MB |
+| Heap, 15 open idle chats | 86.1 / 89.2 MB | 127.9 / 131.1 MB | 122.0 / 124.7 MB |
+| Per open idle chat | 0.88 / 0.89 MB | 3.67 / 3.69 MB | 3.21 / 3.22 MB |
+| Per 1,000 events | 2.09 / 2.11 MB | 1.75 / 1.75 MB | 7.59 / 7.60 MB |
+| Per MB of JSON | 1.40 / 1.41 MB | 1.23 / 1.23 MB | 1.28 / 1.28 MB |
+| Per chat after one turn | 1.26 / 1.32 MB | 4.10 / 4.16 MB | 3.58 / 3.64 MB |
+| Freed by the release after a turn, at once | 2 / 2 % | 1 / 1 % | 1 / 1 % |
+| Freed by the release after a turn, after 10 s | 74 / 72 % | 91 / 90 % | 91 / 90 % |
+| Freed by the release without a turn | 95 / 95 % | 99 / 99 % | 99 / 99 % |
+
+- With 40-line results, an open idle chat holds 0.18 MB plus 1.66 MB for each 1,000 events. Composer Plus adds about 3 MB for the host and almost nothing for each chat.
+- The size of the text decides, not the number of events: the heap is 1.2 to 1.4 times the JSON of the chat.
+- About 5 to 6 MB stay after the release in each case. Part of it is the first chat of the folder (Result 1). The rest is not analyzed.
+- The peak RSS was 455 MB or less.
+- 30 more turns for each chat (`--counts 2,5 --turns 3,10 --more-turns 30`, one run) add 0.02 MB for each turn of one short answer. No large growth for each turn shows here.
+
+Correction: checkpoint 1 said that the release after a turn frees 0.6 to 3 %. That value came from a check right after the release, while the 3 s timers and the model connection still held the chats.
+
+## Result 3: the memory log of the real DSH (numbers only)
+
+heapUsed there has no forced GC, so it includes garbage. The lowest value for each number of open chats is the best estimate of the live heap.
+
+- One process went from 2,433 MB with 52 chats to 3,619 MB with 94 chats in 6.3 hours. The lowest values fit a line of 27 MB for each more chat (r² 0.95). Time and turns grew together with the chats, so the line does not prove that the chats are the cause.
+- The measured chats hold 0.9 to 4.2 MB, not 27 MB.
+- Calculated limit: at 94 chats, the ten largest had 82,773 events, and each other chat had 1,623 or less. All chats thus had about 219,000 events or less. That gives about 0.4 GB at 1.66 MB for each 1,000 events, and about 1.7 GB when each tool result has 40 kB. The log shows 3.6 GB.
+- Checkpoint 1 counted only the events of the ten largest chats (170 to 200 MB). The limit above replaces that value.
+- Conclusion: open idle chats of the measured kind explain about 10 % of the heap or less, and less than half in the worst measured case. What holds the rest is not verified.
+
+## Which repair the numbers support
+
+| Repair | What the numbers say |
+|---|---|
+| A. DSH releases idle chats | Frees 72 to 91 % of a chat after a turn, and 95 to 99 % without a turn. DSH owns the `dispose` handle. It works for each chat. |
+| B. Composer Plus releases its own idle background chats | The same gain for each chat, but only for its own chats. `resolveAgent` does not give the handle, so Composer Plus must change a DSH function. |
+| C. DSH opens its watchers outside the context of the turn (`agents.withoutInitiator`) | Alone it can help only for chats that DSH releases today, such as subagent chats (inference, not measured). A and B need it for each chat with a project folder of its own. |
+| D. First measure what holds the rest of the real heap | Needed: A, B and C together explain less than half of the real heap in the worst measured case. |
+
+Recommendation: D first, then C and A in DSH. Do not build B now: it depends on a DSH internal and has the smallest scope. The numbers do not show that A, B or C alone stops the crash.
+
+For D, a small first step is possible: the memory log also writes the size of the text of the open chats, not only their number of events. When that size times 1.3 is near the heap, the chats are the cause and A is the repair. When it is far below, the cause is a different one.
+
+## Facts for the repairs (code of 0.4.0-alpha.1 and of this repository)
+
+- Composer Plus opens chats at many places and never releases one.
 - `dsh-subagent` releases its own children with `handle.dispose()`. A search by name found no idle release of ordinary chats in DSH.
-- If the release after a turn frees nothing in DSH itself, repair A and repair B both need that cause corrected first. This is a condition, not a result.
+- `withoutInitiator` exists for process work that does not belong to one agent. `dsh-schedule`, `dsh-goal-round-driver` and `dsh-session-auto-resume` use it.
 
-Next steps:
+## Not verified
 
-1. Find what holds a chat after its turn: a longer wait, then a heap snapshot of the test host only. Decide between DSH and the probe.
-2. Run the full matrix two times on 0.4.0-alpha.1 and one time on 0.3.0-rc.5, with a 1-minute load below 15.
-3. Write the results, the comparison with the memory log, the comparison of the repairs and the limits here.
-4. Run `npm test`, one review round, the corrections, the branch push, CI, the merge into main, the main push and the main CI.
+- What fills the real heap. No snapshot of the real DSH was taken, and no real chat was read.
+- The size of real events. The invented chats have no images and only 40 tool definitions.
+- The behavior of 0.4.0-rc.1, the version of the app. Only its code was searched.
+- Which code starts the 3 s timers: the snapshot shows only functions of Node.
+- How long the connection of a real provider holds a chat.
+- That correction C works. The control removes the agent from each context, and it does not change the watchers alone.
+
+## Open steps
+
+1. `npm test`, one review round, the corrections.
+   - `npm test` before the review: 236 of 236 passed (Node 26, macOS).
+2. Branch push, branch CI, the merge into main, the main push and the main CI.
 
 ---
 

@@ -1,6 +1,8 @@
 // The Host half of test/idle-chat-heap.mjs: a plugin of the throwaway test dsh only. It opens invented chats with the call
 // that Composer Plus uses, releases them, and prints the JS heap after a forced garbage collection as `PROBE {...}` lines.
 import { randomUUID } from 'node:crypto';
+import { join } from 'node:path';
+import { writeHeapSnapshot } from 'node:v8';
 
 export const name = 'test-idle-chat-heap-probe';
 export const inject = ['sessionController', 'sessionQuery', 'sessions', 'agents'];
@@ -22,18 +24,20 @@ async function heapAfterGc() {
   return last;
 }
 
-export function apply(ctx, { warm, tiny, chats, counts }) {
+export function apply(ctx, { warm, tiny, chats, counts, snapshots, noInitiator, moreTurns }) {
   // resolveAgent drops the handle that can release the chat. Keep it here, on the registry itself and not on a caller's view.
   const handles = new Map();
   const registry = ctx.agents[Symbol.for('cordis.original')] ?? ctx.agents;
   const resume = registry.resume;
+  // The control for the cause: dsh runs each turn, but its async context does not carry the agent.
+  if (noInitiator) registry.initiators.run = (_agent, operation) => operation();
   registry.resume = async function (options) {
     const handle = await resume.call(this, options);
     handles.set(String(options.resumeSessionId), handle);
     return handle;
   };
   const turnEnds = new Map();
-  ctx.on('session/event', (session, event) => { if (event.type === 'turn/end') turnEnds.set(String(session.id), event.data.reason.kind); });
+  const stopListening = ctx.on('session/event', (session, event) => { if (event.type === 'turn/end') turnEnds.set(String(session.id), event.data.reason.kind); });
 
   const open = async (id) => {
     const found = await ctx.sessionController.resolveAgent(id);
@@ -42,6 +46,7 @@ export function apply(ctx, { warm, tiny, chats, counts }) {
   };
   const release = async (id) => { const handle = handles.get(id); handles.delete(id); turnEnds.delete(id); await handle.dispose(); };
   const turn = async (id) => {
+    turnEnds.delete(id);
     // A signal without a timer: nothing of the probe waits on it after the turn.
     await ctx.sessionController.prompt({ requestId: randomUUID(), sessionId: id, mode: 'queue', content: [{ type: 'text', text: 'heap probe please' }] }, new AbortController().signal);
     for (let i = 0; i < 600 && !turnEnds.has(id); i++) await pause(50);
@@ -58,16 +63,50 @@ export function apply(ctx, { warm, tiny, chats, counts }) {
       idle: mine.every((s) => handles.get(String(s.id))?.agent.status === 'idle'), peakRssMB: process.resourceUsage().maxRSS / 1024 });
   };
 
-  const run = async () => {
-    // Load each code path one time, then wait until the start of dsh is over: the closed state must hold no start garbage.
+  const weakOf = (id) => { const { agent } = handles.get(id); return { agent: new WeakRef(agent), session: new WeakRef(agent.session) }; };
+  /** The code paths load one time, and the start of dsh ends: the closed state must hold no start garbage. */
+  const settle = async () => {
     await pause(5000);
-    await open(warm); await turn(warm); await release(warm); await emptyCache();
+    await open(warm); await turn(warm); const weak = weakOf(warm); await release(warm); await emptyCache();
     for (let i = 0, last = 0; i < 30; i++) {
       const now = await heapAfterGc();
       if (Math.abs(now - last) < 0.5 * MB) break;
       last = now;
       await pause(2000);
     }
+    return weak;
+  };
+
+  /**
+   * What holds a released chat. The first weak reference is the warm-up chat: it ran the first turn of this dsh, and its release
+   * was before the others opened. The second chat only opens, each other chat runs one turn. The last two chats have a project
+   * folder of their own, all others share one folder. The references show which chats are collected: after the release, after
+   * the probe dropped all that it has (the control for the probe), and during a wait.
+   */
+  const retainers = async () => {
+    const first = await settle();
+    for (const id of chats) await open(id);
+    for (const id of chats.slice(1)) await turn(id);
+    const weak = [first, ...chats.map(weakOf)];
+    const alive = async (state) => {
+      await emptyCache(); await heapAfterGc(); await pause(50);
+      say({ state, agents: weak.map(({ agent }) => agent.deref() !== undefined), sessions: weak.map(({ session }) => session.deref() !== undefined) });
+      await pause(50); // deref keeps its target until the end of the job
+    };
+    await alive('after a turn');
+    for (const id of chats) await release(id);
+    const from = performance.now();
+    await alive('released');
+    registry.resume = resume; stopListening(); handles.clear(); turnEnds.clear();
+    await alive('released, the probe holds nothing');
+    writeHeapSnapshot(join(snapshots, 'released.heapsnapshot'));
+    for (let i = 0; i < 12; i++) { await alive(`${Math.round((performance.now() - from) / 1000)} s after the release`); await pause(5000); }
+    writeHeapSnapshot(join(snapshots, 'later.heapsnapshot'));
+    say({ done: true });
+  };
+
+  const run = async () => {
+    await settle();
     await measure('closed');
     let from = 0;
     for (const count of counts) {
@@ -80,7 +119,15 @@ export function apply(ctx, { warm, tiny, chats, counts }) {
     for (const id of chats) await turn(id);
     await emptyCache();
     await measure('after a turn');
+    if (moreTurns) {
+      for (let i = 0; i < moreTurns; i++) for (const id of chats) await turn(id);
+      await emptyCache();
+      await measure('after more turns');
+    }
     for (const id of chats) await release(id);
+    await measure('released, at once');
+    // The git commands of a turn have a 3 s timer, and the timer holds the chat. The model connection closes after 5 s.
+    await pause(10000);
     await measure('released');
     // The same again, but released at once: the cache of dsh still has its copies of the last chats.
     for (const id of chats) await open(id);
@@ -90,5 +137,5 @@ export function apply(ctx, { warm, tiny, chats, counts }) {
     await measure('released again');
     say({ done: true });
   };
-  run().catch((error) => say({ error: String(error?.stack ?? error) }));
+  (snapshots ? retainers : run)().catch((error) => say({ error: String(error?.stack ?? error) }));
 }

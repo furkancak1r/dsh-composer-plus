@@ -5,6 +5,11 @@
 //   [--node <binary>]    runs dsh with it. The DeepSeek Harness app (its Electron as Node) uses 4 bytes for a pointer and
 //                        plain Node uses 8, so only the app binary gives the heap of the desktop app.
 //   [--counts 5,15]      open chats   [--turns 15,75] turns of a chat (28 events for each turn)
+//   [--big-lines 500]    one more case: the shortest length with tool results of this many lines (500 lines: about 40 kB; dsh keeps
+//                        a result in the chat up to 12,500 tokens). 0 leaves the case out.
+//   [--more-turns 30]    one more state: each chat runs this many turns more. It shows if the heap grows with each turn.
+//   [--retainers]        no table: it tells which released chats stay in the heap, and what holds them (two heap snapshots of the
+//                        test dsh, in its throwaway home). Uses the largest count and the shortest length.
 // It prints one table and one `RESULT {...}` line. It fails when a chat is not open, not idle or not released as planned, or
 // when a test dsh used more than 1,500 MB.
 import assert from 'node:assert/strict';
@@ -18,12 +23,15 @@ import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { zstdCompressSync } from 'node:zlib';
+import { holdersOf, readSnapshot } from './idle-chat-heap-retainers.mjs';
 
 const { values: options } = parseArgs({ options: { dsh: { type: 'string' }, work: { type: 'string' }, node: { type: 'string' },
-  counts: { type: 'string', default: '5,15' }, turns: { type: 'string', default: '15,75' } } });
+  counts: { type: 'string', default: '5,15' }, turns: { type: 'string', default: '15,75' }, 'big-lines': { type: 'string', default: '500' },
+  'more-turns': { type: 'string', default: '0' }, retainers: { type: 'boolean', default: false } } });
 if (!options.dsh || !options.work) throw Error('Set --dsh <dsh/lib/bin.js> and --work <folder>');
 const numbers = (text) => text.split(',').map(Number).sort((a, b) => a - b);
 const counts = numbers(options.counts); const lengths = numbers(options.turns);
+const LINES = 40; const bigLines = Number(options['big-lines']); const moreTurns = Number(options['more-turns']);
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const MAX_RSS_MB = 1500;
 const HOST_TIMEOUT_MS = 10 * 60000;
@@ -56,7 +64,7 @@ function answer(time, blocks, usage) {
 }
 
 /** An invented chat of `turns` turns, each with four tool steps and one text step, in the event shapes of dsh. */
-function chatLog(id, cwd, turns) {
+function chatLog(id, cwd, turns, resultLines) {
   const t0 = Date.now() - 86400000 - turns * 60000; let seq = 0;
   const lines = [];
   const add = (type, data, extra) => { lines.push(JSON.stringify({ type, seq: seq++, time: t0 + seq * 1000, data, ...extra })); return seq - 1; };
@@ -86,7 +94,7 @@ function chatLog(id, cwd, turns) {
         add('assistant/message', { turn, step, ...answer(time, [thought, { type: 'tool-call', pieces: args, id: callId, name: 'demo_tool_1' }], usage) }, append);
         const call = add('tool/call', { turn, step, callId, name: 'demo_tool_1', arguments: args.join('') });
         // One letter outside Latin-1 doubles the size of a string in the heap: one of four results has such a letter.
-        const text = Array.from({ length: 40 }, (_, line) => `${line + 1}:${words(12).join('')}`).join('\n') + (step === 4 ? ' →' : '');
+        const text = Array.from({ length: resultLines }, (_, line) => `${line + 1}:${words(12).join('')}`).join('\n') + (step === 4 ? ' →' : '');
         add('tool/result', { turn, step, message: { role: 'tool', source: { kind: 'tool', callId }, toolCallId: callId, content: [{ type: 'text', text }], isError: false, id: randomUUID() } }, { sourceEventSeqs: [call], ...append });
       }
       add('step/end', { turn, step });
@@ -116,7 +124,7 @@ async function freePort() {
 }
 
 /** Starts one test dsh with its own home and returns the states that the probe printed. */
-async function measure({ plugin, turns }) {
+async function measure({ plugin, turns, resultLines = LINES, noInitiator = false }) {
   const home = await realpath(await mkdtemp(join(options.work, 'home-')));
   const dshHome = join(home, '.dsh'); const profile = join(dshHome, 'profiles/web'); const project = join(home, 'demo');
   let child;
@@ -126,23 +134,27 @@ async function measure({ plugin, turns }) {
     await mkdir(project);
     if (plugin) await symlink(repo, join(profile, 'node_modules/dsh-composer-plus'));
     const written = { events: 0, jsonMB: 0 };
-    const addChat = async (length) => {
-      const id = `session-${randomUUID()}`; const log = chatLog(id, project, length);
-      const folder = join(dshHome, 'sessions', `-${project.replace(/[^A-Za-z0-9_]/g, '-')}--`, id);
+    const addChat = async (length, cwd = project) => {
+      const id = `session-${randomUUID()}`; const log = chatLog(id, cwd, length, resultLines);
+      const folder = join(dshHome, 'sessions', `-${cwd.replace(/[^A-Za-z0-9_]/g, '-')}--`, id);
       await mkdir(folder, { recursive: true }); await writeFile(join(folder, 'session.v4.jsonl.zstd'), log.file);
       return { id, ...log };
     };
     const warm = (await addChat(2)).id;
     const tiny = []; for (let i = 0; i < 6; i++) tiny.push((await addChat(1)).id); // one more than the cache of dsh holds
     const chats = [];
-    for (let i = 0; i < counts.at(-1); i++) { const chat = await addChat(turns); chats.push(chat.id); written.events = chat.events; written.jsonMB += chat.jsonMB / counts.at(-1); }
+    for (let i = 0; i < counts.at(-1); i++) {
+      const cwd = options.retainers && i >= counts.at(-1) - 2 ? join(home, `demo-${i}`) : project;
+      await mkdir(cwd, { recursive: true });
+      const chat = await addChat(turns, cwd); chats.push(chat.id); written.events = chat.events; written.jsonMB += chat.jsonMB / counts.at(-1);
+    }
     const bundles = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', ...(plugin ? ['dsh-composer-plus'] : [])];
     await writeFile(join(profile, 'package.json'), JSON.stringify({ name: 'idle-chat-heap', private: true, dsh: { profile: { bundles } } }));
     await writeFile(join(profile, 'cordis.yml'), '[]\n');
     await writeFile(join(profile, 'cordis.patch.yml'), `- insert:
     - id: test-idle-chat-heap-probe
       name: ${JSON.stringify(join(repo, 'test/idle-chat-heap-probe.mjs'))}
-      config: ${JSON.stringify({ warm, tiny, chats, counts })}
+      config: ${JSON.stringify({ warm, tiny, chats, counts, noInitiator, moreTurns, ...(options.retainers ? { snapshots: home } : {}) })}
 - id: llm-pi-ai
   config:
     providers:
@@ -181,9 +193,14 @@ async function measure({ plugin, turns }) {
     }
     clearTimeout(timer);
     if (!done) { await exited; throw Error(`the test dsh stopped before the end (${child.exitCode ?? child.signalCode})\n${errors.replace(/token=\S+/g, 'token=…')}`); }
+    if (options.retainers) {
+      const holders = {};
+      for (const file of ['released', 'later']) holders[file] = holdersOf(await readSnapshot(join(home, `${file}.heapsnapshot`)), 'ReactLoopAgent');
+      return { states, holders };
+    }
     const all = counts.at(-1);
     for (const [state, got] of Object.entries(states)) {
-      const open = /^open (\d+)/.exec(state)?.[1] ?? (state === 'after a turn' ? all : 0);
+      const open = /^open (\d+)/.exec(state)?.[1] ?? (state.startsWith('after ') ? all : 0);
       assert.equal(got.open, Number(open), `${state}: open chats`);
       assert.equal(got.others, 0, `${state}: no other open chat`);
       assert.ok(got.idle, `${state}: each open chat is idle`);
@@ -201,23 +218,39 @@ async function measure({ plugin, turns }) {
 }
 
 const round = (value, digits = 1) => Number(value.toFixed(digits));
-try {
-  const version = JSON.parse(await readFile(join(options.dsh, '../../package.json'), 'utf8')).version;
+const version = JSON.parse(await readFile(join(options.dsh, '../../package.json'), 'utf8')).version;
+
+async function printRetainers() {
+  for (const [title, run] of [['without Composer Plus', { plugin: false }], ['with Composer Plus', { plugin: true }],
+    ['control: without Composer Plus, the async context does not carry the agent', { plugin: false, noInitiator: true }]]) {
+    const { states, holders } = await measure({ ...run, turns: lengths[0] });
+    console.log(`\n${version}, ${title}`);
+    for (const [state, { agents, sessions }] of Object.entries(states)) console.log(`${state}: agents ${agents.map(Number).join('')}, sessions ${sessions.map(Number).join('')} (1 = in the heap)`);
+    for (const [file, found] of Object.entries(holders)) {
+      console.log(`\n${file}: ${found.reduce((sum, { count }) => sum + count, 0)} holders`);
+      for (const { kind, count, held, path, functions } of found) console.log(`  ${count} × ${kind} (${held} agents held before it is left out)\n    functions: ${functions.join(', ') || 'only of Node'}\n    ${path}`);
+    }
+  }
+}
+
+async function printTable() {
   const rows = []; const fits = [];
+  const cases = [...lengths.map((turns) => ({ turns, resultLines: LINES })), ...(bigLines ? [{ turns: lengths[0], resultLines: bigLines }] : [])];
   for (const plugin of [false, true]) {
     const open = [];
-    for (const turns of lengths) {
-      const { eventsPerChat, jsonMBPerChat, states } = await measure({ plugin, turns });
-      const closed = states.closed.heapMB; const all = counts.at(-1);
+    for (const { turns, resultLines } of cases) {
+      const { eventsPerChat, jsonMBPerChat, states } = await measure({ plugin, turns, resultLines });
+      const closed = states.closed.heapMB; const all = counts.at(-1); const full = (states['after more turns'] ?? states['after a turn']).heapMB;
       for (const [state, got] of Object.entries(states)) {
         const count = got.open || all; const held = got.heapMB - closed;
-        rows.push({ plugin, events: eventsPerChat, state, heapMB: round(got.heapMB), heldMB: round(held), perChatMB: round(held / count, 2),
+        rows.push({ plugin, events: eventsPerChat, resultLines, state, heapMB: round(got.heapMB), heldMB: round(held), perChatMB: round(held / count, 2),
           per1000EventsMB: round(held / count / eventsPerChat * 1000, 2), perJsonMB: round(held / count / jsonMBPerChat, 2), peakRssMB: Math.round(got.peakRssMB) });
       }
       const held = states[`open ${all}`].heapMB - closed;
-      open.push({ events: eventsPerChat, perChat: held / all });
-      fits.push({ plugin, events: eventsPerChat, jsonMBPerChat: round(jsonMBPerChat, 2),
-        freedPercent: round(100 * (states['after a turn'].heapMB - states.released.heapMB) / (states['after a turn'].heapMB - closed)),
+      if (resultLines === LINES) open.push({ events: eventsPerChat, perChat: held / all });
+      fits.push({ plugin, events: eventsPerChat, resultLines, jsonMBPerChat: round(jsonMBPerChat, 2),
+        freedPercent: round(100 * (full - states.released.heapMB) / (full - closed)),
+        ...(moreTurns ? { perTurnMB: round((full - states['after a turn'].heapMB) / all / moreTurns, 3) } : {}),
         freedAgainPercent: round(100 * (held - (states['released again'].heapMB - states.released.heapMB)) / held) });
     }
     // Two lengths give a line: a fixed part for each chat and a part for each event.
@@ -228,6 +261,10 @@ try {
   console.table(rows);
   console.table(fits);
   console.log(`RESULT ${JSON.stringify({ dsh: version, node: options.node ? 'app' : process.version, counts, turns: lengths, rows, fits })}`);
+}
+
+try {
+  await (options.retainers ? printRetainers : printTable)();
 } finally {
   model.closeAllConnections(); model.close();
 }
