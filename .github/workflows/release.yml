@@ -6,7 +6,7 @@ name: release
 # body with gh release edit or the file with a new commit and tag, then run it again).
 # No tag = check publish <x.y.z>-trust.<run> with npm tag "trust-check"; the plugin and "npm install" ignore it.
 # A pushed version tag (vX.Y.Z) publishes, then creates its GitHub release when it is missing. It does not start test.yml:
-# the commit must be on a branch first, because the push of the branch starts the tests.
+# the tagged commit must be the last commit of a branch push, because only that commit gets a test run.
 # scripts/release-gate.mjs has the two rules: npm gets a version one time, and only after each job of test.yml passed on
 # the same commit.
 on:

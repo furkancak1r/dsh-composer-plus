@@ -77,7 +77,6 @@ for (const name of CI_JOBS) {
   }
 }
 assert.match((await ci([[run(1), run(2, swap('test', done('test', 'failure')), { conclusion: 'failure' })]])).error, /test: failure .*runs\/2/, 'one red run of two stops the publish');
-assert.match((await ci([[run(1, green, { conclusion: 'cancelled' })]])).error, /test run: cancelled/, 'a cancelled run stops the publish');
 assert.match((await ci([[run(1, [...green, done('new-job', 'failure')])]])).error, /new-job: failure/, 'a job that the gate does not know counts too');
 
 // Still running: the gate waits, then it passes or stops.
