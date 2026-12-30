@@ -6,8 +6,11 @@
 //    and the sentence shows as plain gray text (no code header, no copy button); an empty composer brings the button back.
 // 3. A double click sends one user message: the exact sentence reaches the model once and shows as your message; the
 //    button goes; your message gets no button; the sent sentence shows once in the answer, as plain text.
-// 4. An answer whose sentence names a live target (npm publish): its button shows too (owner, 2026-11-11). The older
-//    answer shows none.
+// 4. An answer whose sentence names a live target (npm publish): its button shows too (owner, 2026-11-11). A newer answer
+//    with another block keeps it: two buttons, also after a reload.
+// 4b. The owner's report (2026-12-29: "birine tıkladığımda diğeri bir daha gelmiyor"): three approvals with their own
+//    buttons. A double click on one sends only that one; the others take a click after the reply, after another message
+//    of yours and after a reload; the sent one does not come back.
 // 5. Switched off (the Host switch): the next request has no rule and an `onay` answer shows no button.
 // 6. A long sentence (the owner's, 2026-11-10: "Onayla" broke into "Onay / la" and the sentence was cut with "…") at
 //    window widths 600, 940 and 1280: the label of each of the 13 languages stays on one line and is not cut; the button
@@ -21,8 +24,8 @@
 //    unchanged block again): the button stays, under that turn's end.
 // 9. A block longer than 500 characters (owner, 2026-11-13: blocks of 1092 to 1439 characters): no button; your next
 //    message's request carries one note with the length, the chat shows no bubble or row for the note, and the request
-//    after it has no second note.
-// 10. No page errors.
+//    after it has no second note. The older approvals keep their buttons.
+// 10. Tick boxes for the safe sentences of one answer. No page errors.
 // PLAYWRIGHT=/path/to/playwright node test/browser-approve-button.mjs /path/to/dsh/lib/bin.js [...]
 // SHOT=1 also writes assets/features/approveButton.webp (English UI, made-up project).
 import assert from 'node:assert/strict';
@@ -46,6 +49,7 @@ const until = async (fn, what, ms = 30000) => {
 
 const SENTENCE = (n) => `Approve: push the branch feature/login-fix-${n} of demo-app to origin.`;
 const LIVE = 'Approve: run npm publish for demo-app.';
+const THREE = ['Approve: publish the demo-app release notes.', 'Approve: send the demo-app report to the test list.', 'Approve: delete the old demo-app report.'];
 const MULTI_A = 'Approve: run the demo-app tests.';
 const MULTI_B = 'Approve: merge the demo-app feature branch.';
 const LONG_TICK_A = `Approve: check the demo-app layout ${'in the narrow window '.repeat(8)}for the login card.`;
@@ -89,6 +93,7 @@ const fake = createServer((req, res) => {
     if (n) return say(ANSWER(SENTENCE(n)));
     if (last === 'toolong') return say(ANSWER(TOO_LONG));
     if (last === 'live') return say(ANSWER(LIVE));
+    if (last === 'three') return say(THREE.map(ANSWER).join('\n'));
     if (last === 'multi') return say(`${ANSWER(MULTI_A)}\nAlso:\n\n${ANSWER(MULTI_B)}\nAnd this one stays separate:\n\n${ANSWER(LIVE)}\n`);
     if (last === 'multi-long') return say(`${ANSWER(LONG_TICK_A)}\nAlso:\n\n${ANSWER(LONG_TICK_B)}\n`);
     if (last === 'long') return say(ANSWER(LONG));
@@ -223,19 +228,44 @@ try {
       assert.equal(await approve.count(), 0, 'sent: no button, and your message has none');
       await once(SENTENCE(1), 'text', 'sent');
 
-      // 4. A live target: the button shows too; the older answer shows none.
+      // 4. A live target: the button shows too, and a newer answer with another block keeps it.
       await typeSend('live');
       await page.getByText(LIVE, { exact: true }).first().waitFor({ state: 'attached', timeout: 20000 }); await approve.waitFor({ timeout: 20000 });
       assert.equal(await approve.count(), 1, 'a live sentence gets its button');
       assert.equal((await approve.locator('button').innerText()).replace(/\s+/g, ' ').trim(), `Approve ${LIVE}`, 'the label and the live sentence');
       await once(LIVE, 'button', 'a live sentence');
       await typeSend('approve:2'); await page.getByText(SENTENCE(2), { exact: true }).first().waitFor({ state: 'attached', timeout: 20000 });
-      await approve.waitFor({ timeout: 20000 });
-      assert.equal(await approve.count(), 1, 'only the newest answer has buttons');
-      assert.equal((await approve.locator('button').innerText()).includes(SENTENCE(2)), true);
-      await page.reload(); await input.waitFor(); await approve.waitFor({ timeout: 20000 });
-      assert.equal(await approve.count(), 1, 'after a reload: the same one button (the chat log is read, not changed)');
-      await once(SENTENCE(2), 'button', 'after a reload'); await once(LIVE, 'text', 'an older block after a reload');
+      const buttonOf = (sentence) => approve.locator('button').filter({ hasText: sentence });
+      await buttonOf(SENTENCE(2)).waitFor({ timeout: 20000 });
+      const waiting = async (sentences, why) => {
+        await until(async () => (await approve.locator('button').count()) === sentences.length, `${why}: ${sentences.length} buttons`, 20000);
+        assert.equal(await approve.count(), 1, `${why}: one button group`);
+        for (const s of sentences) { assert.equal(await buttonOf(s).count(), 1, `${why}: ${s}`); await until(() => buttonOf(s).isEnabled(), `${why}: a click works: ${s}`, 5000); }
+      };
+      await waiting([SENTENCE(2), LIVE], 'a newer answer with another block');
+      await page.reload(); await input.waitFor(); await buttonOf(SENTENCE(2)).waitFor({ timeout: 20000 });
+      await waiting([SENTENCE(2), LIVE], 'after a reload (the chat log is read, not changed)');
+      await once(SENTENCE(2), 'button', 'after a reload'); await once(LIVE, 'button', 'an older block after a reload');
+
+      // 4b. Three approvals: a click on one sends only that one, and the others wait.
+      await typeSend('three'); await buttonOf(THREE[1]).waitFor({ timeout: 20000 });
+      await waiting([...THREE, SENTENCE(2), LIVE], 'three new approvals');
+      const clicks = async (sentence, act, left, why) => {
+        const from = calls.length;
+        await act(buttonOf(sentence));
+        await page.locator('[data-chat-flow-kind="user"]').filter({ hasText: sentence }).first().waitFor({ timeout: 20000 });
+        await until(() => calls.slice(from).some((c) => c.last === sentence), `${why}: the model gets the sentence`); await pause(1500);
+        assert.deepEqual(calls.slice(from).map((c) => c.last).filter((l) => l.startsWith('Approve')), [sentence], `${why}: one message with this sentence only`);
+        await waiting(left, why);
+      };
+      await clicks(THREE[1], (b) => b.dblclick(), [THREE[0], THREE[2], SENTENCE(2), LIVE], 'a double click on one of three');
+      await typeSend('thanks'); await until(() => calls.some((c) => c.last === 'thanks'), 'the message after the approval'); await pause(1500);
+      await waiting([THREE[0], THREE[2], SENTENCE(2), LIVE], 'after another message of yours');
+      await page.reload(); await input.waitFor(); await buttonOf(THREE[0]).waitFor({ timeout: 20000 });
+      await waiting([THREE[0], THREE[2], SENTENCE(2), LIVE], 'after a reload: the sent one does not come back');
+      await once(THREE[1], 'text', 'the sent sentence'); await once(THREE[2], 'button', 'a sentence that waits');
+      await clicks(THREE[2], (b) => b.click(), [THREE[0], SENTENCE(2), LIVE], 'a click on the next one');
+      await clicks(THREE[0], (b) => b.click(), [SENTENCE(2), LIVE], 'a click on the last of the three');
 
       // 5. Switched off (Host switch): no rule in the next request, no button.
       const route = (body) => page.evaluate(async (b) => (await fetch('/api/composer-plus.approve-button', b === undefined ? undefined : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) })).json(), body);
@@ -297,7 +327,7 @@ try {
 
       // 8. The approval of an earlier turn, then a new turn from a subagent's result: the button still shows.
       await until(async () => (await dones.count()) > doneBefore + 1, 'the answer to the sent sentence');
-      await approve.waitFor({ state: 'detached', timeout: 20000 }); await pause(1000);
+      await midButton.waitFor({ state: 'detached', timeout: 20000 }); await pause(1000);
       await typeSend('later'); await page.getByText(LATER, { exact: true }).first().waitFor({ state: 'attached', timeout: 20000 });
       await page.getByText('X finished.', { exact: true }).first().waitFor({ timeout: 30000 });
       const tails = page.locator('[data-turn-tail]');
@@ -323,7 +353,8 @@ try {
       assert.ok(TOO_LONG.length > 500, `the sentence is too long: ${TOO_LONG.length}`);
       const dones9 = await dones.count();
       await typeSend('toolong'); await page.getByText(TOO_LONG, { exact: true }).first().waitFor({ state: 'attached', timeout: 20000 }); await pause(2000);
-      assert.equal(await approve.count(), 0, 'a block longer than 500 characters gets no button (and hides the older one)');
+      assert.equal(await buttonOf('uzun onay').count(), 0, 'a block longer than 500 characters gets no button');
+      assert.equal(await quietButton.count(), 1, 'the older approvals keep their buttons');
       const before9 = calls.length;
       await typeSend('after-long'); await until(async () => (await dones.count()) > dones9, 'the answer to the next message');
       const after = calls.slice(before9).find((c) => c.users.includes('after-long'));
@@ -332,7 +363,7 @@ try {
       assert.ok(after.users.some((u) => u.startsWith(NOTE) && u.includes(`had ${TOO_LONG.length} characters`)), 'the note has the length');
       assert.ok(after.users.indexOf('after-long') < after.users.findIndex((u) => u.startsWith(NOTE)), 'your message comes before the note');
       assert.equal(await page.getByText('Composer Plus → Approve button', { exact: false }).count(), 0, 'the note is hidden: no bubble or context row in the chat');
-      const before9b = calls.length; await typeSend('approve:4'); await approve.waitFor({ timeout: 20000 });
+      const before9b = calls.length; await typeSend('approve:4'); await buttonOf(SENTENCE(4)).waitFor({ timeout: 20000 });
       assert.equal(calls.slice(before9b).find((c) => c.last === 'approve:4')?.notes, 1, 'no second note: the old one stays in the history only');
       await page.reload(); await input.waitFor(); await approve.waitFor({ timeout: 20000 });
       assert.equal(await page.getByText('Composer Plus → Approve button', { exact: false }).count(), 0, 'after a reload (the chat log is read): still no row for the note');
