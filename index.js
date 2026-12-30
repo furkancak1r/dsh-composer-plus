@@ -4392,12 +4392,14 @@ export const GOAL_COMMAND_MAX = 2000;
 export const GOAL_MINUTES_MAX = 10080; // one week
 export const GOAL_TOKENS_MAX = 1e9;
 const GOAL_TAIL = 4000;
+const GOAL_OPEN_PARTS = 10; // open parts of a refused completion that goal-check.json keeps for the next refusal
 const cutEnd = (text, max) => (text.length > max ? `${text.slice(0, max)}…` : text);
 const tailOf = (text, max) => (text.length > max ? `…${text.slice(-max)}` : text);
 
 
-/** Saved settings: `{on, model?, sessions: {[sessionId]: {command?, minutes?, tokens?, window?, last?, at}}}`. No file or a
- * broken file reads as on with no own model; only a saved `on: false` (the user's switch) turns it off. */
+/** Saved settings: `{on, model?, sessions: {[sessionId]: {command?, minutes?, tokens?, window?, last?, refused?, at}}}`. No
+ * file or a broken file reads as on with no own model; only a saved `on: false` (the user's switch) turns it off.
+ * `refused` is the series of refused completions (countRefusal). */
 export const goalCheckStore = (file) => settingsStore(file, (v) => ({
   on: v?.on !== false, ...savedModel(v),
   sessions: plainObject(v?.sessions) ? Object.fromEntries(Object.entries(v.sessions).filter(([id, e]) => isText(id) && plainObject(e))) : {},
@@ -4608,12 +4610,35 @@ export async function subagentUsage({ persistence, sessionQuery }, id, since, si
 }
 
 const GOAL_BLOCK_HINT = '\nIf the same check keeps failing because of something outside your control (for example a missing service or a missing permission), call update_goal with action blocked when the goal tool allows it, and name that cause.';
-/** The text that the model reads in place of the update_goal result when the check fails. */
-export function denyReason(r) {
-  const head = 'Goal check failed: the goal stays active. Composer Plus checks the work before a goal completes, so the agent that did the work does not approve it.';
+const testEnd = (r) => (Number.isSafeInteger(r.code) ? `exited with code ${r.code}` : 'did not finish');
+/** The parts that a refused check found open, short enough to save (about 300 characters each): the failed test with the
+ * end of its output (two failures can have the same exit code), or the verifier's gaps. */
+function openParts(r) {
+  if (r.stage === 'test') return [`${cutEnd(`The test command ${testEnd(r)}: \`${r.command}\``, 100)}${r.tail ? `. Output (end): ${tailOf(r.tail.trim().replace(/\s+/g, ' '), 180)}` : ''}`];
+  const all = r.missing?.length ? r.missing : [r.reason || 'The verifier gave no reason.'];
+  const parts = all.slice(0, GOAL_OPEN_PARTS).map((m) => cutEnd(m, 300));
+  const more = (Number.isSafeInteger(r.total) ? r.total - r.verified : all.length) - parts.length;
+  return more > 0 ? [...parts, `${more} more open part(s)`] : parts;
+}
+/** The saved series of refused completions after one more refusal: `{goalId, checks: [{n, step, open}]}`, the newest two.
+ * `n` is the number of refusals in a row up to that check and `open` its open parts. `step` is the seq of the model's
+ * answer that asked for the completion: two calls of one answer count once. A check that Turn rollback or dsh-rewind
+ * withdrew (`hidden`) and a damaged one are left out. Another goal, or no check that is left, starts at 1. */
+function countRefusal(saved, goalId, step, open, hidden) {
+  const checks = (plainObject(saved) && saved.goalId === goalId && Array.isArray(saved.checks) ? saved.checks : []).filter((c) => plainObject(c) && Number.isSafeInteger(c.n) && c.n > 0
+    && Number.isSafeInteger(c.step) && !hidden(c.step) && Array.isArray(c.open) && c.open.length > 0 && c.open.every((p) => typeof p === 'string'));
+  const last = checks.at(-1);
+  return { goalId, checks: last?.step === step ? [...checks.slice(0, -1), { ...last, open }] : [...checks, { n: (last?.n ?? 0) + 1, step, open }].slice(-2) };
+}
+/** The text that the model reads in place of the update_goal result when the check fails. From the second refusal in a row
+ * (`refused` is the series of countRefusal) it also gives the count and the open parts of the check before. They come before
+ * the present result, because the next verifier reads only the end of a long tool result (goalTranscript). The text does not
+ * say that the two lists are equal: the verifier can use other words for the same part. */
+export function denyReason(r, refused) {
+  const [before, present] = refused?.checks.length === 2 ? refused.checks : [];
+  const head = `Goal check failed: the goal stays active. Composer Plus checks the work before a goal completes, so the agent that did the work does not approve it.${before === undefined ? '' : `\nGoal check refused the completion of this goal ${present.n} times in a row. The open parts of the check before this one were:\n${before.open.map((p) => `- ${p}`).join('\n')}\nCompare them with the result below. The two checks can use different words for the same part. When a part is still open, do not repeat the same attempt: find the cause and use a different approach.\nThe result of this check:`}`;
   if (r.stage === 'test') {
-    const how = Number.isSafeInteger(r.code) ? `exited with code ${r.code}` : 'did not finish';
-    return `${head}\nThe test command \`${r.command}\` ${how}.${r.tail ? `\nOutput (end):\n${r.tail}` : ''}\nFix the cause and run the test again, then call update_goal with action complete again.${GOAL_BLOCK_HINT}`;
+    return `${head}\nThe test command \`${r.command}\` ${testEnd(r)}.${r.tail ? `\nOutput (end):\n${r.tail}` : ''}\nFix the cause and run the test again, then call update_goal with action complete again.${GOAL_BLOCK_HINT}`;
   }
   if (r.stage === 'verifier' && r.items?.length) {
     const open = r.items.filter((i) => i.verdict !== 'verified');
@@ -4797,6 +4822,25 @@ export function installGoalCheck(ctx, home, file = join(home, 'storages', 'dsh-c
     }
   };
   const rootSession = (agent) => agent?.session !== undefined && agent.session.header?.origin !== 'subagent';
+  // The series of refused completions of the chat's goal, for the refusal text. Only the gate counts (Run now is no
+  // completion). A pass ends the series; a check that could not finish does not change it. Without a saved file there is
+  // no series, and the refusal itself stays.
+  const refusedSeries = async (id, events, result) => {
+    if (result.stage === 'error') return undefined;
+    const step = events.findLast((e) => e.type === 'assistant/message')?.seq ?? -1;
+    let series;
+    try {
+      await save(id, (e) => {
+        const { refused, ...rest } = e ?? {};
+        series = result.ok ? undefined : countRefusal(refused, goalOf(events).goal.id, step, openParts(result), withdrawn(events));
+        return series === undefined ? rest : { ...rest, refused: series };
+      });
+    } catch (error) {
+      ctx.logger?.warn?.(`dsh-composer-plus: refused completion not saved: ${error?.message ?? error}`);
+      return undefined;
+    }
+    return series;
+  };
 
   // The gate. It asks the gates after it first (`next()`) and checks only a call that they allow; a gate before it that
   // refuses the call never reaches it. (Auto Review classifies before it and asks the user, when it must, after it.)
@@ -4812,7 +4856,8 @@ export function installGoalCheck(ctx, home, file = join(home, 'storages', 'dsh-c
       result = { ok: false, stage: 'error', reason: String(error?.message ?? error) };
     }
     if (exec.signal?.aborted) return { kind: 'cancel' };
-    return result.ok ? decision : { kind: 'deny', reason: denyReason(result) };
+    const refused = await refusedSeries(exec.agent.id, events, result);
+    return result.ok ? decision : { kind: 'deny', reason: denyReason(result, refused) };
   });
 
   // The budget: at each idle edge of a top-level chat with an active goal. Over the limit → dsh's own blocked state (the

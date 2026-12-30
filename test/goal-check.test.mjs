@@ -464,6 +464,97 @@ try {
   assert.equal(catalog.catalog.groups.length, 2);
   assert.equal(JSON.parse(await readFile(file, 'utf8')).on, true);
 
+  // Refused completions in a row: from the second one, the text has the count and the open parts of the check before it.
+  {
+    const saved = async () => JSON.parse(await readFile(file, 'utf8'));
+    const series = async () => (await saved()).sessions.s1.refused;
+    const gaps = (...missing) => { answer = JSON.stringify({ pass: false, missing, reason: 'Open' }); };
+    const start = (goal = G) => { agentEvents = [goalChange('create', goal), user('round', 'goal', { round: 1 })]; };
+    // One round: the model answers and calls update_goal complete.
+    const round = async () => { agentEvents = [...agentEvents, reply('It is done.')]; const x = await gate('update_goal', complete); return x.reason ?? x.kind; };
+    // 0 when the text is not a refusal, so a count of 1 also proves that the completion was refused.
+    const times = (text) => (text.startsWith('Goal check failed') ? Number(/refused the completion of this goal (\d+) times in a row/.exec(text)?.[1] ?? 1) : 0);
+    const before = (text) => /check before this one were:\n([\s\S]*?)\nCompare them/.exec(text)?.[1];
+    await post({ sessionId: 's1', check: { command: 'exit 0' } });
+    start();
+    gaps('No test for logout');
+    let text = await round();
+    assert.equal(times(text), 1); assert.equal(before(text), undefined); assert.ok(!text.includes('different approach'), 'the first refusal has the old text');
+    gaps('The logout button has no test', 'README');
+    text = await round();
+    assert.equal(times(text), 2); assert.equal(before(text), '- No test for logout');
+    assert.match(text, /use a different approach\.\nThe result of this check:\n[^\n]*found these gaps:\n- The logout button has no test\n- README\n/, 'then the open parts of this check'); assert.match(text, /action blocked when the goal tool allows it[^\n]*$/);
+    assert.match(text, /can use different words for the same part/); assert.doesNotMatch(text, /same (gaps|parts|list)|identical/, 'no claim that the lists are equal');
+    // A failed test is an open part too, and only the check just before is shown.
+    await post({ sessionId: 's1', check: { command: 'exit 3' } });
+    text = await round();
+    assert.equal(times(text), 3); assert.equal(before(text), '- The logout button has no test\n- README'); assert.match(text, /`exit 3` exited with code 3/);
+    // A check that could not finish and Run now do not count, and they do not end the series.
+    await post({ sessionId: 's1', check: { command: 'exit 0' } });
+    const three = await series();
+    answer = 'Looks good to me!'; text = await round();
+    assert.match(text, /^Goal check could not finish/); assert.ok(!text.includes('in a row')); assert.deepEqual(await series(), three);
+    gaps('Run now gap'); assert.equal((await post({ sessionId: 's1', run: true })).data.last.stage, 'verifier'); assert.deepEqual(await series(), three);
+    text = await round();
+    assert.equal(times(text), 4); assert.equal(before(text), '- The test command exited with code 3: `exit 3`');
+    // Two calls of one answer count once: at the same time, and when the log moved between them.
+    agentEvents = [...agentEvents, reply('Both.')];
+    const both = await Promise.all([gate('update_goal', complete), gate('update_goal', complete)]);
+    agentEvents = [...agentEvents, call('update_goal', complete)];
+    for (const x of [...both, await gate('update_goal', complete)]) { assert.equal(times(x.reason), 5); assert.equal(before(x.reason), '- Run now gap'); }
+    // A pass ends the series, and so does another goal.
+    answer = '{"pass": true, "missing": [], "reason": "Done"}';
+    assert.equal(await round(), 'allow'); assert.equal(await series(), undefined);
+    gaps('A'); assert.equal(times(await round()), 1); assert.equal(times(await round()), 2);
+    start({ ...G, id: 'goal-2' }); text = await round();
+    assert.equal(times(text), 1); assert.equal(before(text), undefined); assert.equal((await series()).goalId, 'goal-2');
+    // A withdrawn answer takes back only its own refusal; when both saved ones are withdrawn, the count starts again.
+    for (const kind of ['composer-plus-rollback', 'dsh-rewind']) {
+      const withdraw = (from) => { agentEvents = [...agentEvents, ev('user/message', { source: { kind }, content: [] }, { sourceEventSeqs: [from] })]; };
+      start({ ...G, id: `goal-${kind}` }); gaps('First'); await round(); const first = seq;
+      gaps('Second'); assert.equal(times(await round()), 2);
+      withdraw(seq); gaps('Third'); text = await round();
+      assert.equal(times(text), 2, kind); assert.equal(before(text), '- First', `${kind}: the withdrawn check is left out`);
+      withdraw(first); text = await round();
+      assert.equal(times(text), 1, kind); assert.deepEqual((await series()).checks.map((c) => c.n), [1]);
+    }
+    // Two failures with the same exit code: the saved part has the end of the output.
+    const out = join(root, 'test-output.txt');
+    await post({ sessionId: 's1', check: { command: `cat ${out}; exit 1` } }); start();
+    await writeFile(out, `${'ok\n'.repeat(200)}not ok 3 cart\n`); await round();
+    await writeFile(out, 'not ok 9 logout\n'); text = await round();
+    assert.match(before(text), /^- The test command exited with code 1: [^\n]*\. Output \(end\): …[^\n]*not ok 3 cart$/); assert.ok(before(text).length <= 302);
+    assert.match(text, /\nThe result of this check:\n[^\n]*exited with code 1\.\nOutput \(end\):\nnot ok 9 logout\n/);
+    // The next verifier reads the end of a long refusal: it must have the present parts, not only the old ones.
+    text = goalTranscript(tool('update_goal', complete, denyReason({ stage: 'verifier', missing: ['Present A', 'Present B'], reason: 'Open' },
+      { goalId: 'goal-1', checks: [{ n: 1, step: 1, open: Array.from({ length: 10 }, (_, i) => `old ${i} ${'x'.repeat(290)}`) }, { n: 2, step: 2, open: ['Present A', 'Present B'] }] }), true));
+    assert.match(text, /\n- Present A\n- Present B\n/);
+    // Saved data of an older version (no series) and a damaged series start at 1.
+    const check = (more) => ({ goalId: 'goal-1', checks: [{ n: 2, step: 1, open: ['x'], ...more }] });
+    for (const refused of [undefined, null, 'x', [], { goalId: 'goal-1' }, { goalId: 'goal-1', checks: 'x' }, { goalId: 'goal-1', checks: [null, 'x', []] },
+      check({ n: '2' }), check({ n: 0 }), check({ step: null }), check({ open: 'x' }), check({ open: [] }), check({ open: [null, {}] })]) {
+      const old = await saved(); old.sessions.s1 = { command: 'exit 3', last: { ok: false, stage: 'test', code: 1, at: 1 }, refused, at: 1 }; await writeFile(file, JSON.stringify(old));
+      start(); assert.equal(times(await round()), 1, JSON.stringify(refused)); assert.equal(times(await round()), 2);
+    }
+    // The saved text has a limit, and it names how many parts it leaves out.
+    await post({ sessionId: 's1', check: { command: 'exit 0' } }); start();
+    answer = JSON.stringify({ items: [{ item: 'ok', verdict: 'verified' }, ...Array.from({ length: 25 }, (_, i) => ({ item: `${i} ${'x'.repeat(400)}`, verdict: 'unresolved', fix: 'y'.repeat(400) }))], reason: 'r'.repeat(2000) });
+    await round();
+    const { open } = (await series()).checks.at(-1);
+    assert.equal(open.length, 11); assert.ok(open.every((p) => p.length <= 301)); assert.equal(open.at(-1), '15 more open part(s)');
+    assert.equal(before(await round()), open.map((p) => `- ${p}`).join('\n'));
+    // When the series cannot be saved, the completion is still refused, without a count.
+    const other = {};
+    installGoalCheck({ ...installed, on: (name, fn) => { other[name] = fn; }, effect: undefined, connection: { fetch: { register() {} } } }, home, join(proj, 't.js', 'goal-check.json'));
+    for (let i = 0; i < 2; i++) {
+      agentEvents = [...agentEvents, reply('Again.')];
+      const x = await other['tools/pre-execute']({ name: 'update_goal', arguments: complete, agent, signal: new AbortController().signal }, async () => ({ kind: 'allow' }));
+      assert.equal(x.kind, 'deny'); assert.ok(!x.reason.includes('in a row'));
+    }
+    answer = '{"pass": true, "missing": [], "reason": "Done"}';
+    await post({ sessionId: 's1', check: null });
+  }
+
   // The budget: over the token limit at an idle edge → dsh's blocked state, once; a new limit counts from now.
   seq = 1000;
   agentEvents = [goalChange('create', G), user('round', 'goal', { round: 1 }), reply('a', { inputTokens: 40, outputTokens: 20 })];
