@@ -421,6 +421,63 @@ try {
     assert.equal((await call({ sessionId: 'chat-a' }, 'GET')).json.rewind, true);
   }
 
+  // 4b. The light GET (`withdrawn=1`, the reply cards after a dsh start): the same `withdrawn` and `inherited` as the full
+  // GET, from dsh's read of the stored chat. It starts no agent, and it does not wait while a full GET starts one.
+  {
+    process.env.DSH_HOME = join(root, 'light-home');
+    const said = (seq, source, more) => ({ seq, type: 'user/message', data: { source: { kind: source } }, ...more });
+    const events = [said(0, 'user'), said(3, 'user'), said(5, ROLLBACK_SOURCE, { sourceEventSeqs: [3, 4] }), said(7, 'user'), said(9, REWIND_SOURCE, { sourceEventSeqs: [7, 8] }),
+      said(12, 'compact-checkpoint', { surfaceOp: { op: 'replace', startSeq: 0, endSeq: 11 }, sourceEventSeqs: [0, 5, 9] })];
+    const stored = { cold: { header: { id: 'cold', cwd: root }, inheritedEventCount: 6, events }, plain: { header: { id: 'plain', cwd: root }, inheritedEventCount: 0, events: [said(0, 'user')] },
+      child: { header: { id: 'child', cwd: root, origin: 'subagent' }, inheritedEventCount: 0, events }, broken: null };
+    const routes = new Map(); const live = new Map(); let reads = []; let open = 0; let starts = []; let begin; let holdRead = Promise.resolve();
+    apply({
+      on() {}, subprocess, connection: { fetch: { register: (r) => routes.set(r.path, r) } },
+      sessionQuery: { observeSession: async (id, options) => {
+        reads.push([id, options?.projectionMode]); await holdRead;
+        if (stored[id] === undefined) throw Object.assign(new Error(`session "${id}" not found`), { code: 'SESSION_QUERY_SESSION_NOT_FOUND' });
+        if (stored[id] === null) throw Object.assign(new Error('the stored log is damaged'), { code: 'SESSION_QUERY_CORRUPT_SESSION' });
+        open++; return { ...stored[id], [Symbol.dispose]: () => { open--; } };
+      } },
+      sessionController: { resolveAgent: async (id) => {
+        if (live.has(id)) return { agent: live.get(id) };
+        if (stored[id] === undefined || stored[id]?.header.origin === 'subagent') return { error: 'refused' };
+        starts.push(id); await new Promise((r) => { begin = r; });
+        const s = stored[id] ?? stored.plain; live.set(id, { status: 'idle', session: { id, header: s.header, inheritedEventCount: s.inheritedEventCount, snapshotEvents: () => s.events } });
+        return { agent: live.get(id) };
+      } },
+      get: (name) => (name === 'agents' ? { get: (id) => live.get(id) } : undefined),
+    });
+    const ask = async (sessionId, light) => { const r = await routes.get(ROLLBACK_PATH).fetch(new Request(`http://h${ROLLBACK_PATH}?${new URLSearchParams({ sessionId, ...(light ? { withdrawn: '1' } : {}) })}`)); return { status: r.status, json: await r.json() }; };
+    const cut = { withdrawn: [[3, 5], [7, 9]], inherited: 6 };
+    const soon = (promise) => Promise.race([promise, new Promise((r) => setTimeout(() => r('it waits'), 1000))]);
+    const until = async (fn, what) => { const end = Date.now() + 5000; while (!fn()) { if (Date.now() > end) throw new Error(`timed out: ${what}`); await new Promise((r) => setTimeout(r, 5)); } };
+    reads = [];
+    assert.deepEqual(await soon(ask('cold', true)), { status: 200, json: cut }, 'both marker kinds, a fork\'s count, and /compact withdraws nothing');
+    assert.deepEqual([starts, reads, open], [[], [['cold', 'none']], 0], 'no agent starts, one read without projections, the read is released');
+    for (const id of ['missing', 'child']) assert.equal((await ask(id, true)).status, 409, `${id}: not available, as the full GET says`);
+    assert.equal((await ask('missing')).status, 409); assert.equal((await ask('child')).status, 409);
+    assert.equal((await ask('broken', true)).status, 500, 'a read that fails is no answer: no card over a withdrawn reply');
+    assert.equal((await ask('', true)).status, 400); assert.equal(open, 0);
+    // A full GET starts the agent. dsh writes to the log meanwhile, so a light GET takes the read from before the start: it
+    // answers at once, and the log is read one time. A light GET that comes during that read waits for it.
+    reads = []; starts = []; let readOn; holdRead = new Promise((r) => { readOn = r; });
+    const full = ask('cold'); await until(() => reads.length === 1, 'the read before the start');
+    const early = ask('cold', true); await new Promise((r) => setTimeout(r, 20)); assert.deepEqual([reads.length, starts], [1, []], 'one read, and the agent starts after it');
+    readOn(); assert.deepEqual((await soon(early)).json, cut);
+    await until(() => starts.length === 1, 'the start of the agent');
+    assert.deepEqual((await soon(ask('cold', true))).json, cut, 'it does not wait for the agent'); assert.equal(reads.length, 1, 'the log is not read again while the agent starts');
+    begin(); const { spans, withdrawn, inherited } = (await full).json;
+    assert.deepEqual([spans, { withdrawn, inherited }], [[[3, 5]], cut], 'the full GET answers as before, with the same withdrawn spans');
+    // The agent runs: the full GET does not read the stored log, and the light one reads the chat of now.
+    stored.cold = { ...stored.cold, events: [...events, said(20, ROLLBACK_SOURCE, { sourceEventSeqs: [14] })] };
+    reads = []; await ask('cold'); assert.deepEqual(reads, [], 'no extra read for a chat with an agent');
+    assert.deepEqual((await ask('cold', true)).json.withdrawn, [...cut.withdrawn, [14, 20]], 'a later rollback: no old answer');
+    // A log that dsh cannot read before the start does not stop the full GET: dsh's own answer counts.
+    const damaged = ask('broken'); await until(() => starts.length === 2, 'the start after a failed read'); begin(); assert.equal((await damaged).status, 200);
+    assert.equal(open, 0, 'each read is released');
+  }
+
   // 5. Start-up cleanup: a host file goes only when its process is gone (ESRCH); a store goes when its newest write is older
   // than 14 days and its chat is not open (nor the assistant chat); symlinks and anything outside the two folders stay; while
   // another dsh runs on the home, no store goes; an error is logged and does not stop the load.

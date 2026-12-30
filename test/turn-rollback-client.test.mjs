@@ -131,6 +131,35 @@ assert.equal(rollbackSeqOf(undefined, []), undefined);
     assert.equal(gets.length, 2, 'it made its own GET'); assert.deepEqual(stuck.of('h').spans, [[5, 6]]);
     assert.equal(await stuck.load('h'), true); assert.equal(gets.length, 3, 'later loads are not held by the stuck read');
   }
+  // loadWithdrawn (the reply cards, Option picks): a light GET with its own reads. The full GET that starts the chat's agent
+  // does not hold it, and it never sets the state of ↶ and Redo. After the first full answer, one GET serves all.
+  {
+    const gets = []; const slow = gate(); let light = { withdrawn: [[3, 5], [7, 9]], inherited: 6 };
+    const store = createRollback(async (init, query) => {
+      if (init !== undefined) return reply(200, { span: [30, 41], markerSeq: 41 });
+      gets.push(query); if (query.endsWith('&withdrawn=1')) return reply(200, light);
+      await slow.p; return reply(200, { on: true, rewind: false, spans: [[3, 5]], withdrawn: [[3, 5], [7, 9]], inherited: 6, redo: 5 });
+    });
+    const full = store.load('a/b'); await Promise.resolve();
+    const soon = (promise) => Promise.race([promise, new Promise((r) => setTimeout(() => r('it waits'), 500))]);
+    const one = store.loadWithdrawn('a/b'); assert.equal(store.loadWithdrawn('a/b'), one, 'the callers of one run share the read');
+    assert.equal(await soon(one), true, 'the answer comes while the full GET still runs');
+    assert.deepEqual(gets, ['?sessionId=a%2Fb', '?sessionId=a%2Fb&withdrawn=1'], 'one full GET and one light GET');
+    assert.deepEqual(store.of('a/b'), { spans: [], withdrawn: [[3, 5], [7, 9]], rewind: false, busy: false, error: null, redo: null, inherited: 6 }, 'only `withdrawn` and `inherited`: no ↶ or Redo state from it');
+    // A rollback that ends while a light GET runs keeps its span and its Redo offer.
+    light = { withdrawn: [[3, 5]], inherited: 6 }; const during = store.loadWithdrawn('a/b'); await store.run('a/b', 30, false); assert.equal(await during, true);
+    assert.deepEqual([store.of('a/b').withdrawn, store.of('a/b').spans, store.of('a/b').redo], [[[3, 5], [7, 9], [30, 41]], [[30, 41]], 41]);
+    slow.go(); assert.equal(await full, true); assert.equal(store.of('a/b').redo, 41, 'the older full answer does not take the offer back');
+    gets.length = 0; const [x, y] = [store.load('a/b'), store.loadWithdrawn('a/b')];
+    assert.equal(x, y, 'after the first full answer: one GET for all'); assert.equal(await x, true); assert.deepEqual(gets, ['?sessionId=a%2Fb']);
+    // An older Host ignores the query and answers all fields. When it has no `withdrawn` yet, its spans count.
+    const older = createRollback(async () => reply(200, { on: true, rewind: true, spans: [[1, 2]], redo: 2 }));
+    assert.equal(await older.loadWithdrawn('c'), true); assert.deepEqual([older.of('c').withdrawn, older.of('c').inherited, older.of('c').redo, older.of('c').rewind], [[[1, 2]], 0, null, false]);
+    assert.equal(await createRollback(async () => reply(200, { on: true })).loadWithdrawn('c'), false, 'no spans in the answer: no answer');
+    assert.equal(await createRollback(async () => reply(409, { error: 'this chat is not available' })).loadWithdrawn('c'), false);
+    assert.equal(await createRollback(async () => { throw new Error('offline'); }).loadWithdrawn('c'), false);
+  }
+  assert.match(src, /const rollbackCheck = createRollbackCheck\(\(sessionId\) => rollback\.loadWithdrawn\(sessionId\)\);/, 'structure: the cards and Option picks use the light GET');
   assert.equal(await createRollback(async () => reply(500, { error: 'down' })).load('c'), false, 'an error: no answer');
   assert.equal(await createRollback(async () => { throw new Error('offline'); }).load('c'), false, 'no connection: no answer');
   const preview = createRollback(async (init) => reply(200, { git: true, snapshot: true, files: [{ path: 'a.js', action: 'restore' }], echo: JSON.parse(init.body) }));

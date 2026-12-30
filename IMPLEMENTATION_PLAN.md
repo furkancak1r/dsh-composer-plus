@@ -1,3 +1,46 @@
+# First open of the Damon chat after a dsh start (branch fix/damon-first-open, base main 5a4d1873, 2026-12-30; not live)
+
+Goal: the reply cards of the Damon chat do not wait for the start of the chat's agent.
+
+Approval of the owner (2026-12-30, exact text): "Onaylıyorum (canlı değil): Damon sohbetinin ilk açılışını hızlandıran düzeltme ayrı bir dalda yazılsın, testleri çalışsın ve kazancı aynı yöntemle ölçülsün."
+
+## Cause
+
+- The cards need `withdrawn` and `inherited` before they show (rules 9 and 10). They got them from Turn rollback's GET.
+- That GET calls `resolveAgent`. After a dsh start, this call starts the agent of the chat (112 ms in the measurement, 9 ms for the next GET).
+- The cards also waited two times: `freshRead` with `follow` waits for the running GET of ↶ and Redo, and then starts one more GET.
+
+## Design
+
+- Host: `GET ?sessionId=…&withdrawn=1` answers only `{ withdrawn, inherited }` from `sessionQuery.observeSession`. It starts no agent. An unknown chat and a subagent chat get 409, as before.
+- Host: the GET without this query and the POST answer the same as before. Tether uses this GET (`Core.swift`, `on`, `rewind` and `redo`), so installed apps stay correct and Tether needs no change.
+- Host: dsh writes a resume marker into the log while an agent starts. The stored log then has a new revision, so a read in that moment decodes the whole log again. For this reason, the full GET reads `{ withdrawn, inherited }` before it starts the agent, and the light GET takes that answer while the agent starts. dsh keeps the decoded log for `resolveAgent`, so the full GET decodes nothing more than before.
+- Client: `rollback.loadWithdrawn` has its own read queue and changes only `withdrawn` and `inherited`. After the first full answer of the chat, it uses `rollback.load`, so later states share one GET as before.
+- An older Host ignores the query and gives the full answer. That answer also works.
+
+## Invariants
+
+- No load before the click. The chat text does not show before the cards.
+- A span of a rollback that ends during a read stays. Both marker kinds count. `/compact` is not a withdraw.
+- ↶ and Redo read their state only from the full GET.
+
+## Finish condition
+
+- `node test/turn-rollback.test.mjs`, `node test/turn-rollback-client.test.mjs` and `node test/reply-cards.test.mjs` exit 0, and the new cases fail without the correction.
+- `npm test` exits 0.
+- `test/browser-reply-open.mjs` exits 0 in a real isolated dsh.
+- The measurement gives the first open with and without the correction in one batch, with the spread, and the batch runs two times.
+- One review round is closed. Each finding is corrected, with a test for each P0, P1 and P2.
+
+Allowed paths: `index.js`, `src/client/10-core.js`, `src/client/30-core.js` (a comment only), `src/client/60-apply.js`, `client.js` (built), `test/`, `scripts/`, `docs/features.json`, `docs/ROUTES.md` (built), `package.json` (`test:all`), this file.
+
+## State
+
+- 2026-12-30: the code and its tests are written. `npm test`: 239 of 239, exit 0.
+- Open: the proof that the new cases fail without the correction, the real isolated dsh, the measurement and the review round.
+
+---
+
 # Test gate and test evidence for Goal check (branch feat/test-gate-goal-check, base main 7d762f0e, 2026-12-30; not live)
 
 Goal: (1) a merge or push into main waits until the project's test passed on the same files; (2) the verifier of Goal check sees what changed in the tests since the goal started.

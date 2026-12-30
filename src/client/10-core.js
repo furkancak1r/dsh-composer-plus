@@ -1095,25 +1095,43 @@ ${row} [data-composer-plus-grants] { flex: none; white-space: nowrap; }`;
       const revs = new Map(); // sessionId → count of finished rollbacks and redos (an older GET answer then loses)
       const bump = (id) => revs.set(id, (revs.get(id) ?? 0) + 1);
       const loads = new Map(); // sessionId → the GET of this run (Turn rollback, Redo and Option picks load at the same time)
+      const cuts = new Map(); // sessionId → the light GET of this run
+      const whole = new Set(); // chats that `load` answered at least once
+      // Merge: a rollback that ended while a GET ran keeps its span.
+      const merge = (now, more) => { const out = [...now]; for (const span of Array.isArray(more) ? more : []) if (!out.some(([a, b]) => a === span[0] && b === span[1])) out.push(span); return out; };
+      const countOf = (n) => (Number.isSafeInteger(n) && n > 0 ? n : 0);
+      /** Load the chat's hidden spans (after a reload they come from its log); true when the Host answered. */
+      const load = (sessionId) => freshRead(loads, sessionId, async () => {
+        try {
+          const rev = revs.get(sessionId) ?? 0;
+          const data = await ask(undefined, `?sessionId=${encodeURIComponent(sessionId)}`);
+          if (!Array.isArray(data?.spans) || (data.withdrawn !== undefined && !Array.isArray(data.withdrawn))) return false;
+          const spans = merge(of(sessionId).spans, data.spans);
+          const withdrawn = merge(of(sessionId).withdrawn, data.withdrawn ?? data.spans);
+          // The Redo offer from a GET that started before a rollback or a redo ended is old: that action's answer wins.
+          const redo = rev === (revs.get(sessionId) ?? 0) ? (Number.isSafeInteger(data.redo) ? data.redo : null) : of(sessionId).redo;
+          whole.add(sessionId);
+          patch(sessionId, { spans, withdrawn, rewind: data.rewind === true, redo, inherited: countOf(data.inherited) });
+          return true;
+        } catch { return false; /* no spans: nothing hidden */ }
+      }, true);
       return {
         of,
         subscribe: (fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; },
-        /** Load the chat's hidden spans (after a reload they come from its log); true when the Host answered. */
-        load: (sessionId) => freshRead(loads, sessionId, async () => {
+        load,
+        /** Only `withdrawn` and `inherited`, for the reply cards, Option picks and the other readers of an answer. The first
+         * `load` of a chat after a dsh start waits until the Host started the chat's agent; this GET starts none, so the cards
+         * do not wait for that. It has its own reads (`cuts`), and it never sets the state of ↶ and Redo. After the first
+         * `load` answer the agent runs, and one GET serves all. An older Host answers with all fields: that works too. */
+        loadWithdrawn: (sessionId) => (whole.has(sessionId) ? load(sessionId) : freshRead(cuts, sessionId, async () => {
           try {
-            const rev = revs.get(sessionId) ?? 0;
-            const data = await ask(undefined, `?sessionId=${encodeURIComponent(sessionId)}`);
-            if (!Array.isArray(data?.spans) || (data.withdrawn !== undefined && !Array.isArray(data.withdrawn))) return false;
-            // Merge: a rollback that ended while this GET ran keeps its span.
-            const merge = (now, more) => { const out = [...now]; for (const span of Array.isArray(more) ? more : []) if (!out.some(([a, b]) => a === span[0] && b === span[1])) out.push(span); return out; };
-            const spans = merge(of(sessionId).spans, data.spans);
-            const withdrawn = merge(of(sessionId).withdrawn, data.withdrawn ?? data.spans);
-            // The Redo offer from a GET that started before a rollback or a redo ended is old: that action's answer wins.
-            const redo = rev === (revs.get(sessionId) ?? 0) ? (Number.isSafeInteger(data.redo) ? data.redo : null) : of(sessionId).redo;
-            patch(sessionId, { spans, withdrawn, rewind: data.rewind === true, redo, inherited: Number.isSafeInteger(data.inherited) && data.inherited > 0 ? data.inherited : 0 });
+            const data = await ask(undefined, `?sessionId=${encodeURIComponent(sessionId)}&withdrawn=1`);
+            const withdrawn = data?.withdrawn ?? data?.spans;
+            if (!Array.isArray(withdrawn)) return false;
+            patch(sessionId, { withdrawn: merge(of(sessionId).withdrawn, withdrawn), inherited: countOf(data.inherited) });
             return true;
-          } catch { return false; /* no spans: nothing hidden */ }
-        }, true),
+          } catch { return false; }
+        }, true)),
         preview: (sessionId, seq) => post({ sessionId, seq, preview: true }),
         /** Roll back to before message `seq`; returns the Host answer, or undefined when refused or already running. */
         async run(sessionId, seq, files) {

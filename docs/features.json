@@ -2352,7 +2352,7 @@
       "name": "rollback",
       "feature": "turnRollback",
       "request": {
-        "GET": "No query: the switch `{on}`. `?sessionId`: the withdrawn spans, whether dsh-rewind-plugin owns rollback, the rollback that Redo can take back (`redo`), the spans that rollbacks of both kinds withdrew (`withdrawn`: Turn rollback's and dsh-rewind-plugin's), and a fork's inherited event count (`inherited`, 0 for a chat that is not a fork).",
+        "GET": "No query: the switch `{on}`. `?sessionId`: the withdrawn spans, whether dsh-rewind-plugin owns rollback, the rollback that Redo can take back (`redo`), the spans that rollbacks of both kinds withdrew (`withdrawn`: Turn rollback's and dsh-rewind-plugin's), and a fork's inherited event count (`inherited`, 0 for a chat that is not a fork). `?sessionId&withdrawn=1`: only `{withdrawn, inherited}`, read without a start of the chat's agent (the reply cards after a dsh start).",
         "POST": "`{on}` (the switch), `{sessionId, seq, preview?, files?}`: list or take back the turns from that message, with the files when `files` is true, or `{sessionId, redo, preview?, files?, overwrite?}`: list or redo that rollback in a new chat (a fork), with the files."
       }
     },

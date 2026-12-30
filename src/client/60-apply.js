@@ -67,7 +67,7 @@
         }, PlanToggle))]);
         const chatSnapshot = (sessionId) => { try { return ctx.get('uiConversation')?.binding(sessionId).target('chat').getSnapshot(); } catch { return undefined; } };
         const rollback = createRollback();
-        const rollbackCheck = createRollbackCheck((sessionId) => rollback.load(sessionId));
+        const rollbackCheck = createRollbackCheck((sessionId) => rollback.loadWithdrawn(sessionId));
         feature('quoteReply', () => [ctx.slots.inject('conversation.input.right', () => ctx.slots.register({
           name: 'conversation.input.right',
           id: 'quote-reply',

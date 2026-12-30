@@ -3686,9 +3686,9 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
       };
     }
     /** Option picks and Turn rollback's withdrawn spans (rules 9 and 10): the browser cannot read them, so each change of an
-     * idle chat (`key`: its node count and newest seq) asks the Host again (`load`: Turn rollback's GET, true when it
-     * answered). `ready(id, key)` is true when the Host answered for that state of the chat: no buttons before. One ask
-     * per state, shared by every answer of the chat. */
+     * idle chat (`key`: its node count and newest seq) asks the Host again (`load`: Turn rollback's `loadWithdrawn`, true
+     * when it answered). `ready(id, key)` is true when the Host answered for that state of the chat: no buttons before. One
+     * ask per state, shared by every answer of the chat. */
     function createRollbackCheck(load) {
       const asked = new Map();
       const answered = new Map();

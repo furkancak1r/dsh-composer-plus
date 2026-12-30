@@ -3042,10 +3042,11 @@ export function redoneStore(file) {
 }
 
 /** Turn rollback (Host half): a git snapshot of the chat's work tree before each user message, and `/api/composer-plus.rollback`:
- * `GET ?sessionId` → `{ on, spans, git }`; `POST {on}` moves the switch; `POST {sessionId, seq, preview: true}` → the files a
- * rollback with files would change; `POST {sessionId, seq, files}` stops a running turn, withdraws the message and everything
- * after it (one marker), and with `files` puts the project files back. When dsh-rewind-plugin is loaded it owns rollback:
- * no snapshots, and the route answers `rewind: true`. */
+ * `GET ?sessionId` → `{ on, rewind, spans, withdrawn, inherited, redo }`; `GET ?sessionId&withdrawn=1` → only `{ withdrawn,
+ * inherited }`, without a start of the chat's agent; `POST {on}` moves the switch; `POST {sessionId, seq, preview: true}` →
+ * the files a rollback with files would change; `POST {sessionId, seq, files}` stops a running turn, withdraws the message
+ * and everything after it (one marker), and with `files` puts the project files back. When dsh-rewind-plugin is loaded it
+ * owns rollback: no snapshots, and the route answers `rewind: true`. */
 function installRollback(ctx, home, store) {
   const get = serviceGetter(ctx);
   const saved = mobileSwitch(join(home, 'storages', 'dsh-composer-plus', 'rollback.json'), true);
@@ -3056,6 +3057,26 @@ function installRollback(ctx, home, store) {
   const busy = new Set(); // chats with a rollback running now
   const log = (text) => ctx.logger?.warn?.(`dsh-composer-plus: ${text}`);
   const redone = redoneStore(join(home, 'storages', 'dsh-composer-plus', 'redone.json'));
+  /** For the reply cards and Option picks: `withdrawn`, the spans of both marker kinds (rule 9: also dsh-rewind-plugin's),
+   * and `inherited`, a fork's inherited event count (rule 10). They show no answer, and give no buttons to one, in either. */
+  const cutOf = (events, inherited) => ({ withdrawn: rollbackSpans(events, [ROLLBACK_SOURCE, REWIND_SOURCE]), inherited: Number.isSafeInteger(inherited) && inherited > 0 ? inherited : 0 });
+  /** The same from dsh's read of the chat, which starts no agent. undefined: an unknown chat, or a subagent chat (dsh's
+   * `resolveAgent` refuses both). */
+  const readCut = async (id) => {
+    let observation;
+    try { observation = await ctx.sessionQuery.observeSession(id, { projectionMode: 'none' }); } catch (error) { if (error?.code === 'SESSION_QUERY_SESSION_NOT_FOUND') return undefined; throw error; }
+    try { return observation.header?.origin === 'subagent' ? undefined : cutOf(observation.events, observation.inheritedEventCount); } finally { observation[Symbol.dispose]?.(); }
+  };
+  const starting = new Map(); // chat id → its cut (a promise), while a GET starts the chat's agent
+  /** The chat's agent, for a GET. dsh writes to the log while it starts an agent, and a read of the log at that moment
+   * decodes the whole log again (time and memory in a long chat). So the cut is read before the start, and the light GETs
+   * take it until the agent runs. dsh keeps the decoded log for the start: the log is not decoded one more time. */
+  const agentForGet = async (id) => {
+    if (get('agents')?.get?.(id) !== undefined) return ctx.sessionController.resolveAgent(id);
+    const cut = starting.get(id) ?? readCut(id);
+    starting.set(id, cut);
+    try { await cut.catch(() => {}); return await ctx.sessionController.resolveAgent(id); } finally { if (starting.get(id) === cut) starting.delete(id); }
+  };
   ctx.on('session/event', (session, event) => {
     if (!on || event.type !== 'user/message' || event.data?.source?.kind !== 'user' || !isRootChat(session)) return;
     const cwd = session.header?.cwd;
@@ -3078,8 +3099,8 @@ function installRollback(ctx, home, store) {
   ctx.connection.fetch.register({
     path: ROLLBACK_PATH, methods: ['GET', 'POST'], requestBody: 'buffered',
     fetch: async (request) => {
-      let body;
-      if (request.method === 'GET') body = { sessionId: new URL(request.url).searchParams.get('sessionId') ?? undefined };
+      let body; let light = false;
+      if (request.method === 'GET') { const query = new URL(request.url).searchParams; body = { sessionId: query.get('sessionId') ?? undefined }; light = query.get('withdrawn') === '1'; }
       else try { body = await request.json(); } catch { return json({ error: 'bad request' }, 400); }
       if (typeof body?.on === 'boolean') {
         const done = switchQueue.then(async () => { await read; await saved.write(body.on); on = body.on; });
@@ -3091,17 +3112,18 @@ function installRollback(ctx, home, store) {
       if (body?.sessionId === undefined && request.method === 'GET') return json({ on });
       if (!isText(body?.sessionId)) return json({ error: 'bad request' }, 400);
       try {
-        const found = await ctx.sessionController.resolveAgent(body.sessionId);
+        if (light) {
+          const cut = await (starting.get(body.sessionId) ?? readCut(body.sessionId));
+          return cut === undefined ? json({ error: 'this chat is not available' }, 409) : json(cut);
+        }
+        const found = await (request.method === 'GET' ? agentForGet(body.sessionId) : ctx.sessionController.resolveAgent(body.sessionId));
         if ('error' in found) return json({ error: 'this chat is not available' }, 409);
         const { agent } = found;
         const session = agent.session;
         const rewind = rewindLoaded(agent);
         if (request.method === 'GET') {
           const events = session.snapshotEvents();
-          // For Option picks: `withdrawn`, the spans of both marker kinds (rule 9: also dsh-rewind-plugin's), and `inherited`,
-          // a fork's inherited event count (rule 10). It gives no buttons to an answer in either.
-          const inherited = Number.isSafeInteger(session.inheritedEventCount) && session.inheritedEventCount > 0 ? session.inheritedEventCount : 0;
-          return json({ on, rewind, spans: rollbackSpans(events), withdrawn: rollbackSpans(events, [ROLLBACK_SOURCE, REWIND_SOURCE]), inherited, redo: on && !rewind && isRootChat(session) && !redone.has(session.id, redoTarget(events)) ? redoTarget(events) ?? null : null });
+          return json({ on, rewind, spans: rollbackSpans(events), ...cutOf(events, session.inheritedEventCount), redo: on && !rewind && isRootChat(session) && !redone.has(session.id, redoTarget(events)) ? redoTarget(events) ?? null : null });
         }
         if (!on) return json({ error: 'Turn rollback is switched off' }, 409);
         if (!isRootChat(session)) return json({ error: 'a subagent chat cannot be rolled back' }, 409);
