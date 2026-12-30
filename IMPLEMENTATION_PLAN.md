@@ -9,12 +9,16 @@ Approval of the owner (2026-12-30, exact text): "Onaylıyorum (canlı değil): D
 - The cards need `withdrawn` and `inherited` before they show (rules 9 and 10). They got them from Turn rollback's GET.
 - That GET calls `resolveAgent`. After a dsh start, this call starts the agent of the chat (112 ms in the measurement, 9 ms for the next GET).
 - The cards also waited two times: `freshRead` with `follow` waits for the running GET of ↶ and Redo, and then starts one more GET.
+- dsh keeps the decoded log only of a read that ended. Reads that run at the same time each decode the whole log. The first click made three such reads: the start of the agent, the side chat GET, and dsh's own picture of the chat (`follow`).
 
 ## Design
 
 - Host: `GET ?sessionId=…&withdrawn=1` answers only `{ withdrawn, inherited }` from `sessionQuery.observeSession`. It starts no agent. An unknown chat and a subagent chat get 409, as before.
 - Host: the GET without this query and the POST answer the same as before. Tether uses this GET (`Core.swift`, `on`, `rewind` and `redo`), so installed apps stay correct and Tether needs no change.
-- Host: dsh writes a resume marker into the log while an agent starts. The stored log then has a new revision, so a read in that moment decodes the whole log again. For this reason, the full GET reads `{ withdrawn, inherited }` before it starts the agent, and the light GET takes that answer while the agent starts. dsh keeps the decoded log for `resolveAgent`, so the full GET decodes nothing more than before.
+- Host, `src/host/chat-read.mjs`: the light GET, the full GET, the side chat GET and the assistant route share one read of a chat that is not in memory. The full GET and the assistant route start the agent after this read, so dsh uses its decoded log for the start.
+- dsh writes a resume marker into the log while an agent starts, and the log then has a new revision. A light GET in that moment takes the read from before the start, and does not decode the log again.
+- When the chat comes into memory (`session/created`), a read that still runs stops, and each caller gets the live chat. While the chat is in memory, each request reads it directly, so a rollback in that time is in the answer.
+- The shared read has no signal of one request: a request that ends does not stop the read of the others.
 - Client: `rollback.loadWithdrawn` has its own read queue and changes only `withdrawn` and `inherited`. After the first full answer of the chat, it uses `rollback.load`, so later states share one GET as before.
 - An older Host ignores the query and gives the full answer. That answer also works.
 
@@ -32,7 +36,7 @@ Approval of the owner (2026-12-30, exact text): "Onaylıyorum (canlı değil): D
 - The measurement gives the first open with and without the correction in one batch, with the spread, and the batch runs two times.
 - One review round is closed. Each finding is corrected, with a test for each P0, P1 and P2.
 
-Allowed paths: `index.js`, `src/client/10-core.js`, `src/client/30-core.js` (a comment only), `src/client/60-apply.js`, `client.js` (built), `test/`, `scripts/`, `docs/features.json`, `docs/ROUTES.md` (built), `package.json` (`test:all`), this file.
+Allowed paths: `index.js`, `src/host/chat-read.mjs`, `src/client/10-core.js`, `src/client/30-core.js` (a comment only), `src/client/60-apply.js`, `client.js` (built), `test/`, `scripts/`, `docs/features.json`, `docs/ROUTES.md` (built), `tether/FEATURES.md`, `package.json` (`test:all`), this file.
 
 ## State
 

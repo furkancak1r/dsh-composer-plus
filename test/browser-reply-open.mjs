@@ -16,6 +16,8 @@
 // 8. tab: İşlem akışı, then Sohbet: no chat row either.
 // 9. chatShown: with "Sohbeti göster" the chat shows and no frame has the feed. 10. off: with the feature switched off,
 //    the chat shows, and no feed and no hidden scroll body is there.
+// 11. cold: dsh starts again, and the first click on Damon comes on a new page while Turn rollback's full GET gives no
+//    answer: the cards come from the light GET (`withdrawn=1`).
 // The measurements print first (OPEN lines), then the checks run. SHOTS=<folder> [TAG=<text>] writes
 // damon-acilis-bekleme<TAG>.png (case 5 while the GET runs) and damon-acilis-kartlar<TAG>.png (the cards after it).
 // PLAYWRIGHT=/path/to/playwright node test/browser-reply-open.mjs /path/to/dsh/lib/bin.js [...]
@@ -58,21 +60,17 @@ const recorder = () => {
 const brief = (runs) => runs.map((r) => `${r.rows ? 'CHAT' : r.cards ? 'cards' : r.none ? 'none' : r.feed ? 'feed' : 'empty'}${r.rows && r.feed ? '+feed' : ''}×${r.frames}(${Math.round(r.end - r.start)}ms${r.left === null ? '' : `, left ${r.left}`}${r.panel ? ', panel' : ''})`).join(' → ');
 const calls = [];
 const model = await fakeModel(calls, 'tr'); model.state.wait = 9000;
+const stop = (child) => new Promise((done) => { if (child.exitCode !== null || child.signalCode !== null) { done(); return; } child.once('exit', done); child.kill('SIGTERM'); });
 const browser = await chromium.launch({ channel: 'chrome', headless: true, chromiumSandbox: true });
 try {
   for (const [index, bin] of process.argv.slice(2).entries()) {
     const version = JSON.parse(readFileSync(join(bin, '../../package.json'), 'utf8')).version;
     console.log(`dsh ${version}`);
     const where = await demoHome(model.address().port);
-    let demo; let context; let page; let passed = false; const errors = [];
+    let demo; let context; let page; let damon; let feed; let stack; let passed = false; const errors = [];
     const shot = async (name) => { if (process.env.SHOTS && index === 0) await page.screenshot({ path: join(process.env.SHOTS, `${name}${TAG}.png`) }); };
-    try {
-      demo = await startDemo(bin, where, 3900 + index);
-      const { sessionId } = await seed(demo.url, { model });
-      const { rpc } = await rpcOf(demo.url);
-      const ask = (text) => rpc('session/prompt', { request: { requestId: `open-${Date.now()}`, sessionId, mode: 'queue', content: [{ type: 'text', text }] } });
-      const answered = async (n) => until(() => calls.some((c) => c.newest.trim() === `DEMO-NOTE ${n}`), `the answer of note ${n}`);
-      for (let n = 1; n <= 3; n++) { await ask(`DEMO-NOTE ${n}`); await answered(n); await pause(700); }
+    /** A new browser context on the page of the dsh that runs now. */
+    const openPage = async () => {
       context = await browser.newContext({ locale: 'tr-TR', timezoneId: 'Europe/Istanbul', viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
       await context.addInitScript(() => { if (localStorage.getItem('dsh-composer-plus.features') === null) localStorage.setItem('dsh-composer-plus.features', '{"autoUpdate":false,"worktreeChats":false,"nextPrediction":false}'); });
       await context.addInitScript(recorder);
@@ -83,8 +81,16 @@ try {
         if (await b.waitFor({ timeout: 2000 }).then(() => true, () => false)) { await b.click(); await b.waitFor({ state: 'hidden' }).catch(() => {}); }
       }
       await page.keyboard.press('Escape');
-      const damon = page.locator('button[aria-label="Damon"]'); const feed = page.locator('[data-composer-plus-reply-feed]');
-      const stack = page.locator('[data-composer-plus-todos]');
+      damon = page.locator('button[aria-label="Damon"]'); feed = page.locator('[data-composer-plus-reply-feed]'); stack = page.locator('[data-composer-plus-todos]');
+    };
+    try {
+      demo = await startDemo(bin, where, 3900 + index);
+      const { sessionId } = await seed(demo.url, { model });
+      const { rpc } = await rpcOf(demo.url);
+      const ask = (text) => rpc('session/prompt', { request: { requestId: `open-${Date.now()}`, sessionId, mode: 'queue', content: [{ type: 'text', text }] } });
+      const answered = async (n) => until(() => calls.some((c) => c.newest.trim() === `DEMO-NOTE ${n}`), `the answer of note ${n}`);
+      for (let n = 1; n <= 3; n++) { await ask(`DEMO-NOTE ${n}`); await answered(n); await pause(700); }
+      await openPage();
       const newChat = async () => {
         await page.getByRole('button', { name: /^(Yeni oturum|New session)$/ }).first().click();
         await until(async () => (await feed.count()) === 0 && (await page.locator('[data-chat-flow-kind]').count()) === 0, 'a blank chat'); await pause(400);
@@ -134,8 +140,13 @@ try {
       await record('chatShown', undefined, chatShows(10000)); await toggle(); await cardsShown();
       await page.evaluate(() => { const k = 'dsh-composer-plus.features'; localStorage.setItem(k, JSON.stringify({ ...JSON.parse(localStorage.getItem(k)), assistantReplyCards: false })); });
       await page.reload(); await chatShows(20000)().catch(() => {}); await pause(700); m.off = { runs: await frames() }; console.log(`  OPEN off: ${brief(m.off.runs)}`);
+      await context.close(); await stop(demo.child); demo = await startDemo(bin, where, 3900 + index);
+      await openPage(); await damon.waitFor({ timeout: 20000 }); await pause(1500);
+      const fullGet = (url) => rollbackGet(url) && url.searchParams.get('withdrawn') !== '1'; const full = [];
+      await page.route(fullGet, (route) => { full.push(route); });
+      await record('cold'); await page.unroute(fullGet); for (const route of full) await route.continue().catch(() => {});
       // The checks.
-      for (const name of ['first', 'again', 'reload', 'slowStatus', 'running', 'slow', 'afterFailed', 'tab']) {
+      for (const name of ['first', 'again', 'reload', 'slowStatus', 'running', 'slow', 'afterFailed', 'tab', 'cold']) {
         const { end, runs } = m[name]; assert.equal(end, true, `${name}: the cards come`);
         assert.ok(runs.at(-1).cards && !runs.at(-1).rows, `${name}: the cards show at the end`);
         assert.deepEqual(runs.filter((r) => r.rows).map((r) => [r.frames, Math.round(r.end - r.start)]), [], `${name}: the chat shows before the cards ([frames, ms]): ${brief(runs)}`);
@@ -147,13 +158,14 @@ try {
       for (const name of ['failed', 'silent']) { assert.equal(m[name].end, true, `${name}: the chat shows`); assert.ok(!m[name].runs.at(-1).hidden && !m[name].runs.at(-1).feed, `${name}: no cards over the chat`); }
       assert.equal(m.chatShown.end, true, 'Sohbeti göster: the chat shows'); assert.ok(!m.chatShown.runs.some((r) => r.feed || r.hidden), `Sohbeti göster: never the feed: ${brief(m.chatShown.runs)}`);
       assert.ok(m.off.runs.at(-1).rows && !m.off.runs.some((r) => r.feed || r.hidden), `the feature off: the chat, never the feed: ${brief(m.off.runs)}`);
+      assert.ok(full.length > 0, 'cold: the page asked for the full state too, and had no answer');
       assert.deepEqual(errors, [], 'no page errors');
       passed = true; console.log(`PASS dsh ${version}`);
     } finally {
       if (!passed && page) await page.screenshot({ path: join(where.home, 'failed.png') }).catch(() => {});
       if (!passed) console.log(`  home kept: ${where.home}\n${(demo?.log ?? '').split('\n').filter((line) => /error|warn/i.test(line)).slice(-20).join('\n')}`);
       await context?.close().catch(() => {});
-      if (demo) { demo.child.kill('SIGTERM'); await new Promise((r) => { if (demo.child.exitCode !== null) r(); else demo.child.once('exit', r); }); }
+      if (demo) await stop(demo.child);
       if (passed) await rm(where.home, { recursive: true, force: true });
     }
   }

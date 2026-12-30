@@ -55,6 +55,7 @@ export { approvalKinds };
 import { patchPaths, relativeInside, isRootChat, argsOf, PROTECT_READS, PROTECT_WRITES, toolTarget, toolFiles, textOutput, ASSISTANT_NAME, json, isText, plainObject, refused } from './src/host/tools.mjs';
 export { patchPaths, toolFiles, ASSISTANT_NAME };
 import { removeSole, serviceGetter, soleFolder } from './src/host/services.mjs';
+import { chatReads } from './src/host/chat-read.mjs';
 import { installSendFirst, SEND_FIRST_PATH } from './src/send-first.mjs';
 import { installDefaultWorkspace, generalWorkspace, defaultWorkspaceTarget, ensureDefaultWorkspace, DEFAULT_WORKSPACE_PATH, NEW_SESSION_WORKSPACE_PATH } from './src/default-workspace.mjs';
 export { installSendFirst, SEND_FIRST_PATH, installDefaultWorkspace, generalWorkspace, defaultWorkspaceTarget, ensureDefaultWorkspace, DEFAULT_WORKSPACE_PATH, NEW_SESSION_WORKSPACE_PATH };
@@ -3060,22 +3061,13 @@ function installRollback(ctx, home, store) {
   /** For the reply cards and Option picks: `withdrawn`, the spans of both marker kinds (rule 9: also dsh-rewind-plugin's),
    * and `inherited`, a fork's inherited event count (rule 10). They show no answer, and give no buttons to one, in either. */
   const cutOf = (events, inherited) => ({ withdrawn: rollbackSpans(events, [ROLLBACK_SOURCE, REWIND_SOURCE]), inherited: Number.isSafeInteger(inherited) && inherited > 0 ? inherited : 0 });
-  /** The same from dsh's read of the chat, which starts no agent. undefined: an unknown chat, or a subagent chat (dsh's
+  const chats = chatReads(ctx);
+  /** The same from the chat's log, without a start of its agent. undefined: an unknown chat, or a subagent chat (dsh's
    * `resolveAgent` refuses both). */
   const readCut = async (id) => {
-    let observation;
-    try { observation = await ctx.sessionQuery.observeSession(id, { projectionMode: 'none' }); } catch (error) { if (error?.code === 'SESSION_QUERY_SESSION_NOT_FOUND') return undefined; throw error; }
-    try { return observation.header?.origin === 'subagent' ? undefined : cutOf(observation.events, observation.inheritedEventCount); } finally { observation[Symbol.dispose]?.(); }
-  };
-  const starting = new Map(); // chat id → its cut (a promise), while a GET starts the chat's agent
-  /** The chat's agent, for a GET. dsh writes to the log while it starts an agent, and a read of the log at that moment
-   * decodes the whole log again (time and memory in a long chat). So the cut is read before the start, and the light GETs
-   * take it until the agent runs. dsh keeps the decoded log for the start: the log is not decoded one more time. */
-  const agentForGet = async (id) => {
-    if (get('agents')?.get?.(id) !== undefined) return ctx.sessionController.resolveAgent(id);
-    const cut = starting.get(id) ?? readCut(id);
-    starting.set(id, cut);
-    try { await cut.catch(() => {}); return await ctx.sessionController.resolveAgent(id); } finally { if (starting.get(id) === cut) starting.delete(id); }
+    let chat;
+    try { chat = await chats.read(id); } catch (error) { if (error?.code === 'SESSION_QUERY_SESSION_NOT_FOUND') return undefined; throw error; }
+    return chat.header?.origin === 'subagent' ? undefined : cutOf(chat.events, chat.inheritedEventCount);
   };
   ctx.on('session/event', (session, event) => {
     if (!on || event.type !== 'user/message' || event.data?.source?.kind !== 'user' || !isRootChat(session)) return;
@@ -3113,10 +3105,10 @@ function installRollback(ctx, home, store) {
       if (!isText(body?.sessionId)) return json({ error: 'bad request' }, 400);
       try {
         if (light) {
-          const cut = await (starting.get(body.sessionId) ?? readCut(body.sessionId));
+          const cut = await readCut(body.sessionId);
           return cut === undefined ? json({ error: 'this chat is not available' }, 409) : json(cut);
         }
-        const found = await (request.method === 'GET' ? agentForGet(body.sessionId) : ctx.sessionController.resolveAgent(body.sessionId));
+        const found = await (request.method === 'GET' ? chats.start(body.sessionId) : ctx.sessionController.resolveAgent(body.sessionId));
         if ('error' in found) return json({ error: 'this chat is not available' }, 409);
         const { agent } = found;
         const session = agent.session;
@@ -5462,6 +5454,7 @@ export async function startSideChat({ sessionController, sessionQuery, presets, 
 export function installSideChat(ctx, home) {
   const get = serviceGetter(ctx);
   const parents = sideParentsStore(join(home, 'storages', 'dsh-composer-plus', 'side-chats.json'));
+  const chats = chatReads(ctx);
   const starting = new Set(); // one start per chat at a time
   ctx.connection.fetch.register({
     path: SIDE_CHAT_PATH, methods: ['GET', 'POST'], requestBody: 'buffered',
@@ -5473,9 +5466,9 @@ export function installSideChat(ctx, home) {
         try {
           await parents.ready;
           const known = parents.get(id);
-          const observation = await ctx.sessionQuery.observeSession(id, { signal: request.signal, projectionMode: 'none' });
-          let side; let fork;
-          try { fork = typeof observation.header?.parentSession === 'string' || known !== undefined; side = sideChatOf(observation.header, observation.events ?? [], observation.inheritedEventCount, known); } finally { observation[Symbol.dispose]?.(); }
+          const chat = await chats.read(id);
+          const fork = typeof chat.header?.parentSession === 'string' || known !== undefined;
+          const side = sideChatOf(chat.header, chat.events, chat.inheritedEventCount, known);
           // `fork: false`: the chat has no parent, so it never becomes a side chat (a new side chat answers 404 until its
           // first message is in its log; that answer has no `fork: false`).
           return side === undefined ? json({ error: 'not a side chat', ...(fork ? {} : { fork: false }) }, 404) : json(side);
@@ -13785,6 +13778,7 @@ const excludedReply = (hit) => `${excludedNote(hit)}, so you get no note. When t
 /** Assistant (Host half): the switch route; while on, the `assistant` route, the tools, the approval and the section. */
 export function installAssistant(ctx, home, { cleanup, memory, dir = join(home, 'storages', 'dsh-composer-plus'), folder = join(homedir(), 'Assistant'), zone, installed = installedUpdate, changed = codeChanged } = {}) {
   const get = serviceGetter(ctx);
+  const chats = chatReads(ctx);
   const log = (text) => ctx.logger?.warn?.(`dsh-composer-plus: assistant: ${text}`);
   const sw = mobileSwitch(join(dir, 'assistant-switch.json'), true);
   // Fixed for the dsh run, so the prompt stays the same and the provider's cache holds.
@@ -14490,7 +14484,7 @@ export function installAssistant(ctx, home, { cleanup, memory, dir = join(home, 
     const id = (await saved.read()).sessionId;
     if (isText(id) && await stored(id)) {
       if (archived().has(id)) await registry?.unarchiveSession?.(id);
-      const found = await ctx.sessionController.resolveAgent(id);
+      const found = await chats.start(id);
       if (!('error' in found)) { assistantId = id; sync(); return settle(id); }
       if (found.error?.code !== 'session/not-found') throw Object.assign(new Error(found.error?.message ?? 'the assistant chat is busy'), { status: 409 });
     }
