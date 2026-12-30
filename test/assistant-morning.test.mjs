@@ -50,6 +50,7 @@ assert.equal(morningSchedule(undefined, 'UTC'), undefined, 'no schedule service'
 assert.equal(morningSchedule({ create() {} }, 'UTC'), undefined, 'a service without delete or edit');
 assert.match(MORNING_PROMPT, /status_summary_set/); assert.match(MORNING_PROMPT, /chats_list/); assert.match(MORNING_PROMPT, /list_agents/); assert.match(MORNING_PROMPT, /schedule_list/);
 assert.match(MORNING_PROMPT, /only one sentence/); assert.match(MORNING_PROMPT, /at most 8 projects/);
+assert.match(MORNING_PROMPT, /When a source fails or gives no data, name it in the summary and do not fill the gap from memory\./, 'a missing source is named, not guessed');
 assert.doesNotMatch(MORNING_PROMPT, /[çğıöşüÇĞİÖŞÜ]/, 'English only');
 
 for (const shape of ['0.2.0', '0.2.2']) {
