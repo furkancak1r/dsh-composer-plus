@@ -3262,10 +3262,9 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
     const HOLD_DEPLOY_NOUN = String.raw`(?:deploy|yayın|canlı|başlat|güncelle)\p{L}{0,8}(?:['’]\p{L}{1,4})?`;
     const APPROVAL_HOLD = new RegExp(String.raw`(?<![\p{L}\p{N}])(?:(?<!\p{L}{2,20}(?:(?<!l)[ae]r|[ıiuü]r|m[ae]z)s[ae]n?\s{1,3})(?:dur|durdur|durdurun|durun)|bekle|bekleyin|bekleyelim|beklesin|iptal\p{L}*|ertele\p{L}*|vazgeç\p{L}*|hayır|stop|cancel|do not|don't|onay\p{L}*\s{1,3}geri\s{1,3}(?:al|çek)\p{L}*|onay\p{L}*\s{1,3}kald[ıi]r\p{L}*|onaylam[ıi]yorum|onaylamad[ıi]m|onay\s{1,3}verm(?:edim|iyorum)|(?:şimdi|hemen|simdi)\s{1,3}(?:yapma|yapmayın|olmaz)|deploy\p{L}{0,4}(?:['’]\p{L}{1,4})?(?:\s{1,3}\p{L}{1,15}){0,2}\s{1,3}${HOLD_NEGATED}|(?:yayınla|(?<!yeniden\s{1,3})başlat|kur)(?:ma|mayın|mayalım|masın)|(?:yayınlan|başlatıl|kurul|alın)masın|canlıya\s{1,3}(?:alma|almayın|çıkma|çıkmayın)|${HOLD_DEPLOY_NOUN}(?:\s{1,3}\p{L}{1,15}){0,2}\s{1,3}(?:olmaz|dokunma|dokunmayın|askıya\s{1,3}al\p{L}*|yok|edilmeyecek))(?![\p{L}\p{N}])`, 'u');
     // The HOLD list only in a deploy or live block (without its not-live scope phrases); a deploy ask only as the strict
-    // line. Auto review's whole approval stop list in every block, at any place (the Host's APPROVAL_STOP: a literal copy
-    // of the Auto review plugin's `const STOP`, 2026-11-28), read as that plugin reads a message (a relayed approval with
-    // one of its words is "NOT VERIFIED, POSSIBLE REVOKE").
-    const APPROVAL_STOP = /(?<![\p{L}\p{N}])(dur|durdur\p{L}*|durun|bekle|bekleyelim|iptal\p{L}*|yapma|etme|kurma|yayınlama|gönderme|silme|atma|başlatma|\p{L}+m[ae]y(?:ın|in|alım|elim)|\p{L}+m[ae]s[ıi]n|ertele\p{L}*|vazgeç\p{L}*|geri al\p{L}*|geri çek\p{L}*|bırak|hayır|kalsın|yok|gerek yok|onay vermedim|onaylamıyorum|stop|cancel|do not|don't)(?![\p{L}\p{N}])/u;
+    // line. Auto review's whole approval stop list in every block, at any place (APPROVAL_STOP, 25-approval-kinds.js: a
+    // literal copy of the Auto review plugin's `const STOP`, 2026-11-28), read as that plugin reads a message (a relayed
+    // approval with one of its words is "NOT VERIFIED, POSSIBLE REVOKE").
     const APPROVAL_SCOPE_OFF = /canli\p{L}* +değil|(?:canli\p{L}* +)?deploy\p{L}*(?:['’]\p{L}+)? +ayri +onay\p{L}*|yalniz +yerel/gu;
     const APPROVAL_LIVE_WORD = /deploy|canli|yayin/;
     const DEPLOY_ASK = /^(?:onayliyorum:? *)?canli +deploy +[a-z][a-z0-9-]{1,30} +(?:[0-9a-f]{4,40}|simdi|saat)(?![\p{L}\p{N}])|^(?=[^]*canli)(?=[^]*deploy)[^]*(?<![\p{L}\p{N}])(?=[0-9]*[a-f])[0-9a-f]{7,40}(?![\p{L}\p{N}])/u;
@@ -3289,18 +3288,21 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
     let removalGuard = true;
     const setRemovalGuard = (on) => { if (on !== removalGuard) { removalGuard = on; approvalRules.changed(); } };
     const isDeployLine = (folded) => { const m = DEPLOY_LINE.exec(folded); return m !== null && (deployProducts.length === 0 || deployProducts.includes(m[1])); };
+    const gateFold = (text) => text.normalize('NFC').toLocaleLowerCase('tr').replace(/ı/g, 'i').replace(/ş/g, 's').replace(/[^\S\n]/g, ' ').trim();
     const passesGate = (text) => {
       const held = (re) => re.test(text.toLocaleLowerCase('tr')) || re.test(text.toLowerCase());
       const flat = text.normalize('NFC').trim().replace(/\s+/g, ' ');
       if (APPROVAL_STOP.test(flat.toLocaleLowerCase('tr')) || APPROVAL_STOP.test(flat.toLowerCase())) return false;
-      const folded = text.normalize('NFC').toLocaleLowerCase('tr').replace(/ı/g, 'i').replace(/ş/g, 's').replace(/[^\S\n]/g, ' ').trim();
+      const folded = gateFold(text);
       const scope = folded.replace(APPROVAL_SCOPE_OFF, ' ');
       if (APPROVAL_LIVE_WORD.test(scope) && held(APPROVAL_HOLD)) return false;
       return !DEPLOY_ASK.test(scope) || isDeployLine(folded);
     };
     // approvalGap (25-approval-kinds.js) is the parser of the Host's removal guard: a block that asks for a branch or
     // worktree removal that the guard would refuse gets no button (owner, 2026-12-29).
-    const approvable = (text) => text !== '' && text.length <= APPROVAL_MAX && APPROVAL_CHARS.test(text.normalize('NFC')) && passesGate(text) && (!removalGuard || approvalGap(text) === undefined);
+    // A block with a code fence line in it is two blocks with a lost end: no button sends a fence line.
+    const FENCE_LINE = /^[ \t]*(?:`{3,}|~{3,})/mu;
+    const approvable = (text) => text !== '' && text.length <= APPROVAL_MAX && !FENCE_LINE.test(text) && APPROVAL_CHARS.test(text.normalize('NFC')) && passesGate(text) && (!removalGuard || approvalGap(text) === undefined);
     /** The bodies of the closed, top-level `onay` blocks of `text`, also the ones that get no button. */
     function onayBlocks(text) {
       const out = [];
@@ -3351,7 +3353,8 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
         && approvable(body) && !approvalNeverJoined(parsed.sentence);
     };
     /** The ticked blocks as ONE message: each sentence as it is, then its own token line (the block's existing line, or a
-     * stable generated one). The joined text passes the same approvable check and the 500-character limit with tokens. */
+     * stable generated one: `at` is the block's place in its answer, so a send of another approval does not change it).
+     * The joined text passes the same approvable check and the 500-character limit with tokens. */
     const approvalJoin = (options, ns, day) => {
       if (!Array.isArray(options) || !Array.isArray(ns) || ns.length === 0 || ns.some((n) => !Number.isSafeInteger(n)) || new Set(ns).size !== ns.length) return { ok: false, reason: ns?.length === 0 ? 'none' : 'invalid' };
       const chosen = ns.map((n) => options.find((o) => o?.n === n));
@@ -3360,18 +3363,19 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
       for (const option of chosen) {
         if (!approvalCanJoin(option)) return { ok: false, reason: 'invalid' };
         const parsed = approvalTokenOf(option.message);
-        parts.push(`${parsed.sentence}\n${parsed.tokenLine ?? approvalTokenFor(parsed.sentence, option.n, day)}`);
+        parts.push(`${parsed.sentence}\n${parsed.tokenLine ?? approvalTokenFor(parsed.sentence, option.at ?? option.n, day)}`);
       }
       const message = parts.join('\n');
       if (message.length > APPROVAL_MAX) return { ok: false, reason: 'long', length: message.length };
       return approvable(message) ? { ok: true, message } : { ok: false, reason: 'invalid' };
     };
-    /** Safe blocks with two or more sentences are tick boxes; a single safe block and every sensitive block keep the old
-     * own button. */
+    /** Two or more safe blocks of one answer are tick boxes (`groups`: one list per answer, `group`: all of them); a single
+     * safe block of an answer and every sensitive block keep their own button (`singles`). */
     const approvalChoices = (options) => {
-      const joinable = options.filter(approvalCanJoin);
-      const group = joinable.length >= 2 ? joinable : [];
-      return { group, singles: options.filter((o) => !group.includes(o)) };
+      const byAnswer = new Map();
+      for (const o of options) if (approvalCanJoin(o)) byAnswer.set(o.from, [...(byAnswer.get(o.from) ?? []), o]);
+      const groups = [...byAnswer.values()].filter((g) => g.length >= 2); const group = groups.flat();
+      return { groups, group, singles: options.filter((o) => !group.includes(o)) };
     };
     /** The approval sentences of `text`, in the shape of parseOptions: `[{ n, label, text, message }]`. The whole
      * sentence, never cut: the user approves only what they can read. Up to five; more get no card at all. */
@@ -3391,26 +3395,33 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
      * the closing answer of the chat's newest turn, as `{ seq, turn, latest, options }`, or undefined. A turn that a
      * rollback withdrew (`spans`: Turn rollback's and dsh-rewind-plugin's, rule 9) does not count: the newest turn still
      * in the chat does. A turn without an answer (it runs, or it ended with tools only) and a stopped answer offer no
-     * Option buttons. For the Approve button, a stopped answer offers nothing too, but a turn that ended with tools only
-     * keeps an older block's button (below). The text is the answer's text blocks joined as dsh joins them (reasoning and tools left out). `latest` is the newest
+     * Option buttons. The text is the answer's text blocks joined as dsh joins them (reasoning and tools left out). `latest` is the newest
      * turn number, withdrawn ones too: a pick waits for a turn newer than it (createOptionPicks). `from` is a fork's
      * inherited event count (rule 10): an answer before it is the parent's and offers nothing, so a fork shows no buttons
-     * until its own first answer. Approve button: a newer turn without a text answer (tools only, dsh's `closing` is null)
-     * keeps the button of an older `onay` block, under that turn's end (dsh gives the slot the turn end's seq): the
-     * assistant does not write an unchanged block again in a reply to news (2026-11-15: 38 news turns repeated one block). */
+     * until its own first answer. Approve button: all approvals that still wait (turnApprovals), under the newest finished
+     * turn; a turn that runs or that you stopped does not take them away. A turn without a text answer (tools only, dsh's
+     * `closing` is null) is finished too: dsh gives the slot the turn end's seq. The assistant does not write an unchanged
+     * block again in a reply to news (2026-11-15: 38 news turns repeated one block). */
     function chatOffer(chat, spans, from = 0, parse = parseOptions, quiet = false) {
       const tails = [];
       for (const node of chat?.nodes?.values?.() ?? []) if (node?.kind === 'turn-tail' && Number.isSafeInteger(node.data?.turn)) tails.push(node);
       if (tails.length === 0) return undefined;
       tails.sort((a, b) => b.data.turn - a.data.turn);
       const kept = tails.filter((node) => !inSpans(spans ?? [], node.data.closing?.finalNode?.seq ?? node.data.seq));
+      if (parse === parseApprovals) {
+        const options = turnApprovals(chat, spans ?? [], from);
+        if (options.length === 0) return undefined;
+        const endOf = ({ data }) => (data.closing === null ? data.seq : Array.isArray(data.closing?.blocks) && data.closing.status !== 'running' && data.closing.status !== 'interrupted' ? data.closing.finalNode?.seq : undefined);
+        const under = kept.find((node) => endOf(node) >= from);
+        return { seq: under === undefined ? options[0].from : endOf(under), turn: (under ?? kept[0] ?? tails[0]).data.turn, latest: tails[0].data.turn, options };
+      }
       let tail = kept[0];
       // Option picks: a hidden news turn after the answer (its reply is only `[quiet]`, so the chat does not show it) keeps
-      // the answer's options, as turnApprovals keeps an `onay` block (review 1 of the decision queue: a news turn took the
+      // the answer's options (review 1 of the decision queue: a news turn took the
       // choice away). Your message after the answer (a pick, or you went on) ends them. A turn with tools only still ends them.
       // Only in the assistant chat (`quiet`), and only a turn whose every text is quiet (quietTurnSet's rule, review 2): a
       // text sent with a tool call is news too.
-      if (parse === parseOptions && quiet) {
+      if (quiet) {
         const loud = new Set();
         for (const n of chat.nodes.values()) if (n?.kind === 'assistant-step' && Array.isArray(n.data?.blocks) && hasText(n) && !quietStep(n)) loud.add(String(n.data.turn));
         const hidden = (node) => node.data.closing?.status !== 'running' && node.data.closing?.status !== 'interrupted'
@@ -3426,17 +3437,10 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
         }
       }
       const closing = tail?.data.closing;
-      // A running turn must not take the approval button away (2026-12-10): while the chat works again, the newest
-      // settled answer's approvable block (after your newest message) still offers; the pick you send joins the
-      // running turn, and that user message then ends the offer like any answered approval.
-      if (parse === parseApprovals && closing?.status === 'running') {
-        const options = turnApprovals(chat, Number.POSITIVE_INFINITY, [], spans ?? [], from);
-        return options.length === 0 ? undefined : { seq: options[0].from, turn: tail.data.turn, latest: tails[0].data.turn, options };
-      }
-      const seq = closing === null && parse === parseApprovals ? tail.data.seq : closing?.finalNode?.seq;
-      if (!Number.isSafeInteger(seq) || seq < from || closing?.status === 'running' || closing?.status === 'interrupted' || (closing !== null && !Array.isArray(closing.blocks))) return undefined;
+      const seq = closing?.finalNode?.seq;
+      if (!Number.isSafeInteger(seq) || seq < from || closing.status === 'running' || closing.status === 'interrupted' || !Array.isArray(closing.blocks)) return undefined;
       const context = {};
-      const options = parse === parseApprovals ? turnApprovals(chat, seq, closing?.blocks ?? [], spans ?? [], from) : parse(answerText(closing.blocks), context);
+      const options = parse(answerText(closing.blocks), context);
       return options.length === 0 ? undefined : { seq, turn: tail.data.turn, latest: tails[0].data.turn, options, ...context };
     }
     /** The text of an answer's blocks. A text block that is the same (after trim) as the text block before it is left out:
@@ -3454,78 +3458,222 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
         return [block.text];
       }).join('');
     };
-    /** The approval sentences of a finished turn: the `onay` blocks of each of its answers after your newest message, not
-     * only of its closing answer (`closingSeq`, `closingBlocks`: dsh's turn tail). A turn goes on after an answer when a
-     * message comes in (a subagent's result, Assistant news): the answer that asks for the approval is then in the middle
-     * of the turn (the owner, 2026-11-11: "onay butonu çıkmıyor kod bloğu çıkıyor"). Such a message can also start a new
-     * turn after the answer's turn ended: the answers of earlier turns after your newest message count too (dsh draws
-     * that message as a context row, not as yours). Only the newest answer that has an `onay` block counts: its block
-     * holds the pending approvals that fit, so an older block is not shown again (the owner, 2026-11-12: "tek seferde tek onay
-     * butonu gösterilsin ve hepsi tek butonda yer alsın"); a newer answer without a block keeps it. A newest block that
-     * gets no button (too long, a character outside APPROVAL_CHARS) still hides the older ones. An answer before your
-     * newest message (you answered or skipped it), a withdrawn one (`spans`) and a fork's inherited one (`from`) give
-     * none; the same sentence twice gives one button. */
-    function turnApprovals(chat, closingSeq, closingBlocks, spans, from) {
-      let human = -1;
-      const answers = [{ seq: closingSeq, blocks: closingBlocks }];
+    const APPROVAL_TTL_MS = 24 * 3_600_000; // an approval waits for one day after its answer
+    const approvalFold = (text) => String(text ?? '').normalize('NFC').replace(/\s+/g, ' ').trim();
+    /** A line that is only a fence of an `onay` block. A line with other words after the fence is text. */
+    const FENCE_ONLY = /^\s*(?:`{3,}|~{3,})\s*(?:onay\s*)?$/iu;
+    /** A text as lines to compare, each between new lines: NFC, white space folded, one form for a token line, no empty
+     * line and no fence line of an `onay` block (a copy of the answer's Markdown has them). */
+    const approvalLines = (text) => `\n${String(text ?? '').replace(/\r\n?/g, '\n').split('\n').filter((line) => !FENCE_ONLY.test(line))
+      .map((line) => approvalFold(line).replace(/^onay-jetonu: ?([A-Za-z0-9-]+)\.?$/u, 'onay-jetonu: $1')).filter((line) => line !== '').join('\n')}\n`;
+    const onayLists = new WeakMap(); // a settled answer's blocks → its `onay` blocks (each chat change reads all answers again)
+    /** The token of a strict live deploy line (DEPLOY_LINE): it has no token line, so its product is its token. */
+    const deployTokenOf = (sentence) => { const product = DEPLOY_LINE.exec(gateFold(sentence))?.[1]; return product === undefined ? undefined : `canli-deploy-${product}`; };
+    /** The `onay` blocks of an answer as `{ body, sentence, lines, token, deploy, replaces }`, also the ones that get no
+     * button. `deploy`: a strict live deploy line; a newer line for its product replaces it. `replaces`: the tokens of the
+     * older deploy lines that the block replaces when it speaks of a live deploy in any form (deployTokensOf). */
+    const onayListOf = (blocks) => {
+      let list = onayLists.get(blocks);
+      if (list === undefined) {
+        onayLists.set(blocks, list = onayBlocks(answerText(blocks)).filter((body) => body !== '').map((body) => {
+          const parsed = approvalTokenOf(body); const text = parsed === null ? body : parsed.sentence; const sentence = approvalFold(text);
+          const live = deployTokenOf(sentence); const folded = gateFold(sentence);
+          return { body, sentence, lines: approvalLines(text), deploy: live !== undefined, token: live ?? /^onay-jetonu:[ \t]*([A-Za-z0-9-]+)/u.exec(parsed?.tokenLine ?? '')?.[1],
+            replaces: deployTokensOf(folded, folded.replace(APPROVAL_SCOPE_OFF, ' ')) };
+        }));
+      }
+      return list;
+    };
+    const saidReads = new WeakMap(); // a message's data → { count, rules, lines, typed, deploys, read }
+    /** Your message for the approvals before it: `lines` (approvalLines) and `read` (revokeRead, the Host's rule for a
+     * message that takes an approval back; null when nothing is left to read). The sentences that the message sends
+     * (the `onay` blocks with a button of the `answers` before it) and their token lines are left out first, so one
+     * approval does not take another one back ("onaylama kartını güncelle"). A block without a button is never a click:
+     * its words are yours. "Sorun yok" is no stop here; the Host's guards read it as before.
+     * `typed`: the message is more than a click on approvals (other words, no text, or an image). `deploys`: the tokens of
+     * the live deploy lines that a click sent. The message is read again when the chat has more answers with blocks
+     * (`count`) or a rule of `approvable` changed (`rules`). */
+    const readSaid = (data, answers) => {
+      let said = saidReads.get(data);
+      if (said?.count !== answers.length || said.rules !== approvalRules.version) {
+        const content = Array.isArray(data.content) ? data.content : [];
+        const lines = approvalLines(typeof data.text === 'string' ? data.text : content.filter((b) => b?.type === 'text' && typeof b.text === 'string').map((b) => b.text).join(''));
+        let rest = lines;
+        for (const block of answers.filter((a) => a.seq < data.seq).flatMap((a) => a.list).sort((a, b) => b.lines.length - a.lines.length)) {
+          if (rest.includes(block.lines) && approvable(block.body)) while (rest.includes(block.lines)) rest = rest.replace(block.lines, '\n');
+        }
+        rest = rest.replace(/^onay-jetonu: [A-Za-z0-9-]+$/gmu, '').trim();
+        const typed = rest !== '' || lines.trim() === '' || content.some((b) => b?.type !== 'text');
+        rest = rest.replace(/(?<![\p{L}\p{N}])sorun yok(?![\p{L}\p{N}])/giu, ' ').trim();
+        saidReads.set(data, said = { count: answers.length, rules: approvalRules.version, lines, typed, deploys: typed ? [] : lines.split('\n').map(deployTokenOf), read: rest === '' ? null : revokeRead(rest) });
+      }
+      return said;
+    };
+    /** The approvals of a chat that still wait, the newest answer first (Furkan, 2026-12-29: "birine tıkladığımda diğeri bir
+     * daha gelmiyor"): the `onay` blocks of each settled answer, also one in the middle of a turn (a subagent's result or
+     * Assistant news goes on with the turn; the owner, 2026-11-11: "onay butonu çıkmıyor kod bloğu çıkıyor"). Another
+     * message, a newer answer or a new turn ends none. An approval leaves for good when:
+     * - you sent it: a later message has its token line, or its sentence as whole lines (not a "> " quote);
+     * - a newer block has the same token or the same sentence, also a block that gets no button;
+     * - a later message takes it back (readSaid, revokeWordOf);
+     * - its answer is older than APPROVAL_TTL_MS.
+     * A strict live deploy line (DEPLOY_LINE) keeps its old, shorter limit too: each message that you type ends it, and so
+     * does a click on another line for the same product or a newer block about a live deploy of that product in any form
+     * (`replaces`). A click on another approval does not.
+     * A rollback of the message or of the newer block does not bring it back. The same sentence in an answer after the
+     * send is a new approval. An answer that a rollback withdrew (`spans`), one that you stopped and a fork's inherited one
+     * (`from`) give none. `key` names an approval in its answer (`from`): the token, or the sentence when it has none or
+     * another sentence of the answer has the same token. `at`: its place in that answer, `n` its place in this list.
+     * `until`: when it expires (a node without a time: never).
+     * test/fixtures/pending-approvals.json has the cases; Tether's chatApprovals reads the same table. */
+    function turnApprovals(chat, spans, from) {
+      const answers = new Map(); const said = []; const stopped = new Set();
+      const add = (seq, blocks, time) => { if (Number.isSafeInteger(seq) && !answers.has(seq) && Array.isArray(blocks) && onayListOf(blocks).length > 0) answers.set(seq, { seq, time, list: onayListOf(blocks) }); };
       for (const node of chat.nodes.values()) {
-        // A message that a rollback withdrew does not count: the answer before it offers its button again.
-        if ((node?.kind === 'user' || node?.kind === 'steering') && typeof node.data?.seq === 'number' && !inSpans(spans, node.data.seq)) human = Math.max(human, node.data.seq);
-        const seq = node?.data?.finalNode?.seq;
-        if (node?.kind === 'assistant-step' && node.data.status === 'settled' && Number.isSafeInteger(seq)
-          && seq < closingSeq && Array.isArray(node.data.blocks)) answers.push({ seq, blocks: node.data.blocks });
+        const data = node?.data;
+        if (node?.kind === 'user' || node?.kind === 'steering') { if (typeof data?.seq === 'number') said.push(data); }
+        else if (node?.kind === 'assistant-step') { if (data?.status === 'settled') add(data.finalNode?.seq, data.blocks, data.finalNode?.time ?? data.time); }
+        else if (node?.kind === 'turn-tail' && data?.closing != null) {
+          const { status, finalNode, blocks } = data.closing;
+          if (status === 'interrupted') stopped.add(finalNode?.seq); else if (status !== 'running') add(finalNode?.seq, blocks, finalNode?.time);
+        }
       }
-      for (const { seq, blocks } of answers.sort((a, b) => b.seq - a.seq)) {
-        if (seq <= human || seq < from || inSpans(spans, seq)) continue;
-        const bodies = onayBlocks(answerText(blocks));
-        // `from`: the answer that holds the blocks (ApproveButtons hides them while the buttons show).
-        if (bodies.length > 0) return approvalsOf([...new Set(bodies)]).map((option) => ({ ...option, from: seq }));
+      const out = []; const tokens = new Set(); const sentences = new Set(); const now = Date.now();
+      const ordered = [...answers.values()].sort((a, b) => b.seq - a.seq);
+      for (const { seq, time, list } of ordered) {
+        const offers = seq >= from && !stopped.has(seq) && !inSpans(spans, seq) && !(time + APPROVAL_TTL_MS <= now);
+        for (const option of offers ? approvalsOf(list.filter((b, i) => list.findIndex((x) => x.sentence === b.sentence) === i).map((b) => b.body)) : []) {
+          const { token, sentence, lines, deploy } = list.find((b) => b.body === option.message);
+          if (tokens.has(token) || sentences.has(sentence)) continue;
+          const named = token !== undefined && list.every((b) => b.token !== token || b.sentence === sentence);
+          const stems = contentWordsOf(sentence);
+          const left = said.some((data) => {
+            if (data.seq <= seq) return false;
+            const { lines: text, typed, deploys, read } = readSaid(data, ordered);
+            return (deploy && (typed || deploys.includes(token))) || text.includes(lines) || (named && text.includes(`\nonay-jetonu: ${token}\n`)) || (read !== null && revokeWordOf(read, stems) !== undefined);
+          });
+          if (!left) out.push({ ...option, n: out.length + 1, at: option.n, from: seq, key: named ? `t:${token}` : `s:${sentence}`, ...(deploy ? { deploy: token } : {}), ...(Number.isFinite(time) ? { until: time + APPROVAL_TTL_MS } : {}) });
+        }
+        for (const { token, sentence, replaces } of list) { for (const name of token === undefined ? replaces : [token, ...replaces]) tokens.add(name); sentences.add(sentence); }
       }
-      return [];
+      return out;
     }
+    const APPROVALS_SENT_KEY = 'dsh-composer-plus.approvals-sent'; // { [chat]: { [approval]: [answer seq, time of the send] } }
+    const APPROVALS_UNTICKED_KEY = 'dsh-composer-plus.approvals-unticked'; // { [chat]: { [answer seq:approval]: [answer seq, time of the click] } }
+    /** After a send, the buttons of the other approvals move up: they stay off for the time of a double click. */
+    const APPROVAL_PAUSE_MS = 500;
+    const savedApprovals = (storageKey) => { // the entries of the last day, from storage
+      let saved; try { saved = JSON.parse(localStorage.getItem(storageKey)); } catch { /* storage blocked or damaged: this page only */ }
+      const out = {};
+      for (const [id, sends] of Object.entries(saved !== null && typeof saved === 'object' ? saved : {})) {
+        const fresh = Object.entries(sends !== null && typeof sends === 'object' ? sends : {}).filter(([, v]) => Array.isArray(v) && Number.isSafeInteger(v[0]) && Date.now() - v[1] < APPROVAL_TTL_MS);
+        if (fresh.length > 0) out[id] = Object.fromEntries(fresh);
+      }
+      return out;
+    };
+    const saveApprovals = (storageKey, value) => { try { localStorage.setItem(storageKey, JSON.stringify(value)); } catch { /* storage blocked or full: this page only */ } };
     /** Option picks (client store), per chat: `busy` while a pick is sent, `picked` (the answer's seq and the newest turn
      * then) and the last `error`. Every entry point (button, digit key, a second click) goes through `pick` (rule 7): one
      * pick per chat at a time, and never the same answer twice. The buttons of a picked answer stay off until a newer turn
      * shows in the chat, so a rollback of the pick brings them back. A failed send leaves the buttons on.
-     * `send(sessionId, text)` sends a message like the composer (dsh's queue). */
-    function createOptionPicks(send) {
+     * `send(sessionId, text)` sends a message like the composer (dsh's queue).
+     * Approvals (options with a `message`): each one is sent once, and the others of the chat stay. A sent live deploy line
+     * takes the other lines for its product with it. The store keeps what was sent, also in localStorage: dsh's queue can
+     * hold the message for some time, and a page load or another window must not offer the approval again (readSent, before
+     * each send). When the message is in the chat, turnApprovals finds it there. The ticks that you took away stay in
+     * localStorage too, so a page load does not tick them again.
+     * ponytail: an approval that you take out of dsh's queue again stays sent; ask the assistant to write it again.
+     * Upgrade when the browser can read dsh's queue here. */
+    function createOptionPicks(send, pause = APPROVAL_PAUSE_MS) {
       const chats = new Map();
       const listeners = new Set();
       // One frozen state per change: useSyncExternalStore needs the same object back until something changes.
       const EMPTY = Object.freeze({ busy: false, picked: null, error: null });
       const of = (id) => chats.get(id) ?? EMPTY;
       const patch = (id, next) => { chats.set(id, Object.freeze({ ...of(id), ...next })); for (const fn of [...listeners]) fn(); };
+      const isApproval = (offer) => offer?.options?.[0]?.message !== undefined;
+      const keyOf = (option) => {
+        const key = option.deploy !== undefined ? `t:${option.deploy}` : option.key ?? `s:${approvalFold(approvalTokenOf(option.message)?.sentence ?? option.message)}`;
+        return `${approvalHash(key, 2166136261)}${approvalHash(key, 2246822519)}`;
+      };
+      let sent = savedApprovals(APPROVALS_SENT_KEY);
+      /** `sent` with the sends of the other windows (storage) and `more`; the newest send of an approval stays. */
+      const readSent = (more = {}) => {
+        const all = savedApprovals(APPROVALS_SENT_KEY);
+        for (const part of [sent, more]) for (const [id, sends] of Object.entries(part)) for (const [key, send] of Object.entries(sends)) {
+          if (!(all[id]?.[key]?.[1] > send[1])) all[id] = { ...all[id], [key]: send };
+        }
+        sent = all;
+      };
+      let unticked = savedApprovals(APPROVALS_UNTICKED_KEY); // the approvals whose tick you took away, in any place that shows them
+      const tickOf = (offer, option) => `${option.from ?? offer.seq}:${keyOf(option)}`;
+      const views = new WeakMap(); // offer → its last `waiting` answer: the same object until an approval leaves
+      /** The offer with only the approvals that still wait (not sent, not expired), or undefined when none is left. */
+      const waiting = (id, offer) => {
+        if (!isApproval(offer)) return offer;
+        const left = offer.options.filter((o) => !(o.until <= Date.now()) && !(sent[id]?.[keyOf(o)]?.[0] >= (o.from ?? offer.seq)));
+        if (left.length === offer.options.length) return offer;
+        if (left.length === 0) return undefined;
+        const old = views.get(offer);
+        if (old !== undefined && old.options.length === left.length && old.options.every((o, i) => o === left[i])) return old;
+        const view = { ...offer, options: left }; views.set(offer, view);
+        return view;
+      };
       const open = (id, offer) => {
         const state = of(id);
-        return offer !== undefined && !state.busy && !(state.picked?.seq === offer.seq && state.picked.latest === offer.latest);
+        if (offer === undefined || state.busy) return false;
+        return isApproval(offer) ? waiting(id, offer) !== undefined : !(state.picked?.seq === offer.seq && state.picked.latest === offer.latest);
+      };
+      /** Send `options` (approvals of one answer of `offer`) as one message. */
+      const sendApprovals = async (id, offer, options, message) => {
+        patch(id, { busy: true, error: null });
+        try { await send(id, message); } catch (error) { patch(id, { busy: false, error: String(error?.message ?? error) }); return false; }
+        readSent({ [id]: Object.fromEntries(options.map((o) => [keyOf(o), [o.from ?? offer.seq, Date.now()]])) });
+        saveApprovals(APPROVALS_SENT_KEY, sent);
+        patch(id, { busy: pause > 0 });
+        if (pause > 0) setTimeout(() => patch(id, { busy: false }), pause);
+        return true;
       };
       return {
         of,
         open,
+        waiting,
         subscribe: (fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; },
+        /** Tick boxes: whether the approval is ticked (all are at first), and a click on its box. */
+        ticked: (id, offer, option) => unticked[id]?.[tickOf(offer, option)] === undefined,
+        tick(id, offer, option, on) {
+          const saved = savedApprovals(APPROVALS_UNTICKED_KEY); const next = { ...saved[id], ...unticked[id] };
+          if (on) delete next[tickOf(offer, option)]; else next[tickOf(offer, option)] = [option.from ?? offer.seq, Date.now()];
+          unticked = { ...unticked, ...saved, [id]: next };
+          saveApprovals(APPROVALS_UNTICKED_KEY, unticked); patch(id, {});
+        },
         /** Send option `n` of `offer` as your message `Option n: <item>` (an approval: its `message` as it is); true when
          * dsh took it. */
         async pick(sessionId, offer, n) {
+          if (isApproval(offer)) {
+            if (of(sessionId).busy) return false;
+            readSent();
+            const now = waiting(sessionId, offer); const approval = now?.options.find((o) => o.n === n);
+            if (approval === undefined) { patch(sessionId, {}); return false; } // expired or sent since the last draw: draw again
+            return approvalChoices(now.options).group.includes(approval) ? false : sendApprovals(sessionId, now, [approval], approval.message);
+          }
           const option = offer?.options?.find((o) => o.n === n);
           if (option === undefined || !open(sessionId, offer)) return false;
-          if (approvalChoices(offer.options).group.includes(option)) return false;
           patch(sessionId, { busy: true, error: null });
-          try { await send(sessionId, option.message ?? `Option ${n}: ${option.text}`); } catch (error) { patch(sessionId, { busy: false, error: String(error?.message ?? error) }); return false; }
+          try { await send(sessionId, `Option ${n}: ${option.text}`); } catch (error) { patch(sessionId, { busy: false, error: String(error?.message ?? error) }); return false; }
           patch(sessionId, { busy: false, picked: { seq: offer.seq, latest: offer.latest } });
           return true;
         },
-        /** Ticked approvals of one multi-block card: ONE message, each ticked sentence and its own token line. Same guard
-         * and send path as pick; invalid, sensitive, empty or too long selections send nothing. */
+        /** Ticked approvals of one answer: ONE message, each ticked sentence and its own token line. Same guard and send
+         * path as pick; invalid, sensitive, empty or too long selections and sentences of two answers send nothing. */
         async approve(sessionId, offer, ns) {
-          const group = approvalChoices(offer?.options ?? []).group;
-          if (group.length < 2 || !Array.isArray(ns) || ns.length === 0 || new Set(ns).size !== ns.length
-            || ns.some((n) => !group.some((o) => o.n === n)) || !open(sessionId, offer)) return false;
-          const joined = approvalJoin(offer.options, ns);
-          if (!joined.ok) return false;
-          patch(sessionId, { busy: true, error: null });
-          try { await send(sessionId, joined.message); } catch (error) { patch(sessionId, { busy: false, error: String(error?.message ?? error) }); return false; }
-          patch(sessionId, { busy: false, picked: { seq: offer.seq, latest: offer.latest } });
-          return true;
+          if (!Array.isArray(ns) || ns.length === 0 || new Set(ns).size !== ns.length || of(sessionId).busy) return false;
+          readSent();
+          const now = waiting(sessionId, offer);
+          const group = approvalChoices(now?.options ?? []).groups.find((g) => ns.every((n) => g.some((o) => o.n === n)));
+          if (group === undefined) { patch(sessionId, {}); return false; }
+          const joined = approvalJoin(group, ns);
+          return joined.ok ? sendApprovals(sessionId, now, group.filter((o) => ns.includes(o.n)), joined.message) : false;
         },
         /** Kararlar: send `text` as your message on the same path and guard (one send per chat at a time), without an
          * offer: it changes no `picked` and no `error` of the buttons (the caller shows its own error). Answers
@@ -3652,11 +3800,12 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
 .cp-ap-go:disabled{opacity:.5;cursor:default}
 .cp-ap-why{flex:1 1 160px;min-width:0;font-size:12px;line-height:16px;color:var(--dsw-alias-state-error-label,#d92d20);overflow-wrap:anywhere}`;
     /** Tick-box approvals: safe sentences of one answer, each ticked first, sent together with a token line for each.
-     * The store rechecks the selection; this component only explains the current one. */
-    function ApprovalGroup({ sessionId, offer, picks, t, state, marker, actions = true }) {
-      const group = approvalChoices(offer.options).group;
-      const [ns, setNs] = React.useState(() => group.map((o) => o.n));
-      const joined = approvalJoin(offer.options, ns);
+     * `group`: one of approvalChoices' `groups`. The store keeps the ticks (a sentence that you leave out stays unticked
+     * under the next reply and in the Onay card) and rechecks the selection; this component only explains the current one. */
+    function ApprovalGroup({ sessionId, offer, group, picks, t, state, marker, actions = true }) {
+      React.useSyncExternalStore(picks.subscribe, () => picks.of(sessionId)); // a tick shows at once, also in the Onay card
+      const ns = group.filter((o) => picks.ticked(sessionId, offer, o)).map((o) => o.n);
+      const joined = approvalJoin(group, ns);
       const busy = state?.busy === true;
       const why = joined.ok ? null : joined.reason === 'none' ? t('approve.empty')
         : joined.reason === 'long' ? t('approve.long', { length: joined.length, max: APPROVAL_MAX }) : t('approve.invalid');
@@ -3672,7 +3821,7 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
               const on = ns.includes(option.n);
               return React.createElement('label', { key: option.n, className: 'cp-ap-row' },
                 React.createElement('input', { type: 'checkbox', checked: on, disabled: busy, 'data-composer-plus-approval': String(option.n),
-                  onChange: (ev) => { const next = ev?.target?.checked === true; setNs((old) => (next ? [...new Set([...old, option.n])].sort((a, b) => a - b) : old.filter((n) => n !== option.n))); } }),
+                  onChange: (ev) => { picks.tick(sessionId, offer, option, ev?.target?.checked === true); } }),
                 React.createElement('span', { className: 'cp-ap-text' }, textOf(option)));
             })),
           React.createElement('div', { className: 'cp-ap-foot' },
@@ -3750,10 +3899,13 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
       const state = React.useSyncExternalStore(picks.subscribe, () => picks.of(sessionId));
       // `assistant`: the assistant chat's id store (its hidden [quiet] news turns keep an older answer's options).
       const quiet = React.useSyncExternalStore(assistant?.subscribe ?? noSubscribe, () => assistant?.getSnapshot() === sessionId);
-      const offer = useChat((chat) => ((approvals || idle) && ready ? offerOf(chat, rb.withdrawn, rb.inherited, parse, quiet) : undefined), sameOffer);
+      const found = useChat((chat) => ((approvals || idle) && ready ? offerOf(chat, rb.withdrawn, rb.inherited, parse, quiet) : undefined), sameOffer);
+      // Approvals: only the ones that still wait. ponytail: no timer for the end of the 24 hours; the next draw takes the
+      // button away, and a click before it sends nothing (pick checks again).
+      const offer = approvals ? picks.waiting(sessionId, found) : found;
       // dsh gives each cell its answer's seq (`turn` is dsh's turn object, not its number); one seq is one answer. Without
       // a seq (OnayCodeBlocks): the offer of the chat, under whichever answer it shows.
-      const offered = offer !== undefined && (seq === undefined || offer.seq === seq) && (state.busy || picks.open(sessionId, offer));
+      const offered = offer !== undefined && (seq === undefined || offer.seq === seq) && (approvals || state.busy || picks.open(sessionId, offer));
       return offered ? { offer, state, empty } : undefined;
     }
     /** What the reply itself shows of the chat's offer: all of it, or, while a card stack shows in the chat, only what the
@@ -3803,8 +3955,8 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
         offer.options.filter(more).map((option) => React.createElement('span', { key: `d${option.n}`, id: descId(option), hidden: true }, option.text)),
         state.error === null ? null : React.createElement('p', { className: 'cp-op-err', role: 'alert' }, t('optionPicks.failed', { error: state.error })));
     }
-    /** Approve button: one "Approve" button per `onay` block of the answer that the chat offers now (the same rules and
-     * store as OptionPicks: one send per answer, rule 7). The button shows the whole sentence that it sends, on as many
+    /** Approve button: one "Approve" button per `onay` block that still waits (turnApprovals; the store of OptionPicks: one
+     * send at a time and one send per approval, rule 7). The button shows the whole sentence that it sends, on as many
      * lines as it needs; its "Approve" label stays on one line. */
     function ApproveButtons(props) {
       const { sessionId, seq, picks, t, offers } = props;
@@ -3812,21 +3964,20 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
       const shown = useReplyPart(offers, sessionId, useAnswerOffer(props, parseApprovals));
       if (shown === undefined || !shown.empty) return null;
       const { offer, state } = shown;
-      const { group, singles } = approvalChoices(offer.options);
+      const { groups, singles } = approvalChoices(offer.options);
       return React.createElement('div', { className: 'cp-op', role: 'group', 'aria-label': t('approve.group'), 'data-composer-plus-approve': String(seq) },
         React.createElement('style', null, OPTION_PICKS_CSS),
-        group.length < 2 ? null : React.createElement(ApprovalGroup, { key: `g:${offer.seq}:${offer.latest}:${group.map((o) => o.n).join(',')}:${group.map((o) => o.text).join('\0')}`, sessionId, offer, picks, t, state, marker: String(seq) }),
+        groups.map((group) => React.createElement(ApprovalGroup, { key: `g:${group[0].from}`, sessionId, offer, group, picks, t, state, marker: String(seq) })),
         singles.map((option) => React.createElement('button', {
-          key: option.n, type: 'button', className: 'cp-op-btn', title: option.text, disabled: state.busy, 'data-recommended': '',
+          key: `${option.from}:${option.key ?? option.n}`, type: 'button', className: 'cp-op-btn', title: option.text, disabled: state.busy, 'data-recommended': '',
           onClick: () => { picks.pick(sessionId, offer, option.n); },
         }, React.createElement('strong', null, t('approve.button')), React.createElement('span', { className: 'cp-op-n' }, option.label))),
         state.error === null ? null : React.createElement('p', { className: 'cp-op-err', role: 'alert' }, t('approve.failed', { error: state.error })));
     }
     /** Approve button: an `onay` sentence shows once (the owner, 2026-11-12: "ikisinde de aynı metin yazıyor sadece onay
      * butonunun çıkması yeterli"). While its button shows, dsh's code block of the sentence is hidden: the button holds the
-     * whole sentence. Any other `onay` block with a button-worthy sentence (sent, answered, a newer block holds the
-     * approval, or its button is hidden for now: the chat runs, the composer has text) shows the sentence as plain gray
-     * text. A block that never gets a button (too long, a character outside APPROVAL_CHARS) stays dsh's code block. The
+     * whole sentence. Any other `onay` block with a button-worthy sentence (sent, replaced by a newer block, taken back,
+     * expired, or its button is hidden for now: the composer has text) shows the sentence as plain gray text. A block that never gets a button (too long, a character outside APPROVAL_CHARS) stays dsh's code block. The
      * chat log, dsh's Copy (the answer's Markdown), Tether and other viewers keep the block as it is.
      * ponytail: found through dsh's markup (a `.md-code-block` in the answer's `[data-chat-node-key]` row whose
      * `[data-code-block-content]` text is the sentence); if dsh changes it, the code block shows again. A code block of
@@ -3839,7 +3990,8 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
 .md-code-block[${ONAY_ATTR}="text"] pre{padding:0;font:inherit;color:var(--dsw-alias-label-secondary);background:none!important;white-space:pre-wrap;word-break:normal;overflow-wrap:anywhere}`;
     let onaySentences = new WeakMap(); // a settled answer's blocks → its button-worthy `onay` sentences (approvalRules empties it)
     /** The `onay` sentences of the chat's settled answers as `[node key, sentence, 'button' | 'text']`: 'button' for the
-     * sentences of `offer` (the buttons on screen) in their own answer (`from`), 'text' for the rest. */
+     * sentences of `offer` (the buttons on screen) in their own answer (`from`), 'text' for the rest. An answer below the
+     * buttons (`offer.seq`; the turn that runs wrote it) keeps its sentence as text: its button shows above it. */
     function onayMarks(chat, offer) {
       const out = [];
       for (const node of chat?.nodes?.values?.() ?? []) {
@@ -3847,7 +3999,7 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
         let sentences = onaySentences.get(node.data.blocks);
         if (sentences === undefined) onaySentences.set(node.data.blocks, sentences = [...new Set(onayBlocks(answerText(node.data.blocks)).filter(approvable))]);
         const seq = node.data.finalNode?.seq;
-        for (const text of sentences) out.push([node.key, text, offer?.options.some((o) => o.from === seq && o.text === text) ? 'button' : 'text']);
+        for (const text of sentences) out.push([node.key, text, seq <= offer?.seq && offer.options.some((o) => o.from === seq && o.text === text) ? 'button' : 'text']);
       }
       return out;
     }

@@ -53,6 +53,10 @@
   label.opt { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; } label.opt input { margin: 3px 0 0; }
   #log-table td { font-size: 12px; padding: 5px 0; text-align: left; } #log-table td:first-child { white-space: nowrap; padding-right: 8px; color: var(--mute); }
   #log-table .bad { color: var(--red); } #log-table .ok { color: var(--green); }
+  /* Push history: one closed list under each iPhone; it scrolls, so an open list does not push the page away. */
+  #devices details { margin-top: 2px; } .hist { max-height: 210px; overflow: auto; margin-top: 4px; font-size: 12px; }
+  .hist ul { list-style: none; margin: 4px 0 0; padding: 0; } .hist li { padding: 2px 0; overflow-wrap: anywhere; }
+  .hist .bad { color: var(--red); } .hist .ok { color: var(--green); }
 
   /* ?embed=1: inside DSH's "Mobile connect" popover */
   .embed body { max-width: none; margin: 0; padding: 4px 12px 12px; background: transparent; overflow: hidden; }
@@ -112,8 +116,10 @@ const embed = document.documentElement.classList.contains('embed')
 let state, lastPayload, asking = false, busy = false, flash = null
 // With a paired iPhone the code hides behind "Add an iPhone"; a newly paired iPhone hides it again.
 let adding = false, paired = 0
-// Write only a change: a table rebuilt every second can lose a click on its buttons.
-const put = (id, html) => { if ($(id).innerHTML !== html) $(id).innerHTML = html }
+// Write only a change: a table rebuilt every second can lose a click on its buttons. Compare with the text that was
+// written, not with innerHTML: the browser adds <tbody> there, so the two are never equal.
+const wrote = {}
+const put = (id, html) => { if (wrote[id] !== html) $(id).innerHTML = wrote[id] = html }
 const short = fp => fp.length > 20 ? fp.slice(0, 8) + '…' + fp.slice(-8) : fp
 const say = (text, kind = '') => { flash = { text, kind, until: Date.now() + 8000 }; paintNote() }
 // One change at a time: a second click while a request runs does nothing.
@@ -157,6 +163,14 @@ function paintNote() {
   const [text, kind] = f ? [f.text, f.kind] : l && RESULT[l.result] ? RESULT[l.result](l.name) : ['', '']
   $('note').hidden = !text; $('note').textContent = text; $('note').className = 'note ' + kind
 }
+// Push history of one iPhone (server.mjs, pushRecord). A gateway from before a dsh restart sends no `pushes`: no list.
+const pushResult = e => e.result === 'accepted' ? '<span class="ok">Accepted by Apple</span>'
+  : e.result === 'failed' ? '<span class="bad">Failed: ' + esc(e.status) + (e.reason ? ' ' + esc(e.reason) : '') + '</span>' : 'Unknown: no answer from Apple'
+const pushHistory = (d, key) => !d.pushes || !(key || d.pushes.length) ? '' :
+  '<details data-push="' + esc(d.id) + '"><summary aria-label="Push history of ' + esc(d.name) + '">Push history</summary><div class="hist" tabindex="0" role="group" aria-label="Push attempts to ' + esc(d.name) + '">' +
+  (d.pushes.length ? '<span class="mute">“Accepted by Apple” does not prove that the iPhone showed the notification.</span><ul>' +
+    d.pushes.map(e => '<li><span class="mute">' + esc(when(e.at)) + '</span> · ' + esc(e.kind) + ' · ' + pushResult(e) + '</li>').join('') + '</ul>'
+    : '<span class="mute">No push attempts yet.</span>') + '</div></details>'
 function render(s) {
   state = s
   const t = s.tailscale ?? {}, dsh = s.upstream === 'connected'
@@ -190,16 +204,19 @@ function render(s) {
   $('step-cam').hidden = !cam; $('step-app').hidden = cam
   paintNote()
 
+  // A change writes the table again: an open push history stays open, at the same place.
+  const open = new Map([...document.querySelectorAll('#devices details[open]')].map(e => [e.dataset.push, e.lastElementChild.scrollTop]))
   put('devices', s.devices.map(d => '<tr><td><span class="dot ' + (d.connections ? 'ok' : '') + '"></span>' + esc(d.name) +
     ' <span class="mute">' + (d.connections ? 'online' : d.lastSeenAt ? 'last seen ' + esc(when(d.lastSeenAt)) : 'never connected') + '</span>' +
     (d.createdAt ? '<br><span class="sub">Paired ' + esc(new Date(d.createdAt).toLocaleDateString()) + '</span>' : '') +
     // Notifications while Tether is closed: on, off (the phone sent no device token), or why the last push failed.
-    (s.pushKey ? '<br><span class="sub">' + (d.pushFail ? 'Last push failed: ' + esc(d.pushFail.reason) + ' (' + esc(when(d.pushFail.at)) + ')'
+    (s.pushKey ? '<br><span class="sub">' + (d.pushFail ? (d.pushFail.reason === 'no answer' ? 'Last push: no answer from Apple' : 'Last push failed: ' + esc(d.pushFail.reason)) + ' (' + esc(when(d.pushFail.at)) + ')'
       : d.push ? 'Notifications while Tether is closed: on'
       : d.pushReason ? 'Notifications while Tether is closed: off. The iPhone says: ' + esc(d.pushReason)
-      : 'Notifications while Tether is closed: off. In Tether, turn on Settings › Send notifications.') + '</span>' : '') +
+      : 'Notifications while Tether is closed: off. In Tether, turn on Settings › Send notifications.') + '</span>' : '') + pushHistory(d, s.pushKey) +
     '</td><td><button class="link" data-revoke="' + esc(d.id) + '" data-name="' + esc(d.name) + '" aria-label="Remove ' + esc(d.name) + '">Remove</button></td></tr>').join('')
     || '<tr><td class="mute">No iPhone yet.</td></tr>')
+  for (const e of document.querySelectorAll('#devices details')) if (open.has(e.dataset.push) && !e.open) { e.open = true; e.lastElementChild.scrollTop = open.get(e.dataset.push) }
   // An older gateway (before a dsh restart) has no Tailscale only setting and no log: hide them.
   const has = typeof s.tailnetOnly === 'boolean'
   $('sec').hidden = $('log').hidden = !has

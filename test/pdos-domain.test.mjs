@@ -59,6 +59,61 @@ assert.equal(findCycle(chain), null);
 assert.equal(criticalPath(chain).path.length, 10000);
 assert.equal(criticalPath(chain).ms, 10000);
 
+// --- property: 500 random graphs. A failure shows the seed and the graph, so a person can repeat it ---
+let loops = 0;
+for (let seed = 1; seed <= 500; seed += 1) {
+  let state = seed;
+  const rnd = (n) => Math.floor(((state = (Math.imul(state, 1103515245) + 12345) & 0x7fffffff) / 2 ** 31) * n);
+  const pick = (list) => list[rnd(list.length)];
+  // A task depends only on tasks before it in `order`, so the graph has no cycle. The list itself is sorted by id.
+  const order = Array.from({ length: rnd(9) }, (_, i) => `t${i}`);
+  for (let i = order.length - 1; i > 0; i -= 1) {
+    const j = rnd(i + 1);
+    [order[i], order[j]] = [order[j], order[i]];
+  }
+  let tasks = order.map((id, i) => ({
+    id,
+    status: pick(['READY', 'READY', 'COMPLETED', 'COMPLETED', 'BACKLOG']),
+    estimatedMs: pick([undefined, 0, 1, 2, 5, 9]),
+    dependsOn: Array.from({ length: i && rnd(4) }, () => order[rnd(i)]), // can repeat a dependency, as a record can
+  })).sort((a, b) => a.id.localeCompare(b.id));
+  const depsOf = (id) => tasks.find((t) => t.id === id).dependsOn;
+  const msOf = (id) => tasks.find((t) => t.id === id).estimatedMs ?? 0;
+  try {
+    const waves = dependencyWaves(tasks);
+    const waveOf = (id) => waves.findIndex((wave) => wave.includes(id));
+    assert.deepEqual(waves.flat().sort(), tasks.map((t) => t.id), 'the waves contain each task once');
+    for (const { id } of tasks) assert.equal(waveOf(id), Math.max(-1, ...depsOf(id).map(waveOf)) + 1, `${id} is in the first wave after its dependencies`);
+
+    const longest = (id) => msOf(id) + Math.max(0, ...depsOf(id).map(longest)); // brute force: it tries every chain
+    const { ms, path } = criticalPath(tasks);
+    assert.equal(ms, Math.max(0, ...order.map(longest)), 'the critical path is the longest chain');
+    assert.equal(path.reduce((sum, id) => sum + msOf(id), 0), ms, `the durations of ${path} add up to the result`);
+    path.slice(1).forEach((id, i) => assert.ok(depsOf(id).includes(path[i]), `${id} depends on ${path[i]} in the critical path`));
+
+    // The two ends of a loop: a task and one of its direct or indirect dependencies.
+    const from = pick(order.filter((id) => depsOf(id).length));
+    let to = from;
+    while (to && depsOf(to).length && (to === from || rnd(2))) to = pick(depsOf(to));
+
+    tasks = tasks.map((t) => (rnd(4) ? t : { ...t, dependsOn: ['ghost', ...t.dependsOn] }));
+    assert.equal(findCycle(tasks), null, 'an acyclic graph has no cycle, also with an unknown dependency');
+    const done = new Set(tasks.filter((t) => t.status === 'COMPLETED').map((t) => t.id));
+    const ready = tasks.filter((t) => t.status === 'READY' && !t.dependsOn.some((dep) => !done.has(dep)));
+    assert.deepEqual(readyTasks(tasks), ready, 'only tasks whose dependencies are all known and done are ready');
+
+    if (!from) continue;
+    loops += 1;
+    tasks = tasks.map((t) => (t.id === to ? { ...t, dependsOn: [...t.dependsOn, from] } : t));
+    const loop = findCycle(tasks);
+    assert.ok(loop?.length > 2 && loop[0] === loop.at(-1), `${to} -> ${from} closes a loop, but the result is ${loop}`);
+    loop.slice(1).forEach((id, i) => assert.ok(depsOf(loop[i]).includes(id), `${loop[i]} depends on ${id} in the loop ${loop}`));
+  } catch (cause) {
+    throw new Error(`random graph with seed ${seed}: ${JSON.stringify(tasks)}`, { cause });
+  }
+}
+assert.ok(loops > 300, `the random graphs must also test loops: ${loops}`);
+
 // --- records ---
 const validTask = normalizeTask({ id: taskId, title: 'Ship the store' }, 1000);
 assert.deepEqual(validateTask(validTask), { ok: true, errors: [] });

@@ -30,8 +30,8 @@ Approval of the owner: the change, the tests, one review round, the push of the 
 
 - `test/browser-canvas-fit.mjs` (new) measures the finish condition in a real dsh. On the old code it finds 9 to 30 faults in each measure.
 - `test/status-canvas.test.mjs` tests the layout with 400 random contents and window sizes.
-- `npm test`: 237 of 237. `browser-canvas-fit` and `browser-status-canvas` pass on dsh 0.3.0-rc.5.
-- Before the review fixes, both browser checks also passed on dsh 0.3.0-rc.2 and 0.2.1-rc.2. They run again after the merge of main.
+- After the review fixes and the merge of main 75a23a0b: `npm test` 238 of 238. `browser-canvas-fit` and `browser-status-canvas` pass on dsh 0.3.0-rc.5 and 0.2.1-rc.2. `browser-reply-look`, `browser-idle-cpu` and `browser-approval-card` pass on 0.3.0-rc.5.
+- Before the review fixes, both canvas checks also passed on dsh 0.3.0-rc.2. They did not run there again.
 
 ## Review
 
@@ -42,6 +42,274 @@ One round (subagent, read-only): P0 0, P1 0, P2 0, P3 4, P4 1. All five are fixe
 3. P3: Updates did not get higher when a Details section opened. Fix: the canvas also listens for `toggle`. Check: `browser-status-canvas`, step 2c (27 px were hidden before the fix).
 4. P3: the "Full text" link of a Problem title was not measured again after a change of the island width. Fix: `onSize`. Check: `browser-canvas-fit` (two wrong links at 1728 px before the fix).
 5. P4: `docs/features.json`, `llms.txt` and `tether/FEATURES.md` still said "fixed places". Fix: the text names the functions that compute the places.
+
+---
+
+# A release tag does not start the tests again (branch chore/skip-tests-on-tag-push, base main 29f0e9fa, 2026-12-30; not live)
+
+Source: Furkan sent https://x.com/nachoiacovino/status/2137625620565631036 (2026-12-30), a post about faster CI.
+
+- Goal: a push of a release tag does not start `test.yml`, because main ran the same tests on the same commit. The release gate stays as strict as before.
+- Evidence: `gh run list --workflow test.yml --event push` shows one tag run for each release from v1.53.0 to v1.58.0. For each one, the main run on the same commit was green before the tag run started. The tag runs took 3 to 11 minutes.
+- Change: `test.yml` has `push: branches: ['**']` and `pull_request`. GitHub documentation (Workflow syntax, `on.push.<branches|tags|branches-ignore|tags-ignore>`): "If you define only tags/tags-ignore or only branches/branches-ignore, the workflow won't run for events affecting the undefined Git ref." The pattern `**` matches each branch name, also with a slash.
+- Gate (`scripts/release-gate.mjs`, only one comment changed): it searches push runs by commit and not by branch or tag. It then compares `head_sha` and `event` of each run again. Each run and each of its jobs must be `completed` with `success`, and each job of `CI_JOBS` must be there. A run that is not finished makes the gate wait, at most one hour. A commit without a run stops the publish after five minutes.
+- Difference for a release: a tag on a commit without a branch run now stops the release. Before, the tag push started the tests of that commit itself. GitHub starts one run for a branch push, on its last commit only. `AGENTS.md` (Release) and the comment of `release.yml` have the rule: the tagged commit must be the last commit of a branch push. `AGENTS.md` also has the recovery steps.
+- Tests (`test/release-gate.test.mjs`): the complete trigger text of `test.yml` (red with the old trigger), and the main run as the only run of the commit: green passes, seven other results stop the publish, five unfinished states wait and then stop it.
+- Finish condition: `node test/release-gate.test.mjs` and `npm test` end with exit code 0, one review round, and all 11 jobs are green on the branch and on main.
+- Review (the only round, 2026-12-30, separate read-only agent, diff 29f0e9fa..f9ce0535): two P3 findings, no P0, P1, P2 or P4. Both are corrected.
+  1. The rule "push the commit to main first" was not sufficient. Example: v1.33.0 is on `72b57ccd`, the second parent of the main merge `9e4bb6f0`. The main run 45995098061 tested only the merge commit, and `72b57ccd` has only the tag run 45996314274. The comments, `AGENTS.md` and this section now name the last commit of a branch push.
+  2. One older test of a cancelled run repeated an input of the new loop: it is removed. The loop checks the same case with the exact message.
+- Checks on this Mac (2026-12-30): `npm test` gave 238 of 238 before the review, and 238 of 238 on the tree with the review corrections and main `7d762f0e` merged in. Only this line changed after the second run. The CI results are on GitHub, for the last commit of the branch and for the merge commit of main.
+- Not verified: the next real release tag (no `test.yml` run for the tag, and a green gate that reads the main run). This task creates no tag and no release.
+
+---
+
+# Tether push history (branch fix/push-attempt-history, base main b35398a1, 2026-12-30; not live)
+
+Goal: a GitHub comment says that the gateway keeps only the last push error of each iPhone, in memory. The code shows that this is correct: `pushFails` held one entry for each phone, a later success deleted it, and a restart lost it. The Mac page must show the last push attempts of each iPhone with their result, also after a later success and after a restart.
+
+Approval of the owner (2026-12-30): "düzelt bunu adama da kibarca yanıt ver" (repair this, and also give the man a polite answer). The task covers the tests, one review round, the branch push, CI and main. It does not cover the live copy, a release, an npm publish, or a message on GitHub.
+
+## Finish condition
+
+- `node test/tether-gateway.test.mjs` exits 0. It shows the three results (accepted, failed, unknown), the restart, the limit, the removal, and that no text, token or key goes into the file or to the page.
+- `npm test` exits 0 on Node 26 and on Node 22.
+- One review round is closed, with each finding corrected.
+- Each job of `CI_JOBS` is green on the last commit of the branch and on the merge commit of main.
+
+## Design
+
+- `pushes.json` in the gateway folder (mode 0600, atomic write): for each paired iPhone, its newest 50 attempts as `{ at, kind, result, status?, reason? }`.
+- `result` is `accepted` (APNs answered 200), `failed` (APNs answered another status) or `unknown` (no answer: a timeout, a lost connection, or a gateway that closed during the send). `accepted` does not prove that the iPhone showed the notification.
+- The gateway saves the attempt as `unknown` before the send. The answer then changes this record. Thus a crash during the send also leaves a record.
+- No text can enter. `kind` comes from a fixed list, and another title becomes `Other`. `reason` stays only when it is one plain word, as in Apple's table. The same function makes each record when the file is read, so a changed file cannot add a field.
+- A failed write or a damaged file stops neither the gateway nor a push.
+- When an iPhone is removed or its pairing ends, its records go too. A late answer cannot bring them back.
+- A closed gateway ignores a late answer. Without this rule, it could overwrite the files of the new gateway in the same folder.
+- `state()` gives each iPhone its records, newest first. The line "Last push failed" comes from the newest record that has a result, so it also stays after a restart.
+- The page shows a closed "Push history" list under each iPhone. It also works with an older gateway that is still in memory and sends no history.
+- `put()` in the page compared the new HTML with `innerHTML`. The browser adds `<tbody>` to a table, so the two were never equal and each table was made again each second. That would close the list. Now `put()` compares with the last HTML that it wrote, and keeps an open list open.
+
+Allowed paths: `tether/gateway/server.mjs`, `tether/gateway/admin.html`, `test/tether-gateway.test.mjs`, `tether/README.md`, `tether/FEATURES.md` and this file.
+
+## Limits
+
+- Only a real send gets a record. A notification that a setting stops (switched off, outside the hours, only from Damon) has none, and Tether's own local alert has none.
+- The history is on the Mac page, not in the iPhone app.
+
+## Checks (2026-12-30, on this Mac, before the review)
+
+- `node test/tether-gateway.test.mjs`: 47 of 47 on Node 26. Three of these tests are new.
+- `npm test`: 237 of 237 on Node 26 and on Node 22.
+- The real page in headless Chrome, with invented phones and a closed port in the place of Apple, as a page (640 px) and as the DSH popover (420 px): the list is closed at first, a click and the Enter key change it, and a new attempt keeps it open at the same place. The table is not made again while nothing changes. No page error and no horizontal overflow.
+
+Not verified: a push through Apple's real server, and the page in the desktop app.
+
+## Review (one round, separate read-only agent, on `a7234db2`: P0 0, P1 0, P2 0, P3 1, P4 1; a second round is forbidden)
+
+1. P3: the limit of 10 seconds did not end a push when the connection to Apple stopped during its TLS start. `req.close()` gives no `close` event there, so `send()` never answered, and the line above the history kept the older result. The base has the same fault. Corrected: the time limit uses `req.destroy()`. Test: "push history: a connection that stops during its TLS start ends as no answer after the time limit".
+2. P4: a gateway that closed while it read the grants of an approval could still send the push, without a record. The base sends this push too. Corrected: a closed gateway sends no push. Test: "push history: a gateway that closes while it reads the grants of an approval sends no push".
+
+The agent also made 16 wrong versions in scratch copies, and the new tests failed on each one. One synchronous write needs a median of 0.4 to 0.5 ms with 1 to 10 phones.
+
+After the corrections, `node --test test/tether-gateway.test.mjs` passes 49 of 49 on Node 26. In a scratch copy without the two corrections, only these two tests of the nine push tests fail.
+
+Approval of the owner (typed in the chat, 2026-12-30): "Onaylıyorum (canlı değil): fix/push-attempt-history dalında review'un iki bulgusunu testleriyle düzelt, plana yaz, güncel main ile birleştir, commit'le, dalı origin'e push et, CI yeşil olunca main'e al ve main'i push et." Auto review refused the commit of the corrections. The owner then approved the commit of the three files, the merge, the push and main again in the chat (10:28).
+
+## Checks after the merge of main `c8bed06f` (2026-12-30, on `5e6a0629`)
+
+- `node --test test/tether-gateway.test.mjs`: 49 of 49 on Node 26.
+- `npm test` on Node 26: the first run gave 237 of 238, and `test/predict.test.mjs` ended with exit code 13. The second run gave 238 of 238. The load was 13.95 before the first run.
+- `npm test` on Node 22: 238 of 238.
+- `test/predict.test.mjs` and its code are the same as on main. The test gives two requests 20 ms to start. In a scratch copy, a delay of 60 ms for these two requests gives the same exit code 13: the third request then becomes the first one and waits for a release that comes only after it. Thus a slow start under load is the probable cause, but the failed run itself was not traced. This branch does not change that test.
+
+Main then moved to `29f0e9fa` before the merge into main, so the branch merged it too. It changed only `test/pdos-domain.test.mjs` and this file. On the merged tree, `test/pdos-domain.test.mjs` passes and `test/tether-gateway.test.mjs` passes 49 of 49 on Node 26. The full `npm test` did not run again on this Mac after this second merge. CI runs it.
+
+The CI results are not in this file, because each new commit needs a new CI run. Read them on GitHub for the last commit of the branch and for the merge commit of main.
+
+---
+
+# PDOS task graph: a random-graph test (branch test/pdos-random-dag-properties, base main c8bed06f, 2026-12-30; not live)
+
+Source: Furkan sent https://x.com/bholmesdev/status/2138010573598032078 (2026-12-30). The post recommends property tests. `docs/pdos/06-implementation-backlog.md` (E1.4) requires a "property test on random DAGs", and `test/pdos-domain.test.mjs` had only fixed examples and one chain of 10,000 tasks.
+
+- Change: `test/pdos-domain.test.mjs` makes 500 random graphs (seeds 1 to 500, 0 to 8 tasks) and checks `findCycle`, `dependencyWaves`, `readyTasks` and `criticalPath`. No product file and no dependency changes.
+- Rules: (1) an acyclic graph has no cycle, and an added loop gives a closed path of real edges. (2) Each task is one time in the waves, in the first wave after its dependencies. (3) `readyTasks` equals a simple reference, also with unknown dependencies. (4) The critical duration equals a brute-force result, and the path is a real chain whose durations add up to it. The test does not compare exact paths, because equal durations permit more than one path.
+- A failure shows the seed and the graph.
+- Result: the test found no defect in `src/pdos/domain/dag.mjs`.
+- `opencode/src/pdos` is a copy that a person makes, not a generated one. `test/opencode-pdos.test.mjs` fails when the two copies differ, except for the known goal and spec additions of the OpenCode copy. Both `dag.mjs` files are equal and did not change.
+- Proof (temporary copies, the product file did not change): the unchanged copy passes. Seven broken copies fail in the random part: three for rule 1 (wrong path, missed cycle, false cycle), one for rule 2, one for rule 3 and two for rule 4 (duration, path). The fixed examples accept all seven.
+- Review (the only round, 2026-12-30, separate read-only agent, diff c8bed06f..cacc1870): no defect in the test. One P4 finding about the sentence on the OpenCode copy is corrected here.
+- Finish condition: `node test/pdos-domain.test.mjs` and `npm test` end with exit code 0, one review round, CI of the branch and of main.
+
+# Several approval buttons at once: a click on one keeps the others (branch fix/multiple-approval-buttons, base main ca727d96, 2026-12-29; not live)
+
+Furkan (2026-12-29): "Composer plusta şöyle bir sorun var birden fazla onay butonunu sen aynı anda çıkarttığın zaman ben birine tıkladığımda diğeri bir daha gelmiyor görebiliyorum ama sadece birine tıklayabiliyorum. Onu da bir ayar çek uygulamada da aynı şekilde çalışıyor."
+
+## Goal
+
+Each approval has its own state. A click on one approval ends only that approval. The same rule applies in Composer Plus and in Tether.
+
+## Approval
+
+The task covers the fix on this branch, one review round, the branch push, the CI runs, the merge into main and the push of main. It does not cover the live copy, a release, an npm publish, a phone installation, or the removal of a branch or worktree. Rule of the owner for this work: "No live updates. Stop on the first definitive review denial."
+
+Auto review refused the first patch for the review findings. Furkan then approved the scope in the chat (2026-12-30): "Onaylıyorum (canlı değil): fix/multiple-approval-buttons dalında 13 review bulgusu Composer Plus ve Tether kodunda düzeltilsin, testleri eklensin, commit ve push edilsin, CI yeşil olunca dal main'e alınıp main push edilsin." Auto review later refused the commit of the corrections. Furkan approved the commit, the push and the merge again (2026-12-30, 09:37), and the commit is `c3658f19`.
+
+## Cause (from the code of ca727d96; the failing tests come first)
+
+1. `turnApprovals` read only the answers after the newest user message. The sent approval is such a message, so it ended the approvals beside it. Each other message did the same.
+2. `createOptionPicks` kept one `picked` record for the whole answer. One click closed all buttons of that answer.
+3. Tether has the same two causes: `chatApprovals` (`human`) and `optionPicked` in `Core.swift`.
+4. Fence lines: a "```onay" line inside an open `onay` block does not close it. Two approvals then became one block, and its button sent the raw fence line. This agrees with the two messages of 2026-12-29.
+
+## Decisions
+
+1. Key of an approval: the id of its `onay-jetonu` line, else a hash of its sentence (NFC, white space folded). When two blocks of one answer have the same id, the sentence is the key of these blocks. A token that the app writes itself uses the place of the block in its answer, so another send does not change it.
+2. Pending: the blocks of each settled answer of this chat (not of a fork's parent, not withdrawn by a rollback), minus the approvals that left.
+3. A newer answer with other blocks does not hide an older approval. This replaces the rule of 2026-11-12 ("only the newest block"). Reason: the task names four ways to leave the list, and this is not one of them. The agent must not repeat an unchanged request, so a hidden approval would not come back.
+4. An approval leaves the list in four ways:
+   - Sent: a later user message has its token line, or its sentence as whole lines. A quote ("> ") does not count. A message that a rollback withdrew still counts, so the approval does not become clickable again. The comparison drops only a line that is a pure fence, and only a token line in its exact form.
+   - Replaced: a newer block has the same token or the same sentence, also when that block has no button or a rollback withdrew it.
+   - Withdrawn: a later user message withdraws it under the Host's rule (`revokeWordOf`). The functions move to `src/approval-kinds.mjs`, so the Host and the browser use one source. The sentences of sent approvals are not read as a withdrawal. "Sorun yok" is no withdrawal. Only a block with a button is a sent approval: the words of each other block are the user's own words.
+   - Expired: 24 hours after its answer. The 12 hours of `RELAY_WINDOW_MS` start at the user's message, not at the question. With 12 hours, an approval of the evening would lose its button before the next morning.
+5. The store keeps the sent keys of each chat, also in localStorage. dsh's queue can hold a sent message, so the chat does not show it at once. A reload in that time must not bring the button back. Before each send, the store reads localStorage and merges it (the newest send of a key stays), so two windows do not send the same approval or lose each other's keys.
+6. Tick boxes hold only the safe sentences of one answer, as before. An older answer has its own group, so no old sentence is ticked beside a new one. An unticked sentence stays pending and stays unticked, also after a reload (localStorage `dsh-composer-plus.approvals-unticked`).
+7. Fence lines: the block parser does not change. The gate (`approvable`) refuses each text with a fence line, so such a block gets no button. This is stricter than before.
+8. While a turn runs, or after you stopped it, the pending approvals stay under the newest finished turn. A stopped answer gives no approval of its own.
+9. `approvalNeverJoined`, the 500-character limit and the limit of five blocks per answer do not change.
+10. The Host's readers of the last reply (`askNow`, `busyOf`) do not change.
+11. After a send, the buttons of the chat stay off for 500 ms (`APPROVAL_PAUSE_MS`). The other approvals move up after a click, and the second click of a double click must not send the next one.
+12. A strict live deploy line (`CANLI DEPLOY <PRODUCT> <SHA> ŞİMDİ` or `SAAT HH:MM`) keeps its old limit. Each message that the user types ends it, also an image (with or without text) and "Sorun yok". A message that holds only the sentences of other approvals (a click) does not end it. The strict line has no token line, so its product is its token. A click on one line ends the other lines for its product. A newer block about a live deploy of that product replaces it, in any form (`deployTokensOf`). A block for another product or a block that is not live keeps it. A looser live sentence ("canlı sunucuya deploy et") follows decision 4, because it is no deploy approval for the deploy gate.
+13. The Host's note about a block without a button goes when a newer note takes its place, or when a newer block has the same token, sentence or live deploy product (`approvalNamesOf`). A newer block for another approval keeps the note.
+
+## Allowed paths
+
+`src/approval-kinds.mjs`, `src/client/*`, `client.js` (generated), `scripts/build-client.mjs`, `scripts/demo-card-stack.mjs` (comments only), `index.js`, `docs/features.json` (`llms` only) and its generated files, `docs/limits/<lang>.md` (one sentence, approved by the owner on 2026-12-30), `tether/ios/Sources/{Core,UI}.swift`, `tether/ios/Tests/Tests.swift`, `tether/FEATURES.md`, `test/*`, `package.json` (test list), `AGENTS.md` (when a rule changes), this file.
+
+No other user-visible text changes. When one must change, the work stops and the report names the text and the languages.
+
+## Finish condition
+
+1. `node test/pending-approvals.test.mjs` is red on `ca727d96` and green on this branch.
+2. `npm test` ends with exit code 0.
+3. The iOS unit tests pass: `xcodebuild -project DSHMobile.xcodeproj -scheme DSHMobile -destination 'platform=iOS Simulator,name=iPhone 17 Pro' test CODE_SIGNING_ALLOWED=NO` in `tether/ios`.
+4. `test/browser-approve-button.mjs` and `test/browser-approval-card.mjs` pass headless on dsh 0.2.1-rc.2 and 0.3.0-rc.5.
+5. All CI jobs of the branch (`CI_JOBS` in `scripts/release-gate.mjs`, 11 jobs) pass on the pushed commit, and the CI of main passes after the merge.
+
+## Risks
+
+- After the update, unsent approvals of the last 24 hours show their buttons again. Each one still needs a click.
+- An approval that the user gave in other words ("tamam yap") stays in the list until it expires.
+- When the user removes a sent approval from dsh's queue, its button does not come back.
+- During the 500 ms after a send, the Kararlar dialog cannot send either (`say` answers `busy`).
+
+## Not verified
+
+- Whether the two messages with fence lines came from a button or from a manual copy. The test shows only that a button could send them.
+- The time of an answer in dsh 0.2.1-rc.2. In 0.3.0-rc.5 the code sets `finalNode.time` to the time of the `assistant/message` event (`conversation-nodes/assistant.ts` of `dsh-client-ui-chat`). For 0.2.1-rc.2, only the type was read (`AssistantChatData.time: number`). An answer without a time does not expire. No test waited 24 hours in a real dsh.
+- What dsh's queue does with a sent message on a reload.
+- Whether dsh loads older answers of a chat later. `readSaid` keeps its first reading of a message, and that reading uses the answers that the page had then.
+- The content of a message with an image in dsh 0.2.1-rc.2 at run time (F5). In 0.3.0-rc.5 the user nodes hold the raw blocks. For 0.2.1-rc.2, only the type was read.
+- Whether the base version drew the button in the case of F6.
+- The cause of the one failure of `testFollowingChatStaysResponsive` (see "Evidence of the corrections"). The test passed on the same code at a lower load, so load is probable, but no measurement proves it.
+
+## State (2026-12-30; the 13 review findings are corrected, main `d053ebba` (release 1.58.0) is merged in and all local tests are green; open: push, CI, merge into main)
+
+Phase 1, Composer Plus: closed. The code is written, `client.js` is built, and `npm test` ends with 237 of 237 (exit code 0).
+
+Phase 2, Tether: closed (commit `c6f3f9a9`). `Core.swift`, `UI.swift`, `Tests.swift` and `test/tether-approve.test.mjs` have the same rules. The phone has no pause of 500 ms: each send needs its own confirmation, and `optionBusy` blocks a second send.
+
+Phase 3, texts and browser tests: closed. `608c7f4c` has the approved sentence, `861bbedb` merges main `7783e02a`, `f3513f55` and `eccdc391` have the technical texts, `f9d68903` has the browser tests.
+
+Phase 4, review findings: closed (`c3658f19`). The unit tests, the iOS tests and the two browser tests are green on this code.
+
+### Solved: the text that had to change
+
+The bullet "Approve button" of `docs/limits/<lang>.md` said that only the newest turn gets buttons. Furkan (2026-12-30, 07:59): "Onaylıyorum: Sınırlar sayfasındaki Onayla düğmesi cümlesini 13 dilde önerilen yeni metinle değiştir (canlı değil)." Commit `608c7f4c` has the new sentence in all 13 languages:
+
+- en: "Each approval waits on its own: it keeps its button until you send it, a newer block replaces it, you take it back or 24 hours pass. A live deploy line also loses its button when you type a message."
+- tr: "Her onay kendi başına bekler: siz gönderene, daha yeni bir blok onun yerini alana, siz geri çekene ya da 24 saat geçene kadar düğmesi kalır. Canlı deploy satırının düğmesi, siz mesaj yazınca da kalkar."
+
+Read and still true on the Mac, but incomplete (they name no 24 hours and no withdrawal): `approveButton.how` in `docs/features.json` and the Settings text `feature.approveButton.description`, both in 13 languages. They need no change for this fix.
+
+Not from this change: `approveButton.how` says that no button shows while the chat runs. Approvals keep their button while the chat runs since 2026-12-10.
+
+### Evidence
+
+- `npm test` on the tree of `f9d68903`: 238 of 238, exit code 0.
+- `test/browser-approve-button.mjs` and `test/browser-approval-card.mjs`, headless: PASS on dsh 0.2.1-rc.2 and on 0.3.0-rc.5. Step 4b of the first test shows three approvals. A double click on one sends only that one. The others work after the reply, another message and a reload.
+- `test/browser-card-stack.mjs` and `test/browser-status-canvas.mjs`: PASS on 0.3.0-rc.5. They did not run on 0.2.1-rc.2.
+- iOS unit tests (`iPhone 17 Pro`, iOS 26.5 simulator): 146 tests, 143 passed, 0 failed, 3 skipped (screenshot tests without `SHOT_DIR`). The destination needs `OS=26.5` on this Mac: without it, xcodebuild looks for iOS 27.2 and ends with exit code 70.
+- A second iOS run (`test-without-building`) ended with exit code 65: the simulator did not start the app (`Busy`). No test ran in it. The first run has the full result.
+- The last commit that changed `tether/ios` is `c6f3f9a9`.
+
+The five lines above are for the code before the review corrections.
+
+### Evidence of the corrections (2026-12-30, before the merge of main `b35398a1`)
+
+- `npm test`: 238 of 238, exit code 0.
+- `npm test` again on the tree with main `b35398a1` merged in (09:45): 238 of 238. Main changed only the memory log, its tests and this file, so the iOS tests and the browser tests did not run again after this merge.
+- CI of the branch on `676e72ad` (the merge of main `b35398a1`), run 52697587828: all 11 jobs green. Main then moved to `d053ebba`, so the branch needs a new CI run.
+- `npm test` again on the tree with main `d053ebba` merged in (09:55): 238 of 238, exit code 0. This merge changed only the READMEs, `package.json`, `release-notes.json`, `test/release-notes.test.mjs` and this file. No client, Host or Tether code changed, so the iOS tests and the browser tests did not run again. This fix is not in release 1.58.0.
+- `test/pending-approvals.test.mjs`: 42 table cases, green. On the client code before the corrections (`b3462500`), 6 of the 7 new cases are red. The seventh case (a block that is not live keeps the live line) is a guard: it is green on both.
+- `test/approve-button.test.mjs` and `test/tether-approve.test.mjs` (204 shared cases): green.
+- iOS unit tests (`iPhone 17 Pro`, iOS 26.5 simulator, 09:38, load 13.22 before the run) on `c3658f19`: 146 tests, 0 failures, 3 skipped, exit code 0. `testFollowingChatStaysResponsive` passed in 9.1 s.
+- The iOS run before it (09:28 to 09:31, the same code): **failed, exit code 65**. One test failed: `testFollowingChatStaysResponsive`, "the main thread hung for 5 s". The approval tests `testApproveClient`, `testApprovalBlocksMatchTheMac` and `testPendingApprovalsMatchTheMac` passed.
+  - The chat of the failed test has no `onay` block, so `chatApprovals` finds no approval there and the new comparison rules do not run (read in the code).
+  - The load average at 09:32 was 25.01 (1 minute) and 23.50 (5 minutes). The rule for heavy runs is below 15. The load in the second of the failure was not measured, so load is a suspicion, not the proved cause.
+  - The same test passed in the full run before the corrections.
+- `test/browser-approve-button.mjs`, headless: PASS on dsh 0.2.1-rc.2 and on 0.3.0-rc.5. Its first run was red at step 10, because the test stated the old rule of F9 (see the changed expectations).
+- `test/browser-approval-card.mjs`, headless: PASS on dsh 0.2.1-rc.2 and on 0.3.0-rc.5, one run for each version. This test reads only the first path on its command line, so each version needs its own run.
+- Changed expectation: step 10 of `test/browser-approve-button.mjs` stated that a reload ticks all boxes again. The unticked box stays unticked now (F9, decision 6), and the send after the reload uses that selection.
+- Changed expectation: case c4 of `test/approve-button.test.mjs` stated that each newer block of the right length removes the note. It keeps the note now, because it is another approval (decision 13).
+
+### Evidence of the first version
+
+Evidence (Node 26.15.1):
+
+- `test/pending-approvals.test.mjs` on the client code of `ca727d96`: 27 failures (19 of the 28 table cases and all 8 screen cases).
+- The same test on this branch: green (35 table cases, 7 of them for decision 12; the reply, the Onay card, tick boxes, reload, expiry, failed send). It is in `test:all` now.
+
+Changed expectations of old tests. Each one stated the old rule; no input changed:
+
+- `test/approve-tickboxes.test.mjs`: "sent: the controls go" expected nothing under the answer. It expects the unticked sentence as a single button now.
+- `test/onay-no-repeat.test.mjs`: "your message after the block" expected no button. It expects the button now. The rollback case beside it has the same result as before.
+- `test/approve-button.test.mjs`, one older approval that was not sent stays beside the newest one: the first draw, the running chat, the draw after the send, the draw after a failed send, and the live sentence.
+- `test/approve-button.test.mjs`, "a newer turn: the older approval gives none": the approval stays after another message.
+- `test/approve-button.test.mjs`, "two answers with blocks: one button, the newest" (three checks): both approvals show, the newest first (decision 3).
+- `test/approve-button.test.mjs`, a newest block that is too long: the older approval stays, because it is another approval.
+- Four stores in `test/approve-tickboxes.test.mjs` and `test/approve-button.test.mjs` have a pause of 0, because the checks send again at once. `test/pending-approvals.test.mjs` checks the 500 ms.
+
+Not run: the CI. No real iPhone was used. Nothing is pushed or merged.
+
+### Review (one round, separate read-only agent, on `999924ac` against `7783e02a`, 2026-12-30: P0 0, P1 0, P2 2, P3 8, P4 3; a second round is forbidden)
+
+"Core.swift" in the column Place means that Tether had the same fault. All findings are corrected in both places. "Table" is `test/fixtures/pending-approvals.json`, which `test/pending-approvals.test.mjs` and the XCTest `testPendingApprovalsMatchTheMac` read.
+
+| No. | Level | Place | Finding | Correction and its test |
+| --- | --- | --- | --- | --- |
+| F1 | P2 | `30-core.js` (`readSaid`), Core.swift | The text of each `onay` block leaves the message before the withdrawal check, also of a block that never gets a button. A typed refusal that equals such a block withdraws nothing. | Only blocks with a button (`approvable`) leave the message. Table. |
+| F2 | P2 | `30-core.js` (key of a live line), Core.swift | A newer deploy block that is not the strict line does not replace the older strict line for the same product. The old SHA stays clickable. | `deployTokensOf`: a newer live deploy block in any form replaces it. Table (two cases). |
+| F3 | P3 | `30-core.js` (`FENCE_LINE` filter), Core.swift | A one-line code span with three backticks is dropped together with its words, so its withdrawal word is lost. | `FENCE_ONLY`: only a pure fence line is dropped. Table. |
+| F4 | P3 | `30-core.js` (token line), Core.swift | A token line is dropped with any words after it: `onay-jetonu: hepsini iptal et` withdraws nothing. | Only an exact token line is dropped. Table. |
+| F5 | P3 | `30-core.js` (`readSaid`), Core.swift | A message with an image and the sentence of another approval does not end the live line. | An image counts as typed. Table. |
+| F6 | P3 | `30-core.js` (place of the offer) | When the running turn writes the block, the button shows above that answer, and the sentence disappears from the answer. | `onayMarks`: an answer below the buttons keeps its sentence as text. `test/approve-button.test.mjs`. |
+| F7 | P3 | `30-core.js` (store) | The sent keys in memory overwrite the keys that another window saved for other chats. | `readSent` merges the saved keys before each send. Test with two windows. |
+| F8 | P3 | `30-core.js` (store) | The store reads the saved keys only at its start, so a second window can send the same approval again. | The same merge. Test with two windows. |
+| F9 | P3 | `30-core.js` (`unticked`) | The ticks that the user removed come back after a page load. | The unticked boxes are in localStorage. Test with a reload and two windows. |
+| F10 | P3 | `30-core.js` (sent check), Core.swift | Two strict lines for one product in one answer: the other SHA stays clickable after a click. | A click ends the other lines for the product, also before dsh shows the message. Table, store test, `testApproveClient`. |
+| F11 | P4 | `30-core.js` (generated token) | The generated token contains the position in the waiting list, so it changes after another send. | The token uses the place in the answer. Unit test. |
+| F12 | P4 | `index.js` (`long.delete`) | A newer good block for another approval removes the waiting note about an older block that is too long or refused. | `approvalNamesOf` (decision 13). `test/approve-button.test.mjs`, c4 and c11 to c14. |
+| F13 | P4 | `10-core.js`, `index.js` | Two comments describe the old rule (only the newest block). | The comments state the new rule. |
+
+Suspicions of the reviewer, not verified: a stopped answer that repeats a waiting block; the speed of `chatApprovals` in Tether in a long chat; an approval in Tether with no assistant row at or after its answer.
+
+Next steps:
+
+1. Push the branch. Read all 11 CI jobs on the exact commit. This file does not record their result, because each new commit needs a new CI run: read it on GitHub for the last commit of the branch.
+2. Fetch main again and merge it when it moved. Merge into main, push main, read the CI of main.
+3. Delete the own cache folder `~/Library/Caches/fix-multiple-approval-buttons`.
 
 ---
 

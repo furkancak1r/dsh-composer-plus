@@ -3,6 +3,7 @@
  * (client.js approvable, index.js approveRuleNote) reads approvalGap, so a block that the guard would refuse gets no
  * button. scripts/build-client.mjs copies this file into src/client/25-approval-kinds.js: no import here, and after a
  * change run `npm run build:client`.
+ * The stop words of an approval and the rule for a later message that takes it back are here too (end of the file).
  * Review 22 (2026-11-28, Damon's decision): one plain rule; over-deny is accepted, a bypass is not. The text is folded
  * first (trFold). Each pattern starts at a word start or a fixed word and has no nested unbounded group (linear time).
  * ponytail: words only. A delete word that is split, misspelled or written with other letters (Cyrillic е) is not
@@ -175,3 +176,47 @@ export const approvalGap = (text) => {
   const word = (/[\p{L}\p{N}]*$/u.exec(clause.slice(0, i))[0] + /^[\p{L}\p{N}]*/u.exec(clause.slice(i))[0]) || clause[i];
   return { missing, word: (said.match(/[\p{L}\p{N}]+/gu) ?? []).find((w) => trFold(w) === word) ?? word };
 };
+
+/** Auto review's stop words: a literal copy of the plugin's list (index.js, approveRuleNote, has its history). */
+export const APPROVAL_STOP = /(?<![\p{L}\p{N}])(dur|durdur\p{L}*|durun|bekle|bekleyelim|iptal\p{L}*|yapma|etme|kurma|yayınlama|gönderme|silme|atma|başlatma|\p{L}+m[ae]y(?:ın|in|alım|elim)|\p{L}+m[ae]s[ıi]n|ertele\p{L}*|vazgeç\p{L}*|geri al\p{L}*|geri çek\p{L}*|bırak|hayır|kalsın|yok|gerek yok|onay vermedim|onaylamıyorum|stop|cancel|do not|don't)(?![\p{L}\p{N}])/u;
+export const stopWordOf = (text) => { const t = text.normalize('NFC').trim().replace(/\s+/g, ' '); return (APPROVAL_STOP.exec(t.toLocaleLowerCase('tr')) ?? APPROVAL_STOP.exec(t.toLowerCase()))?.[0]; };
+const DEPLOY_NAME = /(?<![\p{L}\p{N}-])[a-z][a-z0-9-]{1,30}(?![\p{L}\p{N}-])/gu;
+/** The strict live deploy lines that a newer `onay` block replaces, as their tokens `canli-deploy-<product>`: one for
+ * each word that can be a product when the block speaks of a live deploy in any form, else none. So a newer block that
+ * is not the strict line ends the button of an older commit too. `folded`: the deploy gate's text form (index.js
+ * foldDeploy, client.js gateFold); `scope`: the same text without its not-live phrases (APPROVAL_SCOPE_OFF).
+ * ponytail: words only. A block that names a second product ends its line too: a lost button, never a wrong deploy. */
+export const deployTokensOf = (folded, scope) => (scope.includes('canli') && scope.includes('deploy') ? (folded.match(DEPLOY_NAME) ?? []).map((name) => `canli-deploy-${name}`) : []);
+/* The later-message revoke cut (owner, 2026-12-16): a later human message drops an earlier approval only when the
+ * message is short (at most REVOKE_SHORT_MAX folded characters), has an explicit revoke phrase (REVOKE_PHRASE), or
+ * shares a content word of at least REVOKE_WORD_MIN letters with the approved quote. Before this cut, any stop
+ * word in any later message cancelled every approval (a feature request with "gerek yok" did). Words are folded
+ * as trFold (Turkish lower case; İ, I and ı and accents folded) and compared by their stems, the first
+ * REVOKE_WORD_MIN letters (review round 1: "hazırlık" and "hazırlığı", "klasörü" and "klasörünü" are the same work).
+ * Stop words (found before the fold, as Auto review reads them: "kalsın") and the approval frame words (REVOKE_FRAME,
+ * stems: the scope phrases "canlı değil", "yalnız yerel") never count as the shared word.
+ * ponytail: stem sharing only. A long paraphrase that names the same work with none of its stems is caught only
+ * when it is short or explicit (the removal gate also reads the kind words, see removalApprovals). Upgrade: a model
+ * check of the later message against the approval. */
+export const REVOKE_SHORT_MAX = 60;
+export const REVOKE_WORD_MIN = 5;
+const REVOKE_FRAME = new Set(['onayl', 'canli', 'degil', 'yalni', 'yerel', 'ayric', 'sadec', 'simdi', 'hemen']);
+/** Explicit revoke phrases, on the trFold text (ı to i, accents lost): an approval taken back, in any length. The
+ * whole words dur, durdur…, durun, stop and cancel too (review round 1; they can be over-read in a name such as
+ * "Stop butonu": over-deny is accepted). A bare "iptal" is not one: it is also a noun in feature names ("iptal
+ * ekranı"); "iptal et", "iptal ediyorum" are. */
+const REVOKE_PHRASE = /(?<![\p{L}\p{N}])(?:onay\p{L}*\s+(?:geri\s+(?:al|cek)|kaldir)|geri\s+(?:al|cek)\p{L}*\s+onay|onaylam\p{L}*|onay\s+verm\p{L}*|vazgec\p{L}*|iptal\s+e[dt]\p{L}*|(?:dur|durdur\p{L}*|durun|stop|cancel)(?![\p{L}\p{N}]))/u; // at a word start: linear (review round 2)
+const stemOf = (word) => [...word].slice(0, REVOKE_WORD_MIN).join('');
+/** The stems of the content words (REVOKE_WORD_MIN letters or more after the fold, no stop word, no frame word) of `text`. */
+export const contentWordsOf = (text) => new Set((String(text ?? '').replace(/\p{Cf}/gu, '').normalize('NFC').toLocaleLowerCase('tr').match(/[\p{L}\p{N}]+/gu) ?? [])
+  .filter((w) => stopWordOf(w) === undefined).map(trFold).filter((w) => [...w].length >= REVOKE_WORD_MIN).map(stemOf).filter((s) => !REVOKE_FRAME.has(s)));
+/** A later message, read once for the revoke cut: its folded text, explicit revoke phrase, stop word, length and stems. */
+export const revokeRead = (text) => {
+  const t = trFold(text);
+  return { t, phrase: REVOKE_PHRASE.exec(t)?.[0], word: stopWordOf(String(text ?? '')), short: [...t].length <= REVOKE_SHORT_MAX,
+    stems: (t.match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => [...w].length >= REVOKE_WORD_MIN).map(stemOf) };
+};
+/** The word or phrase of a later message (`read`, from revokeRead) that revokes an approval whose content stems are
+ * `stems`, or undefined when the message does not revoke it under the cut above. */
+export const revokeWordOf = (read, stems) => read.phrase
+  ?? (read.word !== undefined && (read.short || read.stems.some((s) => stems.has(s))) ? read.word : undefined);

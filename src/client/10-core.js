@@ -5710,16 +5710,16 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
     }
     /** The part of a chat's offer (`{ offer, state, empty }`) that is about excluded projects (`out`: true) or the rest
      * (false), or undefined when nothing is left. An approval sentence with its own button counts alone. The sentences
-     * with tick boxes (approvalChoices' `group`) go in one message, and a send ends the whole offer: one that is about an
-     * excluded project keeps the group under the reply. An option list (no `from`) is one question, so it stays whole.
+     * of an answer with tick boxes (one of approvalChoices' `groups`) can go in one message: one that is about an excluded
+     * project keeps its group under the reply. An option list (no `from`) is one question, so it stays whole.
      * The options keep their numbers: Option picks' store takes such a part as it takes the whole offer. */
     function offerPart(shown, names, out) {
       if (shown === undefined || !names?.some(([, hit]) => hit)) return out ? undefined : shown;
       const { options, topic } = shown.offer;
       const about = options[0]?.from === undefined ? excludedIn([topic, ...options.map((o) => o.text)].join('\n'), names) : undefined;
       const hit = (o) => excludedIn(o.text, names);
-      const { group } = approvalChoices(options); const joint = group.some(hit);
-      const kept = options.filter((o) => (about ?? (group.includes(o) ? joint : hit(o))) === out);
+      const { groups } = approvalChoices(options);
+      const kept = options.filter((o) => (about ?? (groups.find((g) => g.includes(o)) ?? [o]).some(hit)) === out);
       return kept.length === 0 ? undefined : kept.length === options.length ? shown : { ...shown, offer: { ...shown.offer, options: kept } };
     }
     const CARD_SYMBOL = { onay: '●', sorun: '▲', senden: '◆', karar: '◇', suruyor: '○', bitti: '✓' };
@@ -6765,8 +6765,8 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       // aside layer inside the scroll body; Furkan, 2026-12-14: a click showed nothing).
       + `[${REPLIES_ATTR}="hidden"] [data-conversation-scroll] [data-session-panel]{visibility:visible}`;
     const calloutLabels = (t) => ({ ...Object.fromEntries(CALLOUT_KINDS.map((k) => [k, t(`callouts.${k}`)])), note: t('notes.field'), tip: t('advisor.card.title') });
-    /** One reply card (the Kararlar card's look): the newest approval offer of the chat (`offerNow`) gives Onayla buttons
-     * only on the card that holds its blocks, and the option offer (`choiceNow`) gives option buttons only on its answer,
+    /** One reply card (the Kararlar card's look): each approval of the chat that still waits (`offerNow`) gives its Onayla
+     * button only on the card that holds its block, and the option offer (`choiceNow`) gives option buttons only on its answer,
      * each while the message box is empty, through Option picks' store (`picks.pick`: one send per chat). An older card
      * shows the same sentences and options as text. A click, Enter or a button marks it read (`onRead`). With a card stack
      * (`stacked`), the buttons and the approval sentences are there: `replyOffer` and `replyChoice` are what the stack leaves
@@ -6779,7 +6779,8 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       const failed = card.kind === 'error' ? failure?.(card.code) || card.message || card.code || '' : '';
       const parts = card.kind === 'error' ? { title: t('replies.failed'), forYou: '', body: failed, blocks: failed === '' ? [] : [{ type: 'text', text: failed }], details: [], approvals: [], options: [] } : memo.parts;
       const title = parts.title || (parts.approvals.length > 0 ? t('replies.approval') : parts.options.length > 0 ? t('replies.choice') : t('replies.title'));
-      const approve = replyOffer?.offer?.options?.[0]?.from === card.seq && replyOffer.empty === true ? replyOffer : undefined;
+      const mine = replyOffer?.empty === true ? (replyOffer.offer?.options ?? []).filter((o) => o.from === card.seq) : []; // the approvals of this reply that still wait
+      const approve = mine.length > 0 ? replyOffer : undefined;
       const choice = replyChoice?.offer?.seq === card.seq && card.last !== false && replyChoice.empty === true ? replyChoice : undefined; // the options end the reply
       const md = (text) => (primitives.MarkdownText === undefined ? React.createElement('div', { style: { whiteSpace: 'pre-wrap' } }, text)
         : React.createElement(primitives.MarkdownText, { text, pathImages: pathImagesOf(cwd), labels: mdLabelsOf(t) }));
@@ -6801,20 +6802,19 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
           : React.createElement('div', { key: `b${i}`, className: 'cp-rc-body' }, md(block.text))),
         ...parts.details.map((d, i) => React.createElement('details', { key: `d${i}`, className: 'cp-rc-details' }, React.createElement('summary', null, d.summary || t('callouts.details')), React.createElement('div', null, md(d.body)))),
         ...(() => {
-          const choices = approve === undefined ? [] : approvalChoices(approve.offer.options).group;
+          const { groups, group: choices } = approvalChoices(mine);
           const out = [];
           for (const [i, sentence] of parts.approvals.entries()) {
-            const option = approve?.offer.options.find((o) => o.text === sentence && (!o.from || o.from === card.seq));
+            const option = mine.find((o) => o.text === sentence);
             if (option !== undefined && choices.includes(option)) continue;
             if (stacked && offerNow?.offer.options.some((o) => o.from === card.seq && (o.text === sentence || o.sentence === sentence) && !replyOffer?.offer.options.includes(o))) continue;
             out.push(React.createElement('div', { key: `a${i}`, className: 'cp-rc-ok' }, React.createElement('p', null, sentence),
               option === undefined ? null : React.createElement('button', { type: 'button', className: 'cp-rc-btn', 'data-primary': '', 'data-composer-plus-approve': 'reply', disabled: approve.state.busy,
                 'aria-label': `${t('approve.button')}: ${option.label}`, title: option.text, onClick: () => { read(); picks.pick(sessionId, approve.offer, option.n); } }, t('approve.button'))));
           }
-          if (choices.length >= 2) {
-            const key = `g:${approve.offer.seq}:${approve.offer.latest}:${approve.offer.options.map((o) => `${o.n}:${o.from}:${o.text}`).join('\0')}`;
+          for (const group of groups) { // one: `mine` is one answer
             out.push(React.createElement('div', { key: 'group', className: 'cp-rc-ok cp-rc-okgroup', onClick: () => read() },
-              React.createElement(ApprovalGroup, { key, sessionId, offer: approve.offer, picks, t, state: approve.state, marker: 'reply' })));
+              React.createElement(ApprovalGroup, { key: `g:${card.seq}`, sessionId, offer: approve.offer, group, picks, t, state: approve.state, marker: 'reply' })));
           }
           return out;
         })(),
@@ -7552,16 +7552,14 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
             c.task === undefined ? null : actBtn(t('cards.open'), () => openSession(c.task.id), { 'data-act': 'open', 'aria-label': `${t('cards.open')}: ${c.title}` }),
             rest.length === 0 ? null : more(`${c.key}${sfx}`, c.title, rest)));
       };
-      // The Onay card: the sentences that the chat offers now (the newest `onay` block after your newest message), each with
+      // The Onay card: the approvals of the chat that still wait (turnApprovals), each with
       // Onayla; it sends the exact sentence as your message through Option picks' store, the path and guard of the button
       // under a reply (one send per chat at a time). The buttons show only while the composer is empty (today's rule).
       // Every waiting approval shows its whole text: no line clamp, and the list of "Onay:" items starts open (Furkan,
       // 2026-12-23: "bekleyen onayların hepsi tam metin olarak gelsin kısaltılmış şekilde görünmesin").
       const pick = offerNow?.state ?? { busy: false, error: null };
       const approval = cards.approval;
-      const approvalChoicesNow = offer === undefined ? { group: [], singles: [] } : approvalChoices(offer.options);
-      const approvalGroup = approvalChoicesNow.group;
-      const approvalGroupKey = approvalGroup.length < 2 ? '' : `g:${offer.seq}:${offer.latest}:${offer.options.map((o) => `${o.n}:${o.from}:${o.text}`).join('\0')}`;
+      const approvalChoicesNow = approvalChoices(offer?.options ?? []);
       const onayCardOf = (sfx = '') => (approval === null ? null : React.createElement('div', { className: 'cp-cs-card', 'data-card': 'onay', role: 'region', 'aria-labelledby': `${headId}-onay${sfx}`,
         ...(current?.kind === 'onay' ? { 'data-active': '', 'aria-current': 'true' } : {}), onClick: openCard('onay') },
         React.createElement('div', { className: 'cp-cs-line' },
@@ -7572,13 +7570,13 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
             [...(offer?.options ?? []).map((o) => o.text), ...approval.items.map((i) => i.text)].some(liveApproval) ? React.createElement('span', { className: 'cp-cs-tag' }, t('cards.live')) : null),
           // Sonra for a click too (the S key does the same): in "…" while something else waits.
           laterAct('onay').length === 0 ? null : React.createElement('span', { className: 'cp-cs-acts' }, more(`onay${sfx}`, t('cards.onay'), laterAct('onay')))),
-        ...approvalChoicesNow.singles.map((option) => React.createElement('div', { key: option.n, className: 'cp-cs-line' },
+        ...approvalChoicesNow.singles.map((option) => React.createElement('div', { key: `${option.from}:${option.key ?? option.n}`, className: 'cp-cs-line' },
           React.createElement('p', { className: 'cp-cs-main cp-cs-sentence' }, option.text),
           offerNow?.empty !== true || (canvas && sel === 'onay' && !sfx) ? null : React.createElement('button', { type: 'button', className: 'cp-cs-act', 'data-primary': '', disabled: pick.busy, title: option.text,
             'aria-label': `${t('approve.button')}: ${option.label}`, 'data-composer-plus-approve': 'card', onClick: () => { picks.pick(sessionId, offer, option.n); } }, t('approve.button')))),
-        approvalGroup.length < 2 ? null : React.createElement('div', { key: 'approval-group', className: 'cp-cs-line' },
-          React.createElement(ApprovalGroup, { key: approvalGroupKey, sessionId, offer, picks, t, state: pick, marker: 'card',
-            actions: offerNow?.empty === true && !(canvas && sel === 'onay' && sfx === '') })),
+        ...approvalChoicesNow.groups.map((group) => React.createElement('div', { key: `g:${group[0].from}`, className: 'cp-cs-line' },
+          React.createElement(ApprovalGroup, { sessionId, offer, group, picks, t, state: pick, marker: 'card',
+            actions: offerNow?.empty === true && !(canvas && sel === 'onay' && sfx === '') }))),
         pick.error === null || pick.error === undefined ? null : React.createElement('p', { className: 'cp-td-err', role: 'alert' }, t('approve.failed', { error: pick.error })),
         approval.items.length === 0 ? null : React.createElement('details', { open: true }, React.createElement('summary', { className: 'cp-st-sub' }, t('cards.topics', { count: approval.items.length })),
           React.createElement('ul', { style: { margin: 0, padding: 0 } }, approval.items.map((i) => React.createElement('li', { key: i.id, className: 'cp-cs-line' },
