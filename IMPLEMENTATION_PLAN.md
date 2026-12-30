@@ -1,3 +1,46 @@
+# Tether push history (branch fix/push-attempt-history, base main b35398a1, 2026-12-30; not live)
+
+Goal: a GitHub comment says that the gateway keeps only the last push error of each iPhone, in memory. The code shows that this is correct: `pushFails` held one entry for each phone, a later success deleted it, and a restart lost it. The Mac page must show the last push attempts of each iPhone with their result, also after a later success and after a restart.
+
+Approval of the owner (2026-12-30): "düzelt bunu adama da kibarca yanıt ver" (repair this, and also give the man a polite answer). The task covers the tests, one review round, the branch push, CI and main. It does not cover the live copy, a release, an npm publish, or a message on GitHub.
+
+## Finish condition
+
+- `node test/tether-gateway.test.mjs` exits 0. It shows the three results (accepted, failed, unknown), the restart, the limit, the removal, and that no text, token or key goes into the file or to the page.
+- `npm test` exits 0 on Node 26 and on Node 22.
+- One review round is closed, with each finding corrected.
+- Each job of `CI_JOBS` is green on the last commit of the branch and on the merge commit of main.
+
+## Design
+
+- `pushes.json` in the gateway folder (mode 0600, atomic write): for each paired iPhone, its newest 50 attempts as `{ at, kind, result, status?, reason? }`.
+- `result` is `accepted` (APNs answered 200), `failed` (APNs answered another status) or `unknown` (no answer: a timeout, a lost connection, or a gateway that closed during the send). `accepted` does not prove that the iPhone showed the notification.
+- The gateway saves the attempt as `unknown` before the send. The answer then changes this record. Thus a crash during the send also leaves a record.
+- No text can enter. `kind` comes from a fixed list, and another title becomes `Other`. `reason` stays only when it is one plain word, as in Apple's table. The same function makes each record when the file is read, so a changed file cannot add a field.
+- A failed write or a damaged file stops neither the gateway nor a push.
+- When an iPhone is removed or its pairing ends, its records go too. A late answer cannot bring them back.
+- A closed gateway ignores a late answer. Without this rule, it could overwrite the files of the new gateway in the same folder.
+- `state()` gives each iPhone its records, newest first. The line "Last push failed" comes from the newest record that has a result, so it also stays after a restart.
+- The page shows a closed "Push history" list under each iPhone. It also works with an older gateway that is still in memory and sends no history.
+- `put()` in the page compared the new HTML with `innerHTML`. The browser adds `<tbody>` to a table, so the two were never equal and each table was made again each second. That would close the list. Now `put()` compares with the last HTML that it wrote, and keeps an open list open.
+
+Allowed paths: `tether/gateway/server.mjs`, `tether/gateway/admin.html`, `test/tether-gateway.test.mjs`, `tether/README.md`, `tether/FEATURES.md` and this file.
+
+## Limits
+
+- Only a real send gets a record. A notification that a setting stops (switched off, outside the hours, only from Damon) has none, and Tether's own local alert has none.
+- The history is on the Mac page, not in the iPhone app.
+
+## Checks (2026-12-30, on this Mac, before the review)
+
+- `node test/tether-gateway.test.mjs`: 47 of 47 on Node 26. Three of these tests are new.
+- `npm test`: 237 of 237 on Node 26 and on Node 22.
+- The real page in headless Chrome, with invented phones and a closed port in the place of Apple, as a page (640 px) and as the DSH popover (420 px): the list is closed at first, a click and the Enter key change it, and a new attempt keeps it open at the same place. The table is not made again while nothing changes. No page error and no horizontal overflow.
+
+Not verified: a push through Apple's real server, and the page in the desktop app.
+
+---
+
 # Memory log: the text size of the open chats (branch feat/memory-log-text-size, base main 7783e02a, 2026-12-30; not live)
 
 Goal: the dsh host stopped 10 times from 23 to 29 December with "JavaScript heap out of memory", and the main cause is not found. Each line of `memory-log.jsonl` must also show the text size of the open chats. Then a reader can see if this text grows together with the heap. This work does not repair the crash.
