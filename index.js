@@ -7792,9 +7792,30 @@ export function removalApprovals(assistant, chat, now = Date.now()) {
   return named;
 }
 const ODD_REASONS = 'an open quote, a variable, a substitution or a glob where a command, a git subcommand or a removal argument stands, a git alias, a pipe into a shell or an encoded command';
-export const removalRefusal = (what, shown, odd, reasons = []) => {
+/** Why a recent message of the user approves none of the removal kinds of `need` (`{branch, worktree}`), for the refusal
+ * text only (error review of 2026-12-30: three approvals for one branch, each with "… silinsin. Canlı değil."): the word
+ * that approvalGap finds in the newest typed message that asks for such a removal, and a form that approvalKinds reads.
+ * Undefined when there is none, or when a later message of the user has a stop word. The messages are those of
+ * removalApprovals: in another chat, a message of the Assistant chat counts only when the chat's task relays it.
+ * ponytail: a message longer than 2,000 characters is not read, because an approval sentence is short. */
+function removalGapOf(assistant, chat, need, now) {
+  const quotes = chat === undefined ? [] : typedTexts(chat.events, chat.inherited, -Infinity).flatMap((t) => [...t.matchAll(RELAY_QUOTE)].map((m) => relayFold(m[1]))).filter((q) => q !== '');
+  const rows = [...typedMessages(assistant?.events, assistant?.inherited, now).map((t) => ({ t, counts: chat === undefined || quotes.some((q) => t.text.includes(q)) })),
+    ...(chat === undefined ? [] : typedMessages(chat.events, chat.inherited, now).map((t) => ({ t, counts: true })))];
+  for (const { t, counts } of rows.filter((r) => r.t.human && r.t.text.length <= 2000).sort((a, b) => b.t.time - a.t.time)) {
+    const gap = counts ? approvalGap(t.text) : undefined;
+    if (gap?.word !== undefined && gap.missing.some((kind) => need[kind])) return { word: gap.word, form: `${need.branch ? (need.worktree ? 'dal ve geçici klasörü' : 'dal') : 'geçici klasör'} silinsin (canlı değil)` };
+    const read = revokeRead(t.text);
+    if (read.phrase !== undefined || read.word !== undefined) return undefined;
+  }
+  return undefined;
+}
+/** `gap`: removalGapOf. */
+export const removalRefusal = (what, shown, odd, reasons = [], gap = undefined) => {
   const labels = Array.isArray(reasons) ? reasons.filter((r) => typeof r === 'string' && r !== '') : [];
-  return `Composer Plus → Branch and worktree removal: ${odd ? `Composer Plus cannot read all of this command (${labels.length > 0 ? labels.join('; ') : ODD_REASONS}), and it can remove ${what}` : `"${shown}" removes ${what}`}, but no approval of the user names that removal. Do not run it in another way (a script, another shell, a variable, an API call). If the task needs it, ask the user for an approval that names the removal with a positive form ("dal ve geçici klasörü silinsin"): the user types it in the Assistant chat or in this chat (for a subagent: in its parent chat; a subagent's task does not count). In another chat, a message of the Assistant chat counts when the chat's task relays it as <Name>'s approval (exact text, typed by <Name> in the Assistant chat on YYYY-MM-DD): "<sentence>".`;
+  const plain = odd ? ' If this command removes no branch and no worktree, write it as one plain command with literal paths.' : '';
+  const why = gap === undefined ? '' : ` A recent message of the user asks for this removal, but Composer Plus reads "${gap.word}" in it as a doubt, a stop or a verb form that approves nothing. Ask the user for this form: "${gap.form}", with nothing else in the parentheses.`;
+  return `Composer Plus → Branch and worktree removal: ${odd ? `Composer Plus cannot read all of this command (${labels.length > 0 ? labels.join('; ') : ODD_REASONS}), and it can remove ${what}` : `"${shown}" removes ${what}`}, but no approval of the user names that removal.${why} Do not run it in another way (a script, another shell, a variable, an API call).${plain} If the task needs it, ask the user for an approval that names the removal with a positive form ("dal ve geçici klasörü silinsin"): the user types it in the Assistant chat or in this chat (for a subagent: in its parent chat; a subagent's task does not count). In another chat, a message of the Assistant chat counts when the chat's task relays it as <Name>'s approval (exact text, typed by <Name> in the Assistant chat on YYYY-MM-DD): "<sentence>".`;
 };
 /** Whether the removal guard judges a removal now: Assistant is on and there is a Damon chat (the place of the approvals).
  * Else it lets each command run, so the Approve button must not hide a block for it. The client reads the same state from
@@ -7834,11 +7855,13 @@ export function installRemovalGuard(ctx, assistant, now = Date.now, read = remov
     // reads this computer, so a call for another execution host (`environment` in an older dsh) keeps the refusal.
     if (found.odd && !found.branch && !found.worktree && exec.name === 'bash' && exec.host === undefined && exec.environment === undefined && await ownTempFolder(command, session, cwd, ownTempLimit)) return next();
     const root = assistant.rootOf(exec.agent?.id);
-    const named = removalApprovals(await logOf(home), root === home ? undefined : await logOf(root), now());
+    const [damon, own] = [await logOf(home), root === home ? undefined : await logOf(root)];
+    const named = removalApprovals(damon, own, now());
     const want = found.odd ? { branch: true, worktree: true } : found;
-    const what = [want.branch && !named.branch && 'a branch', want.worktree && !named.worktree && 'a worktree'].filter(Boolean).join(' and ');
+    const need = { branch: want.branch && !named.branch, worktree: want.worktree && !named.worktree };
+    const what = [need.branch && 'a branch', need.worktree && 'a worktree'].filter(Boolean).join(' and ');
     if (what === '') return next();
-    return { kind: 'deny', reason: removalRefusal(what, shownCommand(found.command || String(command)), found.odd, found.reasons) };
+    return { kind: 'deny', reason: removalRefusal(what, shownCommand(found.command || String(command)), found.odd, found.reasons, removalGapOf(damon, own, need, now())) };
   });
 }
 

@@ -1308,6 +1308,56 @@ await check('the gate: issue 12 — an ambiguous refusal names the rule or token
   assert.match(named, /cannot read all of this command \(a rule label\), and it can remove a branch/);
 });
 
+// Error review of 2026-12-30: a user sent three approvals for one branch ("… silinsin. Canlı değil."), because the refusal
+// did not name the word that broke them; and agents sent an unreadable command again, because it named no form that passes.
+await check('the gate: the refusal names the word that broke the approval, and the plain form for an unreadable command', async () => {
+  const person = (seq, text, time = now - 60000) => ({ seq, type: 'user/message', time, data: { content: [{ type: 'text', text }], source: { kind: 'user', rpcId: `0000000${seq}-0000-4000-8000-000000000000`, clientTimeZone: 'Europe/Istanbul' } } });
+  const NAMES = /A recent message of the user asks for this removal, but Composer Plus reads "([^"]*)" in it as/;
+  const wordOf = async (agent, command) => { const d = await gate(agent, command); assert.equal(d.kind, 'deny', `${agent}: ${command}`); return NAMES.exec(d.reason)?.[1]; };
+  const D = 'git branch -D fix/x'; const W = 'git worktree remove --force .worktrees/fix-x';
+  logs.clear();
+  for (const [text, command, word, form] of [
+    ['Onaylıyorum: fix/x dalı silinsin. Canlı değil.', D, 'değil', 'dal silinsin (canlı değil)'],
+    ['Onaylıyorum: dal silinsin, emin değilim (canlı değil)', D, 'emin', 'dal silinsin (canlı değil)'],
+    ['dal silinsin mi?', D, '?', 'dal silinsin (canlı değil)'],
+    ['Onaylıyorum: geçici klasör silinsin. Canlı değil.', W, 'değil', 'geçici klasör silinsin (canlı değil)'],
+    ['Onaylıyorum: dal ve geçici klasörü silinsin. Canlı değil.', 'git $SUB -d x', 'değil', 'dal ve geçici klasörü silinsin (canlı değil)']]) {
+    logs.set('damon', [person(1, text)]);
+    const d = await gate('damon', command);
+    assert.equal(d.kind, 'deny', `still refused: ${text}`);
+    assert.equal(NAMES.exec(d.reason)?.[1], word, `the word of: ${text}`);
+    assert.ok(d.reason.includes(`"${form}"`), `the form for: ${text}`);
+    logs.set('damon', [person(1, `Onaylıyorum: ${form}`)]);
+    assert.deepEqual(await gate('damon', command), { kind: 'allow' }, `the guard accepts the form that it shows: ${form}`);
+  }
+  // No word: no message about a removal, another kind, a clear no, or a message that is not typed by the user or is old.
+  for (const [events, command] of [[[person(1, 'Merhaba, durum ne?')], D], [[person(1, 'Onaylıyorum: geçici klasör silinsin. Canlı değil.')], D], [[person(1, 'Onaylıyorum: dalı silme (canlı değil).')], D],
+    [[typedEvent(1, 'Onaylıyorum: dal silinsin. Canlı değil.')], D], [[person(1, 'Onaylıyorum: dal silinsin. Canlı değil.', now - 13 * 3600000)], D],
+    // A later stop of the user is the answer: the older request is not offered again.
+    [[person(1, 'Onaylıyorum: dal silinsin. Canlı değil.', now - 60000), person(2, 'Dur, bunu iptal et.', now - 30000)], D]]) {
+    logs.set('damon', events); assert.equal(await wordOf('damon', command), undefined, JSON.stringify(events.at(-1).data.content[0].text));
+  }
+  // Another chat: its own typed message, or a message of the Assistant chat that its task relays. Not one that no task relays.
+  const broken = 'Onaylıyorum: fix/x dalı silinsin. Canlı değil.';
+  logs.set('damon', [person(1, broken)]); logs.set('chat-b', [typedEvent(1, relayOf(broken))]);
+  assert.equal(await wordOf('chat-b', D), 'değil', 'a relayed message'); assert.equal(await wordOf('chat-b-sub', D), 'değil', 'a subagent of that chat');
+  logs.set('chat-b', [typedEvent(1, 'Merge the branch.')]);
+  assert.equal(await wordOf('chat-b', D), undefined, 'a message of the Assistant chat that no task relays');
+  logs.set('damon', [person(1, 'Merhaba')]); logs.set('chat-b', [person(1, broken)]);
+  assert.equal(await wordOf('chat-b', D), 'değil', 'typed in that chat');
+  // A command that the guard cannot read: the form that passes, only for such a command.
+  const PLAIN = 'If this command removes no branch and no worktree, write it as one plain command with literal paths.';
+  logs.clear(); logs.set('damon', [person(1, 'Merhaba, durum ne?')]);
+  assert.ok((await gate('damon', 'rm -rf "$DIR"')).reason.includes(PLAIN), 'unreadable: the plain form');
+  assert.ok(!(await gate('damon', D)).reason.includes(PLAIN), 'a removal that the guard read has no such advice');
+  // Only the text changed: with a broken approval, each decision is the one without an approval.
+  const decisions = async () => { const out = []; for (const c of [...BRANCH, ...WORKTREE, ...ODD, ...UNREAD_SUB, ...NORMAL]) out.push(`${(await gate('damon', c)).kind} ${c}`); return out; };
+  const before = await decisions();
+  logs.set('damon', [person(1, 'Onaylıyorum: dal ve geçici klasörü silinsin. Canlı değil.')]);
+  assert.deepEqual(await decisions(), before, 'the same decisions');
+  assert.equal(before.filter((row) => row.startsWith('allow')).length, NORMAL.length, 'only the normal commands pass');
+});
+
 // Owner, 2026-12-29: a plain read-only branch command passes without an approval, from each kind of folder.
 const READ_FORMS = ['git branch', 'git branch --show-current', 'git branch --list', "git branch --list 'fix/*'", 'git branch --list "fix/*" "feat/*"', 'git branch -l',
   'git branch -a', 'git branch --all', 'git branch -r', 'git branch --remotes', 'git branch -v', 'git branch -vv', 'git branch -avv', 'git branch -a -vv',
