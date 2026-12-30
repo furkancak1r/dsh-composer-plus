@@ -16,7 +16,7 @@ export const CI_JOBS = ['test', 'test-node22', 'test-windows',
   'browser (0.3.0-rc.5, 1)', 'browser (0.3.0-rc.5, 2)', 'browser (0.3.0-rc.5, 3)', 'browser (0.3.0-rc.5, 4)'];
 const POLL_MS = 30_000;
 const POLLS = 120; // one hour: npm's publish time of 1.52.1 to 1.56.0 is 4 to 26 minutes after it accepted them
-const POLLS_WITHOUT_RUN = 10; // five minutes: GitHub creates the test run together with the push
+const POLLS_WITHOUT_RUN = 10; // five minutes: GitHub creates the test run together with the push of a branch, not of a tag
 
 /** The JSON answer, or undefined for 404. After the last failed try it throws: an unread state is never an answer.
  *  The error names only a status or an error code, because the message of a header error contains the token. */

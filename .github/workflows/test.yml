@@ -1,5 +1,9 @@
 name: test
-on: [push, pull_request]
+# A tag push starts no tests: they ran when a branch got the commit, and scripts/release-gate.mjs reads that run.
+on:
+  push:
+    branches: ['**']
+  pull_request:
 permissions:
   contents: read
 jobs:

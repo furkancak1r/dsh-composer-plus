@@ -19,6 +19,9 @@ const matrix = (key) => new RegExp(`^        ${key}: \\[([^\\]]+)\\]$`, 'm').exe
 const browserJobs = matrix('dsh').flatMap((v) => matrix('part').map((part) => `browser (${v}, ${part})`));
 const jobNames = [...testYml.split(/^jobs:$/m)[1].matchAll(/^  ([\w-]+):$/gm)].flatMap(([, id]) => (id === 'browser' ? browserJobs : [id]));
 assert.deepEqual([...CI_JOBS].sort(), jobNames.sort(), 'CI_JOBS is the job list of test.yml');
+// With only a branches filter, GitHub starts no run for a tag (GitHub documentation, on.push.<branches|tags>). The complete
+// text of `on:`: one more filter could start the tests for a tag again, or start none for a branch that the gate reads.
+assert.ok(testYml.includes("\non:\n  push:\n    branches: ['**']\n  pull_request:\npermissions:\n"), 'a push to each branch and a pull request start the tests, a tag push does not');
 assert.doesNotMatch(read('.github/workflows/release.yml'), /cache/i, 'the publish restores no cache: a cache of test.yml must not reach npm');
 
 // --- CI: invented answers of the GitHub API ---
@@ -48,9 +51,20 @@ async function ci(polls, { answer } = {}) {
 }
 
 const all = await ci([[run(1), run(2)]]);
-assert.deepEqual(all.passed, [1, 2], 'all jobs of both push runs (main and tag) passed');
+assert.deepEqual(all.passed, [1, 2], 'all jobs of both push runs (main and another branch) passed');
 assert.equal(all.sleeps, 0);
 assert.equal(all.urls[0], `https://api.test/repos/o/r/actions/workflows/test.yml/runs?head_sha=${SHA}&event=push&per_page=100`, 'only push runs of exactly this commit');
+
+// A tag push starts no tests, so the main run of the commit can be the only run: it alone decides. Each job says success
+// here, so the state of the run itself must stop the publish.
+const onlyMain = (status, conclusion) => ci([[run(1, green, { head_branch: 'main', status, conclusion })]]);
+assert.deepEqual((await onlyMain('completed', 'success')).passed, [1], 'the green main run of this commit is sufficient');
+for (const conclusion of ['failure', 'cancelled', 'skipped', 'timed_out', 'startup_failure', 'stale', null]) {
+  assert.equal((await onlyMain('completed', conclusion)).error, `CI did not pass on ${SHA}: test run: ${conclusion ?? 'completed'} (${URL_OF(1)})`, `main run ${conclusion}`);
+}
+for (const status of ['queued', 'in_progress', 'waiting', 'requested', 'pending']) {
+  assert.equal((await onlyMain(status, null)).error, `CI is not complete on ${SHA}: test run: ${status} (${URL_OF(1)})`, `main run ${status}`);
+}
 
 for (const name of CI_JOBS) {
   const missing = await ci([[run(1, green.filter((x) => x.name !== name))]]);
