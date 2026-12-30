@@ -380,12 +380,10 @@ try {
       await boxes.nth(1).uncheck();
       assert.equal(await boxes.nth(0).isChecked(), true);
       const before10 = calls.length;
-      // Reload while the offer waits: the boxes come back all ticked (a selection is not kept across a page load).
+      // Reload while the offer waits: the box that you unticked stays unticked, and the send below uses that selection.
       await page.reload(); await input.waitFor();
       await group.waitFor({ timeout: 20000 });
-      assert.deepEqual(await group.locator('input[type="checkbox"]').evaluateAll((els) => els.map((e) => e.checked)), [true, true], 'after a reload all safe boxes are ticked again');
-      await group.locator('input[type="checkbox"]').nth(1).uncheck();
-      assert.equal(await group.locator('input[type="checkbox"]').nth(0).isChecked(), true);
+      assert.deepEqual(await group.locator('input[type="checkbox"]').evaluateAll((els) => els.map((e) => e.checked)), [true, false], 'after a reload the unticked box stays unticked');
       await group.locator('button[type="submit"]').click();
       await page.locator('[data-chat-flow-kind="user"]').filter({ hasText: MULTI_A }).first().waitFor({ timeout: 20000 });
       await until(async () => calls.slice(before10).some((c) => c.last.includes('run the demo-app tests')), 'the ticked message reaches the model', 20000);

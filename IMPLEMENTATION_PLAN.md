@@ -10,7 +10,7 @@ Each approval has its own state. A click on one approval ends only that approval
 
 The task covers the fix on this branch, one review round, the branch push, the CI runs, the merge into main and the push of main. It does not cover the live copy, a release, an npm publish, a phone installation, or the removal of a branch or worktree. Rule of the owner for this work: "No live updates. Stop on the first definitive review denial."
 
-Auto review refused the first patch for the review findings. Furkan then approved the scope in the chat (2026-12-30): "Onaylıyorum (canlı değil): fix/multiple-approval-buttons dalında 13 review bulgusu Composer Plus ve Tether kodunda düzeltilsin, testleri eklensin, commit ve push edilsin, CI yeşil olunca dal main'e alınıp main push edilsin."
+Auto review refused the first patch for the review findings. Furkan then approved the scope in the chat (2026-12-30): "Onaylıyorum (canlı değil): fix/multiple-approval-buttons dalında 13 review bulgusu Composer Plus ve Tether kodunda düzeltilsin, testleri eklensin, commit ve push edilsin, CI yeşil olunca dal main'e alınıp main push edilsin." Auto review later refused the commit of the corrections. Furkan approved the commit, the push and the merge again (2026-12-30, 09:37), and the commit is `c3658f19`.
 
 ## Cause (from the code of ca727d96; the failing tests come first)
 
@@ -68,9 +68,9 @@ No other user-visible text changes. When one must change, the work stops and the
 - Whether dsh loads older answers of a chat later. `readSaid` keeps its first reading of a message, and that reading uses the answers that the page had then.
 - The content of a message with an image in dsh 0.2.1-rc.2 at run time (F5). In 0.3.0-rc.5 the user nodes hold the raw blocks. For 0.2.1-rc.2, only the type was read.
 - Whether the base version drew the button in the case of F6.
-- The cause of the failed `testFollowingChatStaysResponsive` (see "Evidence of the corrections").
+- The cause of the one failure of `testFollowingChatStaysResponsive` (see "Evidence of the corrections"). The test passed on the same code at a lower load, so load is probable, but no measurement proves it.
 
-## State (2026-12-30; the 13 review findings are corrected; open: a green iOS run, the two browser tests on the corrected code, merge of main `b35398a1`, push, CI, merge into main)
+## State (2026-12-30; the 13 review findings are corrected and all local tests are green; open: merge of main `b35398a1`, push, CI, merge into main)
 
 Phase 1, Composer Plus: closed. The code is written, `client.js` is built, and `npm test` ends with 237 of 237 (exit code 0).
 
@@ -78,7 +78,7 @@ Phase 2, Tether: closed (commit `c6f3f9a9`). `Core.swift`, `UI.swift`, `Tests.sw
 
 Phase 3, texts and browser tests: closed. `608c7f4c` has the approved sentence, `861bbedb` merges main `7783e02a`, `f3513f55` and `eccdc391` have the technical texts, `f9d68903` has the browser tests.
 
-Phase 4, review findings: the code and the unit tests are done in Composer Plus and in Tether. It stays open until the iOS tests are green and the two browser tests pass on this code.
+Phase 4, review findings: closed (`c3658f19`). The unit tests, the iOS tests and the two browser tests are green on this code.
 
 ### Solved: the text that had to change
 
@@ -107,11 +107,14 @@ The five lines above are for the code before the review corrections.
 - `npm test`: 238 of 238, exit code 0.
 - `test/pending-approvals.test.mjs`: 42 table cases, green. On the client code before the corrections (`b3462500`), 6 of the 7 new cases are red. The seventh case (a block that is not live keeps the live line) is a guard: it is green on both.
 - `test/approve-button.test.mjs` and `test/tether-approve.test.mjs` (204 shared cases): green.
-- iOS unit tests (`iPhone 17 Pro`, iOS 26.5 simulator, 09:28 to 09:31): **failed, exit code 65**. One test failed: `testFollowingChatStaysResponsive`, "the main thread hung for 5 s". The approval tests `testApproveClient`, `testApprovalBlocksMatchTheMac` and `testPendingApprovalsMatchTheMac` passed.
+- iOS unit tests (`iPhone 17 Pro`, iOS 26.5 simulator, 09:38, load 13.22 before the run) on `c3658f19`: 146 tests, 0 failures, 3 skipped, exit code 0. `testFollowingChatStaysResponsive` passed in 9.1 s.
+- The iOS run before it (09:28 to 09:31, the same code): **failed, exit code 65**. One test failed: `testFollowingChatStaysResponsive`, "the main thread hung for 5 s". The approval tests `testApproveClient`, `testApprovalBlocksMatchTheMac` and `testPendingApprovalsMatchTheMac` passed.
   - The chat of the failed test has no `onay` block, so `chatApprovals` finds no approval there and the new comparison rules do not run (read in the code).
   - The load average at 09:32 was 25.01 (1 minute) and 23.50 (5 minutes). The rule for heavy runs is below 15. The load in the second of the failure was not measured, so load is a suspicion, not the proved cause.
   - The same test passed in the full run before the corrections.
-- Not run on the corrected code: `test/browser-approve-button.mjs`, `test/browser-approval-card.mjs` and the CI.
+- `test/browser-approve-button.mjs`, headless: PASS on dsh 0.2.1-rc.2 and on 0.3.0-rc.5. Its first run was red at step 10, because the test stated the old rule of F9 (see the changed expectations).
+- `test/browser-approval-card.mjs`, headless: PASS on dsh 0.2.1-rc.2 and on 0.3.0-rc.5, one run for each version. This test reads only the first path on its command line, so each version needs its own run.
+- Changed expectation: step 10 of `test/browser-approve-button.mjs` stated that a reload ticks all boxes again. The unticked box stays unticked now (F9, decision 6), and the send after the reload uses that selection.
 - Changed expectation: case c4 of `test/approve-button.test.mjs` stated that each newer block of the right length removes the note. It keeps the note now, because it is another approval (decision 13).
 
 ### Evidence of the first version
@@ -157,12 +160,10 @@ Suspicions of the reviewer, not verified: a stopped answer that repeats a waitin
 
 Next steps:
 
-1. When the 1-minute load is below 15, run the iOS unit tests again (destination with `OS=26.5`). When `testFollowingChatStaysResponsive` fails again, run it on `origin/main` too and find the cause. Do not raise its time limit only to get a green run.
-2. Run the two browser tests, headless, on dsh 0.2.1-rc.2 and 0.3.0-rc.5.
-3. Merge `origin/main` (`b35398a1` at 09:28) into the branch by hand: a conflict at the top of this file is probable. Run `npm run build:client` and `npm test`.
-4. Push the branch. Read all 11 CI jobs on the exact commit.
-5. Fetch main again and merge it when it moved. Merge into main, push main, read the CI of main.
-6. Delete the own cache folder `~/Library/Caches/fix-multiple-approval-buttons`.
+1. Merge `origin/main` (`b35398a1` at 09:41) into the branch by hand: a conflict at the top of this file is probable. Run `npm run build:client` and `npm test`.
+2. Push the branch. Read all 11 CI jobs on the exact commit.
+3. Fetch main again and merge it when it moved. Merge into main, push main, read the CI of main.
+4. Delete the own cache folder `~/Library/Caches/fix-multiple-approval-buttons`.
 
 ---
 
