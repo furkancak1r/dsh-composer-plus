@@ -47,8 +47,9 @@ const DATA = new Set(['echo', 'printf', 'grep', 'git', 'gh', 'cat', 'npm', 'dock
 const readGit = (cwd, args, signal) => runGit(subprocess, cwd, args, signal);
 /** The settings file as an object that the test can read and change. */
 const store = (state) => () => ({ read: async () => testGateSettings(state), change: async (f) => { const next = f(testGateSettings(state)); for (const k of Object.keys(state)) delete state[k]; return Object.assign(state, next); } });
-/** A Host with the gate on. `call(command)` runs one tool call through its listeners: the decision and the note. */
-const host = (p, { on = true, rule, workspaces = [], admit = true, run } = {}) => {
+/** A Host with the gate on. `call(command)` runs one tool call through its listeners, as dsh does: the decision, then
+ * `meanwhile` (the time of an approval), then the run. It answers the decision, the note and `ran`. */
+const host = (p, { on = true, rule, workspaces = [], admit = true, run, recheck, settings } = {}) => {
   const state = { on, projects: rule === undefined ? {} : { [p.main]: rule } };
   const events = new Map(); const routes = new Map();
   const ctx = { on: (name, fn, o) => { const l = events.get(name) ?? []; if (o?.prepend) l.unshift(fn); else l.push(fn); events.set(name, l); }, effect: () => {},
@@ -56,14 +57,17 @@ const host = (p, { on = true, rule, workspaces = [], admit = true, run } = {}) =
     connection: { browserPeer: 'me', admit: () => ({ peer: admit ? 'me' : 'other' }), fetch: { register: (r) => routes.set(r.path, r) } } };
   const worktrees = async (cwd) => git(cwd, 'worktree', 'list', '--porcelain').split('\n\n').map((b, i) => ({ path: /^worktree (.*)/.exec(b)[1], main: i === 0, branch: /^branch refs\/heads\/(.*)$/m.exec(b)?.[1] }));
   const runTest = (session, dir, command, signal, ms) => runGoalTest({ subprocess }, session, dir, command, signal, ms);
-  installTestGate(ctx, join(root, 'home'), { settingsStore: store(state), shellCommands, dataPrograms: DATA, detect: detectTestCommand, worktrees, runGit: readGit, cwdOf: (s) => s?.header?.cwd,
+  installTestGate(ctx, join(root, 'home'), { settingsStore: settings ?? store(state), recheck, shellCommands, dataPrograms: DATA, detect: detectTestCommand, worktrees, runGit: readGit, cwdOf: (s) => s?.header?.cwd,
     runTest: run === undefined ? runTest : (...a) => run(runTest, ...a) });
   let id = 0;
-  const call = async (command, { cwd = p.main, name = 'bash', inner = 'allow', signal, ...args } = {}) => {
+  const call = async (command, { cwd = p.main, name = 'bash', inner = 'allow', signal, meanwhile, ...args } = {}) => {
     const exec = { name, callId: `c${++id}`, arguments: JSON.stringify({ command, ...args }), agent: { id: 'chat', session: { header: { cwd } } }, signal };
     const decision = await events.get('tools/pre-execute')[0](exec, async () => ({ kind: inner }));
-    const done = await events.get('tools/post-execute')[0](exec, { content: [{ type: 'text', text: 'out' }] }, async () => ({ kind: 'accept' }));
-    return { ...decision, note: done.content?.[0].text ?? '' };
+    meanwhile?.();
+    let ran = false; let result = { content: [{ type: 'text', text: 'out' }] };
+    if (decision.kind === 'allow' || decision.kind === 'ask') result = await events.get('tools/execute')[0](exec, async () => { ran = true; return result; });
+    const done = await events.get('tools/post-execute')[0](exec, result, async () => ({ kind: 'accept' }));
+    return { ...decision, ran, result, note: done.content?.[0].text ?? '' };
   };
   const request = async (method, body) => {
     const r = await routes.get(TEST_GATE_PATH).fetch(new Request(`http://localhost${TEST_GATE_PATH}`, { method, headers: { host: 'localhost', origin: 'http://localhost', 'sec-fetch-site': 'same-origin', 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }));
@@ -287,6 +291,118 @@ test('a cd in a subshell, in bash -c and in a substitution', async () => {
   assert.equal((await h.call(branch)).kind, 'allow', 'a merge into a new branch');
   assert.equal((await h.call(`git checkout feat/x -- work.txt; git merge feat/x`)).kind, 'deny', 'a restored file is no checkout');
   assert.equal((await h.call(`git checkout main && git merge feat/x`, { cwd: p.feat })).kind, 'deny');
+});
+
+// Each of these commands put untested files on main past an earlier version of the gate (review, 2026-12-30). The test of
+// the project fails, so each one must be denied: after the test, or because the gate cannot read the command.
+test('no other form of a merge or a push passes the gate', async () => {
+  const p = project({ check: 'exit 1' }); const h = host(p); const { main, feat } = p;
+  git(main, 'branch', 'spare', 'main'); git(main, 'branch', 'feat/main', 'feat/x');
+  const denied = async (commands, options) => { for (const command of commands) assert.equal((await h.call(command, options)).kind, 'deny', command); };
+  await denied([
+    // git or its words in a variable, also as a stored text.
+    `G="git -C ${main}"; $G merge feat/x && $G push origin main`, 'CMD="git merge feat/x"; $CMD', 'GIT=git; $GIT push origin feat/x:main', 'for c in "git merge feat/x"; do $c; done', '"$(which git)" merge feat/x',
+    // A new or a moved main in each form that git takes.
+    'git checkout -Bmain feat/x && git push origin main', 'git checkout -qB main feat/x && git push origin main', 'git switch -Cmain feat/x && git push origin main', 'git switch --force-c main feat/x && git push origin main',
+    'git switch -c x --detach; git branch -v -f main feat/x && git push origin main', 'git update-ref refs/heads/main feat/x && git push origin main', 'git tag -f main feat/x && git push origin main',
+    // More than one ref, shortened options, another name of main, a URL.
+    'git push origin {main,feat/x}', "git push origin 'refs/*:refs/*'", 'git push origin feat/x:{main,b}', 'git push origin feat/x:heads/main', 'git push origin feat/x:refs/heads/main', `git push ${p.origin} feat/x:main`, `git push file://${p.origin} feat/x:main`,
+    // A shell that reads its commands from somewhere else, and shells in shells.
+    "echo 'git push origin feat/x:main' | bash", "printf 'git merge feat/x' | sh -s", 'bash <<< "git push origin feat/x:main"', "bash <<'EOF'\ngit push origin feat/x:main\nEOF", 'bash < <(echo git push origin feat/x:main)',
+    "bash -c \"bash -c \\\"bash -c 'eval git push origin feat/x:main'\\\"\"", 'echo feat/x | xargs git merge', 'eval "git merge feat/x"',
+    // Another folder or repository than the one that the text shows.
+    `cd ${main} || cd ${feat}; git merge feat/x`, `f(){ git merge feat/x; }; cd ${main}; f`, `function f { git merge feat/x; }; cd ${main}; f`, `pushd ${main}; pushd ${feat}; popd; git merge feat/x`,
+    `export GIT_DIR=${main}/.git GIT_WORK_TREE=${main}; git merge feat/x`, `GIT_DIR=${main}/.git git merge feat/x`, `git --git-dir=${main}/.git --work-tree=${main} merge feat/x`, `git -C ${main} -C . merge feat/x`, `git -C ${p.home} -C repo merge feat/x`,
+    `ln -s ${main} ${p.home}/link && cd ${p.home}/link && git merge feat/x`, `cp -R ${main} ${p.home}/copy && git -C ${p.home}/copy push origin feat/x:main`, `HOME=${p.home} git push origin feat/x:main`,
+    // A changed name of the remote main would hide that a commit is new.
+    'git fetch . +feat/x:refs/remotes/origin/main && git push origin feat/x:main', 'git update-ref refs/remotes/origin/main feat/x; git push origin feat/x:main',
+  ], { cwd: main });
+  await denied([`cd ${main} || cd ${feat}; git merge feat/x`, `cd ${main} && git merge feat/x`, `cd ${feat}/../.. && git merge feat/x`, `env -C ${main} git merge feat/x`], { cwd: feat });
+  await denied([`cd ${main}; git merge feat/x`], { cwd: '/' });
+  await denied(["& 'C:\\Program Files\\Git\\cmd\\git.exe' push origin feat/x:main", '$g = "git"; & $g push origin feat/x:main', 'git push origin feat/x:main; if ($LASTEXITCODE -eq 0) { "ok" }', `Push-Location ${feat}; Pop-Location; git merge feat/x`, "iex 'git merge feat/x'", "'git merge feat/x' | iex"], { name: 'pwsh' });
+  // Two projects in one call: the rule of the first one does not count for the second one.
+  const free = project(); h.state.projects[free.main] = { skip: true };
+  for (const command of [`git -C ${free.main} merge "$X"; git -C ${main} merge feat/x`, `git -C ${free.main} merge feat/x; git -C ${main} merge feat/x`, `D=${main}; cd "$D" && git push origin feat/x:main`, 'gh -R a/b pr merge 5']) assert.equal((await h.call(command, { cwd: free.main })).kind, 'deny', command);
+  assert.equal((await h.call(`git merge "$X"`, { cwd: free.main })).kind, 'allow');
+  // Shortened options that also push main, when main has a commit that its remote does not have.
+  const short = ['git push --al origin', 'git push --mirro origin', 'git push --bra'];
+  for (const command of short) assert.equal((await h.call(command)).kind, 'allow', `${command}: nothing new on main`);
+  commit(main, 'direct');
+  await denied(short);
+});
+
+test('main of another remote is a branch like each other one', async () => {
+  const p = project({ check: 'exit 1' }); const h = host(p); const fork = join(p.home, 'fork.git');
+  git(p.home, 'init', '-q', '--bare', '-b', 'main', fork); git(p.main, 'remote', 'add', 'fork', fork); git(p.feat, 'push', '-q', 'fork', 'feat/x:main'); git(p.main, 'fetch', '-q', 'fork');
+  for (const command of ['git merge fork/main', 'git merge remotes/fork/main', 'git pull fork main', 'git push origin fork/main:main', 'git push origin feat/x:main']) assert.equal((await h.call(command)).kind, 'deny', command);
+  assert.equal((await h.call('git push fork feat/x:main')).kind, 'allow', 'that main has these files already');
+});
+
+test('the names are read again right before the command runs', async () => {
+  const p = project(); const h = host(p);
+  const kept = await h.call(MERGE, { inner: 'ask' });
+  assert.equal(kept.kind, 'ask'); assert.equal(kept.ran, true); assert.match(kept.note, /`npm test` passed/);
+  // The branch gets a commit while the user reads the approval.
+  const late = await h.call(MERGE, { inner: 'ask', meanwhile: () => commit(p.feat, 'late') });
+  assert.equal(late.kind, 'ask'); assert.equal(late.ran, false, 'the merge did not run');
+  assert.equal(late.result.isError, true); assert.match(late.result.error.message, /The commits that it names changed after the gate read them\. Run it again/); assert.equal(late.result.content[0].text, `Error: ${late.result.error.message}`);
+  assert.equal(p.runs().length, 1, 'no test runs in the time of the command');
+  // An earlier call of the same message can do that too. A command without a merge is not stopped.
+  assert.equal((await h.call('git push origin feat/x:main', { meanwhile: () => commit(p.feat, 'later') })).ran, false);
+  assert.equal((await h.call('git status', { meanwhile: () => commit(p.feat, 'last') })).ran, true);
+});
+
+test('Review lock answers again after a test ran', async () => {
+  const p = project(); let asked = 0; let locked = false;
+  const h = host(p, { recheck: async (exec) => { asked += 1; assert.equal(exec.name, 'bash'); return locked ? { kind: 'deny', reason: 'review lock' } : undefined; }, run: async (runTest, ...a) => { const r = await runTest(...a); locked = true; return r; } });
+  const r = await h.call(MERGE);
+  assert.deepEqual([r.kind, r.reason, asked, r.note], ['deny', 'review lock', 1, '']);
+  assert.equal((await h.call(MERGE)).kind, 'allow', 'no test ran, so the answer that Review lock gave for this call counts'); assert.equal(asked, 1);
+});
+
+test('settings that cannot be read now stop a merge and a push, and no other command', async () => {
+  const p = project(); const broken = Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
+  const h = host(p, { settings: (file, parse, strict) => { assert.equal(strict, true, 'a system error is no missing file'); return { read: async () => { throw broken; }, change: async () => { throw broken; } }; } });
+  const r = await h.call(MERGE); assert.equal(r.kind, 'deny'); assert.match(r.reason, /could not read the command, the repository or its settings \(EACCES/);
+  assert.equal((await h.call('git status')).kind, 'allow');
+  assert.equal((await h.request('GET')).status, 503); assert.equal((await h.request('POST', { on: false })).status, 503);
+});
+
+test('two chats share a pass only, and a stopped chat does not wait for the test of the other one', async () => {
+  const p = project(); let runs = 0;
+  const h = host(p, { run: async (runTest, ...a) => { runs += 1; await new Promise((r) => setTimeout(r, 1500)); return runs === 1 ? { ok: false, code: 1, tail: 'read-only sandbox' } : runTest(...a); } });
+  const one = h.call(MERGE); await new Promise((r) => setTimeout(r, 700));
+  const stop = new AbortController(); const two = h.call(MERGE); const three = h.call(MERGE, { signal: stop.signal });
+  const start = Date.now(); setTimeout(() => stop.abort(), 300);
+  assert.equal((await three).kind, 'cancel'); assert.ok(Date.now() - start < 700, 'it stopped before the test of the other chat ended');
+  assert.equal((await one).kind, 'deny'); assert.equal((await two).kind, 'allow'); assert.equal(runs, 2);
+});
+
+test('a file that git does not compare, and a file that the test makes', async () => {
+  for (const mark of ['--skip-worktree', '--assume-unchanged']) {
+    const p = project(); const h = host(p); git(p.feat, 'update-index', mark, 'work.txt'); put(p.feat, { 'work.txt': 'other text\n' });
+    const r = await h.call(MERGE); assert.equal(r.kind, 'deny', mark); assert.match(r.reason, /work\.txt \(marked skip-worktree or assume-unchanged\)/);
+  }
+  const p = project({ check: 'pwd -P >> "$RUNS"; echo x > made-by-test.txt' });
+  const r = await host(p).call(MERGE); assert.equal(r.kind, 'allow'); assert.match(r.note, /These files are new since the test started, and no commit has them: made-by-test\.txt\./);
+});
+
+test('commands that are near a merge or a push, and that put nothing untested on main', async () => {
+  const p = project({ check: 'exit 1' }); const h = host(p); const { main, feat } = p;
+  mkdirSync(join(main, 'app', '[id]'), { recursive: true }); git(main, 'branch', 'feat/main', 'feat/x'); git(main, 'branch', 'backup/master', 'feat/x');
+  for (const command of ['git checkout -qb try && git merge feat/x', 'git switch -c try && git merge feat/x', 'git push origin feat/main', 'git push origin backup/master', 'git push origin feat/x:backup/main', 'git push origin feat/$NAME', 'gh api repos/a/b/pulls/12/merge',
+    "gh api repos/a/b/issues -f title=x -f body='see repos/a/b/pulls/12/merge'", "gh issue create -b 'git push origin main'", 'git commit -m "Merge and push later"', `git -C ${feat} commit -qm "push main"`, 'npm test && git status', 'ls | bash -c "cat"', 'echo "$X" | grep merge',
+    `cd ${feat} && git merge main && git push`, `cd "app/[id]" && git push`, 'git log --merges main | head -3', 'git stash push -m x', '$EDITOR notes.txt']) {
+    const r = await h.call(command); assert.equal(r.kind, 'allow', `${command}: ${r.reason}`); assert.ok(r.ran, command);
+  }
+  for (const command of ['git push origin feat/x; if ($LASTEXITCODE -eq 0) { "pushed" }', '$b = git branch --show-current; git push origin feat/x']) { const r = await h.call(command, { name: 'pwsh' }); assert.equal(r.kind, 'allow', `${command}: ${r.reason}`); }
+  // The usual merge with a wrapper needs the test, and it is read.
+  const ok = project(); const g = host(ok);
+  for (const command of ["perl -e 'alarm 300; exec @ARGV' bash -c 'git merge feat/x'", "timeout 30 bash -c 'git merge feat/x && git push origin main'", "env A=1 bash -c 'git merge feat/x'", 'git merge feat/x && git branch -d feat/x && git push origin main', 'set -e\ngit fetch origin\ngit merge --no-ff feat/x\ngit push origin main']) {
+    const r = await g.call(command); assert.equal(r.kind, 'allow', `${command}: ${r.reason}`); assert.match(r.note, /npm test/, command);
+  }
+  assert.equal(ok.runs().length, 1);
+  const pwsh = await g.call('git merge feat/x; if ($LASTEXITCODE -eq 0) { git push origin main }', { name: 'pwsh' }); assert.equal(pwsh.kind, 'allow', pwsh.reason);
 });
 
 test('settings: a damaged file is off, a rule is checked, and only the desktop window can change it', async () => {

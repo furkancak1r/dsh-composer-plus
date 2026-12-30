@@ -20,16 +20,20 @@ Decision of the owner (2026-12-30): "bende açık olsun bu" (let this be on for 
 - The test runs in a clean working tree that has the files of X: first the worktree of a branch, then a detached one, then the main folder. The gate compares the tree and the tracked files again after the run.
 - A push into main needs a pass for the files of the pushed commit. This is the last check: it also finds a commit, a reset or a rebase on main.
 - Nothing new for main (an update from `origin/main`, a delete, a dry run) passes without a test.
-- A command that the gate cannot read (a variable as the branch, a commit and a push in one line, a pull request number) is denied. The reason names the form that works.
+- A command that the gate cannot read (a variable as the branch or as git, a commit and a push in one line, a pull request number, a shell that reads its commands from standard input, a function, `GIT_DIR`) is denied. The reason names the form that works.
+- `tools/execute` reads the names again right before the command runs. Only an earlier pass counts there, and no test starts.
 - No test command: denied. The reason names the project and the place in Settings. The user can write a command there, or choose "Merge without a test" for this project. An agent cannot do this, because the route answers only the desktop window.
 - Each project has its own command (`RUN_SCRIPT_TESTS=1 npm test` works, the shell reads it) and time limit (30 minutes by default). The chat shows the command, the exit code and the folder, also after a pass.
 - The gate is installed before Review lock, and Audit log stays the outermost one. Thus a call that another gate denies does not start a test, and the log has the final answer.
-- The rules are in `storages/dsh-composer-plus/test-gate.json`. The gate reads this file at each call, so a change needs no restart of dsh. A damaged file reads as off.
+- After a test ran, the gate asks Review lock again (`check(exec)` of `src/review-lock.mjs`), because a review can start or fail while the test runs.
+- The rules are in `storages/dsh-composer-plus/test-gate.json`. The gate reads this file at each call, so a change needs no restart of dsh. A damaged file reads as off. When the system cannot read the file (for example EACCES), a merge or a push into main is denied, and the route answers 503.
 - `src/main-changes.mjs` finds the changes of main in a command. `src/test-gate.mjs` runs the test and decides.
 
 ## Limits of Test gate
 
-- The gate does not see a git alias, `push.default=matching`, a script that merges, ssh or another computer, a merge on github.com, or a push after a `git checkout` that failed in the same call.
+- The gate does not see a git alias, `push.default=matching`, a script or another interpreter that merges, ssh or another computer, a merge on github.com, or a push after a `git checkout` that failed in the same call.
+- It reads the first 4 MB of `git ls-files -v`. In a larger list, it does not see a `skip-worktree` or `assume-unchanged` mark after that.
+- It does not check ignored files. A new file that the test makes does not stop the call, but the note names it.
 - An agent with full file access can write the settings file itself. The route answers only the desktop window, but the file has no lock.
 - A command that skips its tests and ends with 0 counts as a pass. `npm test` of ProsoLocal does this for its script tests.
 - Only `main` and `master` are protected.
@@ -38,6 +42,7 @@ Decision of the owner (2026-12-30): "bende açık olsun bu" (let this be on for 
 
 - The start commit is `HEAD@{time of the goal}` from the reflog. When it is not known, only the changes that are not committed count, and the text says so.
 - The verifier gets the changed files with line counts, the deleted test files, and the new `.skip` and `.only` lines in test files, also of files that git does not track. It is evidence only: no automatic denial.
+- A line "Not read: …" names each part that it could not read. The lines of a file with a secret name are never read, also when git tracks the file.
 - `src/goal-evidence.mjs` collects this evidence.
 
 ## Checks (2026-12-30, on this Mac, before the review)
@@ -47,6 +52,24 @@ Decision of the owner (2026-12-30): "bende açık olsun bu" (let this be on for 
 - `npm test`: 239 of 239 on Node 26, before the merge of main `e5458622`.
 
 Not verified: the gate in the desktop app, the gate with the real test commands of ProsoLocal and Promes, and `pwsh` on Windows.
+
+## Review (one round, 2026-12-30)
+
+The round found P0: 0, P1: 1, P2: 7, P3: 14, P4: 9. Each of the 31 findings is corrected. There is no second round. The corrections, by file:
+
+- `src/main-changes.mjs`, forms that passed without a test: git in a variable, a shell that reads its commands from standard input, a function, `GIT_DIR`, `--git-dir` and `env -C`, more than one `-C`, deeply nested shells, `{a,b}`, a wildcard refspec, `-Bmain`, `--force-c`, `branch -v -f`, `tag -f`, a fetch or `update-ref` that changes the known main of the remote, main of a second remote, a push to a URL, `Push-Location` and `Pop-Location`. A command that cannot be read does not hide the commands after it.
+- `src/main-changes.mjs`, correct commands that were denied: `bash -c` behind `perl`, `timeout` or `env`, `git branch -d` after the merge, a branch with the name `feat/main`, a GET with `gh api`, `cd "app/[id]"`, `git checkout -qb`, and `$LASTEXITCODE -eq 0` in pwsh.
+- `src/test-gate.mjs`: settings that the system cannot read deny a merge or a push and keep the rules. Two chats share only a pass. A chat that waits stops with its own cancel. The names are read again right before the command runs. A file that git does not compare stops the call. "Merge without a test" does not count when the gate does not know the project of the command.
+- `src/review-lock.mjs` and `index.js`: Review lock answers again after a test. A test that catches the stop signal and ends with 0 after the time limit is no pass. The lines of a tracked file with a secret name are not read.
+- `src/goal-evidence.mjs`: `model.fit(x)` and `rows.skip(10)` do not count as a skipped test. `pytestmark`, `raise SkipTest` and `{ skip }` count. A part that it could not read is named. The test files are read first, and each list has its own limit.
+
+Proof of the new tests: with the old sources, 8 of the 26 gate tests fail. The old version let 25 forms of the table in "no other form of a merge or a push passes the gate" pass.
+
+## Checks after the review (2026-12-30, on this Mac)
+
+- `node test/test-gate.test.mjs`: 26 of 26. `node test/goal-check.test.mjs` and `node test/review-lock.test.mjs`: exit 0.
+- `test/browser-test-gate.mjs` passes again on dsh 0.2.1-rc.2 and on 0.3.0-rc.5. `test/browser-diagnostics.mjs` passes on 0.3.0-rc.5.
+- `npm test`: 239 of 239 on Node 26.15.1 and on Node 22.24.0, with main `e5458622` in the branch.
 
 ---
 

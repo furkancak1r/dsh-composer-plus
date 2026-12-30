@@ -167,7 +167,8 @@ async function runTool(subprocess, exe, cwd, args, signal, { env = {}, stdin, ti
   });
   const outcome = await handle.done;
   const out = handle.collected.stdout?.readFrom(0) ?? { text: '', lossy: false };
-  const timedOut = timeout.aborted && signal?.aborted !== true && outcome.exitCode !== 0;
+  // Also when the child ends with code 0 after the stop signal: it did not finish its work.
+  const timedOut = timeout.aborted && signal?.aborted !== true;
   return { code: outcome.exitCode, stdout: out.text, truncated: out.lossy, stderr: handle.collected.stderr?.readFrom(0).text ?? '', ...(timedOut ? { timedOut } : {}) };
 }
 
@@ -2748,14 +2749,16 @@ export function apply(ctx, config) {
   installInstructionCheck(ctx, home, { runGit: (cwd, args, signal) => runGit(ctx.subprocess, cwd, args, signal) });
   const cwdOf = (session) => { try { return serviceGetter(ctx)('workingDirectory')?.get?.(session) ?? session?.header?.cwd; } catch { return session?.header?.cwd; } };
   // Before Review lock: its watcher of write-capable calls then sees that this gate denied a call, so the call did not run.
+  let lock;
   installTestGate(ctx, home, {
     settingsStore, shellCommands, dataPrograms: DATA_PROGRAMS, detect: detectTestCommand, cwdOf,
     worktrees: (cwd, signal) => worktreeEntries(ctx.subprocess, cwd, signal, Infinity),
     runGit: (cwd, args, signal) => runGit(ctx.subprocess, cwd, args, signal),
     runTest: (session, dir, command, signal, ms) => runGoalTest({ subprocess: ctx.subprocess, sandbox: serviceGetter(ctx)('sandbox'), sandboxPolicy: serviceGetter(ctx)('sandboxPolicy') }, session, dir, command, signal, ms),
+    recheck: (exec) => lock.check(exec),
   });
   provideReviewLockHost({ shellCommands, argsOf, desktopRequest, json });
-  installReviewLock(ctx, home, {
+  lock = installReviewLock(ctx, home, {
     snapshots, get: serviceGetter(ctx), mergeKept, quietTools: QUIET_TOOLS, cwdOf,
     runGit: (cwd, args, signal) => runGit(ctx.subprocess, cwd, args, signal),
   });
@@ -4631,7 +4634,7 @@ export function denyReason(r) {
 
 /** Run `command` in `dir` like dsh's bash tool: `bash -c` (cmd.exe on Windows), dsh's scrubbed environment, and the chat's
  * sandbox mode (the file-access policy of `session`). A sandbox that cannot start means no run (never unconfined).
- * Answers `{ok, code, tail}`, with `timedOut: true` when the time limit stopped it; a cancel throws. */
+ * Answers `{ok, code, tail}`, with `timedOut: true` and no code when the time limit stopped it; a cancel throws. */
 export async function runGoalTest({ subprocess, sandbox, sandboxPolicy }, session, dir, command, signal, timeoutMs = GOAL_TEST_TIMEOUT_MS) {
   let argv;
   if (process.platform === 'win32') argv = [process.env.ComSpec || 'cmd.exe', '/d', '/s', '/c', command];
@@ -4653,7 +4656,8 @@ export async function runGoalTest({ subprocess, sandbox, sandboxPolicy }, sessio
   }
   signal?.throwIfAborted();
   const out = r.stderr.trim() === '' ? r.stdout : `${r.stdout}${r.stdout === '' || r.stdout.endsWith('\n') ? '' : '\n'}${r.stderr}`;
-  return { ok: r.code === 0, code: r.code, tail: tailOf(out.trimEnd(), GOAL_TAIL), ...(r.timedOut ? { timedOut: true } : {}) };
+  const tail = tailOf(out.trimEnd(), GOAL_TAIL);
+  return r.timedOut ? { ok: false, code: null, tail, timedOut: true } : { ok: r.code === 0, code: r.code, tail };
 }
 
 export const GOAL_VERIFY_SYSTEM = `You are an independent verifier of a coding agent's work. The agent says that it completed a goal. Decide from the evidence only whether the whole goal is achieved.
@@ -4686,13 +4690,13 @@ export async function verifyGoal({ llm, route }, input, signal) {
   return verdict;
 }
 
-/** The changes in the chat's repository since `at` (goalEvidence), with no file outside the chat's folder and no secret file read. */
+/** The changes in the chat's repository since `at` (goalEvidence). A new file outside the chat's folder and the lines of a
+ * file with a secret name (skipName, tracked or new) are not read. */
 async function goalChanges(subprocess, dir, at, signal) {
   const root = (await repoFacts(subprocess, dir, signal))?.root;
   if (root === undefined) return '(not a git repository)';
   const prefix = (await realpath(dir)).replace(/[\\/]?$/, sep);
-  const read = async (path) => (skipName(basename(path)) ? undefined : head(path, 256 * 1024, prefix));
-  return goalEvidence({ git: (args) => runGit(subprocess, root, args, signal), read, parseNumstat, exclude: noGizli() }, root, at);
+  return goalEvidence({ git: (args) => runGit(subprocess, root, args, signal), read: (path) => head(path, 256 * 1024, prefix), secret: (path) => skipName(basename(path)), parseNumstat, exclude: noGizli() }, root, at);
 }
 
 /** One goal check of a chat: the test (the saved `command`, else the detected one; the agent's own passing run when it is

@@ -21,6 +21,7 @@ const PASSES_MAX = 500;
 const PLACE = 'Settings → Composer Plus → Test gate';
 const NAME = 'Composer Plus → Test gate: ';
 const NO_WAY_ROUND = ' Do not merge or push in another way (a script, another shell, an API call).';
+const STOPPED = `${NAME}this command was stopped before it ran. `;
 
 /** The rule of one project: `{command?, minutes?, skip?}`, or undefined when it is not valid. */
 export function projectRule(v) {
@@ -47,11 +48,11 @@ export function testGateSettings(v) {
 const lasted = (ms) => (ms < 90000 ? `${Math.max(1, Math.round(ms / 1000))} s` : `${Math.round(ms / 60000)} min`);
 const some = (list, max = 5) => list.slice(0, max).join(', ') + (list.length > max ? ` and ${list.length - max} more` : '');
 
-/** Host half. `settingsStore(file, parse)`, `shellCommands`, `dataPrograms`, `detect(dir)`, `worktrees(dir, signal)`,
+/** Host half. `settingsStore(file, parse, strict)`, `shellCommands`, `dataPrograms`, `detect(dir)`, `worktrees(dir, signal)`,
  * `runGit(dir, args, signal)`, `cwdOf(session)` and `runTest(session, dir, command, signal, ms)` come from index.js
- * (src/** never imports it). */
-export function installTestGate(ctx, home, { settingsStore, shellCommands, dataPrograms, detect, worktrees, runGit, runTest, cwdOf, dir = join(home, 'storages', 'dsh-composer-plus') }) {
-  const store = settingsStore(join(dir, 'test-gate.json'), testGateSettings);
+ * (src/** never imports it). `recheck(exec)` asks Review lock again after a test: a denial, or undefined. */
+export function installTestGate(ctx, home, { settingsStore, shellCommands, dataPrograms, detect, worktrees, runGit, runTest, cwdOf, recheck, dir = join(home, 'storages', 'dsh-composer-plus') }) {
+  const store = settingsStore(join(dir, 'test-gate.json'), testGateSettings, true);
   const passed = new Map(); // project, tree and command → the pass
   const running = new Map(); // the same key → the test that runs now: two chats share it
   const seen = new Map(); // the projects that the gate met, so that Settings can list them
@@ -69,11 +70,18 @@ export function installTestGate(ctx, home, { settingsStore, shellCommands, dataP
     const path = await realpath(resolve(real, common)).catch(() => resolve(real, common));
     return basename(path) === '.git' ? dirname(path) : path;
   };
-  /** The files that a working tree has: its tree id, and the changed and new files that no commit has. */
-  const filesAt = async (cwd, signal, untracked = 'normal') => {
+  /** The files that a working tree has: its tree id, the changed files (`open`; also a file that git was told not to
+   * compare) and the new files (`fresh`) that no commit has.
+   * shortcut: runGit keeps 4 MB of `git ls-files -v`, so in a larger list it does not see the marks after that. */
+  const filesAt = async (cwd, signal) => {
     const tree = await git(cwd, ['rev-parse', '--verify', '--quiet', 'HEAD^{tree}'], signal);
-    const status = await git(cwd, ['status', '--porcelain', `--untracked-files=${untracked}`], signal);
-    return { tree, open: status === undefined ? undefined : status.split('\n').filter(Boolean).map((l) => l.trim().replace(/^\S+\s+/, '')) };
+    const status = await git(cwd, ['status', '--porcelain', '--untracked-files=normal'], signal);
+    const marks = await git(cwd, ['ls-files', '-v'], signal);
+    if (status === undefined || marks === undefined) return { tree };
+    const lines = status.split('\n').filter(Boolean).map((l) => l.trim());
+    const names = (list) => list.map((l) => l.replace(/^\S+\s+/, ''));
+    const hidden = names(marks.split('\n').filter((l) => /^(?:S|[a-z]) /.test(l))).map((name) => `${name} (marked skip-worktree or assume-unchanged)`);
+    return { tree, open: [...names(lines.filter((l) => !l.startsWith('??'))), ...hidden], fresh: names(lines.filter((l) => l.startsWith('??'))) };
   };
   /** A clean working tree with the files of `change`: its branch's worktree first, then a detached one, then the main one. */
   const folderOf = async (change, signal) => {
@@ -82,26 +90,33 @@ export function installTestGate(ctx, home, { settingsStore, shellCommands, dataP
     for (const e of (await worktrees(change.dir, signal)).sort((a, b) => rank(a) - rank(b))) {
       const files = await filesAt(e.path, signal);
       if (files.tree !== change.tree || files.open === undefined) continue;
-      if (files.open.length === 0) return { path: e.path };
-      open ??= { path: e.path, open: files.open };
+      const changed = [...files.open, ...files.fresh];
+      if (changed.length === 0) return { path: e.path };
+      open ??= { path: e.path, open: changed };
     }
     return open;
   };
-  /** Runs the test, or waits for the same test of another chat. */
+  /** Runs the test, or waits for the same test of another chat. Only a pass counts for this chat too: the other chat can
+   * have less file access, or it was stopped. */
   const test = async (key, job, signal) => {
     for (;;) {
+      signal.throwIfAborted();
       const busy = running.get(key);
       if (busy === undefined) break;
-      const r = await busy.catch((error) => { signal.throwIfAborted(); return error; });
-      if (!(r instanceof Error)) return r; // else the other chat stopped it: this chat runs its own
+      const waits = new AbortController();
+      const stopped = new Promise((resolve) => { signal.addEventListener('abort', resolve, { once: true, signal: waits.signal }); });
+      const r = await Promise.race([busy.catch(() => undefined), stopped]);
+      waits.abort();
+      signal.throwIfAborted();
+      if (r?.pass) return r;
     }
     const run = job();
     running.set(key, run);
     try { return await run; } finally { running.delete(key); }
   };
 
-  /** One new state of main: `{pass, note, ran?}` or `{pass: false, reason}`. */
-  const check = async (change, session, settings, signal) => {
+  /** One new state of main: `{pass, note, ran?}` or `{pass: false, reason}`. `run: false`: only an earlier pass counts. */
+  const check = async (change, session, settings, signal, run) => {
     const what = change.what === 'merge' ? `merge of ${change.name} into ${change.main}` : `push into ${change.main}`;
     const stopped = `${NAME}the ${what} was stopped before it ran. `;
     const project = await projectAt(change.dir, signal) ?? change.dir;
@@ -116,6 +131,7 @@ export function installTestGate(ctx, home, { settingsStore, shellCommands, dataP
     const key = JSON.stringify([project, change.tree, command]);
     const earlier = passed.get(key);
     if (earlier !== undefined) return { pass: true, note: `${NAME}\`${command}\` passed on the same files before (exit code 0, in ${earlier.path}).` };
+    if (!run) return { pass: false, reason: `${STOPPED}The commits that it names changed after the gate read them. Run it again when no other work changes these branches.${NO_WAY_ROUND}` };
     const make = `git worktree add --detach .worktrees/test-gate-${change.commit.slice(0, 8)} ${change.commit}`;
     if (folder === undefined) return { pass: false, reason: `${stopped}No working tree has the files of commit ${change.commit.slice(0, 8)}, so \`${command}\` cannot run on them. Make one with \`${make}\`, install its packages, then run this command again.${NO_WAY_ROUND}` };
     if (folder.open !== undefined) return { pass: false, reason: `${stopped}\`${command}\` must run on the same files that go to main, but ${folder.path} has changes that no commit has: ${some(folder.open)}. Commit or ignore them, or make a clean working tree with \`${make}\` and install its packages. Then run this command again.${NO_WAY_ROUND}` };
@@ -128,55 +144,80 @@ export function installTestGate(ctx, home, { settingsStore, shellCommands, dataP
       if (r.timedOut) return { pass: false, reason: `${stopped}\`${command}\` did not end in ${minutes} min in ${folder.path}, so it was stopped. The user can change the time limit of this project in ${PLACE}.${NO_WAY_ROUND} The end of the output:\n${r.tail}` };
       if (r.code === null) return { pass: false, reason: `${stopped}\`${command}\` gave no exit code in ${folder.path}: ${r.tail}.${NO_WAY_ROUND}` };
       if (!r.ok) return { pass: false, reason: `${stopped}\`${command}\` failed (exit code ${r.code}, ${time}) in ${folder.path}. Correct the cause and commit it, then run this command again.${NO_WAY_ROUND} The end of the output:\n${r.tail}` };
-      const after = await filesAt(folder.path, signal, 'no');
+      const after = await filesAt(folder.path, signal);
       if (after.tree !== change.tree || after.open === undefined || after.open.length > 0) return { pass: false, reason: `${stopped}\`${command}\` passed, but the files in ${folder.path} changed while it ran${after.open?.length > 0 ? `: ${some(after.open)}` : ''}. The result does not count for the files that go to main. Run this command again when no other work changes this folder.${NO_WAY_ROUND}` };
       keep(passed, key, { path: folder.path });
-      return { pass: true, ran: true, note: `${NAME}\`${command}\` passed (exit code 0, ${time}) in ${folder.path} on the files that go to main.` };
+      const fresh = after.fresh.length === 0 ? '' : ` These files are new since the test started, and no commit has them: ${some(after.fresh)}.`;
+      return { pass: true, ran: true, note: `${NAME}\`${command}\` passed (exit code 0, ${time}) in ${folder.path} on the files that go to main.${fresh}` };
     }, signal);
   };
+
+  /** Why a call must not run, or undefined. `lines` gets the notes of its tests. */
+  const refusal = async (exec, signal, lines, run) => {
+    const args = argsOf(exec.arguments);
+    const text = args?.command;
+    if (typeof text !== 'string' || !/\b(?:git|gh)\b/i.test(text)) return undefined;
+    // Settings that cannot be read now count as on: the read below then stops a merge or a push, and no other command.
+    if (!(await store.read().catch(() => ({ on: true }))).on) return undefined;
+    const session = exec.agent?.session;
+    let cwd = cwdOf(session);
+    if (isText(args.workdir, 4096)) cwd = resolve(cwd ?? '/', args.workdir.replace(/^~(?=\/|$)/, homedir()));
+    if (!isText(cwd, 4096) || !isAbsolute(cwd)) return undefined;
+    // The names are read again after a test: a branch can move while its test runs.
+    for (let round = 0; round < 3; round++) {
+      const read = {};
+      const commands = shellCommands(text, exec.name === 'pwsh', 0, false, read);
+      let ran = false;
+      for (const change of await mainChanges({ text, commands, over: read.over === true, cwd, dataPrograms, runGit, signal })) {
+        const settings = await store.read();
+        if (change.refuse !== undefined) {
+          const project = change.lost ? undefined : await projectAt(change.dir, signal);
+          if (project !== undefined && settings.projects[project]?.skip) continue;
+          return `${STOPPED}${change.refuse}${NO_WAY_ROUND}`;
+        }
+        const result = await check(change, session, settings, signal, run);
+        if (!result.pass) return result.reason;
+        ran ||= result.ran === true;
+        const key = `${change.dir}\0${change.tree}`;
+        if (!lines.has(key)) lines.set(key, result);
+      }
+      if (!ran) return undefined;
+    }
+    return `${STOPPED}The commits that it names changed while the test ran. Run it again when no other work changes these branches.${NO_WAY_ROUND}`;
+  };
+  const signalOf = (exec) => (exec.signal === undefined ? stop.signal : AbortSignal.any([exec.signal, stop.signal]));
+  const unread = (error) => `${STOPPED}The gate could not read the command, the repository or its settings (${String(error?.message ?? error).slice(0, 200)}). Make the command shorter, with one merge or push in each call.${NO_WAY_ROUND}`;
 
   // `prepend`: after the gates of this plugin and of dsh allowed the call, so a call that they refuse starts no test.
   ctx.on('tools/pre-execute', async (exec, next) => {
     const decision = await next();
     if ((decision?.kind !== 'allow' && decision?.kind !== 'ask') || (exec?.name !== 'bash' && exec?.name !== 'pwsh')) return decision;
-    const args = argsOf(exec.arguments);
-    const text = args?.command;
-    if (typeof text !== 'string' || !/\b(?:git|gh)\b/i.test(text)) return decision;
-    if (!(await store.read()).on) return decision;
-    const session = exec.agent?.session;
-    let cwd = cwdOf(session);
-    if (isText(args.workdir, 4096)) cwd = resolve(cwd ?? '/', args.workdir.replace(/^~(?=\/|$)/, homedir()));
-    if (!isText(cwd, 4096) || !isAbsolute(cwd)) return decision;
-    const signal = exec.signal === undefined ? stop.signal : AbortSignal.any([exec.signal, stop.signal]);
-    const lines = new Map(); // project folder and tree → the first note
+    const signal = signalOf(exec);
+    const lines = new Map(); // project folder and tree → the first result
     try {
-      // The names are read again after a test: a branch can move while its test runs.
-      for (let round = 0; round < 3; round++) {
-        const changes = await mainChanges({ text, commands: shellCommands(text, exec.name === 'pwsh', 0, false, {}), cwd, dataPrograms, runGit, signal });
-        let ran = false;
-        for (const change of changes) {
-          const settings = await store.read();
-          if (change.refuse !== undefined) {
-            const project = await projectAt(change.dir, signal);
-            if (project !== undefined && settings.projects[project]?.skip) continue;
-            return { kind: 'deny', reason: `${NAME}this command was stopped before it ran. ${change.refuse}${NO_WAY_ROUND}` };
-          }
-          const result = await check(change, session, settings, signal);
-          if (!result.pass) return { kind: 'deny', reason: result.reason };
-          ran ||= result.ran === true;
-          const key = `${change.dir}\0${change.tree}`;
-          if (!lines.has(key)) lines.set(key, result.note);
-        }
-        if (ran) continue;
-        if (lines.size > 0 && isText(exec.callId)) keep(notes, exec.callId, [...new Set(lines.values())].join('\n'));
-        return decision;
-      }
-      return { kind: 'deny', reason: `${NAME}this command was stopped before it ran. The commits that it names changed while the test ran. Run it again when no other work changes these branches.${NO_WAY_ROUND}` };
+      const reason = await refusal(exec, signal, lines, true);
+      if (reason !== undefined) return { kind: 'deny', reason };
+      // A review can start or fail while the test runs, and Review lock gave its answer before the test.
+      const results = [...lines.values()];
+      const locked = results.some((r) => r.ran) ? await recheck?.(exec) : undefined;
+      if (locked !== undefined) return locked;
+      if (results.length > 0 && isText(exec.callId)) keep(notes, exec.callId, [...new Set(results.map((r) => r.note))].join('\n'));
+      return decision;
     } catch (error) {
       if (signal.aborted) return { kind: 'cancel' };
-      return { kind: 'deny', reason: `${NAME}this command was stopped before it ran, because the gate could not read it or the repository (${String(error?.message ?? error).slice(0, 200)}). Make the command shorter, with one merge or push in each call.${NO_WAY_ROUND}` };
+      return { kind: 'deny', reason: unread(error) };
     }
   }, { prepend: true });
+  // Right before the command runs, the names are read again: the user can answer an approval much later, and an earlier
+  // call of the same message can commit after this call was read. Only an earlier pass counts here.
+  ctx.on('tools/execute', async (exec, next) => {
+    if (exec?.name !== 'bash' && exec?.name !== 'pwsh') return next();
+    const signal = signalOf(exec);
+    const reason = await refusal(exec, signal, new Map(), false).catch((error) => (exec.signal?.aborted ? undefined : unread(error)));
+    if (reason === undefined) return next();
+    notes.delete(exec.callId);
+    return { content: [{ type: 'text', text: `Error: ${reason}` }], isError: true, error: { message: reason } };
+  });
   // The chat shows the test also after a pass: the note stands before the output of the call.
   ctx.on('tools/post-execute', async (exec, result, next) => {
     const decision = await next();
@@ -218,7 +259,7 @@ export function installTestGate(ctx, home, { settingsStore, shellCommands, dataP
         } else return json({ error: 'Invalid request' }, 400);
         try { await store.change(change); } catch { return json({ error: 'Could not save the setting' }, 503); }
       }
-      return json(await view(request.signal));
+      try { return json(await view(request.signal)); } catch { return json({ error: 'Could not read the setting' }, 503); }
     },
   });
   return { isOn: async () => (await store.read()).on, passed, running };
