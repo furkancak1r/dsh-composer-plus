@@ -1,8 +1,10 @@
 // The Host half of test/idle-chat-heap.mjs: a plugin of the throwaway test dsh only. It opens invented chats with the call
 // that Composer Plus uses, releases them, and prints the JS heap after a forced garbage collection as `PROBE {...}` lines.
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { writeHeapSnapshot } from 'node:v8';
+import { LINE_EVERY_S, memoryLog } from '../src/memory-log.mjs';
 
 export const name = 'test-idle-chat-heap-probe';
 export const inject = ['sessionController', 'sessionQuery', 'sessions', 'agents'];
@@ -58,12 +60,25 @@ export function apply(ctx, { warm, tiny, chats, counts, snapshots, noInitiator, 
   };
   // dsh keeps the last closed chats that it read. Reading the tiny chats moves the measured chats out of that cache.
   const emptyCache = async () => { for (const id of tiny) (await ctx.sessionQuery.observeSession(id))[Symbol.dispose](); };
+  // The text size of the open chats, as the memory log of Composer Plus writes it. One sample has a work limit, so this takes samples
+  // until each event is read. It fails when a sample reads nothing more, for example when this dsh does not give an event.
+  const logFile = join(process.env.HOME, 'memory-log.jsonl'); let up = 0;
+  const sample = memoryLog({ file: logFile, sessions: () => ctx.get('sessions'), uptime: () => (up += LINE_EVERY_S) });
+  const textSize = () => {
+    for (let i = 1, before; ; i++) {
+      sample();
+      const { text } = JSON.parse(readFileSync(logFile, 'utf8').trimEnd().split('\n').at(-1));
+      if (!text.unreadEvents) return { textBytes: text.bytes, textSamples: i };
+      if (text.unreadEvents === before?.unreadEvents && text.bytes === before.bytes) throw Error(`the memory log did not read ${text.unreadEvents} events`);
+      before = text;
+    }
+  };
   const measure = async (state) => {
     const heapUsed = await heapAfterGc();
     const live = ctx.sessions.list();
     const mine = live.filter((s) => chats.includes(String(s.id)));
     say({ state, heapMB: heapUsed / MB, open: mine.length, others: live.length - mine.length, events: mine.reduce((sum, s) => sum + s.seq, 0),
-      idle: mine.every((s) => handles.get(String(s.id))?.agent.status === 'idle'), peakRssMB: process.resourceUsage().maxRSS / 1024 });
+      idle: mine.every((s) => handles.get(String(s.id))?.agent.status === 'idle'), peakRssMB: process.resourceUsage().maxRSS / 1024, ...textSize() });
   };
 
   const weakOf = (id) => { const { agent } = handles.get(id); return { agent: new WeakRef(agent), session: new WeakRef(agent.session) }; };
