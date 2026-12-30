@@ -1,11 +1,14 @@
 // Memory log: one line at the start, after 5 minutes and after 250 MB more heap. The file has a size limit and is
-// owner-only, a write error does not leave the function, a line has no text of a chat, and no chat log is loaded.
+// owner-only, a write error does not leave the function, a line has no text of a chat, and no chat log is copied or loaded.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { GROWTH_BYTES, installMemoryLog, LINE_EVERY_S, MAX_BYTES, memoryLog, SAMPLE_MS, shortId } from '../src/memory-log.mjs';
+import { setImmediate as nextTask } from 'node:timers/promises';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
+import { GROWTH_BYTES, installMemoryLog, LINE_EVERY_S, MAX_BYTES, memoryLog, SAMPLE_MS, shortId, TEXT_STEPS } from '../src/memory-log.mjs';
 
 const root = mkdtempSync(join(tmpdir(), 'cp-memory-log-'));
 const MB = 1024 * 1024;
@@ -20,10 +23,11 @@ const world = () => {
   return w;
 };
 // A chat as dsh keeps it in memory. Each other member throws: the ways to copy or load a log, and the fields with text.
+// `events` is the event list, or only a count: then dsh has no event to give.
 const loads = [];
 const forbidden = (name) => { loads.push(name); throw new Error(`${name} must not be used`); };
-const chat = (id, events) => new Proxy({ id, seq: events }, {
-  get: (target, key) => (key === 'id' || key === 'seq' ? target[key] : forbidden(`session.${String(key)}`)),
+const chat = (id, events, eventAt = (seq) => events[seq]) => new Proxy({ id, eventAt, get seq() { return Array.isArray(events) ? events.length : events; } }, {
+  get: (target, key) => (key === 'id' || key === 'seq' || key === 'eventAt' ? target[key] : forbidden(`session.${String(key)}`)),
 });
 const service = (chats) => new Proxy({ list: () => [...chats] }, {
   get: (target, key) => (key === 'list' ? target.list : forbidden(`sessions.${String(key)}`)),
@@ -55,7 +59,7 @@ try {
     assert.equal(linesOf(file).length, 4, 'the growth counts from the lowest heap since the last line');
   }
 
-  // 2. The counts: all open chats, the 10 largest with a short id. Only `list`, `id` and `seq` are read.
+  // 2. The counts: all open chats, the 10 largest with a short id. Only `list`, `id`, `seq` and `eventAt` are read.
   {
     const w = world(); const file = join(root, 'counts.jsonl');
     const chats = Array.from({ length: 12 }, (_, i) => chat(`session-${String(i).padStart(8, '0')}${UUID.slice(8)}`, i * 10));
@@ -76,20 +80,26 @@ try {
     for (const id of names) assert.match(shortId(id), /^[0-9a-f]{8}$/);
     assert.notEqual(shortId(names[1]), 'deadbeef');
     const w = world(); const file = join(root, 'text.jsonl');
-    memoryLog({ file, sessions: () => service([...names.map((id) => chat(id, 3)), chat('text count', 'secret')]), ...w.options })();
-    const [{ time, top, ...numbers }] = linesOf(file);
+    const log = [{ type: 'session/title', data: { title: 'secret title' } }, { type: 'user/message', data: { content: [{ type: 'text', text: 'secret text' }] } },
+      { type: 'tool/call', data: { name: 'secret_tool', arguments: '{"path":"/Users/secret/customer.txt"}' } }];
+    memoryLog({ file, sessions: () => service([...names.map((id) => chat(id, log)), chat('text count', 'secret')]), ...w.options })();
+    const [{ time, top, text, ...numbers }] = linesOf(file);
     assert.match(time, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
     assert.deepEqual(Object.keys(numbers), ['pid', 'uptimeS', 'heapUsedMB', 'externalMB', 'rssMB', 'chats']);
     for (const [key, value] of Object.entries(numbers)) assert.ok(Number.isSafeInteger(value), `${key} is a number`);
     assert.equal(top.length, names.length, 'a count that is not a number is left out');
     for (const entry of top) { assert.deepEqual(Object.keys(entry), ['id', 'events']); assert.match(entry.id, /^[0-9a-f]{8}$/); assert.equal(entry.events, 3); }
-    assert.doesNotMatch(readFileSync(file, 'utf8'), /secret|customer|notes|salary|deadbeef/);
+    assert.deepEqual(Object.keys(text), ['bytes', 'unreadEvents', 'top']);
+    assert.equal(text.top.length, names.length);
+    for (const entry of text.top) { assert.deepEqual(Object.keys(entry), ['id', 'bytes', 'unreadEvents']); assert.match(entry.id, /^[0-9a-f]{8}$/); }
+    for (const { bytes, unreadEvents } of [text, ...text.top]) { assert.ok(Number.isSafeInteger(bytes) && bytes > 0, 'a size is a number'); assert.equal(unreadEvents, 0); }
+    assert.doesNotMatch(readFileSync(file, 'utf8'), /secret|customer|notes|salary|deadbeef|title|Users|message/);
   }
 
   // 4. A service that throws or that has another shape: the memory numbers stay.
-  for (const [i, sessions] of [{ list() { throw new Error('gone'); } }, {}, null].entries()) {
+  for (const [i, sessions] of [() => ({ list() { throw new Error('gone'); } }), () => ({}), () => null, () => { throw new Error('no service'); }].entries()) {
     const w = world(); const file = join(root, `service-${i}.jsonl`);
-    memoryLog({ file, sessions: () => sessions, ...w.options })();
+    memoryLog({ file, sessions, ...w.options })();
     assert.equal(linesOf(file)[0].heapUsedMB, 100);
     assert.equal('chats' in linesOf(file)[0], false);
   }
@@ -167,7 +177,87 @@ try {
     } finally { Object.assign(globalThis, real); }
   }
 
-  // 8. The Host half installs it once.
+  // 8. The text size of the open chats. `line()` gives the `text` part of the next 5-minute line.
+  const text = (name, chats) => {
+    const w = world(); const file = join(root, `${name}.jsonl`);
+    const sample = memoryLog({ file, sessions: () => service(chats), ...w.options });
+    return { file, sample, second() { w.up += 1; sample(); }, line() { w.up += LINE_EVERY_S; sample(); return linesOf(file).at(-1); } };
+  };
+  const id = (n) => `session-${String(n).padStart(8, '0')}${UUID.slice(8)}`;
+  const say = (...parts) => ({ seq: 1, time: 2, data: { ok: true, none: null, list: [[], {}, ...parts.map((part) => ({ part }))] } });
+  {
+    // 8a. Each string value counts, at each depth: 'çü' in 1 byte for each character, 'çığ' in 2, because ı and ğ are not in
+    // Latin-1. The largest text comes first, also when another chat has more events.
+    const reads = []; const log = [say('ab', 'çığ'), 'x', say()];
+    const chats = [chat(id(1), log, (seq) => { reads.push(seq); return log[seq]; }), chat(id(2), [say('y'.repeat(48), 'çü')]), ...[3, 4, 5, 6].map((n) => chat(id(n), [say('z'.repeat(n))]))];
+    const t = text('text-size', chats);
+    assert.deepEqual(t.line().text, { bytes: 9 + 50 + 18, unreadEvents: 0, top: [{ id: '00000002', bytes: 50, unreadEvents: 0 },
+      ...[['00000001', 9], ['00000006', 6], ['00000005', 5], ['00000004', 4]].map(([short, bytes]) => ({ id: short, bytes, unreadEvents: 0 }))] });
+    // 8b. A new event adds only its own text: no event is read two times. A closed chat is not in the next line.
+    log.push(say('12345678')); chats.splice(1);
+    assert.deepEqual(t.line().text, { bytes: 17, unreadEvents: 0, top: [{ id: '00000001', bytes: 17, unreadEvents: 0 }] });
+    assert.deepEqual(reads, [0, 1, 2, 3]);
+  }
+  {
+    // 8c. The work of one sample has a limit, also in one very large event. The line tells that the size is not complete.
+    // The next samples continue at the same place, without a line.
+    const chats = [chat(id(1), ['before', { pieces: Array(2 * TEXT_STEPS).fill('p') }, 'after']), chat(id(2), ['second'])];
+    const t = text('text-limit', chats);
+    const { text: first } = t.line();
+    assert.ok(first.bytes > TEXT_STEPS / 2 && first.bytes <= TEXT_STEPS + 'before'.length, `one sample read ${first.bytes} pieces`);
+    assert.equal(first.unreadEvents, 3, 'an event that is not read to its end is unread');
+    t.second(); t.second();
+    assert.equal(linesOf(t.file).length, 1);
+    assert.deepEqual(t.line().text, { bytes: 2 * TEXT_STEPS + 17, unreadEvents: 0,
+      top: [{ id: '00000001', bytes: 2 * TEXT_STEPS + 11, unreadEvents: 0 }, { id: '00000002', bytes: 6, unreadEvents: 0 }] });
+  }
+  {
+    // 8c2. Review P3: the length of a string is also work. Without this limit, one sample read 4,000 tool results of 35,000
+    // characters in 55 ms. Here each string costs 1,001 steps, so one sample reads 100 of 250 strings.
+    const large = 'b'.repeat(64_000); const t = text('text-length', [chat(id(1), [{ results: Array(250).fill(large) }]), chat(id(2), ['second'])]);
+    const read = () => { const { bytes, unreadEvents } = t.line().text; return [bytes / large.length, unreadEvents]; };
+    assert.deepEqual([read(), read()], [[100, 2], [200, 2]]);
+    assert.deepEqual(read(), [250 + 6 / large.length, 0], 'the last sample also reads the next chat');
+  }
+  {
+    // 8d. A chat that cannot be read (a later dsh without eventAt, an error, an event that is not in memory): the other chats
+    // and the other fields stay, and its events are unread.
+    const chats = [chat(id(1), 4, null), chat(id(2), 3, () => { throw new Error('gone'); }), chat(id(3), 2, () => undefined), chat(id(4), ['good'])];
+    const line = text('text-errors', chats).line();
+    assert.deepEqual([line.heapUsedMB, line.chats, line.top.map((c) => c.events)], [100, 4, [4, 3, 2, 1]]);
+    assert.deepEqual([line.text.bytes, line.text.unreadEvents, line.text.top[0]], [4, 9, { id: '00000004', bytes: 4, unreadEvents: 0 }]);
+  }
+  {
+    // 8e. An old line without the new field stays, and the new line comes after it.
+    const t = text('text-old', [chat(id(1), ['new'])]);
+    const old = { time: '2026-12-29T09:00:00.000Z', pid: 1, uptimeS: 5, heapUsedMB: 90, externalMB: 1, rssMB: 120, chats: 1, top: [{ id: '00000001', events: 7 }] };
+    writeFileSync(t.file, `${JSON.stringify(old)}\n`);
+    assert.equal(t.line().text.bytes, 3);
+    assert.deepEqual(linesOf(t.file)[0], old);
+  }
+  {
+    // 8f. The measurement does not hold a closed chat: it must not add to the heap that it measures.
+    setFlagsFromString('--expose-gc'); const gc = runInNewContext('gc');
+    const chats = [chat(id(1), [{ pieces: Array(2 * TEXT_STEPS).fill('p') }])]; const closed = new WeakRef(chats[0]);
+    const t = text('text-closed', chats); t.line();
+    chats.pop(); await nextTask(); gc(); await nextTask();
+    assert.equal(closed.deref(), undefined);
+    assert.deepEqual(t.line().text, { bytes: 0, unreadEvents: 0, top: [] });
+  }
+  {
+    // 8g. The cost, with a large invented chat: 28 events for each turn, five of them are answers with 240 streamed pieces.
+    // Only a print: a time limit fails on a busy computer. 8c and 8c2 check the limit of the work.
+    const answer = (n) => ({ type: 'assistant/message', seq: n, time: n, data: { message: { role: 'assistant', content: [{ type: 'text', text: `answer ${n}`.repeat(100) }] },
+      stream: [{ dt: Array.from({ length: 240 }, (_, i) => i % 40), texts: Array.from({ length: 240 }, (_, i) => ` w${(n + i) % 4000}`) }] } });
+    const log = Array.from({ length: 20000 }, (_, n) => (n % 28 < 5 ? answer(n) : { type: 'step/start', seq: n, time: n, data: { turn: n, step: 1 } }));
+    const t = text('text-cost', [chat(id(1), log)]); const ms = []; let last;
+    do { const from = performance.now(); last = t.line().text; ms.push(performance.now() - from); } while (last.unreadEvents);
+    const idle = performance.now(); t.second();
+    console.log(`text size of ${log.length} events (${(last.bytes / MB).toFixed(1)} MB): ${ms.length} samples, at most ${Math.max(...ms).toFixed(1)} ms for each with its line, ${(performance.now() - idle).toFixed(2)} ms when each event is read`);
+  }
+  assert.deepEqual(loads, [], 'no chat log is copied or loaded, no other field is read');
+
+  // 9. The Host half installs it once.
   assert.equal(readFileSync(new URL('../index.js', import.meta.url), 'utf8').match(/^ {2}installMemoryLog\(ctx, home\);\r?$/gm)?.length, 1);
   console.log('memory log: ok');
 } finally { rmSync(root, { recursive: true, force: true }); }

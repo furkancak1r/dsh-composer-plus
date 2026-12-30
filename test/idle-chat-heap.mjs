@@ -273,7 +273,9 @@ async function printTable() {
         const count = got.open || all; const held = got.heapMB - closed;
         // The events of the open chats now. The size of the JSON is known only for the written chats, before their turns.
         rows.push({ plugin, turns, resultLines, state, events: got.open ? Math.round(got.events / got.open) : null, heapMB: round(got.heapMB), heldMB: round(held), perChatMB: round(held / count, 2),
-          per1000EventsMB: got.open ? round(held / got.events * 1000, 2) : null, perJsonMB: state.startsWith('open ') ? round(held / count / jsonMBPerChat, 2) : null, peakRssMB: Math.round(got.peakRssMB) });
+          per1000EventsMB: got.open ? round(held / got.events * 1000, 2) : null, perJsonMB: state.startsWith('open ') ? round(held / count / jsonMBPerChat, 2) : null, peakRssMB: Math.round(got.peakRssMB),
+          // The text size of the memory log (see textSize in the probe), and the heap for each byte of it.
+          textMB: round(got.textBytes / MB, 2), perTextMB: got.open ? round(held / (got.textBytes / MB), 2) : null, textSamples: got.textSamples });
       }
       const held = states[`open ${all}`].heapMB - closed;
       if (resultLines === LINES) open.push({ events: eventsPerChat, perChat: held / all });
