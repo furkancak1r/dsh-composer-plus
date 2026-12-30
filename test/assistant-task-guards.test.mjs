@@ -426,7 +426,9 @@ await check('items 4 and 10: the after_review merge line', async () => {
   // one-round rule (2026-12-17): exactly one round, all findings fixed, a test for each P0/P1/P2 fix, no second round.
   // review-guard also gives P0 (review finding of 2026-12-17, P2): the line names P0 to P4.
   // 2026-12-30: the reviewer sentences come between the one-round rule and the plan sentence.
-  assert.ok(line.startsWith(`${host.MERGE_KEEP_START} exactly once (one review round). Fix all its findings (P0 to P4), add a test for each P0/P1/P2 fix, and run the tests. Then do the merge steps below without another review round. A second or later review round is forbidden, also when the round had a P0, P1 or P2 finding. The reviewer is a new subagent`), 'one review round, then the reviewer');
+  // 2026-12-30: the test of a P2 fix also passed without the fix, and only a second round (now forbidden) found it. The
+  // two ways of the proof change no safety gate, not even for a moment (TASK_LINES: "a test input or a test copy").
+  assert.ok(line.startsWith(`${host.MERGE_KEEP_START} exactly once (one review round). Fix all its findings (P0 to P4), add a test for each P0/P1/P2 fix, show that the test fails without the fix (run it before the fix, or use a test copy), and run the tests. Then do the merge steps below without another review round. A second or later review round is forbidden, also when the round had a P0, P1 or P2 finding. The reviewer is a new subagent`), 'one review round, then the reviewer');
   assert.ok(line.includes('say so in the report. In IMPLEMENTATION_PLAN.md, do not cite line numbers of the plan file itself. Push the branch only'), 'the reviewer, the plan sentence, then the merge steps');
   for (const old of [/review-guard again/i, /newest (?:review )?round/i, /run review-guard[^.]*\bagain\b/i, /When the round had a P0, P1 or P2 finding/, /\(P1 to P4\)/, /(?<!P0\/)P1\/P2/, /(?<!P0, )P1 or P2/]) {
     assert.doesNotMatch(line, old, `no second review round, and P0 in each severity: ${old}`);
@@ -437,6 +439,17 @@ await check('items 4 and 10: the after_review merge line', async () => {
   for (const [lang, how] of Object.entries(feature.how)) {
     assert.ok(how.includes('P0/P1/P2'), `how (${lang}) names P0/P1/P2`);
     assert.doesNotMatch(how, /(?<!P0\/)P1\/P2/, `how (${lang}) has no P1/P2 without P0`);
+  }
+  // The how text and the Limits page of each language also name the proof that the test fails without the fix.
+  const proof = { en: 'a proof that this test fails without the fix', zh: '并证明没有该修复时这个测试会失败', tr: 'bu testin düzeltme olmadan başarısız olduğu gösterilir',
+    es: 'se demuestra que esa prueba falla sin la corrección', 'pt-BR': 'demonstra-se que esse teste falha sem a correção', fr: 'il est démontré que ce test échoue sans la correction',
+    de: 'es wird gezeigt, dass dieser Test ohne die Korrektur fehlschlägt', ru: 'показывается, что без исправления этот тест не проходит', ja: 'そのテストが修正なしでは失敗することを示し',
+    ko: '그 테스트가 수정 없이는 실패함을 보이고', id: 'ditunjukkan bahwa tes itu gagal tanpa perbaikan tersebut', vi: 'chứng minh rằng bài kiểm thử đó thất bại khi không có bản sửa',
+    hi: 'यह दिखाया जाता है कि सुधार के बिना वह टेस्ट विफल होता है' };
+  assert.deepEqual(Object.keys(proof).sort(), Object.keys(feature.how).sort(), 'the proof in 13 languages');
+  for (const [lang, words] of Object.entries(proof)) {
+    assert.ok(feature.how[lang].includes(words), `how (${lang}) names the proof`);
+    assert.ok(readFileSync(new URL(`../docs/limits/${lang}.md`, import.meta.url), 'utf8').includes(words), `docs/limits/${lang}.md names the proof`);
   }
   const docs = feature.llms;
   assert.ok(docs.includes(line), 'docs/features.json quotes the whole line');
