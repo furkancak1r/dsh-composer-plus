@@ -1,3 +1,22 @@
+# A release tag does not start the tests again (branch chore/skip-tests-on-tag-push, base main 29f0e9fa, 2026-12-30; not live)
+
+Source: Furkan sent https://x.com/nachoiacovino/status/2137625620565631036 (2026-12-30), a post about faster CI.
+
+- Goal: a push of a release tag does not start `test.yml`, because main ran the same tests on the same commit. The release gate stays as strict as before.
+- Evidence: `gh run list --workflow test.yml --event push` shows one tag run for each release from v1.53.0 to v1.58.0. For each one, the main run on the same commit was green before the tag run started. The tag runs took 3 to 11 minutes.
+- Change: `test.yml` has `push: branches: ['**']` and `pull_request`. GitHub documentation (Workflow syntax, `on.push.<branches|tags|branches-ignore|tags-ignore>`): "If you define only tags/tags-ignore or only branches/branches-ignore, the workflow won't run for events affecting the undefined Git ref." The pattern `**` matches each branch name, also with a slash.
+- Gate (`scripts/release-gate.mjs`, only one comment changed): it searches push runs by commit and not by branch or tag. It then compares `head_sha` and `event` of each run again. Each run and each of its jobs must be `completed` with `success`, and each job of `CI_JOBS` must be there. A run that is not finished makes the gate wait, at most one hour. A commit without a run stops the publish after five minutes.
+- Difference for a release: a tag on a commit without a branch run now stops the release. Before, the tag push started the tests of that commit itself. GitHub starts one run for a branch push, on its last commit only. `AGENTS.md` (Release) and the comment of `release.yml` have the rule: the tagged commit must be the last commit of a branch push. `AGENTS.md` also has the recovery steps.
+- Tests (`test/release-gate.test.mjs`): the complete trigger text of `test.yml` (red with the old trigger), and the main run as the only run of the commit: green passes, seven other results stop the publish, five unfinished states wait and then stop it.
+- Finish condition: `node test/release-gate.test.mjs` and `npm test` end with exit code 0, one review round, and all 11 jobs are green on the branch and on main.
+- Review (the only round, 2026-12-30, separate read-only agent, diff 29f0e9fa..f9ce0535): two P3 findings, no P0, P1, P2 or P4. Both are corrected.
+  1. The rule "push the commit to main first" was not sufficient. Example: v1.33.0 is on `72b57ccd`, the second parent of the main merge `9e4bb6f0`. The main run 45995098061 tested only the merge commit, and `72b57ccd` has only the tag run 45996314274. The comments, `AGENTS.md` and this section now name the last commit of a branch push.
+  2. One older test of a cancelled run repeated an input of the new loop: it is removed. The loop checks the same case with the exact message.
+- Checks on this Mac (2026-12-30): `npm test` gave 238 of 238 before the review, and 238 of 238 on the tree with the review corrections and main `7d762f0e` merged in. Only this line changed after the second run. The CI results are on GitHub, for the last commit of the branch and for the merge commit of main.
+- Not verified: the next real release tag (no `test.yml` run for the tag, and a green gate that reads the main run). This task creates no tag and no release.
+
+---
+
 # Tether push history (branch fix/push-attempt-history, base main b35398a1, 2026-12-30; not live)
 
 Goal: a GitHub comment says that the gateway keeps only the last push error of each iPhone, in memory. The code shows that this is correct: `pushFails` held one entry for each phone, a later success deleted it, and a restart lost it. The Mac page must show the last push attempts of each iPhone with their result, also after a later success and after a restart.
