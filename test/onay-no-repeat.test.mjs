@@ -1,10 +1,11 @@
 // Approve button: an unchanged `onay` block is not written again (2026-11-15: the Assistant chat had 51 turns, 38 of them
 // only answered automation news, and each reply repeated the same 473-character block with "G3-G5", a code the user did
 // not know; these turns used about 16 M of the day's 24 M tokens).
-// - The prompt rule: a reply without a block keeps the button; no new block for news, a reminder or an agent result
+// - The prompt rule: each approval waits on its own (since 2026-12-30); no new block for news, a reminder or an agent result
 //   when the pending approvals did not change; the sentence names subjects, not internal codes. The old rule for a user
 //   message stays.
-// - The Assistant news note: do not write an unchanged block again, the Approval card keeps it until the user's next message.
+// - The Assistant news note: do not write an unchanged block again, the Approval card keeps it until the user
+//   sends it, takes it back or 24 hours pass.
 // - The client (real client.js chatOffer): a newer turn without a text answer (tools only, dsh's closing is null) keeps
 //   the button of the older block, under that turn's end; also after your message (since 2026-12-29); not after a rollback
 //   of the block or in a fork's inherited part. Option buttons do not change.
@@ -12,10 +13,12 @@ import assert from 'node:assert/strict'; import { readFileSync } from 'node:fs';
 import { approveSection, ASSISTANT_SECTION, APPROVE_SECTION, assistantNewsNote } from '../index.js';
 
 // 1. The prompt rule and the news note.
-assert.match(APPROVE_SECTION, /The newest answer that has `onay` blocks holds the pending approvals; a newer reply without a block keeps those blocks, also in the Assistant chat\./);
+assert.match(APPROVE_SECTION, /Each approval waits on its own, also in the Assistant chat: it keeps its button until the user sends it, a newer block replaces it, the user takes it back or 24 hours pass\./);
 // Review 1: no wording that asks for the block in every reply.
 assert.match(APPROVE_SECTION, /When two or more safe approvals are pending, write each sentence in its own block/);
-assert.match(APPROVE_SECTION, /The newest answer that has `onay` blocks holds the pending approvals; a newer reply without a block keeps those blocks, also in the Assistant chat\./);
+assert.match(APPROVE_SECTION, /A message that the user types ends only a CANLI DEPLOY line\./);
+assert.match(APPROVE_SECTION, /write the `onay-jetonu` id of the old block in the new block: the new block then replaces the old one\./);
+assert.doesNotMatch(APPROVE_SECTION, /holds the pending approvals/, 'not the rule of 2026-11-12 (only the newest block)');
 assert.doesNotMatch(APPROVE_SECTION, /in your newest reply/, 'no "block in your newest reply" (the model read it as "in every reply")');
 const prompt = approveSection(['DEMO']);
 assert.match(prompt, /Never bundle a live deploy/);
@@ -28,9 +31,11 @@ assert.match(ASSISTANT_SECTION, /Never answer a native approval/);
 assert.match(ASSISTANT_SECTION, /Every live deploy always requires separate explicit user confirmation for that exact product, commit SHA and timing/);
 assert.match(APPROVE_SECTION, /Name each item by its subject in the user's words, never by an internal code such as a review item name \(G3, H1\) or a session id\./);
 for (const kind of [{ task: true }, { automation: true }, {}]) {
-  const note = assistantNewsNote([{ id: 's-1', title: 'Nightly audit', project: 'demo-app', at: 1, kind: 'finished', reply: 'No finding.', ...kind }]);
-  // Damon card stack (2026-11-19): the button is in the Approval card, which keeps the newest block.
-  assert.match(note, /Do not write an unchanged `onay` block again: the Approval card keeps it until the user's next message\./, `the news note: ${JSON.stringify(kind)}`);
+  const items = [{ id: 's-1', title: 'Nightly audit', project: 'demo-app', at: 1, kind: 'finished', reply: 'No finding.', ...kind }];
+  const note = assistantNewsNote(items);
+  // Damon card stack (2026-11-19): the button is in the Approval card, which keeps each approval that waits.
+  assert.match(note, /Do not write an unchanged `onay` block again: the Approval card keeps it until the user sends it, takes it back or 24 hours pass\./, `the news note: ${JSON.stringify(kind)}`);
+  for (const text of [note, assistantNewsNote(items, { cards: false })]) assert.doesNotMatch(text, /onay` block again:[^.]*next message/, 'a message of yours does not end the approvals');
 }
 
 // 2. The client: the real chatOffer of client.js.
