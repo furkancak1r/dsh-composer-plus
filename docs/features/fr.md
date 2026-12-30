@@ -495,7 +495,7 @@
 </td>
 <td valign="top">
 
-<a id="feature-goalcheck"></a>Lancez un objectif avec `/goal`. Quand l’agent marque l’objectif comme terminé lors d’une itération automatique, l’objectif ne se ferme qu’après deux vérifications. D’abord, la commande de test du projet s’exécute dans le dossier de la discussion, avec le mode sandbox de la discussion. La commande est la vôtre ou celle trouvée dans `package.json`, `Makefile`, `Cargo.toml`, `go.mod` ou pytest. Quand la dernière étape de l’agent lui-même était une exécution réussie de ce test, il n’est pas relancé. Ensuite, un appel indépendant au modèle, sans outils, lit l’objectif, cette discussion, `git status` et le résultat du test. Le modèle répond par un tableau de preuves : chaque partie de l’objectif est vérifiée, incorrecte ou non résolue, avec la preuve et la correction ; l’objectif ne se ferme que lorsque chaque partie est vérifiée. Si une vérification échoue, l’objectif reste actif et l’agent lit chaque partie ouverte avec sa preuve et sa correction, puis l’itération suivante continue. Une ligne sous la barre de l’objectif (**Vérification de l’objectif**) affiche le test, le dernier résultat et le nombre de parties vérifiées (survolez-la pour voir le tableau). **Modifier** définit votre propre commande de test et une limite de temps ou de tokens ; au-delà de la limite, l’objectif devient bloqué. La limite de tokens compte aussi les sous-agents de la discussion. **Lancer maintenant** lance la vérification sans fermer l’objectif. Il a son propre menu **Modèle** dans les Réglages (par défaut : **Comme le modèle de la discussion**). Quand vous terminez l’objectif vous-même, rien n’est vérifié.
+<a id="feature-goalcheck"></a>Lancez un objectif avec `/goal`. Quand l’agent marque l’objectif comme terminé lors d’une itération automatique, l’objectif ne se ferme qu’après deux vérifications. D’abord, la commande de test du projet s’exécute dans le dossier de la discussion, avec le mode sandbox de la discussion. La commande est la vôtre ou celle trouvée dans `package.json`, `Makefile`, `Cargo.toml`, `go.mod` ou pytest. Quand la dernière étape de l’agent lui-même était une exécution réussie de ce test, il n’est pas relancé. Ensuite, un appel indépendant au modèle, sans outils, lit l’objectif, cette discussion, `git status`, ce qui a changé depuis le début de l’objectif (tests supprimés et nouvelles lignes qui ignorent un test) et le résultat du test. Le modèle répond par un tableau de preuves : chaque partie de l’objectif est vérifiée, incorrecte ou non résolue, avec la preuve et la correction ; l’objectif ne se ferme que lorsque chaque partie est vérifiée. Si une vérification échoue, l’objectif reste actif et l’agent lit chaque partie ouverte avec sa preuve et sa correction, puis l’itération suivante continue. Une ligne sous la barre de l’objectif (**Vérification de l’objectif**) affiche le test, le dernier résultat et le nombre de parties vérifiées (survolez-la pour voir le tableau). **Modifier** définit votre propre commande de test et une limite de temps ou de tokens ; au-delà de la limite, l’objectif devient bloqué. La limite de tokens compte aussi les sous-agents de la discussion. **Lancer maintenant** lance la vérification sans fermer l’objectif. Il a son propre menu **Modèle** dans les Réglages (par défaut : **Comme le modèle de la discussion**). Quand vous terminez l’objectif vous-même, rien n’est vérifié.
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/goalCheck.webp"><img src="../../assets/features/goalCheck.webp" width="160" alt="Capture d’écran : Vérification de l’objectif"></a></td>
@@ -1396,5 +1396,18 @@
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/reviewLock.webp"><img src="../../assets/features/reviewLock.webp" width="160" alt="Capture d’écran : Verrou de revue"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**Barrière de tests**
+
+</td>
+<td valign="top">
+
+<a id="feature-testgate"></a>Désactivé par défaut. Dans Paramètres → Composer Plus → Barrière de tests, activez-la. Ensuite, dans chaque discussion et sous-agent, une fusion ou un push vers main attend que le test du projet réussisse sur exactement les mêmes fichiers. L’hôte lance la commande de test dans un arbre de travail propre qui contient ces fichiers, et la discussion affiche la commande et le code de sortie. Si le test échoue ou dure trop longtemps, l’appel est refusé avant de s’exécuter et l’agent lit la raison. Chaque projet a une ligne avec sa propre commande de test (par exemple `RUN_SCRIPT_TESTS=1 npm test`) et sa limite de temps. Un projet sans commande de test ne peut pas fusionner dans main tant que vous n’en écrivez pas une ou que vous ne choisissez pas **Fusionner sans test**.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/testGate.webp"><img src="../../assets/features/testGate.webp" width="160" alt="Capture d’écran : Barrière de tests"></a></td>
 </tr>
 </table>

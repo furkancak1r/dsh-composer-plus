@@ -1,3 +1,54 @@
+# Test gate and test evidence for Goal check (branch feat/test-gate-goal-check, base main 7d762f0e, 2026-12-30; not live)
+
+Goal: (1) a merge or push into main waits until the project's test passed on the same files; (2) the verifier of Goal check sees what changed in the tests since the goal started.
+
+Decision of the owner (2026-12-30): "bende açık olsun bu" (let this be on for me). The default for other users stays off. The switch in the owner's installation is not part of this branch, and the live copy is not part of it.
+
+## Finish condition
+
+- `node test/test-gate.test.mjs` exits 0: a passing, failing, missing and timed-out command, a commit after the test, a project without a test command, an own command with an environment variable, and the time limit.
+- `node test/goal-check.test.mjs` exits 0. It has a commit that deletes a test.
+- `npm test` exits 0 on Node 26 and on Node 22.
+- One review round is closed, with each finding corrected and a test for each P0, P1 and P2.
+- Each job of `CI_JOBS` is green on the last commit of the branch, and on the merge commit of main.
+
+## Design: Test gate (`testGate`, `src/test-gate.mjs`, off by default)
+
+- Rule: files reach main only when the test passed on exactly these files. The key of a pass is project, git tree id and command. A pass is kept in memory. A failure is not kept.
+- It reads each `bash` and `pwsh` call of each chat, also of a subagent. The merge line of a task (`after_review`) is not necessary: the owner asked for the rule for each merge into main. It is separate from Review lock and works without it.
+- `git merge X` on main: main must be an ancestor of X. Then the result has the files of X. Else the gate asks for a merge of main into the branch first.
+- The test runs in a clean working tree that has the files of X: first the worktree of a branch, then a detached one, then the main folder. The gate compares the tree and the tracked files again after the run.
+- A push into main needs a pass for the files of the pushed commit. This is the last check: it also finds a commit, a reset or a rebase on main.
+- Nothing new for main (an update from `origin/main`, a delete, a dry run) passes without a test.
+- A command that the gate cannot read (a variable as the branch, a commit and a push in one line, a pull request number) is denied. The reason names the form that works.
+- No test command: denied. The reason names the project and the place in Settings. The user can write a command there, or choose "Merge without a test" for this project. An agent cannot do this, because the route answers only the desktop window.
+- Each project has its own command (`RUN_SCRIPT_TESTS=1 npm test` works, the shell reads it) and time limit (30 minutes by default). The chat shows the command, the exit code and the folder, also after a pass.
+- The gate is installed before Review lock, and Audit log stays the outermost one. Thus a call that another gate denies does not start a test, and the log has the final answer.
+- The rules are in `storages/dsh-composer-plus/test-gate.json`. The gate reads this file at each call, so a change needs no restart of dsh. A damaged file reads as off.
+- `src/main-changes.mjs` finds the changes of main in a command. `src/test-gate.mjs` runs the test and decides.
+
+## Limits of Test gate
+
+- The gate does not see a git alias, `push.default=matching`, a script that merges, ssh or another computer, a merge on github.com, or a push after a `git checkout` that failed in the same call.
+- An agent with full file access can write the settings file itself. The route answers only the desktop window, but the file has no lock.
+- A command that skips its tests and ends with 0 counts as a pass. `npm test` of ProsoLocal does this for its script tests.
+- Only `main` and `master` are protected.
+
+## Design: Goal check
+
+- The start commit is `HEAD@{time of the goal}` from the reflog. When it is not known, only the changes that are not committed count, and the text says so.
+- The verifier gets the changed files with line counts, the deleted test files, and the new `.skip` and `.only` lines in test files, also of files that git does not track. It is evidence only: no automatic denial.
+- `src/goal-evidence.mjs` collects this evidence.
+
+## Checks (2026-12-30, on this Mac, before the review)
+
+- `node test/test-gate.test.mjs`: 18 of 18 on Node 26. `node test/goal-check.test.mjs`: exit 0.
+- `test/browser-test-gate.mjs` passes on dsh 0.2.1-rc.2 and on 0.3.0-rc.5. It uses a throwaway dsh, a real repository and a mock model: off, on, a failed test stops the merge, an own command, merge and push, no command, "Merge without a test", off.
+
+Not verified: the gate in the desktop app, the gate with the real test commands of ProsoLocal and Promes, and `pwsh` on Windows.
+
+---
+
 # Tether push history (branch fix/push-attempt-history, base main b35398a1, 2026-12-30; not live)
 
 Goal: a GitHub comment says that the gateway keeps only the last push error of each iPhone, in memory. The code shows that this is correct: `pushFails` held one entry for each phone, a later success deleted it, and a restart lost it. The Mac page must show the last push attempts of each iPhone with their result, also after a later success and after a restart.

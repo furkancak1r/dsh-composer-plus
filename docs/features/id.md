@@ -495,7 +495,7 @@
 </td>
 <td valign="top">
 
-<a id="feature-goalcheck"></a>Mulai tujuan dengan `/goal`. Saat agen menandai tujuan sebagai selesai dalam putaran otomatis, tujuan baru ditutup setelah dua pemeriksaan. Pertama, perintah pengujian proyek berjalan di folder obrolan, dengan mode sandbox obrolan itu. Perintah itu adalah perintah Anda sendiri atau perintah yang ditemukan di `package.json`, `Makefile`, `Cargo.toml`, `go.mod`, atau pytest. Jika langkah terbaru agen sendiri adalah menjalankan pengujian itu dengan hasil lulus, pengujian tidak dijalankan lagi. Lalu satu panggilan model independen, tanpa alat, membaca tujuan, obrolan ini, `git status`, dan hasil pengujian. Model menjawab dengan tabel bukti: setiap bagian tujuan ditandai terverifikasi, salah, atau belum terselesaikan, beserta bukti dan perbaikannya; tujuan baru ditutup jika setiap bagian terverifikasi. Jika satu pemeriksaan gagal, tujuan tetap aktif dan agen membaca setiap bagian yang masih terbuka beserta bukti dan perbaikannya, lalu putaran berikutnya berlanjut. Satu baris di bawah bilah tujuan (**Pemeriksaan tujuan**) menampilkan pengujian, hasil terakhir, dan jumlah bagian yang terverifikasi (arahkan penunjuk ke baris itu untuk melihat tabelnya). **Edit** mengatur perintah pengujian Anda sendiri dan batas waktu atau token; jika batas terlampaui, tujuan menjadi terhambat. Batas token juga menghitung subagen obrolan. **Jalankan sekarang** menjalankan pemeriksaan tanpa menutup tujuan. Fitur ini memiliki menu **Model** sendiri di Pengaturan (default: **Sama dengan model obrolan**). Jika Anda menyelesaikan tujuan sendiri, tidak ada yang diperiksa.
+<a id="feature-goalcheck"></a>Mulai tujuan dengan `/goal`. Saat agen menandai tujuan sebagai selesai dalam putaran otomatis, tujuan baru ditutup setelah dua pemeriksaan. Pertama, perintah pengujian proyek berjalan di folder obrolan, dengan mode sandbox obrolan itu. Perintah itu adalah perintah Anda sendiri atau perintah yang ditemukan di `package.json`, `Makefile`, `Cargo.toml`, `go.mod`, atau pytest. Jika langkah terbaru agen sendiri adalah menjalankan pengujian itu dengan hasil lulus, pengujian tidak dijalankan lagi. Lalu satu panggilan model independen, tanpa alat, membaca tujuan, obrolan ini, `git status`, apa yang berubah sejak tujuan dimulai (pengujian yang dihapus dan baris baru yang melewati pengujian), dan hasil pengujian. Model menjawab dengan tabel bukti: setiap bagian tujuan ditandai terverifikasi, salah, atau belum terselesaikan, beserta bukti dan perbaikannya; tujuan baru ditutup jika setiap bagian terverifikasi. Jika satu pemeriksaan gagal, tujuan tetap aktif dan agen membaca setiap bagian yang masih terbuka beserta bukti dan perbaikannya, lalu putaran berikutnya berlanjut. Satu baris di bawah bilah tujuan (**Pemeriksaan tujuan**) menampilkan pengujian, hasil terakhir, dan jumlah bagian yang terverifikasi (arahkan penunjuk ke baris itu untuk melihat tabelnya). **Edit** mengatur perintah pengujian Anda sendiri dan batas waktu atau token; jika batas terlampaui, tujuan menjadi terhambat. Batas token juga menghitung subagen obrolan. **Jalankan sekarang** menjalankan pemeriksaan tanpa menutup tujuan. Fitur ini memiliki menu **Model** sendiri di Pengaturan (default: **Sama dengan model obrolan**). Jika Anda menyelesaikan tujuan sendiri, tidak ada yang diperiksa.
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/goalCheck.webp"><img src="../../assets/features/goalCheck.webp" width="160" alt="Tangkapan layar: Pemeriksaan tujuan"></a></td>
@@ -1396,5 +1396,18 @@
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/reviewLock.webp"><img src="../../assets/features/reviewLock.webp" width="160" alt="Tangkapan layar: Kunci tinjauan"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**Gerbang pengujian**
+
+</td>
+<td valign="top">
+
+<a id="feature-testgate"></a>Nonaktif secara bawaan. Di Pengaturan → Composer Plus → Gerbang pengujian, aktifkan. Setelah itu, di setiap obrolan dan subagen, merge atau push ke main menunggu sampai pengujian proyek lulus pada berkas yang persis sama. Host menjalankan perintah pengujian di pohon kerja bersih yang memiliki berkas itu, dan obrolan menampilkan perintah serta kode keluarnya. Bila pengujian gagal atau terlalu lama, panggilan ditolak sebelum berjalan dan agen membaca alasannya. Setiap proyek punya baris dengan perintah pengujian sendiri (misalnya `RUN_SCRIPT_TESTS=1 npm test`) dan batas waktu. Proyek tanpa perintah pengujian tidak dapat merge ke main sampai Anda menulisnya atau memilih **Merge tanpa pengujian**.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/testGate.webp"><img src="../../assets/features/testGate.webp" width="160" alt="Tangkapan layar: Gerbang pengujian"></a></td>
 </tr>
 </table>

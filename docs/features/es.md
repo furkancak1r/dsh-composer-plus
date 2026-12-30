@@ -495,7 +495,7 @@
 </td>
 <td valign="top">
 
-<a id="feature-goalcheck"></a>Empieza un objetivo con `/goal`. Cuando el agente marca el objetivo como completado en una ronda automática, el objetivo solo se cierra tras dos comprobaciones. Primero, el comando de prueba del proyecto se ejecuta en la carpeta del chat, con el modo sandbox del chat. El comando es el tuyo o el que se encuentra en `package.json`, `Makefile`, `Cargo.toml`, `go.mod` o pytest. Si el paso más reciente del propio agente fue una ejecución correcta de esa prueba, no se vuelve a ejecutar. Después, una llamada independiente al modelo, sin herramientas, lee el objetivo, este chat, `git status` y el resultado de la prueba. El modelo responde con una tabla de evidencias: cada parte del objetivo queda verificada, incorrecta o sin resolver, con la evidencia y la corrección; el objetivo solo se cierra cuando todas las partes están verificadas. Si una comprobación falla, el objetivo sigue activo y el agente lee cada parte abierta con su evidencia y su corrección; luego continúa la ronda siguiente. Una fila bajo la barra del objetivo (**Comprobación del objetivo**) muestra la prueba, el último resultado y cuántas partes se verificaron (pasa el puntero por encima para ver la tabla). **Editar** define tu propio comando de prueba y un límite de tiempo o de tokens; al superar el límite, el objetivo queda bloqueado. El límite de tokens también cuenta los subagentes del chat. **Ejecutar ahora** ejecuta la comprobación sin cerrar el objetivo. Tiene su propio menú **Modelo** en Configuración (predeterminado: **Igual que el modelo del chat**). Cuando completas el objetivo tú mismo, no se comprueba nada.
+<a id="feature-goalcheck"></a>Empieza un objetivo con `/goal`. Cuando el agente marca el objetivo como completado en una ronda automática, el objetivo solo se cierra tras dos comprobaciones. Primero, el comando de prueba del proyecto se ejecuta en la carpeta del chat, con el modo sandbox del chat. El comando es el tuyo o el que se encuentra en `package.json`, `Makefile`, `Cargo.toml`, `go.mod` o pytest. Si el paso más reciente del propio agente fue una ejecución correcta de esa prueba, no se vuelve a ejecutar. Después, una llamada independiente al modelo, sin herramientas, lee el objetivo, este chat, `git status`, lo que cambió desde que empezó el objetivo (pruebas eliminadas y líneas nuevas que omiten una prueba) y el resultado de la prueba. El modelo responde con una tabla de evidencias: cada parte del objetivo queda verificada, incorrecta o sin resolver, con la evidencia y la corrección; el objetivo solo se cierra cuando todas las partes están verificadas. Si una comprobación falla, el objetivo sigue activo y el agente lee cada parte abierta con su evidencia y su corrección; luego continúa la ronda siguiente. Una fila bajo la barra del objetivo (**Comprobación del objetivo**) muestra la prueba, el último resultado y cuántas partes se verificaron (pasa el puntero por encima para ver la tabla). **Editar** define tu propio comando de prueba y un límite de tiempo o de tokens; al superar el límite, el objetivo queda bloqueado. El límite de tokens también cuenta los subagentes del chat. **Ejecutar ahora** ejecuta la comprobación sin cerrar el objetivo. Tiene su propio menú **Modelo** en Configuración (predeterminado: **Igual que el modelo del chat**). Cuando completas el objetivo tú mismo, no se comprueba nada.
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/goalCheck.webp"><img src="../../assets/features/goalCheck.webp" width="160" alt="Captura: Comprobación del objetivo"></a></td>
@@ -1396,5 +1396,18 @@
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/reviewLock.webp"><img src="../../assets/features/reviewLock.webp" width="160" alt="Captura: Bloqueo de revisión"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**Barrera de pruebas**
+
+</td>
+<td valign="top">
+
+<a id="feature-testgate"></a>Desactivado por defecto. En Configuración → Composer Plus → Barrera de pruebas, actívala. Desde entonces, en cada chat y subagente, una fusión o un push a main espera hasta que la prueba del proyecto pase con exactamente los mismos archivos. El Host ejecuta el comando de prueba en un árbol de trabajo limpio que tiene esos archivos, y el chat muestra el comando y el código de salida. Si la prueba falla o tarda demasiado, la llamada se deniega antes de ejecutarse y el agente lee el motivo. Cada proyecto tiene una fila con su propio comando de prueba (por ejemplo `RUN_SCRIPT_TESTS=1 npm test`) y su límite de tiempo. Un proyecto sin comando de prueba no puede fusionar en main hasta que escribas uno o elijas **Fusionar sin prueba**.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/testGate.webp"><img src="../../assets/features/testGate.webp" width="160" alt="Captura: Barrera de pruebas"></a></td>
 </tr>
 </table>

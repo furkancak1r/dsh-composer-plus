@@ -109,6 +109,7 @@ const MANUAL = {
   "browser-resume-queue.mjs": "run manually per its header (PLAYWRIGHT + dsh bin); outside the time-bounded CI smoke set",
   "browser-resume-restart.mjs": "run manually per its header (PLAYWRIGHT + dsh bin); outside the time-bounded CI smoke set",
   "browser-review-lock.mjs": "manual on dsh 0.3.0-rc.2: real review-lock Settings switch, real after_review chats with a fake model and a fake git repo (clear pass, changed file, missing/ambiguous verdict, switch off), reload and cleanup; SHOT=1 writes assets/features/reviewLock.webp",
+  "browser-test-gate.mjs": "manual on dsh 0.2.1-rc.2 and 0.3.0-rc.5: real test-gate Settings switch and project row, real chats with a fake model and a fake git repo with a bare remote (test fails, passes, runs once, no test command, merge without a test, switch off), reload and cleanup; SHOT=1 writes assets/features/testGate.webp",
   "browser-running-filter.mjs": "run manually per its header (PLAYWRIGHT + dsh bin); outside the time-bounded CI smoke set",
   "browser-settings-shots.mjs": "run manually per its header (PLAYWRIGHT + dsh bin); outside the time-bounded CI smoke set",
   "browser-sidebar-projects.mjs": "run manually per its header (PLAYWRIGHT + dsh bin); outside the time-bounded CI smoke set",

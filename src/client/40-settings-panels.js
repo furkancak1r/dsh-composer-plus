@@ -88,6 +88,51 @@
             ? React.createElement('button', { type: 'button', disabled: busy, style: { ...smallButton }, onClick: () => store.save(state.defaults) }, t(`${prefix}.reset`)) : null),
         state.error !== undefined ? React.createElement('div', { role: 'alert', style: warnStyle }, t(`${prefix}.failed`, { error: state.error })) : null);
     }
+    /** Test gate: one row per project with its test command, its time limit and "Merge without a test". An empty field uses
+     * the value in its placeholder. A row keeps its own draft until the Host saved it. */
+    function TestGateRow({ project, minutes, store, busy, t }) {
+      const saved = { command: project.command ?? '', minutes: project.minutes === undefined ? '' : String(project.minutes), skip: project.skip === true };
+      const [draft, setDraft] = React.useState(undefined);
+      const [invalid, setInvalid] = React.useState(false);
+      const now = draft ?? saved;
+      const changed = ['command', 'minutes', 'skip'].some((k) => now[k] !== saved[k]);
+      const id = React.useId();
+      const save = async () => {
+        const limit = now.minutes.trim() === '' ? undefined : Number(now.minutes);
+        const bad = limit !== undefined && !(Number.isSafeInteger(limit) && limit >= 1 && limit <= 240);
+        setInvalid(bad);
+        if (bad || busy || !changed) return;
+        const next = await store.save({ project: project.path, rule: { command: now.command, ...(limit === undefined ? {} : { minutes: limit }), ...(now.skip ? { skip: true } : {}) } });
+        if (next.error === undefined && !next.restart) setDraft(undefined);
+      };
+      const input = (key, label, placeholder, width) => React.createElement('input', { value: now[key], disabled: busy, placeholder, 'aria-label': `${project.title}: ${label}`, title: label, maxLength: key === 'command' ? 2000 : 4,
+        spellCheck: false, 'aria-invalid': key === 'minutes' && invalid ? true : undefined, 'data-test-gate-field': key,
+        style: { font: 'inherit', fontSize: 12, width, maxWidth: '100%', boxSizing: 'border-box', color: 'var(--dsw-alias-label-primary)', background: 'var(--dsw-alias-bg-l1,transparent)', border: '.5px solid var(--dsw-alias-border-l2)', borderRadius: 6, padding: '3px 6px' },
+        onChange: (event) => { setInvalid(false); setDraft({ ...now, [key]: event.target.value }); },
+        onKeyDown: (event) => { if (event.key === 'Enter' && !event.nativeEvent?.isComposing) { event.preventDefault(); save(); } } });
+      return React.createElement('div', { role: 'group', 'aria-label': project.title, 'data-test-gate-project': project.path,
+        style: { padding: 10, border: '.5px solid var(--dsw-alias-border-l1)', borderRadius: 8, display: 'flex', flexDirection: 'column', gap: 6, fontSize: 12 } },
+        React.createElement('div', { style: { display: 'flex', gap: 8, alignItems: 'baseline', minWidth: 0 } },
+          React.createElement('span', { style: { fontWeight: 600, flexShrink: 0 } }, project.title),
+          React.createElement('span', { title: project.path, style: { color: 'var(--dsw-alias-label-tertiary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 } }, project.path)),
+        React.createElement('div', { style: { display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' } },
+          input('command', t('goalCheck.command'), project.detected ? t('testGate.found', { command: project.detected }) : t('testGate.notFound'), 260),
+          input('minutes', t('goalCheck.minutes'), String(minutes ?? 30), 56),
+          React.createElement('span', { 'aria-hidden': true, style: { color: 'var(--dsw-alias-label-secondary)' } }, t('goalCheck.minutes')),
+          React.createElement('button', { type: 'button', disabled: busy || !changed, 'data-test-gate-save': '', 'aria-label': `${project.title}: ${t('goalCheck.save')}`, style: { ...smallButton }, onClick: save }, t('goalCheck.save'))),
+        React.createElement('label', { htmlFor: id, style: { display: 'inline-flex', gap: 6, alignItems: 'center', alignSelf: 'flex-start' } },
+          React.createElement('input', { id, type: 'checkbox', checked: now.skip, disabled: busy, 'data-test-gate-skip': '', onChange: (event) => setDraft({ ...now, skip: event.target.checked }) }), t('testGate.skip')),
+        invalid ? React.createElement('div', { role: 'alert', style: { ...warnStyle, marginTop: 0 } }, t('testGate.invalid')) : null,
+        !project.detected && saved.command === '' && !saved.skip ? React.createElement('div', { 'data-test-gate-missing': '', style: { ...warnStyle, marginTop: 0 } }, t('testGate.missing')) : null);
+    }
+    function TestGatePanel({ store, t }) {
+      const state = React.useSyncExternalStore(store.subscribe, store.getSnapshot);
+      if (state.on !== true || !Array.isArray(state.projects)) return null;
+      return React.createElement('div', { 'data-composer-plus-test-gate': '', style: { marginTop: 8, display: 'flex', flexDirection: 'column', gap: 8 } },
+        React.createElement('div', { style: { ...noteStyle, marginTop: 0 } }, t('testGate.hint')),
+        state.projects.length === 0 ? React.createElement('div', { style: { ...noteStyle, marginTop: 0 } }, t('instructionCheck.noProjects')) : null,
+        ...state.projects.map((project) => React.createElement(TestGateRow, { key: project.path, project, minutes: state.minutes, store, busy: state.busy === true, t })));
+    }
     /** Backup (dsh-backup's work): the Host keeps the archives and runs one action at a time; this store reads its state
      * and polls it while an action runs. One action at a time here too: a click while one runs or while one is being
      * asked for does nothing (the Host also answers 409, also for the rescue console). */
