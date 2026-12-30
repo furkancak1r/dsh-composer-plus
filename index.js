@@ -42,6 +42,7 @@ import { installDiagnostics } from './src/diagnostics.mjs';
 import { installInstructionCheck, INSTRUCTION_CHECK_PATH, LOST_RULE_PATH } from './src/instruction-check.mjs';
 import { installReviewLock, provideReviewLockHost, REVIEW_LOCK_PATH } from './src/review-lock.mjs';
 import { installTestGate } from './src/test-gate.mjs';
+import { installKeepBom } from './src/keep-bom.mjs';
 import { goalEvidence } from './src/goal-evidence.mjs';
 import { desktopRequest, installDesktopRequest } from './src/desktop-request.mjs';
 import { stripHtmlTags } from './src/markup.mjs';
@@ -2708,6 +2709,7 @@ export function apply(ctx, config) {
   installDelegatedGuards(ctx, delegated, (session, rpcId) => assistant.isOn() && rpcOf(assistant.tasks.get(session?.id)).includes(rpcId), () => (assistant.isOn() ? assistant.id() : undefined));
   installImprove(ctx, home, memory);
   installProtectedFiles(ctx, home);
+  installKeepBom(ctx);
   installBlockedCommands(ctx, home);
   installHandoff(ctx, home);
   installIssueReport(ctx);

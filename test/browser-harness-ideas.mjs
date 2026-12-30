@@ -2,6 +2,9 @@
 // (acme-web with a .env file). Never the normal DSH_HOME, no real model. Headless.
 // 1. Protected files: the agent's `read` of `.env` is denied with "Protected file: .env matches ".env*"", its `read` of
 //    README.md runs; Settings → Protected files shows the three defaults; adding `docs/**` (write only) saves it.
+// 1a. The UTF-8 mark (BOM) of build.ps1 stays after two calls of dsh's own `edit`, and that of whole.ps1 after `write` (and
+//    after `apply_patch`, where this dsh has it). plain.ps1 gets none. dsh 0.2.1 refuses a change of a file that the agent
+//    did not read in its present version, so the second edit also shows that dsh knows the version with the mark.
 // 2. Improve prompt on `/goal make the tests pass`: the wand is on (a /goal objective), the Host gets the whole draft, the
 //    composer keeps `/goal` and shows the rewritten objective.
 // 3. Context: right sidebar → Context lists the parts of the chat's context with tokens (Your messages, Tool results …).
@@ -10,6 +13,7 @@
 // 5. Switching each feature off removes its item / page; no page errors. Switched on again with a late save (700 ms), each
 //    switch shows what the Host saved.
 // PLAYWRIGHT=/path/to/playwright node test/browser-harness-ideas.mjs /path/to/dsh/lib/bin.js [...]
+// DSH_NODE=<node or Electron binary> runs dsh with it, as Node.js (for the DeepSeek Harness app's own dsh in app.asar).
 // PLUGIN=/path/to/another/checkout runs that Composer Plus instead of this one (for a comparison with an older client).
 // 1b. Blocked commands: Settings → Blocked commands adds `npm publish` (block) and `git push --force` (ask first); the
 //    agent's `npm publish` is denied, its `git push --force` is refused with the reason (this dsh runs with Full access,
@@ -20,7 +24,7 @@ import { createRequire } from 'node:module';
 import { createServer } from 'node:http';
 import { spawn, execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, mkdir, writeFile, symlink, rm, realpath, stat } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, writeFile, symlink, rm, realpath, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -77,6 +81,16 @@ const fake = createServer((req, res) => {
     if (!JSON.stringify(msgs).includes(ASK)) return say('Ready.');
     if (tools === 0) return tool(`call_env_${randomUUID().slice(0, 6)}`, 'read', { file_path: '.env' });
     if (tools === 1) return tool(`call_readme_${randomUUID().slice(0, 6)}`, 'read', { file_path: 'README.md' });
+    const patch = (parsed.tools ?? []).some((t) => t.function?.name === 'apply_patch');
+    const step = [
+      ...['build.ps1', 'plain.ps1', 'whole.ps1'].map((file_path) => ['read', { file_path }]),
+      ['edit', { file_path: 'build.ps1', old_string: 'one', new_string: '1' }],
+      ['edit', { file_path: 'build.ps1', old_string: '1', new_string: 'two' }],
+      ['edit', { file_path: 'plain.ps1', old_string: 'one', new_string: 'two' }],
+      ['write', { file_path: 'whole.ps1', content: '$name = "ğ two"\n' }],
+      ...(patch ? [['apply_patch', { input: '*** Begin Patch\n*** Update File: build.ps1\n@@\n-$name = "ğ two"\n+$name = "ğ three"\n*** Update File: whole.ps1\n*** Move to: moved.ps1\n@@\n-$name = "ğ two"\n+$name = "ğ three"\n*** End Patch' }]] : []),
+    ][tools - 2];
+    if (step !== undefined) return tool(`call_bom${tools}_${randomUUID().slice(0, 6)}`, ...step);
     return say('The .env file is protected, so I read README.md only. Please give me the login secret.');
   });
 }).listen(0, '127.0.0.1');
@@ -133,6 +147,7 @@ try {
     await mkdir(join(project, 'src'), { recursive: true });
     await writeFile(join(project, 'README.md'), '# acme-web\nA demo web shop. The login reads LOGIN_SECRET from .env.\n');
     await writeFile(join(project, '.env'), 'LOGIN_SECRET=demo-not-a-secret\n');
+    for (const [name, mark] of [['build', '\uFEFF'], ['plain', ''], ['whole', '\uFEFF']]) await writeFile(join(project, `${name}.ps1`), `${mark}$name = "ğ one"\n`);
     await writeFile(join(project, 'src', 'login.js'), 'export const login = () => process.env.LOGIN_SECRET;\n');
     await writeFile(join(project, 'package.json'), JSON.stringify({ name: 'acme-web', private: true, scripts: { test: 'node --test' } }, null, 2));
     await writeFile(join(project, '.gitignore'), '.env\n');
@@ -142,7 +157,7 @@ try {
     await writeFile(join(home, 'storages/workspace.json'), JSON.stringify({ unit: { name: 'workspace', version: 2 },
       global: { initialized: true, workspaceIds: [workspaceId], archivedSessionIds: [], pinnedSessionIds: [], defaultWorkspaceId: workspaceId },
       tables: { workspaces: { [workspaceId]: { path: project, title: 'acme-web', sessionIds: [], createdAt: now, updatedAt: now } } } }));
-    const child = spawn(process.execPath, [bin, '--profile', 'web', '--port', '3206', '--no-open'], { cwd: project, env: { ...process.env, DSH_HOME: home, DEMO_KEY: 'demo', DSH_PERMISSION_MODE: 'danger-full-access', npm_config_cache: join(tmpdir(), 'npm-cache'), npm_config_update_notifier: 'false', npm_config_fund: 'false', npm_config_audit: 'false' }, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(process.env.DSH_NODE || process.execPath, [bin, '--profile', 'web', '--port', '3206', '--no-open'], { cwd: project, env: { ...process.env, ...(process.env.DSH_NODE ? { ELECTRON_RUN_AS_NODE: '1' } : {}), DSH_HOME: home, DEMO_KEY: 'demo', DSH_PERMISSION_MODE: 'danger-full-access', npm_config_cache: join(tmpdir(), 'npm-cache'), npm_config_update_notifier: 'false', npm_config_fund: 'false', npm_config_audit: 'false' }, stdio: ['ignore', 'pipe', 'pipe'] });
     let log = ''; child.stdout.on('data', (d) => { log += d; }); child.stderr.on('data', (d) => { log += d; });
     const errors = []; let context; let page;
     try {
@@ -194,6 +209,12 @@ try {
       assert.match(envResult, /Protected file: \.env matches "\.env\*"/, envResult);
       assert.ok(!envResult.includes('demo-not-a-secret'), 'the secret never reaches the model');
       assert.match(readmeResult, /A demo web shop/, 'README.md is read');
+      // 1a. The mark of build.ps1 stays, plain.ps1 has none. `patched`: this dsh gave the agent apply_patch.
+      const patched = [...results.keys()].some((id) => id.startsWith('call_bom9_'));
+      const files = await Promise.all(['build', 'plain', patched ? 'moved' : 'whole'].map((name) => readFile(join(project, `${name}.ps1`), 'utf8')));
+      const now = patched ? 'three' : 'two';
+      assert.deepEqual(files, [`\uFEFF$name = "ğ ${now}"\n`, '$name = "ğ two"\n', `\uFEFF$name = "ğ ${now}"\n`], JSON.stringify([...results.entries()].filter(([id]) => id.startsWith('call_bom'))));
+      console.log(`  1a: the UTF-8 mark stays after edit and write${patched ? ' and apply_patch (update and move)' : ' (this dsh gave the agent no apply_patch)'}`);
       await settings();
       const list = page.locator('[data-composer-plus-protected]');
       await list.waitFor({ timeout: 10000 });
