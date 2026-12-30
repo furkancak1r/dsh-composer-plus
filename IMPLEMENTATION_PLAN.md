@@ -1,3 +1,29 @@
+# The review of the merge line is the work of a new subagent (branch feat/after-review-separate-reviewer, base main 5a4d1873, 2026-12-30; not live)
+
+Source: an X link of Furkan. His rule: examine the post, and build what helps our system. The idea that we use: a reviewer that has the chat of the writer also has the assumptions of the writer.
+
+Approval of Furkan (2026-12-30): the sentences in the `after_review` line, the test, `docs/features.json`, `llms.txt`, this plan, the commits, one review round, the push of the branch, green CI, then the merge and the push of main. It does not cover the live copy, a release, or the removal of a branch or folder.
+
+## Finish condition
+
+- `node --test test/assistant.test.mjs test/assistant-task-guards.test.mjs` exits 0 with the new case.
+- `node scripts/build-docs.mjs --check` exits 0.
+- One review round is closed, with each finding corrected and a test for each P0, P1 and P2.
+- Each job of `CI_JOBS` is green on the last commit of the branch, and on the merge commit of main. The full suite runs only in the CI.
+
+## Design
+
+- The line says who does the one review: a new subagent that did not write the change. It names the `subagent` tool and excludes `subagent_fork`, because a fork copies the chat of the writer.
+- The reviewer gets the goal, the folder, the diff range and the review-guard skill. It does not get the reasoning of the writer.
+- Fallback: when no subagent can start or it gives no result, the writer does that one review and says so in the report. This is the same round. This plan has four self-reviews, each after a reviewer that gave no result.
+- The start of the line and the one-round rule do not change. Thus `mergeKept` still recognizes the line, and a chat that has the old line keeps it.
+- The line has 1996 characters (1674 before). A task text keeps 3731 of the 8000 characters with the line and the fixed task lines.
+- Review lock does not change. When it is on, a self-review is not sufficient for the merge, because the lock needs the recorded run of a reviewer subagent (read in the code, not tested in the app).
+
+Not verified: that a separate reviewer finds more defects in our system. No measurement exists.
+
+---
+
 # Morning summary names a missing source, and a limit for fixed waits (branch feat/morning-source-gaps-wait-limit, base main 5a4d1873, 2026-12-30; not live)
 
 Source: two X links of Furkan. His rule: examine the post, and build a similar improvement when it helps our system.
