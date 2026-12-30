@@ -323,7 +323,7 @@ try {
       assert.ok(compact.wideClient > 0, `the wide table has a measured wrapper on the canvas: ${JSON.stringify(compact)}`);
       assert.ok(compact.wideScroll <= compact.wideClient + 1, `the compact canvas table fits without a sideways scroll: ${JSON.stringify(compact)}`);
       assert.deepEqual([compact.task, compact.taskList, compact.checkMargin], ['12px/16px', 'none', '5px'], 'canvas task items keep compact type and checkbox spacing');
-      assert.deepEqual([compact.tag, compact.opt], ['10px/14px', '20px'], 'canvas recommended tag and option text are compact');
+      assert.deepEqual([compact.tag, compact.opt], ['11px/14px', '20px'], 'canvas recommended tag and option text are compact');
       assert.ok(compact.islandOverflow <= 1, `the canvas island has no sideways overflow: ${JSON.stringify(compact)}`);
       assert.equal(compact.islandOverflowY, 'auto', 'the island still scrolls vertically');
       await shot(page, 'after-canvas-light', page);

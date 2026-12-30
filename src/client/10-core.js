@@ -4574,12 +4574,14 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
     const TASKS_DISMISSED_KEY = 'dsh-composer-plus.status-tasks-dismissed';
     const readDismissed = () => { try { const v = JSON.parse(localStorage.getItem(TASKS_DISMISSED_KEY) ?? '[]'); return new Set(Array.isArray(v) ? v.filter((k) => typeof k === 'string') : []); } catch { return new Set(); } };
     /** Canvas view (tuval; Furkan 2026-11-24; made like the "Sonsuz tuval" HTML mockup of 2026-11-19 on 2026-11-25): the
-     * panel's groups as islands around a Damon hub, in place of the chat. The islands have fixed places (canvasLayout); this
-     * browser keeps only the view (x, y, zoom) in CANVAS_KEY (an old saved `pos` is ignored). CANVAS_V is the version of the
-     * island design: a view that was saved for another design (for example a zoom chosen for the bigger islands before
-     * 1.52.0) is ignored, so the canvas opens at 100%. CANVAS_ATTR marks dsh's chat body while the canvas covers it. */
+     * panel's groups as islands around a Damon hub, in place of the chat. The islands get their places and sizes from the
+     * window (canvasCols, canvasFit, canvasLayout), so all of them are in view at 100%; this browser keeps only the view
+     * (x, y, zoom) that the user chose in CANVAS_KEY (an old saved `pos` is ignored). CANVAS_V is the version of the island
+     * design: a view that was saved for another design is ignored, so the canvas opens at 100% (Furkan, 2026-12-30: a zoom
+     * of 113% that was saved for the 280 × 180 px islands came back at each open). CANVAS_ATTR marks dsh's chat body while
+     * the canvas covers it. */
     const CANVAS_KEY = 'dsh-composer-plus.status-canvas';
-    const CANVAS_V = 2;
+    const CANVAS_V = 3;
     const CANVAS_ATTR = 'data-composer-plus-canvas';
     const CANVAS_ZOOM = [0.25, 1.6];
     const canvasOpen = new Set(); // the chats whose canvas is open: it stays while you visit another chat (this page only)
@@ -4785,17 +4787,18 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       + `[${TODOS_ATTR}] .cp-cv-lines path.run{stroke:var(--dsw-alias-state-business-primary,#3b6cf6);stroke-width:3;stroke-dasharray:12 10}[${TODOS_ATTR}] .cp-cv-lines circle.run{fill:var(--dsw-alias-state-business-primary,#3b6cf6);stroke:var(--dsw-alias-state-business-primary,#3b6cf6)}`
       + `[${TODOS_ATTR}] .cp-cv-hub{position:absolute;left:-64px;top:-64px;box-sizing:border-box;width:128px;height:128px;display:grid;place-content:center;gap:2px;border:.5px solid var(--dsw-alias-border-l3,rgba(127,127,127,.45));border-radius:50%;corner-shape:round;background:var(--dsw-alias-bg-base);text-align:center}`
       + `[${TODOS_ATTR}] .cp-cv-hub b{font-size:18px;line-height:24px;font-weight:600}[${TODOS_ATTR}] .cp-cv-hub span{font-size:11px;line-height:14px;color:var(--dsw-alias-label-secondary)}`
-      + `[${TODOS_ATTR}] .cp-cv-isl{position:absolute;max-height:180px;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;cursor:auto;box-sizing:border-box;width:280px;padding:8px;border:.5px solid var(--dsw-alias-border-l1);border-radius:14px;background:var(--dsw-alias-bg-base);box-shadow:0 1px 2px rgba(0,0,0,.05)}`
+      + `[${TODOS_ATTR}] .cp-cv-isl{position:absolute;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;cursor:auto;box-sizing:border-box;padding:8px;border:.5px solid var(--dsw-alias-border-l1);border-radius:14px;background:var(--dsw-alias-bg-base);box-shadow:0 1px 2px rgba(0,0,0,.05)}`
       + `[${TODOS_ATTR}] .cp-cv-ih{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 6px;width:100%;margin:0 0 4px;padding:2px;border:0;border-radius:8px;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}`
       + `[${TODOS_ATTR}] .cp-cv-ih b{font-size:14px;line-height:20px;font-weight:600}[${TODOS_ATTR}] .cp-cv-ih span{font-size:12px;color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums}`
       + `[${TODOS_ATTR}] .cp-cv-cards{display:grid;gap:6px}[${TODOS_ATTR}] .cp-cv-isl section{padding-top:0}[${TODOS_ATTR}] .cp-cv-isl .cp-cs-chips{padding:0 0 6px}[${TODOS_ATTR}] .cp-cv-quiet{margin:0;padding:0 2px;font-size:12px;color:var(--dsw-alias-label-tertiary)}`
       // A card on the canvas: the panel's own element, compact enough that all islands fit the chat body.
       + `[${TODOS_ATTR}] :is(.cp-cv-isl,.cp-cv-side) .cp-cs-card{margin:0;padding:8px 10px;border:.5px solid var(--dsw-alias-border-l1);border-left:4px solid var(--cp-co);border-radius:10px;font-size:13px;line-height:18px;cursor:pointer}`
       + `[${TODOS_ATTR}] :is(.cp-cv-isl,.cp-cv-side) .cp-cs-title{font-size:15px;line-height:20px;font-weight:500}[${TODOS_ATTR}] :is(.cp-cv-isl,.cp-cv-side) .cp-st-sub{font-size:12px;line-height:16px}[${TODOS_ATTR}] :is(.cp-cv-isl,.cp-cv-side) .cp-cs-sym{width:16px;font-size:14px;line-height:20px}`
-      // An island is only 280 × 180 px (1.52.0), so its cards are smaller than in the side panel, which shows a card at the
-      // full size after a click (Furkan, 2026-12-23: "tuval çok büyük olmuş içerikler": one card title filled an island).
-      + `[${TODOS_ATTR}] .cp-cv-isl .cp-cs-card{padding:5px 8px;border-left-width:3px;border-radius:8px;font-size:12px;line-height:16px}[${TODOS_ATTR}] .cp-cv-isl .cp-cs-title{font-size:13px;line-height:18px}[${TODOS_ATTR}] .cp-cv-isl .cp-st-sub{font-size:11px;line-height:14px}[${TODOS_ATTR}] .cp-cv-isl .cp-cs-sym{width:14px;font-size:12px;line-height:18px}`
-      + `[${TODOS_ATTR}] .cp-cv-isl .cp-rc{gap:4px;padding:6px 8px;border-left-width:3px;border-radius:8px;font-size:12px;line-height:16px}[${TODOS_ATTR}] .cp-cv-isl .cp-rc-top{font-size:11px;line-height:14px}[${TODOS_ATTR}] .cp-cv-isl .cp-rc-new{padding:0 6px;font-size:10px}[${TODOS_ATTR}] .cp-cv-isl .cp-rc-q{font-size:13px;line-height:18px}`
+      // An island gets its width and its height from the window (canvasCols, canvasFit). Its cards are smaller than in the
+      // side panel, which shows a card at the full size after a click (Furkan, 2026-12-23: "tuval çok büyük olmuş
+      // içerikler"). The body text is 12px and no label is smaller than 11px (Furkan, 2026-12-30).
+      + `[${TODOS_ATTR}] .cp-cv-isl .cp-cs-card{padding:5px 8px;border-left-width:3px;border-radius:8px;font-size:12px;line-height:16px}[${TODOS_ATTR}] .cp-cv-isl .cp-cs-title{font-size:13px;line-height:18px}[${TODOS_ATTR}] .cp-cv-isl .cp-st-sub{font-size:12px;line-height:16px}[${TODOS_ATTR}] .cp-cv-isl :is(.cp-cs-label,.cp-cs-tag){font-size:11px}[${TODOS_ATTR}] .cp-cv-isl .cp-cs-sym{width:14px;font-size:12px;line-height:18px}`
+      + `[${TODOS_ATTR}] .cp-cv-isl .cp-rc{gap:4px;padding:6px 8px;border-left-width:3px;border-radius:8px;font-size:12px;line-height:16px}[${TODOS_ATTR}] .cp-cv-isl .cp-rc-top{font-size:11px;line-height:14px}[${TODOS_ATTR}] .cp-cv-isl .cp-rc-new{padding:0 6px;font-size:11px}[${TODOS_ATTR}] .cp-cv-isl .cp-rc-q{font-size:13px;line-height:18px}`
       + `[${TODOS_ATTR}] .cp-cv-isl .cp-rc-for{padding:4px 8px;border-radius:6px}[${TODOS_ATTR}] .cp-cv-isl .cp-rc-ok{gap:6px;padding:6px 8px;border-radius:8px}[${TODOS_ATTR}] .cp-cv-isl .cp-rc-opts{gap:4px}`
       // The body of a reply is dsh's MarkdownText, which sets its own 16px gaps and text size on its root and its blocks.
       + `[${TODOS_ATTR}] .cp-cv-isl :is(.cp-rc-body,.cp-rc-details>div)>*{font-size:12px;line-height:16px}[${TODOS_ATTR}] .cp-cv-isl :is(.cp-rc-body,.cp-rc-details) :is(p,ul,ol,pre,blockquote){margin-block:4px}`
@@ -4808,19 +4811,20 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       + `[${TODOS_ATTR}] .cp-cv-isl .cp-rc [class*="tableScroll"]{box-sizing:border-box;max-width:100%;margin-block:4px;overflow-x:auto}[${TODOS_ATTR}] .cp-cv-isl .cp-rc [class*="tableScroll"] :is(th,td){min-width:0;padding:3px 6px;font-size:12px;line-height:16px}[${TODOS_ATTR}] .cp-cv-isl .cp-rc .md-table-wide>table{min-width:0}`
       + `[${TODOS_ATTR}] .cp-cv-isl .cp-rc-details{border-radius:8px}[${TODOS_ATTR}] .cp-cv-isl .cp-rc-details>summary{padding:5px 8px;border-radius:7px;font-size:12px;line-height:16px}[${TODOS_ATTR}] .cp-cv-isl .cp-rc-details>div{padding:5px 8px 6px}`
       + `[${TODOS_ATTR}] .cp-cv-isl .cp-rc ul.contains-task-list{margin-block:4px;padding-left:0}[${TODOS_ATTR}] .cp-cv-isl .cp-rc li.task-list-item{margin-top:2px;list-style:none}[${TODOS_ATTR}] .cp-cv-isl .cp-rc li.task-list-item input[type="checkbox"]{margin:0 5px 0 0}`
-      + `[${TODOS_ATTR}] .cp-cv-isl .cp-rc-opt-text{gap:6px;min-height:20px}[${TODOS_ATTR}] .cp-cv-isl .cp-rc-tag{padding:0 4px;font-size:10px;line-height:14px}`
+      + `[${TODOS_ATTR}] .cp-cv-isl .cp-rc-opt-text{gap:6px;min-height:20px}[${TODOS_ATTR}] .cp-cv-isl .cp-rc-tag{padding:0 4px;font-size:11px;line-height:14px}`
       + `[${TODOS_ATTR}] .cp-cv-isl [data-cv-key][data-sel]{outline:3px solid var(--dsw-alias-label-primary);outline-offset:2px}`
-      + `[${TODOS_ATTR}] .cp-cv-world[data-zoom="far"] :is(.cp-cv-body,.cp-cv-quiet){display:none}[${TODOS_ATTR}] .cp-cv-world[data-zoom="far"] .cp-cv-ih{margin:0}[${TODOS_ATTR}] .cp-cv-world[data-zoom="far"] .cp-cv-ih b{font-size:40px;line-height:50px}[${TODOS_ATTR}] .cp-cv-world[data-zoom="far"] .cp-cv-ih span{font-size:34px;line-height:44px;font-weight:600;color:var(--dsw-alias-label-primary)}[${TODOS_ATTR}] .cp-cv-world[data-zoom="far"] .cp-cv-hub b{font-size:44px;line-height:52px}`
+      + `[${TODOS_ATTR}] .cp-cv-world[data-zoom="far"] :is(.cp-cv-body,.cp-cv-quiet){display:none}[${TODOS_ATTR}] .cp-cv-world[data-zoom="far"] .cp-cv-isl{padding:2px 8px}[${TODOS_ATTR}] .cp-cv-world[data-zoom="far"] .cp-cv-ih{flex-wrap:nowrap;margin:0}[${TODOS_ATTR}] .cp-cv-world[data-zoom="far"] .cp-cv-ih b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:34px;line-height:44px}[${TODOS_ATTR}] .cp-cv-world[data-zoom="far"] .cp-cv-ih span{font-size:34px;line-height:44px;font-weight:600;color:var(--dsw-alias-label-primary)}[${TODOS_ATTR}] .cp-cv-world[data-zoom="far"] .cp-cv-hub b{font-size:44px;line-height:52px}`
       + `[${TODOS_ATTR}] .cp-cv-world[data-zoom="near"] :is(.cp-cs-main>.cp-st-sub~.cp-st-sub,.cp-rc-body,.cp-rc-co>:not(.cp-rc-co-label),.cp-rc-details){display:none}[${TODOS_ATTR}] .cp-cv-world[data-zoom="near"] .cp-rc:has(.cp-rc-co){gap:4px}`
       + `[${TODOS_ATTR}] .cp-cv-world[data-only] [data-cv-key]:not([data-mine]){display:none}[${TODOS_ATTR}] .cp-cv-world[data-only] .cp-cv-isl:not([data-hasmine]){border-style:dashed}[${TODOS_ATTR}] .cp-cv-world[data-only] .cp-cv-isl:not([data-hasmine]) :is(.cp-cv-ih,.cp-cv-ih span),[${TODOS_ATTR}] .cp-cv-world[data-only] .cp-cv-isl:not([data-hasmine])>*{color:var(--dsw-alias-label-secondary)}`
-      + `[${TODOS_ATTR}] .cp-cv-zm{position:absolute;left:10px;bottom:10px;z-index:2;display:grid;gap:3px;justify-items:center}[${TODOS_ATTR}] .cp-cv-zm .cp-td-btn{width:30px;height:30px;border:.5px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font-size:16px}`
-      + `[${TODOS_ATTR}] .cp-cv-mm{position:absolute;right:10px;bottom:10px;z-index:2;box-sizing:border-box;width:144px;height:104px;border:.5px solid var(--dsw-alias-border-l3,rgba(127,127,127,.45));border-radius:10px;background:var(--dsw-alias-bg-base);cursor:pointer;overflow:hidden}[${TODOS_ATTR}] .cp-cv-mm svg{display:block;width:100%;height:100%}`
+      // The zoom buttons and the minimap under the summary, in the middle: the side columns use the whole height of the view.
+      + `[${TODOS_ATTR}] .cp-cv-tools{position:absolute;left:50%;bottom:12px;z-index:2;display:flex;gap:8px;height:86px;transform:translateX(-50%)}[${TODOS_ATTR}] .cp-cv-zm{display:grid;gap:3px;justify-items:center}[${TODOS_ATTR}] .cp-cv-zm .cp-td-btn{width:30px;height:30px;border:.5px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font-size:16px}`
+      + `[${TODOS_ATTR}] .cp-cv-mm{box-sizing:border-box;width:144px;height:100%;border:.5px solid var(--dsw-alias-border-l3,rgba(127,127,127,.45));border-radius:10px;background:var(--dsw-alias-bg-base);cursor:pointer;overflow:hidden}[${TODOS_ATTR}] .cp-cv-mm svg{display:block;width:100%;height:100%}`
       + `[${TODOS_ATTR}] .cp-cv-mm .isl{fill:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.15));stroke:var(--dsw-alias-border-l3,rgba(127,127,127,.45))}[${TODOS_ATTR}] .cp-cv-mm .hub{fill:var(--dsw-alias-label-primary)}[${TODOS_ATTR}] .cp-cv-mm .vp{fill:none;stroke:var(--dsw-alias-label-primary)}`
       + `[${TODOS_ATTR}] .cp-cv-side{position:absolute;top:0;right:0;bottom:0;z-index:5;box-sizing:border-box;width:min(360px,100%);padding:16px;border-left:.5px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-base);overflow:auto;cursor:auto;user-select:text;-webkit-user-select:text}`
       + `[${TODOS_ATTR}] .cp-cv-side>.cp-cv-x{position:absolute;top:12px;right:12px}[${TODOS_ATTR}] .cp-cv-side h3{margin:0 40px 12px 0;padding:0;font-size:13px;line-height:18px;font-weight:600;color:var(--dsw-alias-label-secondary)}[${TODOS_ATTR}] .cp-cv-side h3:focus{outline:none}`
       + `[${TODOS_ATTR}] :is(.cp-cv-view,.cp-cv-mm,[data-cv-key]):focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:-2px}`
       + `@media (hover:hover){[${TODOS_ATTR}] .cp-cv-ih:hover,[${TODOS_ATTR}] .cp-cv-back:hover:not([aria-pressed="true"]){background:var(--dsw-alias-interactive-bg-hover)}}`
-      + `@media (max-width:600px){[${TODOS_ATTR}] .cp-cv-side{top:auto;width:100%;height:82%;border-left:0;border-top:.5px solid var(--dsw-alias-border-l1);border-radius:16px 16px 0 0}[${TODOS_ATTR}] .cp-cv-mm{width:112px;height:80px}[${TODOS_ATTR}] .cp-cv-hint{display:none}}`;
+      + `@media (max-width:600px){[${TODOS_ATTR}] .cp-cv-side{top:auto;width:100%;height:82%;border-left:0;border-top:.5px solid var(--dsw-alias-border-l1);border-radius:16px 16px 0 0}[${TODOS_ATTR}] .cp-cv-mm{width:112px}[${TODOS_ATTR}] .cp-cv-hint{display:none}}`;
     const finite = (n) => typeof n === 'number' && Number.isFinite(n);
     /** The canvas view that this browser keeps: { view: {x, y, k} | null }; junk and a view of another island design
      * (CANVAS_V) read as empty, and the card places that an older version saved (`pos`) are left out. */
@@ -4830,29 +4834,91 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       return { view: finite(v?.x) && finite(v?.y) && finite(v?.k) && v.k >= CANVAS_ZOOM[0] && v.k <= CANVAS_ZOOM[1] ? { x: v.x, y: v.y, k: v.k } : null };
     }
     function writeCanvas(view) { try { localStorage.setItem(CANVAS_KEY, JSON.stringify({ v: CANVAS_V, view })); } catch { /* storage blocked or full: this page only */ } }
-    /** The islands of the canvas, in the mockup's layout around the Damon hub at (0, 0): your groups in the left column, the
-     * work in the right one, the reply cards above the hub, the summary below it. */
+    /** The islands of the canvas around the Damon hub at (0, 0): your groups in the left column, the work in the right one,
+     * the reply cards above the hub, the summary below it and, under that, the zoom buttons and the minimap. The hub is in
+     * the middle of the view at 100%, so a size in this layout is a size on the screen.
+     * ponytail: a view smaller than CANVAS_MIN keeps the layout of that size at 100%, so the user must move the canvas
+     * there. A smaller zoom would make the text smaller than 11 px. Upgrade: one column for a narrow view. */
     const CANVAS_LEFT = ['onay', 'senden', 'sorun']; const CANVAS_RIGHT = ['suruyor', 'bitti', 'kararlar'];
-    const ISLAND_W = 280; const ISLAND_GAP = 10; const HUB_R = 64; const HUB_GAP = 10;
-    /** The fixed places `{ key: { x, y, w, h, side } }` of the islands with a height in `heights` (their measured heights):
-     * each column is centered at the hub's height; the reply cards sit above the hub and the summary below it. The compact
-     * columns keep every island within the chat body at 100% (Furkan, 2026-12-22: the canvas grew too far up and was
-     * hard to use). No two overlap. */
-    function canvasLayout(heights) {
-      const out = {};
+    const CANVAS_MIN = [720, 500]; const CANVAS_PAD = 12; const ISLAND_GAP = 12; const HUB_R = 64; const HUB_GAP = 12;
+    const CANVAS_LANE = 28; // the free lane at each side of the center column: the lines from the hub go through it
+    const CANVAS_TOOLS = 86; // the height of the zoom buttons and the minimap (CSS)
+    /** The widths of the columns in a view `w` px wide: the side columns share what the center column and the lanes leave. */
+    function canvasCols(w) {
+      const free = Math.max(w, CANVAS_MIN[0]) - 2 * (CANVAS_PAD + CANVAS_LANE);
+      const center = 2 * Math.round(Math.min(380, Math.max(200, free * 0.28)) / 2);
+      return { center, side: Math.min(520, Math.floor((free - center) / 2)) };
+    }
+    /** The heights of the islands in a view `h` px high, from the heights of their whole content (`natural`): a low island
+     * keeps its height, the higher ones share the rest of their column in equal parts (they scroll in themselves).
+     * `snap(key, cap)` makes such a part end between two lines (canvasSnap); the next island gets what is left. */
+    function canvasFit(natural, h, snap = (_, cap) => cap) {
+      const out = {}; const room = Math.max(h, CANVAS_MIN[1]) - 2 * CANVAS_PAD; const half = room / 2 - HUB_R - HUB_GAP;
+      const share = (keys, height) => {
+        const shown = keys.filter((k) => finite(natural[k])).sort((a, b) => natural[a] - natural[b]);
+        let left = height - ISLAND_GAP * (shown.length - 1);
+        shown.forEach((k, i) => { const cap = Math.floor(left / (shown.length - i)); out[k] = natural[k] <= cap ? natural[k] : snap(k, cap); left -= out[k]; });
+      };
+      share(CANVAS_LEFT, room); share(CANVAS_RIGHT, room); share(['updates'], half); share(['ozet'], half - CANVAS_TOOLS - ISLAND_GAP);
+      return out;
+    }
+    /** The height, at most `cap`, at which the lower edge of island `el` cuts no line of text and no button (Furkan,
+     * 2026-12-30: half a line showed at the end of a card). The lines are read from the top of the content (scrollTop 0). */
+    function canvasSnap(el, cap) {
+      const doc = el.ownerDocument; if (typeof doc?.createTreeWalker !== 'function') return cap;
+      const box = el.getBoundingClientRect(); const k = box.height / el.offsetHeight || 1; const at = (y) => (y - box.top) / k + el.scrollTop;
+      // The upper edge of a card counts as a line too: an island does not end with a thin strip of its next card.
+      const lines = [...el.querySelectorAll('[data-cv-key]')].map((c) => { const y = at(c.getBoundingClientRect().top); return [y - 2, y + 14]; });
+      const range = doc.createRange(); const walk = doc.createTreeWalker(el, 4 /* SHOW_TEXT */);
+      for (let n = walk.nextNode(); n !== null; n = walk.nextNode()) {
+        const p = n.parentElement;
+        if (n.data.trim() === '' || p.checkVisibility?.({ opacityProperty: true }) === false) continue;
+        // The lines that a title hides after its second one have boxes too.
+        const clip = p.closest('.cp-cs-tl,.cp-st-old')?.getBoundingClientRect().bottom ?? Infinity; const button = p.closest('button')?.getBoundingClientRect();
+        range.selectNodeContents(n);
+        const own = button !== undefined && button.height <= 40 * k ? [button] : [...range.getClientRects()].filter((r) => r.top < clip - 1);
+        for (const r of own) lines.push([at(r.top), at(r.bottom)]);
+        if (own.length > 0 && at(own[0].top) > cap + 40) break; // the text comes from the top to the bottom
+      }
+      let y = cap;
+      for (;;) {
+        const cut = lines.filter(([a, b]) => a < y - 1 && b > y - 1); if (cut.length === 0) break;
+        y = Math.floor(Math.min(...cut.map(([a]) => a)));
+      }
+      return y < 40 ? cap : y; // one block of text that is higher than the island: a cut line is better than no text
+    }
+    /** The height of the button rows that show in `el` only under the pointer or with the focus (`.cp-cs-btns`): an island
+     * keeps its measured height and its place while the pointer moves over its cards. */
+    const canvasOpenRows = (el) => (globalThis.matchMedia?.('(hover:hover)')?.matches === true
+      ? [...el.querySelectorAll('.cp-cs-card:not([data-card="senden"],[data-card="karar"]) .cp-cs-btns')].reduce((n, b) => n + (b.offsetHeight > 0 ? b.offsetHeight + 8 : 0), 0) : 0);
+    /** The places `{ key: { x, y, w, h, grow, side } }` of the islands with a height in `heights`, in a view w × h px: each
+     * side column is centered at the hub's height; the reply cards sit above the hub and the summary below it. No two
+     * overlap. `grow`: the free height under an island, for a button row that opens under the pointer (a column with free
+     * room has wider gaps). */
+    function canvasLayout(heights, w, h) {
+      const out = {}; const { center, side: width } = canvasCols(w); const edge = center / 2 + CANVAS_LANE; const room = Math.max(h, CANVAS_MIN[1]) - 2 * CANVAS_PAD;
       const col = (keys, x, side) => {
         const shown = keys.filter((k) => finite(heights[k]));
-        let y = -(shown.reduce((n, k) => n + heights[k], 0) + ISLAND_GAP * Math.max(0, shown.length - 1)) / 2;
-        for (const k of shown) { out[k] = { x, y, w: ISLAND_W, h: heights[k], side }; y += heights[k] + ISLAND_GAP; }
+        const sum = shown.reduce((n, k) => n + heights[k], 0); const gaps = Math.max(0, shown.length - 1);
+        const grow = Math.max(0, Math.min(32, Math.floor((room - sum - ISLAND_GAP * gaps) / (shown.length + 1))));
+        let y = -(sum + (ISLAND_GAP + grow) * gaps) / 2;
+        for (const k of shown) { out[k] = { x, y, w: width, h: heights[k], grow, side }; y += heights[k] + ISLAND_GAP + grow; }
       };
-      col(CANVAS_LEFT, -420, 'l'); col(CANVAS_RIGHT, 140, 'r');
-      if (finite(heights.updates)) out.updates = { x: -ISLAND_W / 2, y: -HUB_R - HUB_GAP - heights.updates, w: ISLAND_W, h: heights.updates, side: 't' };
-      if (finite(heights.ozet)) out.ozet = { x: -ISLAND_W / 2, y: HUB_R + HUB_GAP, w: ISLAND_W, h: heights.ozet, side: 'b' };
+      col(CANVAS_LEFT, -edge - width, 'l'); col(CANVAS_RIGHT, edge, 'r');
+      if (finite(heights.updates)) out.updates = { x: -center / 2, y: -HUB_R - HUB_GAP - heights.updates, w: center, h: heights.updates, grow: 0, side: 't' };
+      if (finite(heights.ozet)) out.ozet = { x: -center / 2, y: HUB_R + HUB_GAP, w: center, h: heights.ozet, grow: Math.max(0, room / 2 - HUB_R - HUB_GAP - CANVAS_TOOLS - ISLAND_GAP - heights.ozet), side: 'b' };
       return out;
     }
     /** Where a line from the hub meets island `o`, aimed at the height `y` (a card's middle) where the island has it. */
     const canvasEdge = (o, y = o.y + o.h / 2) => (o.side === 't' ? [0, o.y + o.h] : o.side === 'b' ? [0, o.y]
       : [o.side === 'l' ? o.x + o.w : o.x, Math.max(o.y + 28, Math.min(o.y + o.h - 28, y))]);
+    /** The SVG path from the hub to the point (x, y) of canvasEdge: straight up or down, or along the hub's height into the
+     * lane beside the center column, then along the lane, so that no line goes under the reply cards or the summary. */
+    function canvasLine([x, y]) {
+      const X = Math.round(x); const Y = Math.round(y); if (X === 0 || Y === 0) return `M0 0L${X} ${Y}`;
+      const s = Math.sign(X); const d = Math.sign(Y); const lane = X - (s * CANVAS_LANE) / 2; const r = Math.min(10, Math.abs(Y) / 2);
+      return `M0 0H${lane - s * r}Q${lane} 0 ${lane} ${d * r}V${Y - d * r}Q${lane} ${Y} ${lane + s * r} ${Y}H${X}`;
+    }
     /** The box around the islands and the hub (radius 64). */
     function canvasBounds(places) {
       const r = [{ x: -HUB_R, y: -HUB_R, w: HUB_R * 2, h: HUB_R * 2 }, ...Object.values(places)];
@@ -4866,7 +4932,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
     }
     /** The view that shows the canvas point (wx, wy) in the middle of a width × height viewport at zoom `k`. */
     const canvasCenter = (wx, wy, k, width, height) => { const z = Math.min(CANVAS_ZOOM[1], Math.max(CANVAS_ZOOM[0], k)); return { x: width / 2 - wx * z, y: height / 2 - wy * z, k: z }; };
-    // Home keeps cards readable even when the outer columns require panning.
+    // Home: the hub in the middle at 100%. The layout has its sizes from the view, so every island is in view there.
     const canvasHome = (width, height) => canvasCenter(0, 0, 1, width, height);
     /** What an island shows at zoom `k`: far (only its count), near (its cards), close (every line of a card). */
     const canvasMode = (k) => (k < 0.5 ? 'far' : k < 0.95 ? 'near' : 'close');
@@ -7940,6 +8006,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
           React.createElement('style', null, TODOS_CSS), replyOn ? React.createElement('style', null, REPLY_CSS) : null, activeLine,
           React.createElement('h2', { id: `${headId}-canvas-h`, className: 'cp-st-sr' }, t('canvas.title')),
           React.createElement(StatusCanvas, { islands, hub: { running: runs.length, waiting: queue.length + decisionCount }, t, viewId: `${headId}-view`, sel, onSel: onSelCard, onCloseSide: closeSide,
+            onSize: () => tick((n) => n + 1), // the cut Sorun titles are measured again
             bar: [back, projectFilter, globalApproval, summarizeBtn, projectsBtn, refreshBtn, renewBtn, spokenSpan], notice: [readError, ignoredNote, actError] }),
           decideDialog, decidePeek, summaryDialog, suggestDialog, renewDialog);
       }
@@ -7986,49 +8053,75 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
     /** The canvas of the Damon status panel (tuval; the "Sonsuz tuval" mockup of 2026-11-19): `islands` [{ key, title,
      * count, tone, body?, cards: [{ key, label, el, side?, mine?, run? }], quiet?, mine? }] are the panel's groups with its
      * own card elements (StatusPanel draws them, with their handlers). The Damon hub (`hub`: { running, waiting }) is in the
-     * middle, the islands have fixed places around it (canvasLayout) and a line to it; a still blue dashed line goes to each
+     * middle, the islands get their places and sizes around it from the window (canvasFit, canvasLayout) and a line to it; a still blue dashed line goes to each
      * task that runs. Drag (one pointer) or Shift+wheel moves the canvas; the wheel, a trackpad pinch, a two-finger pinch, +
      * and − zoom at the pointer (25%–160%); the zoom level decides what an island shows (canvasMode). A click on a card opens
      * it in the side panel (`sel`, `onSel`, `onCloseSide`); "Yalnız bana bekleyenler" shows only what waits for you;
-     * "Damon'a dön" and 0 go back to the hub; the minimap moves the view. This browser keeps the view (readCanvas). */
-    function StatusCanvas({ islands, hub, t, viewId, bar, notice, sel = null, onSel, onCloseSide }) {
+     * "Damon'a dön" and 0 go back to the hub at 100%, where all islands are in view, also after the window changes its size;
+     * the minimap moves the view. This browser keeps a view that the user chose (readCanvas) until the user goes back.
+     * `onSize`: the islands have another width or show other parts of their cards. */
+    function StatusCanvas({ islands, hub, t, viewId, bar, notice, sel = null, onSel, onCloseSide, onSize }) {
       const viewRef = React.useRef(null); const linesRef = React.useRef(null); const islRefs = React.useRef(new Map());
       const saved = React.useRef(null); if (saved.current === null) saved.current = readCanvas();
       const [view, setViewState] = React.useState(() => saved.current.view ?? canvasHome(0, 0));
-      const [box, setBox] = React.useState({ layout: {}, live: {}, w: 0, h: 0 }); // island heights (close zoom, now), viewport size
+      // The islands' whole content at close zoom, the heights that they get, their heights now, and the size of the viewport.
+      const [box, setBox] = React.useState({ natural: {}, heights: {}, live: {}, w: 0, h: 0 });
       const [only, setOnly] = React.useState(false);
       const [dragging, setDragging] = React.useState(false);
-      const viewNow = React.useRef(view); const saveTimer = React.useRef(0); const homed = React.useRef(saved.current.view !== null);
+      // `mine`: the user moved or zoomed the view. Without it the hub stays in the middle at 100% and nothing is saved.
+      const viewNow = React.useRef(view); const saveTimer = React.useRef(0); const mine = React.useRef(saved.current.view !== null);
       const ptrs = React.useRef(new Map()); const gesture = React.useRef(null); const moved = React.useRef(false); const unhook = React.useRef(null); const pressed = React.useRef(false);
+      const show = (v) => { viewNow.current = v; setViewState(v); };
       // The view is saved 250 ms after it stops changing (a wheel gives many events), and when the canvas closes.
-      const setView = (v) => { viewNow.current = v; setViewState(v); clearTimeout(saveTimer.current); saveTimer.current = setTimeout(() => writeCanvas(v), 250); };
-      React.useEffect(() => () => { clearTimeout(saveTimer.current); unhook.current?.(); writeCanvas(viewNow.current); }, []);
+      const save = () => writeCanvas(mine.current ? viewNow.current : null);
+      const setView = (v, own = true) => { mine.current = own; show(v); clearTimeout(saveTimer.current); saveTimer.current = setTimeout(save, 250); };
+      React.useEffect(() => () => { clearTimeout(saveTimer.current); unhook.current?.(); save(); }, []);
       const mode = canvasMode(view.k);
       // The layout uses each island's height at close zoom (its tallest), so the islands keep their places at every zoom
       // and never overlap (the mockup measures the same way); the top island grows up from the hub, so it takes its height now.
-      const places = canvasLayout({ ...box.layout, ...(box.live.updates === undefined ? {} : { updates: box.live.updates }) });
+      const cols = canvasCols(box.w);
+      const places = canvasLayout({ ...box.heights, ...(box.live.updates === undefined ? {} : { updates: box.live.updates }) }, box.w, box.h);
       const size = () => { const el = viewRef.current; return { w: el?.clientWidth ?? box.w, h: el?.clientHeight ?? box.h }; };
-      const home = () => { const { w, h } = size(); setView(canvasHome(w, h)); };
-      // After each draw: measure the islands and the viewport, go to the hub at the first open, and draw the lines.
-      const measured = React.useRef(''); const drawn = React.useRef({ svg: null, out: '' });
+      const home = () => { const { w, h } = size(); setView(canvasHome(w, h), false); };
+      // After each draw: take the size of the viewport, measure the islands, and draw the lines.
+      const measured = React.useRef(''); const drawn = React.useRef({ svg: null, out: '' }); const snaps = React.useRef(new Map());
       React.useLayoutEffect(() => {
+        const { w, h } = size(); if (viewRef.current && w === 0) return; // not shown now
+        // A new size: the islands get their new widths first, because their heights depend on them. The point in the middle
+        // of the view stays there: the hub, or the place that the user chose.
+        if (w !== box.w || h !== box.h) {
+          setBox({ ...box, w, h }); const v = viewNow.current;
+          if (!mine.current) show(canvasHome(w, h)); else if (box.w > 0) show({ ...v, x: v.x + (w - box.w) / 2, y: v.y + (h - box.h) / 2 });
+          return;
+        }
         // A drag that only moves the world changes no height, size or line: no two layouts per pointer move. A zoom level
         // or a card that changes during the drag (a pinch, the wheel, new data) is measured; the drag's end draws again.
         const key = `${mode}|${islands.map((i) => `${i.key}:${i.cards.map((c) => c.key).join(',')}`).join('|')}`;
         if (dragging && key === measured.current) return;
         measured.current = key;
-        const heights = () => { const out = {}; for (const i of islands) { const el = islRefs.current.get(i.key); if (el?.offsetHeight > 0) out[i.key] = el.offsetHeight; } return out; };
+        const each = (fn) => { const out = {}; for (const i of islands) { const el = islRefs.current.get(i.key); if (el?.offsetHeight > 0) out[i.key] = fn(el, i); } return out; };
         // ponytail: the close heights come from the world drawn at close zoom for a moment (no paint between); React's own
         // value of the attribute is put back at once.
         const world = viewRef.current?.querySelector?.('.cp-cv-world'); const was = world?.getAttribute?.('data-zoom');
-        world?.setAttribute?.('data-zoom', 'close'); const layout = heights(); if (was != null) world.setAttribute('data-zoom', was);
-        const live = was === 'close' ? layout : heights();
-        const el = viewRef.current; const w = el?.clientWidth ?? 0; const h = el?.clientHeight ?? 0;
+        world?.setAttribute?.('data-zoom', 'close');
+        const rows = each(canvasOpenRows);
+        // + 1: the browser rounds these heights.
+        const natural = each((el, i) => el.scrollHeight + el.offsetHeight - el.clientHeight - rows[i.key] + 1);
+        // An island that cannot show its whole content ends between two lines. The place of that end is read again only
+        // when the content, the active card (its button row shows) or the room changes (a wheel zoom draws many times), and
+        // is not kept while a button row is open.
+        const heights = canvasFit(natural, h, (k, cap) => {
+          const el = islRefs.current.get(k); const kept = snaps.current.get(k);
+          const id = `${w}|${cap}|${natural[k]}|${el.querySelector('[data-active]')?.dataset.key}|${el.textContent}`;
+          if (kept?.id === id) return kept.y;
+          const y = canvasSnap(el, cap); if (rows[k] === 0) snaps.current.set(k, { id, y }); return y;
+        });
+        if (was != null) world.setAttribute('data-zoom', was);
+        const live = was === 'close' ? heights : each((el) => el.offsetHeight);
         const same = (a, b) => Object.keys(a).length === Object.keys(b).length && Object.keys(a).every((k) => Math.abs(a[k] - (b[k] ?? -9)) <= 1);
-        if (!same(live, box.live) || !same(layout, box.layout) || w !== box.w || h !== box.h) setBox({ layout, live, w, h });
-        if (!homed.current && w > 0) { homed.current = true; setView(canvasHome(w, h)); }
+        if (!same(live, box.live) || !same(heights, box.heights) || !same(natural, box.natural)) setBox({ natural, heights, live, w, h });
         const svg = linesRef.current; if (svg == null) return;
-        const path = ([x, y], c) => { const X = Math.round(x); const Y = Math.round(y); return `<path class="${c}" d="M0 0C${Math.round(X / 2)} 0 ${Math.round(X / 2)} ${Y} ${X} ${Y}"/><circle class="${c}" cx="${X}" cy="${Y}" r="6"/>`; };
+        const path = (to, c) => `<path class="${c}" d="${canvasLine(to)}"/><circle class="${c}" cx="${Math.round(to[0])}" cy="${Math.round(to[1])}" r="6"/>`;
         let out = '';
         for (const i of islands) {
           const o = places[i.key]; if (o === undefined) continue;
@@ -8045,13 +8138,21 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
         if (drawn.current.svg !== svg || drawn.current.out !== out) { svg.innerHTML = out; drawn.current = { svg, out }; }
       });
       // A reply card's image (dsh's <img loading="lazy">) loads or fails after the measure above: draw again, so that the
-      // islands and the lines take its height (review 3 of the card images). `load` and `error` do not bubble: capture.
+      // islands and the lines take its height (review 3 of the card images). The same for a Details section that opens or
+      // closes. `load`, `error` and `toggle` do not bubble: capture.
       React.useEffect(() => {
         const el = viewRef.current;
         if (typeof el?.addEventListener !== 'function') return undefined;
-        const again = (ev) => { if (ev.target?.tagName === 'IMG') setBox((b) => ({ ...b })); };
-        el.addEventListener('load', again, true); el.addEventListener('error', again, true);
-        return () => { el.removeEventListener('load', again, true); el.removeEventListener('error', again, true); };
+        const again = (ev) => { if (['IMG', 'DETAILS'].includes(ev.target?.tagName)) setBox((b) => ({ ...b })); };
+        for (const type of ['load', 'error', 'toggle']) el.addEventListener(type, again, true);
+        return () => { for (const type of ['load', 'error', 'toggle']) el.removeEventListener(type, again, true); };
+      }, []);
+      React.useLayoutEffect(() => { if (box.w > 0) onSize?.(); }, [box.w, mode]);
+      // The window or dsh's sidebar changes the size of the canvas: draw again.
+      React.useEffect(() => {
+        const el = viewRef.current; if (el == null || typeof globalThis.ResizeObserver !== 'function') return undefined;
+        const ro = new ResizeObserver(() => setBox((b) => (el.clientWidth === b.w && el.clientHeight === b.h ? b : { ...b })));
+        ro.observe(el); return () => ro.disconnect();
       }, []);
       const scrollableIsland = (target) => {
         const island = target?.closest?.('.cp-cv-isl');
@@ -8105,7 +8206,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
         moved.current = false; pressed.current = true; setTimeout(() => { pressed.current = false; }, 0);
         // A menu of a card is portaled out of the canvas, but React gives its events to the canvas too.
         if (viewRef.current?.contains?.(ev.target) !== true || (ev.pointerType === 'mouse' && ev.button !== 0)) return;
-        if (scrollableIsland(ev.target) || ev.target.closest?.('.cp-cv-side, .cp-cv-zm, .cp-cv-mm, button, a, summary, input, textarea, select, [role="menu"], [role="menuitem"]')) return;
+        if (scrollableIsland(ev.target) || ev.target.closest?.('.cp-cv-side, .cp-cv-tools, button, a, summary, input, textarea, select, [role="menu"], [role="menuitem"]')) return;
         ptrs.current.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
         if (ptrs.current.size === 1) gesture.current = { kind: 'pan', id: ev.pointerId, x: ev.clientX, y: ev.clientY, from: viewNow.current };
         else if (ptrs.current.size === 2) { const [p, q] = [...ptrs.current.values()]; gesture.current = { kind: 'pinch', d: Math.max(1, Math.hypot(p.x - q.x, p.y - q.y)), k: viewNow.current.k }; }
@@ -8137,7 +8238,8 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
         const sw = sel === null ? 0 : el.querySelector?.('.cp-cv-side')?.offsetWidth ?? 0;
         if (r.left >= c.left && r.right <= c.right - sw && r.top >= c.top && r.bottom <= c.bottom) return;
         const v = viewNow.current;
-        setView({ ...v, x: v.x + (c.left + (c.width - sw) / 2) - (r.left + r.width / 2), y: v.y + (r.height > c.height ? c.top + 12 - r.top : (c.top + c.height / 2) - (r.top + r.height / 2)) });
+        // Not a view that the user chose (`mine` stays as it is).
+        setView({ ...v, x: v.x + (c.left + (c.width - sw) / 2) - (r.left + r.width / 2), y: v.y + (r.height > c.height ? c.top + 12 - r.top : (c.top + c.height / 2) - (r.top + r.height / 2)) }, mine.current);
       };
       // The side panel: the card's element again (its own buttons and handlers), the focus on its heading.
       const selIsland = sel === null ? undefined : islands.find((i) => i.cards.some((c) => c.key === sel));
@@ -8149,6 +8251,12 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
         onCloseSide?.(); const doc = globalThis.document; const f = doc?.activeElement;
         if (f == null || f === doc.body || viewRef.current?.contains?.(f)) viewRef.current?.focus?.({ preventScroll: true });
       }, [sel, selCard === undefined]);
+      // The side panel closed: a move of the canvas for the focus beside it ends too. A layout effect: the canvas is in its
+      // place before the card gets the focus back (onFocus reads the places on the screen). Not in a view smaller than the
+      // layout: that card can be out of view there.
+      React.useLayoutEffect(() => {
+        const { w, h } = size(); if (sel === null && !mine.current && w >= CANVAS_MIN[0] && h >= CANVAS_MIN[1]) show(canvasHome(w, h));
+      }, [sel]);
       const open = (key) => (ev) => {
         if (ev.type === 'keydown' && (ev.key !== 'Enter' || ev.target !== ev.currentTarget)) return;
         if (ev.type === 'click' && ev.target?.closest?.('button, a, summary, input, textarea, select, details, [role="menu"], [role="menuitem"]')) return;
@@ -8173,13 +8281,14 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
           React.createElement('circle', { className: 'hub', cx: 0, cy: 0, r: HUB_R }),
           React.createElement('rect', { className: 'vp', x: -view.x / view.k, y: -view.y / view.k, width: box.w / view.k, height: box.h / view.k, strokeWidth: vb.w / 120 })));
       const island = (i) => {
-        const o = places[i.key]; const hasMine = i.mine === true || i.cards.some((c) => c.mine);
+        const o = places[i.key]; const high = box.heights[i.key]; const width = i.key === 'updates' || i.key === 'ozet' ? cols.center : cols.side;
+        const hasMine = i.mine === true || i.cards.some((c) => c.mine);
         const empty = i.empty ?? (i.cards.length === 0 && !(i.body ?? []).some((b) => b != null));
         return React.createElement('div', { key: i.key, className: 'cp-cv-isl', 'data-cv-island': i.key,
           role: 'region', 'aria-label': i.title, tabIndex: 0,
           onScroll: () => { if (i.cards.some((c) => c.run)) setBox((b) => ({ ...b })); }, ...(hasMine ? { 'data-hasmine': '' } : {}),
           ref: (el) => { if (el === null) islRefs.current.delete(i.key); else islRefs.current.set(i.key, el); },
-          style: o === undefined ? { left: 0, top: 0, visibility: 'hidden' } : { left: o.x, top: o.y } },
+          style: o === undefined ? { left: 0, top: 0, width, visibility: 'hidden' } : { left: o.x, top: o.y, width, maxHeight: high < box.natural[i.key] ? high : high + o.grow } },
           React.createElement('button', { type: 'button', className: 'cp-cv-ih', 'aria-label': t('canvas.zoomTo', { name: i.title }), onClick: () => zoomTo(i.key) },
             React.createElement('b', null, i.title), i.count === undefined ? null : React.createElement('span', { 'data-cv-count': '' }, String(i.count))),
           empty ? React.createElement('p', { className: 'cp-cv-quiet' }, i.quiet ?? t('canvas.quiet')) : null,
@@ -8201,11 +8310,11 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
             React.createElement('div', { className: 'cp-cv-hub', 'data-cv-hub': '' }, React.createElement('b', null, ASSISTANT_NAME),
               React.createElement('span', null, t('canvas.hubRunning', { count: hub.running })), React.createElement('span', null, t('canvas.hubWaiting', { count: hub.waiting }))),
             islands.map(island)),
-          React.createElement('div', { className: 'cp-cv-zm', role: 'group', 'aria-label': t('canvas.zoom') },
+          React.createElement('div', { className: 'cp-cv-tools' }, React.createElement('div', { className: 'cp-cv-zm', role: 'group', 'aria-label': t('canvas.zoom') },
             btn(t('canvas.zoomIn'), '+', () => zoomBy(1.25), { 'data-cv-zoom': 'in' }),
             React.createElement('span', { className: 'cp-cv-pct', 'data-cv-pct': '' }, `${Math.round(view.k * 100)}%`),
             btn(t('canvas.zoomOut'), '−', () => zoomBy(1 / 1.25), { 'data-cv-zoom': 'out' })),
-          minimap,
+            minimap),
           selCard === undefined ? null : React.createElement('aside', { className: 'cp-cv-side', 'data-cv-side': sel, 'aria-labelledby': `${viewId}-side-h` },
             btn(t('canvas.sideClose'), '×', () => onCloseSide?.(), { className: 'cp-td-btn cp-cv-x', 'data-cv-side-close': '' }),
             // The card's label names its group already ("Senden · 3/4: …"): the island's title only when it does not.
