@@ -105,6 +105,9 @@ assert.equal(rollbackSeqOf(undefined, []), undefined);
     let moved; const store = createRollback(async () => reply(200, { spans: [], moved }));
     for (const [answer, want] of [[undefined, 0], ['5', 0], [-5, 0], [1.5, 0], [70, 70], [40, 70], [undefined, 70], [90, 90]]) { moved = answer; await store.load('m'); assert.equal(store.of('m').moved, want, `moved: ${answer}`); }
     assert.equal(store.of('other').moved, 0);
+    // The clock went back: a time that is still to come does not hide the next move (the Host gives 0 for it meanwhile).
+    const later = Date.now() + 3_600_000;
+    for (const [answer, want] of [[later, later], [0, 0], [later, later], [90, 90], [0, 90]]) { moved = answer; await store.load('m'); assert.equal(store.of('m').moved, want, `the clock went back: ${answer}`); }
     // Continue in a new chat: after a start, the old chat is read again (its approvals end). Not after a note or a failure.
     const started = []; let answer = () => reply(200, { note: 'n', model: 'm' });
     const handoff = createHandoff(async (body) => answer(body), (id) => started.push(id));

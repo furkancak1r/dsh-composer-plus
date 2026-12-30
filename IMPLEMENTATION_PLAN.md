@@ -49,6 +49,14 @@ Not verified: `str_replace_editor` with a real dsh, item 4 in a real dsh and on 
 - P4, old approve button: after the clock of the Mac goes back, an open client keeps a time of the move that is still to come, and a new approval in the old chat has no button. The Host already ignores such a time. Correction: the client and Tether ignore it too, with a row in the shared test table.
 - One refusal in the review: the guard of the task denied a script of the reviewer outside the repository. The reviewer stopped this step, so both findings come from the code and were not reproduced in the review.
 
+## Checks after the review (2026-12-30, both findings corrected)
+
+- P3: `removalRefusal` says "names such a removal" and "If the user wants the removal, ask for this form". The new rows in `test/removal-guard.test.mjs` failed before the correction. The third example of the review gives the word "kalsın", not "değil".
+- P4: `endedByMove` (client) and `chatApprovals` (Tether) ignore a move that is still to come, and such a time does not hide a later move (`movedOf`, `noteMoved`). New: a row in `test/fixtures/pending-approvals.json`, a click case, and cases in `test/turn-rollback-client.test.mjs` and `testApproveClient`. The new rows fail with the old client.
+- `npm test`: 241 of 241, exit 0.
+- iOS unit tests on the iPhone 17 Pro simulator (iOS 26.5): 143 passed, 0 failed, 3 skipped (they only write screenshots).
+- The branch and main CI results are in the final report, because no commit comes after them.
+
 ---
 
 # First open of the Damon chat after a dsh start (branch fix/damon-first-open, base main 5a4d1873, 2026-12-30; not live)

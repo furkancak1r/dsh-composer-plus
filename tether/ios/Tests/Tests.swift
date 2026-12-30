@@ -1949,6 +1949,7 @@ final class AgentboxIdeasTests: XCTestCase {
         let old = try XCTUnwrap(m.approvalOffer?.items.first)
         m.noteMoved(nil); m.noteMoved(0); m.noteMoved(start - 1); XCTAssertEqual(m.approvalOffer?.items, [old], "no move, an older Mac, or a move before the answer")
         do { try await m.approve("M", old); XCTFail("no Mac: the send fails") } catch {} // a Mac that does not answer never blocks the send
+        m.noteMoved(Date().timeIntervalSince1970 * 1000 + 3_600_000); XCTAssertEqual(m.approvalOffer?.items, [old], "a move that is still to come: the clock went back")
         m.noteMoved(start + 1000); XCTAssertNil(m.approvalOffer)
         try await m.approve("M", old) // from before the move: nothing is sent
         m.noteMoved(start - 1); XCTAssertNil(m.approvalOffer, "the newest move stays")

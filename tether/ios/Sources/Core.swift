@@ -1091,7 +1091,8 @@ let approvalTTL: TimeInterval = 24 * 3600 // client.js APPROVAL_TTL_MS
 /// message takes it back, or its answer is older than `approvalTTL`. A strict live deploy line also leaves with each
 /// message that you type, with a tap on another line for its product, and with a newer block about a live deploy of that
 /// product in any form. An answer that a rollback withdrew, one that you stopped and a fork's inherited one give none.
-/// `moved`: when the work of the chat moved to another chat (the Mac's movedStore): the answers up to then give none.
+/// `moved`: when the work of the chat moved to another chat (the Mac's movedStore): the answers up to then give none. A
+/// move that is still to come (the Mac's clock went back after it) ends none, as on the Mac (endedByMove).
 /// ponytail: only the part of the log that this phone loaded; Load earlier brings an older approval.
 func chatApprovals(_ events: [J], from: Int = 0, moved: Date? = nil, now: Date = Date()) -> ApprovalOffer? {
     let spans = events.compactMap(rollbackSpan)
@@ -1128,7 +1129,7 @@ func chatApprovals(_ events: [J], from: Int = 0, moved: Date? = nil, now: Date =
     var out: [Approval] = [], tokens = Set<String>(), sentences = Set<String>(), reads: [Int: SaidRead] = [:]
     for a in answers.reversed() {
         let until = a.time.map { $0 + approvalTTL }
-        let before = a.time.map { t in moved.map { t <= $0 } ?? false } ?? false // before the move; an answer without a time stays, as on the Mac
+        let before = a.time.map { t in moved.map { t <= $0 && $0 <= now } ?? false } ?? false // before the move; an answer without a time stays, as on the Mac
         if a.seq >= from, !stopped.contains(a.seq), !gone(a.seq), !before, until.map({ $0 > now }) ?? true {
             var seen = Set<String>()
             let blocks = a.list.filter { seen.insert($0.sentence).inserted }.filter { approvable($0.body) }
@@ -2916,12 +2917,13 @@ final class Pinner: NSObject, URLSessionTaskDelegate {
         optionsFrom = max(0, o["inherited"] as? Int ?? 0)
     }
     /// When the work of the open chat moved to another chat (the Mac's rollback route, `moved`, in ms; 0 or no field: it did
-    /// not). The newest move stays: an answer that started before it does not bring an ended approval back.
+    /// not). The newest move stays: an answer that started before it does not bring an ended approval back. A time that is
+    /// still to come (the Mac's clock went back) does not stay: it would hide a later move, as on the Mac (movedOf).
     @Published private(set) var movedAt: Date? { didSet { approvalRead = nil } }
     func noteMoved(_ ms: Double?) {
         guard let ms, ms > 0 else { return }
         let t = Date(timeIntervalSince1970: ms / 1000)
-        if movedAt.map({ t > $0 }) ?? true { movedAt = t }
+        if movedAt.map({ t > $0 || $0 > Date() }) ?? true { movedAt = t }
     }
 
     // MARK: Option buttons (Composer Plus `optionPicks`)

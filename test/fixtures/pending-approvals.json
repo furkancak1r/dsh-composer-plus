@@ -235,6 +235,12 @@
    "log": [{ "answer": "```onay\nOnaylıyorum: A dalını push et.\n```", "age": 5 }, { "answer": "```onay\nOnaylıyorum: testleri çalıştır.\n```", "age": 4 }],
    "moved": 6,
    "pending": ["Onaylıyorum: testleri çalıştır.", "Onaylıyorum: A dalını push et."]
+  },
+  {
+   "name": "a move that is still to come (the clock went back after it) ends no approval",
+   "log": [{ "answer": "```onay\nOnaylıyorum: A dalını push et.\n```", "age": 2 }],
+   "moved": -1,
+   "pending": ["Onaylıyorum: A dalını push et."]
   }
  ]
 }

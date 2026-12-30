@@ -3509,6 +3509,9 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
       }
       return said;
     };
+    /** Whether the move of the chat's work ended an approval from `time`. A move that is still to come (the clock went back
+     * after it) ends none, as in the Host's movedStore: it would also end the approvals after the move. */
+    const endedByMove = (time, moved) => time <= moved && moved <= Date.now();
     /** The approvals of a chat that still wait, the newest answer first (Furkan, 2026-12-29: "birine tıkladığımda diğeri bir
      * daha gelmiyor"): the `onay` blocks of each settled answer, also one in the middle of a turn (a subagent's result or
      * Assistant news goes on with the turn; the owner, 2026-11-11: "onay butonu çıkmıyor kod bloğu çıkıyor"). Another
@@ -3543,7 +3546,7 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
       const out = []; const tokens = new Set(); const sentences = new Set(); const now = Date.now();
       const ordered = [...answers.values()].sort((a, b) => b.seq - a.seq);
       for (const { seq, time, list } of ordered) {
-        const offers = seq >= from && !stopped.has(seq) && !inSpans(spans, seq) && !(time + APPROVAL_TTL_MS <= now) && !(time <= moved);
+        const offers = seq >= from && !stopped.has(seq) && !inSpans(spans, seq) && !(time + APPROVAL_TTL_MS <= now) && !endedByMove(time, moved);
         for (const option of offers ? approvalsOf(list.filter((b, i) => list.findIndex((x) => x.sentence === b.sentence) === i).map((b) => b.body)) : []) {
           const { token, sentence, lines, deploy } = list.find((b) => b.body === option.message);
           if (tokens.has(token) || sentences.has(sentence)) continue;
@@ -3641,7 +3644,7 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
           clearTimeout(timer);
           readSent(); // another window can have sent one meanwhile
           const now = waiting(id, offer)?.options ?? [];
-          if (options.some((o) => !now.includes(o) || o.until - APPROVAL_TTL_MS <= moved)) { patch(id, { busy: false }); return false; }
+          if (options.some((o) => !now.includes(o) || endedByMove(o.until - APPROVAL_TTL_MS, moved))) { patch(id, { busy: false }); return false; }
         }
         try { await send(id, message); } catch (error) { patch(id, { busy: false, error: String(error?.message ?? error) }); return false; }
         readSent({ [id]: Object.fromEntries(options.map((o) => [keyOf(o), [o.from ?? offer.seq, Date.now()]])) });

@@ -1100,8 +1100,9 @@ ${row} [data-composer-plus-grants] { flex: none; white-space: nowrap; }`;
       // Merge: a rollback that ended while a GET ran keeps its span.
       const merge = (now, more) => { const out = [...now]; for (const span of Array.isArray(more) ? more : []) if (!out.some(([a, b]) => a === span[0] && b === span[1])) out.push(span); return out; };
       const countOf = (n) => (Number.isSafeInteger(n) && n > 0 ? n : 0);
-      // The newest move stays: an answer that started before it does not bring an ended approval back.
-      const movedOf = (sessionId, data) => Math.max(of(sessionId).moved, countOf(data.moved));
+      // The newest move stays: an answer that started before it does not bring an ended approval back. A time that is still
+      // to come (the clock went back, endedByMove) does not stay: it would hide a later move from this window.
+      const movedOf = (sessionId, data) => { const { moved } = of(sessionId); return Math.max(moved <= Date.now() ? moved : 0, countOf(data.moved)); };
       /** Load the chat's hidden spans (after a reload they come from its log); true when the Host answered. */
       const load = (sessionId) => freshRead(loads, sessionId, async () => {
         try {

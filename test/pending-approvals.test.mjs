@@ -192,7 +192,7 @@ await check('a move that this window did not see: the click asks the Host first 
 });
 
 await check('the Host does not move the chat, fails or does not answer: the approval goes', async () => {
-  for (const [name, host] of [['no move', async () => 0], ['an older move', async () => Date.now() - 9 * HOUR], ['fails', async () => { throw new Error('offline'); }], ['no number', async () => undefined]]) {
+  for (const [name, host] of [['no move', async () => 0], ['an older move', async () => Date.now() - 9 * HOUR], ['a move that is still to come', async () => Date.now() + HOUR], ['fails', async () => { throw new Error('offline'); }], ['no number', async () => undefined]]) {
     const s = screen(`host-${name}`, [{ answer: fence(LIVE), age: 5 }], undefined, host); await s.draw();
     const button = buttons(s.reply())[0]; button.p.onClick(); button.p.onClick(); await wait(); assert.deepEqual(s.sent, [LIVE], `${name}: once`);
   }
