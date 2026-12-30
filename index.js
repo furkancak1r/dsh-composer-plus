@@ -19373,7 +19373,7 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
 export const ASSISTANT_MORNING_PATH = '/api/composer-plus.assistant-morning';
 export const MORNING_TITLE = 'Morning summary';
 export const MORNING_PROMPT = `Write the morning summary for the user, per project, in the user's language.
-Sources: chats_list (the chats updated in the last 24 hours and their projects), list_agents when you have it (running, finished and blocked tasks), the to-do list in the runtime context, and schedule_list (the last state of the automations).
+Sources: chats_list (the chats updated in the last 24 hours and their projects), list_agents when you have it (running, finished and blocked tasks), the to-do list in the runtime context, and schedule_list (the last state of the automations). When a source fails or gives no data, name it in the summary and do not fill the gap from memory. Write this in the text of the first project, or in the chat sentence when there is no project. A runtime context without a to-do list is normal (the list is empty): do not name it.
 In the first answer of this turn, call status_summary_set with the summary: 1 or 2 sentences per project, at most 8 projects. When a subagent collects details, call status_summary_set again when its result comes.
 In the chat, write only one sentence: the one thing that the user must do today.`;
 const MORNING_TIME = /^(?:[01]\d|2[0-3]):[0-5]\d$/;

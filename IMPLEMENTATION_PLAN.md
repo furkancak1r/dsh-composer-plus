@@ -1,3 +1,46 @@
+# Morning summary names a missing source, and a limit for fixed waits (branch feat/morning-source-gaps-wait-limit, base main 5a4d1873, 2026-12-30; not live)
+
+Source: two X links of Furkan. His rule: examine the post, and build a similar improvement when it helps our system.
+
+## Finish condition
+
+- `node test/assistant-morning.test.mjs` and `node test/browser-inventory.test.mjs` exit 0.
+- The count of the test equals the count of a separate search.
+- One review round is closed, with each finding corrected and a test for each P0, P1 and P2.
+- Each job of `CI_JOBS` is green on the last commit of the branch, and on the merge commit of main.
+
+Only these two test files run on this Mac, because a timing measurement runs here. The full suite runs in the CI.
+
+## Design
+
+- A: `MORNING_PROMPT` gets one sentence: a source that fails or gives no data is named in the summary, and memory does not fill the gap. An automation task keeps the prompt that it was made with. Thus a morning summary that is already on gets the sentence only when the user changes its time, or switches it off and on. This branch changes no task of the user.
+- B: `test/browser-inventory.test.mjs` counts the fixed waits of 500 ms or more in all browser tests and has one limit, 475. A line with the comment `fixed wait: <reason>` does not count. The old waits stay.
+- What counts: `await` of `pause`, `waitForTimeout` or a similar name with a number, and `await new Promise((r) => setTimeout(r, 1000))`. A comment, a string and a time limit in `Promise.race` do not count.
+
+## Count (2026-12-30, on 5a4d1873)
+
+- The earlier number (480) is the number of lines with such a call. These lines have 482 calls. 8 of them are time limits in `Promise.race`, so 474 are fixed waits. One more wait uses `setTimeout` directly. The sum is 475, in 98 files.
+- Two separate counts give 475: a plain `grep`, and the syntax tree of Node's own parser.
+
+## Review (one round, separate read-only agent, on `553b0262`: P0 0, P1 0, P2 0, P3 4, P4 4; all corrected; a second round is forbidden)
+
+1. P3: the prompt did not say where the note about a missing source goes, and an empty to-do list looked like one. Fix: the text of the first project, or the chat sentence without a project. An empty list is normal.
+2. P3: the count did not see `pause(1e3)`, `pages[0].waitForTimeout(500)`, `page?.waitForTimeout(500)` and a promise with two parameters. Fix: the pattern sees them. The comment names the forms that it does not see.
+3. P3: a comment inside the call hid the wait. Fix: a comment becomes a space.
+4. P3: some parts of the patterns had no test input. Fix: new inputs. Each of 21 changed copies of the patterns (in memory, not in the file) is red now.
+5. P4: a regular expression after `)` and a nested template string can be read wrong. Fix: the comment names both limits.
+6. P4: a reason in a block comment counted for each line of the comment. Fix: only a `//` comment counts.
+7. P4: the error message did not name the line for a call of more than one line. Fix: "at the end of the line where the wait starts".
+8. P4: the feature text did not have the new rule. Fix: `docs/features.json`, and `llms.txt` from `npm run build:readme`.
+
+## Checks after the review (2026-12-30, on this Mac)
+
+- `node test/assistant-morning.test.mjs` exits 0 on Node 26. `node test/browser-inventory.test.mjs` exits 0 on Node 26 and Node 22, with 475 of 475. The plain `grep` still gives 475.
+
+Not verified: how a model follows the new sentences in a real morning summary.
+
+---
+
 # Test gate and test evidence for Goal check (branch feat/test-gate-goal-check, base main 7d762f0e, 2026-12-30; not live)
 
 Goal: (1) a merge or push into main waits until the project's test passed on the same files; (2) the verifier of Goal check sees what changed in the tests since the goal started.
