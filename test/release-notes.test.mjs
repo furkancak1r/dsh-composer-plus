@@ -81,20 +81,18 @@ assert.equal(shippedNotes(text({ version: '1.2.3', notes: { en: '  ', tr: 7 } })
 const odd = shippedNotes('{"version":"1.2.3","notes":{"__proto__":"P.","EN_us":"B.","x":"C.","pt-BR":"Ok."}}', '1.2.3');
 assert.deepEqual(Object.keys(odd), ['pt-BR'], 'only language ids'); assert.equal(Object.getPrototypeOf(odd), Object.prototype);
 assert.equal(shippedNotes(text({ version: '1.2.3', notes: { en: 'a'.repeat(NOTES_MAX + 9) } }), '1.2.3').en.length, NOTES_MAX);
-// The 1.57.0 release: the English notes name each change that the user sees, with the limits that the user must know.
-// Behavior is tested elsewhere: test/approve-tickboxes, assistant-status, assistant-queue-start, assistant-panel,
-// assistant-excluded, corvid-former-chat, review-lock, instruction-check and memory-log (.test.mjs).
+// The 1.58.0 release: the English notes name each change that the user sees, with the limits that the user must know.
+// These checks read the text only. The tests of each feature check its behavior.
 const en = file.notes.en;
-assert.match(en, /two or more safe approval sentences[^\n]*only the ticked sentences[^\n]*500 characters[^\n]*keep their own button[^\n]*not verified[^\n]*`onay-jetonu`/, 'the English notes describe the tick boxes and their limit');
-assert.match(en, /all are ticked at first[^\n]*keep their own button when[^\n]*read each ticked sentence[^\n]*more than five/, 'the English notes say when a sentence can be in the group');
-assert.match(en, /\*\*Merge approval:\*\*[^\n]*also covers[^\n]*branch push[^\n]*does not cover a live deploy/, 'the English notes describe the scope of a merge approval');
-assert.match(en, /ends with no answer[^\n]*`Queue:` command names an item that already had its attempt/, 'the English notes describe the two status panel changes');
-assert.match(en, /\*\*Memory log:\*\*[^\n]*`storages\/dsh-composer-plus\/memory-log\.jsonl`[^\n]*no chat text[^\n]*does not correct the stop/, 'the English notes say what the memory log holds and that it is no fix');
-assert.match(en, /\*\*Damon chat change:\*\*[^\n]*active scheduled tasks stay[^\n]*you delete the Damon chat yourself[^\n]*full log/, 'the English notes describe the Damon chat change');
-assert.match(en, /\*\*Projects switched off for Damon:\*\*[^\n]*not in the status panel[^\n]*Nothing is deleted[^\n]*keeps its button under the reply/, 'the English notes describe the projects that are switched off for Damon');
-assert.match(en, /type during a review can use its own tools with the normal approvals/, 'the English notes describe Automatic queue review');
-assert.match(en, /follows each reviewer[^\n]*denies during a review/, 'the English notes describe Review lock');
-assert.match(en, /line break at the end of a file no longer counts/, 'the English notes describe Instruction file check');
+assert.match(en, /\*\*Assistant:\*\*[^\n]*word for word[^\n]*do not give an approval[^\n]*as text only[^\n]*50,000 characters \(4,000 in a subagent text\)[^\n]*do not get your words automatically/, 'the English notes describe the typed words and their limits');
+assert.match(en, /\*\*Continue in a new chat:\*\*[^\n]*newest message that you typed[^\n]*as text only/, 'the English notes describe the typed words of a handover');
+assert.match(en, /\*\*Approve button:\*\*[^\n]*only in Turkish[^\n]*only as code[^\n]*a removal that needs an approval is still refused[^\n]*Tether[^\n]*does not have this check/, 'the English notes describe the removal check of the button and its limits');
+assert.match(en, /\*\*Memory log:\*\*[^\n]*`text`[^\n]*`unreadEvents` is 0[^\n]*no chat text[^\n]*not a measurement[^\n]*does not correct the stop/, 'the English notes say what the text size is and that it is no fix');
+assert.match(en, /\*\*Branch and worktree removal:\*\*[^\n]*without a typed approval[^\n]*in the same chat[^\n]*at most 50,000 entries[^\n]*no repository[^\n]*each other removal do not change/, 'the English notes describe which folder needs no approval');
+assert.match(en, /\*\*Review lock:\*\*[^\n]*dsh 0\.2\.1-rc\.2/, 'the English notes describe Review lock');
+assert.match(en, /\*\*Reject with note:\*\*[^\n]*Esc no longer deletes it/, 'the English notes describe Reject with note');
+assert.match(en, /\*\*Switches in Settings:\*\*[^\n]*shows the saved state/, 'the English notes describe the switches');
+assert.match(en, /\*\*Assistant status panel:\*\*[^\n]*after the switch-off[^\n]*is not saved[^\n]*the focus goes back/, 'the English notes describe the status panel');
 // Each translation names the features in bold with the app's own label: `en` and `zh` in client.js, the others in locales/<id>.json.
 const client = read('client.js');
 const inClient = (key) => [...client.matchAll(new RegExp(`^ +'${key.replaceAll('.', '\\.')}': (['"])(.+)\\1,`, 'gm'))].map((m) => m[2]);
@@ -102,8 +100,8 @@ const label = (id, key) => {
   if (id === 'en' || id === 'zh') return inClient(key)[id === 'en' ? 0 : 1];
   return Object.values(JSON.parse(read(`locales/${id}.json`))).find((texts) => typeof texts?.[key] === 'string')?.[key];
 };
-// null: Memory log, Merge approval, Damon chat change and Projects switched off for Damon have no label in the app.
-const BULLETS = ['feature.approveButton', 'feature.assistantTodos', null, null, null, null, 'feature.assistantAutoQueue', 'feature.reviewLock', 'feature.instructionCheck'];
+// null: Memory log, Branch and worktree removal, and Switches in Settings have no label in the app.
+const BULLETS = ['feature.assistant', 'feature.handoffChat', 'feature.approveButton', null, null, 'feature.reviewLock', 'feature.rejectNote', null, 'feature.assistantTodos'];
 for (const id of NOTES_LANGUAGES) {
   const names = [...file.notes[id].matchAll(/^- \*\*(.+?)\s?[:：]\*\*/gm)].map((m) => m[1]);
   assert.equal(names.length, BULLETS.length, `${id}: each bullet starts with a bold name`);
@@ -113,9 +111,9 @@ for (const id of NOTES_LANGUAGES) {
     assert.ok(name, `${id}: the app has the label ${key}`);
     assert.equal(names[i], name, `${id}: bullet ${i + 1} has the app label of ${key}`);
   }
-  const ended = label(id, 'status.task.noReply');
-  assert.ok(ended, `${id}: the app has the label status.task.noReply`);
-  assert.ok(file.notes[id].includes(`**${ended}**`), `${id}: the notes have the line "${ended}"`);
+  // The third bullet names another feature in bold.
+  const assistant = label(id, 'feature.assistant');
+  assert.equal(file.notes[id].split(`**${assistant}**`).length, 2, `${id}: the Approve button bullet names "${assistant}"`);
 }
 assert.notEqual(label('en', 'feature.reviewLock'), label('zh', 'feature.reviewLock'), 'en and zh are two texts of client.js');
 console.log(`release notes checks passed (${NOTES_LANGUAGES.length} languages)`);

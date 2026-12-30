@@ -1,3 +1,29 @@
+# Release 1.58.0 (branch chore/release-composer-plus-1-58-0, base main b35398a1, 2026-12-30)
+
+Goal: publish the changes since v1.57.0 on GitHub and npm.
+
+Approval of the owner (typed in the chat of this work, 2026-12-30): "Onaylıyorum: Composer Plus 1.58.0 hazırlansın, main'e alınsın, GitHub release ve npm yayını yapılsın." It does not cover the live copy, a public PR, or the removal of a branch or folder.
+
+## Decisions
+
+- Minor bump, because there are new features: the typed words of the user in each task and handover, the removal check of the Approve button, and the text size in the memory log.
+- The notes say the known limits: the typed words go as text only and have a size limit, the removal check is a word check that reads an approval only in Turkish, and the text size is not a measurement and does not correct the heap stop.
+- The notes do not have the changes that only CI, the tests and the measurement scripts use.
+- `test/release-notes.test.mjs`: the checks of the English text and the list of the bullet names are for 1.58.0. The check of the line for a task without an answer is gone, because the new notes do not have this line. A new check compares the feature name in the third bullet with the label of the app.
+- Changed files: `package.json`, the two version notes in each of the 13 READMEs, `release-notes.json`, `test/release-notes.test.mjs` and this file. No product code.
+
+## Open steps
+
+1. The full tests on Node 26 and on Node 22, `npm pack --dry-run`, and the one review round.
+2. Push the branch, get each job of `CI_JOBS` green, merge into main, push main, and get each job green on the merge commit.
+3. GitHub release `v1.58.0` with `active.txt` and `installed.txt`. `release.yml` publishes to npm.
+4. Check the GitHub `releases/latest` tag and `https://registry.npmjs.org/dsh-composer-plus/1.58.0`.
+5. The awesome-dsh-plugin line needs no change, because this release changes no feature name in it. Thus there is no PR.
+
+The final report gives the results of steps 2 to 4, because the branch gets no commit after the merge into main.
+
+---
+
 # Memory log: the text size of the open chats (branch feat/memory-log-text-size, base main 7783e02a, 2026-12-30; not live)
 
 Goal: the dsh host stopped 10 times from 23 to 29 December with "JavaScript heap out of memory", and the main cause is not found. Each line of `memory-log.jsonl` must also show the text size of the open chats. Then a reader can see if this text grows together with the heap. This work does not repair the crash.
