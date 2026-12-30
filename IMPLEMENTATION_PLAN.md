@@ -69,7 +69,7 @@ Median (range) in ms, 5 runs per side, order A, B, B, A, 0 failed runs. "Apart" 
 
 - The 10 runs per side of `e1db62c3` together: 349 (267-434) before, 265 (222-298) after. The ranges overlap.
 - One trace run per side gave the opposite order: 348 before, 368 after. One run is no evidence for a gain or a loss.
-- The 1-minute load at the start of a run was 4.2 to 8.0. The last run of batch 2 ended at 15.2, from other work on this Mac.
+- The 1-minute load at the start of a run was 4.2 to 8.0. The last run of batch 2 (after) ended at 15.2. The cause of this load is not verified.
 - Cost: `loadHostCalls` 65 → 66, and `switchHostCallsP95` 7 → 8 (apart in both batches). No other value is apart in a batch.
 - Inference from the trace: the light GET ends at 162 ms, but dsh's own snapshot requests start at 348 ms and the cards show at 368 ms. So dsh's own read of the chat is now the longer wait. This plugin does not control that read.
 
