@@ -1312,7 +1312,7 @@ await check('the gate: issue 12 — an ambiguous refusal names the rule or token
 // did not name the word that broke them; and agents sent an unreadable command again, because it named no form that passes.
 await check('the gate: the refusal names the word that broke the approval, and the plain form for an unreadable command', async () => {
   const person = (seq, text, time = now - 60000) => ({ seq, type: 'user/message', time, data: { content: [{ type: 'text', text }], source: { kind: 'user', rpcId: `0000000${seq}-0000-4000-8000-000000000000`, clientTimeZone: 'Europe/Istanbul' } } });
-  const NAMES = /A recent message of the user asks for this removal, but Composer Plus reads "([^"]*)" in it as/;
+  const NAMES = /A recent message of the user names such a removal, but Composer Plus reads "([^"]*)" in it as/;
   const wordOf = async (agent, command) => { const d = await gate(agent, command); assert.equal(d.kind, 'deny', `${agent}: ${command}`); return NAMES.exec(d.reason)?.[1]; };
   const D = 'git branch -D fix/x'; const W = 'git worktree remove --force .worktrees/fix-x';
   logs.clear();
@@ -1336,6 +1336,12 @@ await check('the gate: the refusal names the word that broke the approval, and t
     // A later stop of the user is the answer: the older request is not offered again.
     [[person(1, 'Onaylıyorum: dal silinsin. Canlı değil.', now - 60000), person(2, 'Dur, bunu iptal et.', now - 30000)], D]]) {
     logs.set('damon', events); assert.equal(await wordOf('damon', command), undefined, JSON.stringify(events.at(-1).data.content[0].text));
+  }
+  // A no with a verb form that the reader knows gives a word too. So the text never says that the user wants the removal.
+  for (const [no, word] of [['Dalın silinmesini istemiyorum, main\'e alınsın', 'silinmesini'], ['dal silinsin onayımı geri alıyorum', 'geri'], ['dal silinecek değil, kalsın', 'kalsın']]) {
+    logs.set('damon', [person(1, no)]); const { reason } = await gate('damon', D);
+    assert.equal(NAMES.exec(reason)?.[1], word, no);
+    assert.doesNotMatch(reason, /user asks for/, no); assert.match(reason, /If the user wants the removal, ask for this form: "dal silinsin \(canlı değil\)"/, no);
   }
   // Another chat: its own typed message, or a message of the Assistant chat that its task relays. Not one that no task relays.
   const broken = 'Onaylıyorum: fix/x dalı silinsin. Canlı değil.';

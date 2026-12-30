@@ -7831,7 +7831,8 @@ export function removalApprovals(assistant, chat, now = Date.now()) {
 const ODD_REASONS = 'an open quote, a variable, a substitution or a glob where a command, a git subcommand or a removal argument stands, a git alias, a pipe into a shell or an encoded command';
 /** Why a recent message of the user approves none of the removal kinds of `need` (`{branch, worktree}`), for the refusal
  * text only (error review of 2026-12-30: three approvals for one branch, each with "… silinsin. Canlı değil."): the word
- * that approvalGap finds in the newest typed message that asks for such a removal, and a form that approvalKinds reads.
+ * that approvalGap finds in the newest typed message that names such a removal, and a form that approvalKinds reads. The
+ * message can also say no ("silinmesini istemiyorum"), so the text must not say that the user wants the removal.
  * Undefined when there is none, or when a later message of the user has a stop word. The messages are those of
  * removalApprovals: in another chat, a message of the Assistant chat counts only when the chat's task relays it.
  * ponytail: a message longer than 2,000 characters is not read, because an approval sentence is short. */
@@ -7851,7 +7852,7 @@ function removalGapOf(assistant, chat, need, now) {
 export const removalRefusal = (what, shown, odd, reasons = [], gap = undefined) => {
   const labels = Array.isArray(reasons) ? reasons.filter((r) => typeof r === 'string' && r !== '') : [];
   const plain = odd ? ' If this command removes no branch and no worktree, write it as one plain command with literal paths.' : '';
-  const why = gap === undefined ? '' : ` A recent message of the user asks for this removal, but Composer Plus reads "${gap.word}" in it as a doubt, a stop or a verb form that approves nothing. Ask the user for this form: "${gap.form}", with nothing else in the parentheses.`;
+  const why = gap === undefined ? '' : ` A recent message of the user names such a removal, but Composer Plus reads "${gap.word}" in it as a doubt, a stop or a verb form that approves nothing. If the user wants the removal, ask for this form: "${gap.form}", with nothing else in the parentheses.`;
   return `Composer Plus → Branch and worktree removal: ${odd ? `Composer Plus cannot read all of this command (${labels.length > 0 ? labels.join('; ') : ODD_REASONS}), and it can remove ${what}` : `"${shown}" removes ${what}`}, but no approval of the user names that removal.${why} Do not run it in another way (a script, another shell, a variable, an API call).${plain} If the task needs it, ask the user for an approval that names the removal with a positive form ("dal ve geçici klasörü silinsin"): the user types it in the Assistant chat or in this chat (for a subagent: in its parent chat; a subagent's task does not count). In another chat, a message of the Assistant chat counts when the chat's task relays it as <Name>'s approval (exact text, typed by <Name> in the Assistant chat on YYYY-MM-DD): "<sentence>".`;
 };
 /** Whether the removal guard judges a removal now: Assistant is on and there is a Damon chat (the place of the approvals).
