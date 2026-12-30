@@ -38,6 +38,7 @@ const MANUAL = {
   "browser-assistant.mjs": "run manually per its header (PLAYWRIGHT + dsh bin); outside the time-bounded CI smoke set",
   "browser-backup.mjs": "run manually per its header (PLAYWRIGHT + dsh bin); outside the time-bounded CI smoke set",
   "browser-branch-tree.mjs": "run manually per its header (PLAYWRIGHT + dsh bin); outside the time-bounded CI smoke set",
+  "browser-canvas-fit.mjs": "run manually per its header (PLAYWRIGHT + dsh bin); outside the time-bounded CI smoke set",
   "browser-canvas-mockup.mjs": "screenshot generator (writes pictures), not a gate",
   "browser-card-stack.mjs": "run manually per its header (PLAYWRIGHT + dsh bin); outside the time-bounded CI smoke set",
   "browser-changes-tree.mjs": "run manually per its header (PLAYWRIGHT + dsh bin); outside the time-bounded CI smoke set",

@@ -222,7 +222,7 @@ try {
       assert.equal(await canvas.locator('[data-cv-key]').evaluateAll((els) => els.every((e) => e.tabIndex === 0 && e.getAttribute('aria-label'))), true, 'cards are focusable and named');
       assert.equal(await canvas.locator('[data-cv-key="onay"] [data-composer-plus-approve="card"]').count(), 1, 'the Onay card with Onayla');
       // A reply card on the canvas keeps its own title (primary color), not the panel's small gray h3 (review 4), in the
-      // compact size of the 280 × 180 px islands (Furkan, 2026-12-23: one title filled an island); dsh's Markdown in its
+      // compact size of the islands (Furkan, 2026-12-23: one title filled an island); dsh's Markdown in its
       // body has the compact size too.
       const rcTitle = await canvas.locator('[data-cv-island="updates"] .cp-rc h3').first().evaluate((el) => ({ size: getComputedStyle(el).fontSize, color: getComputedStyle(el).color, primary: getComputedStyle(el.closest('.cp-rc')).color }));
       assert.deepEqual([rcTitle.size, rcTitle.color], ['13px', rcTitle.primary], `the reply card title on the canvas: ${JSON.stringify(rcTitle)}`);
@@ -251,7 +251,7 @@ try {
       assert.ok(parseFloat(md.h3) > 12 && parseFloat(md.code) > 11, `a heading and code in a reply card on the canvas: ${JSON.stringify(md)}`);
       await shot('composer-plus');
       note(`2: the canvas covers the chat body; hub in the middle at ${l.pct}; ${l.islands.length} islands, no overlap; ${l.paths} lines (${runLines.real} dashed, still: ${runLines.lines[0].dash}, offset ${runLines.lines[0].offset} after 1 s); minimap`);
-      // 2b. Home keeps the hub centered and the cards readable even if the columns require panning.
+      // 2b. Home keeps the hub centered at 100% at each width (test/browser-canvas-fit.mjs: every island is in view there).
       for (const width of [1280, 1440, 1920, 1360]) {
         await page.setViewportSize({ width, height: 820 }); await pause(300);
         await canvas.locator('[data-cv-home]').click(); await pause(300);
@@ -259,6 +259,17 @@ try {
         assert.equal(l.pct, '100%', `${width}px: readable home zoom`);
         assert.ok(mid(l.hub).every((v, i) => Math.abs(v - mid(l.view)[i]) < 2), 'home centers the hub');
       }
+      // 2c. A Details section that opens in Updates makes the island higher at once (not only at the next draw of the panel),
+      // when there is free height above the hub.
+      await page.setViewportSize({ width: 1360, height: 1700 }); await pause(500);
+      const upd = canvas.locator('[data-cv-island="updates"]'); const high = () => upd.evaluate((el) => ({ h: el.offsetHeight, hidden: el.scrollHeight - el.clientHeight }));
+      const shut = await high(); const fold = upd.locator('.cp-rc-details > summary').last();
+      await fold.click(); await pause(300); const opened = await high();
+      assert.ok(shut.hidden <= 1 && opened.h > shut.h + 10 && opened.hidden <= 1, `Updates grows with its Details: ${JSON.stringify({ shut, opened })}`);
+      await fold.click(); await pause(300); assert.ok(Math.abs((await high()).h - shut.h) <= 1, 'and gets low again');
+      await page.setViewportSize({ width: 1360, height: 820 }); await pause(300); await canvas.locator('[data-cv-home]').click(); await pause(300);
+      l = await layout(page);
+      note(`2c: a Details section opens in Updates: ${shut.h} → ${opened.h} px at once`);
       // 3. Pan, zoom, levels, home.
       const free = await page.evaluate(() => { const view = document.querySelector('.cp-cv-view').getBoundingClientRect();
         for (let y = view.top + 20; y < view.bottom - 150; y += 15) for (let x = view.left + 60; x < view.right - 200; x += 15) { const el = document.elementFromPoint(x, y); if (el?.classList.contains('cp-cv-view') || el?.classList.contains('cp-cv-world')) return { x, y }; }
@@ -326,7 +337,7 @@ try {
       note('5: a card click opens the side panel with its buttons; Esc closes only the side panel; the focus is back on the card');
       // 5b. The Kararlar button on the canvas: the decision dialog; Esc closes only the dialog.
       const decideBtn = canvas.locator('[data-cv-island="kararlar"] button.cp-dc-open');
-      // The island's title by keyboard (the minimap covers the bottom right corner): the focus pans it into view, Enter
+      // The island's title by keyboard (as a keyboard user does it): the focus pans it into view, Enter
       // zooms to the island.
       await canvas.locator('[data-cv-key="onay"]').focus(); await page.keyboard.press('Shift+Tab'); await pause(100);
       await canvas.locator('[data-cv-island="kararlar"] .cp-cv-ih').evaluate((b) => b.focus()); await page.keyboard.press('Enter'); await pause(300);
@@ -370,7 +381,7 @@ try {
         await updates.getByText(new RegExp(`^(Update|Güncelleme) ${n}:`)).first().waitFor({ timeout: 30000 });
       }
       await updates.locator('.cp-cv-ih').press('Enter'); await pause(300);
-      assert.ok(await canvas.locator('[data-cv-island]').evaluateAll((els) => els.every((el) => el.offsetHeight <= 180)), 'bounded islands at close zoom');
+      assert.ok(await canvas.locator('[data-cv-island]').evaluateAll((els) => els.every((el) => el.offsetHeight <= el.closest('.cp-cv-view').clientHeight - 24)), 'no island is higher than the canvas');
       const cards = updates.locator('[data-cv-key]');
       assert.ok(await cards.count() >= 7, 'no unread cards dropped');
       assert.ok(await updates.evaluate((el) => el.tabIndex === 0 && el.matches('[role="region"][aria-label]') && el.scrollHeight > el.clientHeight), 'named, focusable scroll region');

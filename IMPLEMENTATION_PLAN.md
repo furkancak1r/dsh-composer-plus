@@ -1,3 +1,50 @@
+# Canvas: the text size and the fit to the window (branch fix/canvas-fit-text-size, base main d053ebba, 2026-12-30; not live)
+
+Goal, in the words of the owner: "tuvaldeki yazılar çok büyük composer plus sığsın adam akıllı" (the texts on the canvas are too big, make it fit properly).
+
+Approval of the owner: the change, the tests, one review round, the push of the branch, CI and the merge into main. It does not cover the live copy ("No live updates."), a release, an npm publish, or the removal of a branch or folder.
+
+## Finish condition
+
+- At opening and after "Damon'a dön", all islands and the hub are inside the canvas at 1100x700, 1292x811 and 1728x1000, with the sidebar open and closed.
+- No island overlaps another one or the hub. The gap is at least 12 px.
+- The body text is 12 to 13 px on the screen, no text is below 11 px, and a card title is at most 15 px.
+- The lower edge of an island cuts no line of text. The scroll in the island shows the rest.
+- Zoom, drag, keys, minimap, "Yalnız bana bekleyenler", the project filter and the saved view still work.
+
+## Cause
+
+1. The canvas opened with the view that localStorage had, also after an update. No code computes 113%, so that zoom came from a wheel or a pinch. This is an inference: nobody read the localStorage of the owner.
+2. The sizes were fixed (280 px wide, at most 180 px high, gap 10 px) and did not follow the window.
+
+## Decisions
+
+- `canvasCols`, `canvasFit` and `canvasLayout` compute the sizes and the places from the size of the canvas. Thus the zoom is 100% and a size in the layout is a size on the screen.
+- `canvasSnap` ends an island between two lines of text. `canvasLine` draws the lines in the free lanes beside the center column.
+- The saved view has the version 3 (`CANVAS_V`), so an old view cannot bring the large text back. The canvas saves a view only after the user moves or zooms it. "Damon'a dön" clears it.
+- Without a view of the user, the hub stays in the middle at 100% when the window or the sidebar changes its size.
+- A canvas smaller than 720x500 px keeps the layout of that size, and the user must move it. A smaller zoom would make the text smaller than 11 px. The Limits pages say this.
+- Tether has no canvas, so the phone does not change (`tether/FEATURES.md`).
+
+## Checks
+
+- `test/browser-canvas-fit.mjs` (new) measures the finish condition in a real dsh. On the old code it finds 9 to 30 faults in each measure.
+- `test/status-canvas.test.mjs` tests the layout with 400 random contents and window sizes.
+- After the review fixes and the merge of main 75a23a0b: `npm test` 238 of 238. `browser-canvas-fit` and `browser-status-canvas` pass on dsh 0.3.0-rc.5 and 0.2.1-rc.2. `browser-reply-look`, `browser-idle-cpu` and `browser-approval-card` pass on 0.3.0-rc.5.
+- Before the review fixes, both canvas checks also passed on dsh 0.3.0-rc.2. They did not run there again.
+
+## Review
+
+One round (subagent, read-only): P0 0, P1 0, P2 0, P3 4, P4 1. All five are fixed.
+
+1. P3: the move of the canvas for the keyboard focus was saved as the view of the user. Fix: this move does not change `mine`, and the hub goes back to the middle when the side panel closes. Check: `browser-canvas-fit` (the hub was 329 px from the middle before the fix).
+2. P3: the snapped lower edge of an island stayed the same when another "For you" card became active. Fix: the key of the kept edge has the active card and the text of the island. `browser-canvas-fit` has a step with six active cards, but that step was also green before the fix, so it does not prove the fault.
+3. P3: Updates did not get higher when a Details section opened. Fix: the canvas also listens for `toggle`. Check: `browser-status-canvas`, step 2c (27 px were hidden before the fix).
+4. P3: the "Full text" link of a Problem title was not measured again after a change of the island width. Fix: `onSize`. Check: `browser-canvas-fit` (two wrong links at 1728 px before the fix).
+5. P4: `docs/features.json`, `llms.txt` and `tether/FEATURES.md` still said "fixed places". Fix: the text names the functions that compute the places.
+
+---
+
 # A release tag does not start the tests again (branch chore/skip-tests-on-tag-push, base main 29f0e9fa, 2026-12-30; not live)
 
 Source: Furkan sent https://x.com/nachoiacovino/status/2137625620565631036 (2026-12-30), a post about faster CI.
