@@ -1446,6 +1446,7 @@ test('push history: a removed phone stays removed, the list has a limit, and a b
 })
 
 test('push history on the Mac page: time, kind and result; an open list stays open; an older gateway shows none', () => {
+  // (The two tests after this one are the findings of the review of 2026-12-30.)
   // The page's own script with a small DOM. `innerHTML` reads back with <tbody>, as a browser gives it for a table.
   const els = new Map(), writes = {}
   let details = []
@@ -1481,4 +1482,41 @@ test('push history on the Mac page: time, kind and result; an open list stays op
   assert.doesNotMatch(show({ pushFail: { reason: 'Unregistered', at } }), /Push history/, 'a gateway from before a dsh restart')
   show({ name: '<img src=x>', pushes: [{ at, kind: '<img src=y>', result: 'failed', status: '<img src=z>' }] })
   assert.equal(els.get('devices').innerHTML.includes('<img'), false, 'every value is escaped')
+})
+
+test('push history: a connection that stops during its TLS start ends as no answer after the time limit', async () => {
+  const { createServer: createTcp } = await import('node:net')
+  const sockets = []
+  const silent = createTcp(s => { sockets.push(s.on('error', () => {})) }) // accepts, then never answers the TLS hello
+  await new Promise(r => silent.listen(0, '127.0.0.1', r))
+  const apple = await fakeApns(res => respond(res, 200))
+  const t = await setup({ apns: { ...apple.opts, origin: 'https://127.0.0.1:' + silent.address().port, timeoutMs: 200 } })
+  try {
+    await pushOn(t.gw, await pairDevice(t.gw), 'ab'.repeat(32))
+    t.gw.push('Turn finished', 'x')
+    await waitFor(() => t.gw.state().devices[0].pushFail?.reason === 'no answer')
+    assert.equal(sockets.length, 1, 'the connection was open')
+    assert.deepEqual(noTime(t.gw.state().devices[0].pushes), [{ kind: 'Turn finished', result: 'unknown' }])
+  } finally { await t.done(); for (const s of sockets) s.destroy(); silent.close(); apple.close() }
+})
+
+test('push history: a gateway that closes while it reads the grants of an approval sends no push', async () => {
+  let sent = 0
+  const apple = await fakeApns(res => { sent++; respond(res, 200) })
+  const t = await setup({ apns: apple.opts, waterfallTimeoutMs: 100 })
+  try {
+    await waitFor(() => t.gw.state().upstream === 'connected')
+    await pushOn(t.gw, await pairDevice(t.gw), 'ab'.repeat(32))
+    t.gw.push('Turn finished', 'x')
+    await waitFor(() => t.gw.state().devices[0].pushes[0].result === 'accepted')
+    t.dsh.hang = 'grants'
+    t.dsh.push({ type: 'waterfall', event: 'approval/request', eventId: 'late', agentId: 'a', request: { toolName: 'bash' } })
+    await waitFor(() => t.dsh.hungRes)
+    await t.gw.close()
+    respond(t.dsh.hungRes, 200)
+    // No event marks "no push": the closed gateway drops the approval without an answer. A push needs a few ms here.
+    await sleep(300)
+    assert.equal(sent, 1, 'only the push from before the close')
+    assert.equal(JSON.parse(readFileSync(join(t.dir, 'pushes.json'), 'utf8'))[t.gw.state().devices[0].id].length, 1)
+  } finally { await t.done(); apple.close() }
 })

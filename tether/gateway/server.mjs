@@ -527,8 +527,8 @@ export function pushRecord(v) {
 }
 /** Sends alerts to APNs over HTTP/2 with a provider token. `cfg`: `{ key, keyId, teamId, topic }` (`key` a private key
  * object). `send(token, sandbox, payload)` answers `{ status, reason }` (200: APNs took it). `origin` replaces Apple's
- * server (tests). */
-export function apnsSender(cfg, { origin } = {}) {
+ * server, `timeoutMs` the time limit for an answer (tests). */
+export function apnsSender(cfg, { origin, timeoutMs = 10e3 } = {}) {
   const sessions = new Map()
   let jwt, jwtAt = 0
   const session = (sandbox) => {
@@ -554,7 +554,8 @@ export function apnsSender(cfg, { origin } = {}) {
         'apns-expiration': String(Math.floor(now / 1000) + 3600), 'content-type': 'application/json' })
     } catch (e) { return done({ status: 0, reason: e.message }) }
     let status = 0, body = ''
-    const timer = setTimeout(() => req.close(), 10e3)
+    // destroy, not close: while the connection still starts (TLS), close() gives no `close` event and no answer comes.
+    const timer = setTimeout(() => req.destroy(), timeoutMs)
     timer.unref()
     req.setEncoding('utf8')
     req.on('response', (h) => { status = h[':status'] }).on('data', (d) => { if (body.length < 4096) body += d }).on('error', () => {})
@@ -693,7 +694,7 @@ export function createGateway(opts = {}) {
   // Push (APNs): Tether's notifications also while it is closed. Each phone sends its device token and the notification
   // settings of this Mac (`POST /push`); they stay in devices.json with the phone's pairing, so unpairing ends them.
   // A Remote computers front door has no phones.
-  const apns = computer ? {} : opts.apns ? { push: apnsSender(opts.apns, { origin: opts.apns.origin }) } : loadApns(join(dir, 'apns.json'))
+  const apns = computer ? {} : opts.apns ? { push: apnsSender(opts.apns, { origin: opts.apns.origin, timeoutMs: opts.apns.timeoutMs }) } : loadApns(join(dir, 'apns.json'))
   const pushTo = () => apns.push ? devices.filter(d => d.push?.on === true && typeof d.push.token === 'string') : []
   // ---- Push history: the newest attempts to each phone with APNs' answer, oldest first (memory and pushes.json). ----
   const pushFile = join(dir, 'pushes.json')
@@ -726,6 +727,7 @@ export function createGateway(opts = {}) {
    * category (its title stays on a Lock Screen that hides previews) and its own group. A phone with Reminders off gets the
    * usual alert. */
   function pushAll(title, detail, sessionId) {
+    if (closed) return // an approval whose grants were still being read at close(): it could not get a record any more
     let to = pushTo().filter(d => inHours(d.push.hours))
     if (to.length === 0) return
     let about = {}

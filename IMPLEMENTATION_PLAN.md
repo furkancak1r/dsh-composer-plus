@@ -39,6 +39,17 @@ Allowed paths: `tether/gateway/server.mjs`, `tether/gateway/admin.html`, `test/t
 
 Not verified: a push through Apple's real server, and the page in the desktop app.
 
+## Review (one round, separate read-only agent, on `a7234db2`: P0 0, P1 0, P2 0, P3 1, P4 1; a second round is forbidden)
+
+1. P3: the limit of 10 seconds did not end a push when the connection to Apple stopped during its TLS start. `req.close()` gives no `close` event there, so `send()` never answered, and the line above the history kept the older result. The base has the same fault. Corrected: the time limit uses `req.destroy()`. Test: "push history: a connection that stops during its TLS start ends as no answer after the time limit".
+2. P4: a gateway that closed while it read the grants of an approval could still send the push, without a record. The base sends this push too. Corrected: a closed gateway sends no push. Test: "push history: a gateway that closes while it reads the grants of an approval sends no push".
+
+The agent also made 16 wrong versions in scratch copies, and the new tests failed on each one. One synchronous write needs a median of 0.4 to 0.5 ms with 1 to 10 phones.
+
+After the corrections, `node --test test/tether-gateway.test.mjs` passes 49 of 49 on Node 26. In a scratch copy without the two corrections, only these two tests of the nine push tests fail.
+
+Approval of the owner (typed in the chat, 2026-12-30): "Onaylıyorum (canlı değil): fix/push-attempt-history dalında review'un iki bulgusunu testleriyle düzelt, plana yaz, güncel main ile birleştir, commit'le, dalı origin'e push et, CI yeşil olunca main'e al ve main'i push et."
+
 ---
 
 # Memory log: the text size of the open chats (branch feat/memory-log-text-size, base main 7783e02a, 2026-12-30; not live)
