@@ -3,8 +3,9 @@
 // headless Chromium with its sandbox, never the user's dsh home.
 // 1. The seed: two "Onay:" items and an `onay` block in Damon's last answer: the Onay card with one Onayla above the tabs
 //    (no "onay" tab: 2026-12-15, the tabs replaced the count bar).
-// 2. A new message of yours: the block has no button now. The two "Onay:" items stay in the Host's list, but the panel
-//    shows no Onay card, no note ("… Onayla gelir"), no "onay" tab and no Onay item in the queue.
+// 2. A new message of yours: the Onay card and its Onayla stay (Furkan, 2026-12-29: an approval waits until you send it).
+//    A click on Onayla sends the sentence, so no block has a button. The two "Onay:" items stay in the Host's list, but
+//    the panel shows no Onay card, no note ("… Onayla gelir"), no "onay" tab and no Onay item in the queue.
 // 3. A sentence of almost 500 characters: the card shows its whole text (no line clamp, no Tam metin link) with Onayla in
 //    the panel, and the list of the "Onay:" items is open (Furkan, 2026-12-23). In windows of 1100 to 600px, Onayla and
 //    the tabs take a click and the open tab keeps room for its cards.
@@ -15,7 +16,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { fakeModel, demoHome, startDemo, seed, rpcOf, LONG_APPROVAL } from '../scripts/demo-card-stack.mjs';
+import { fakeModel, demoHome, startDemo, seed, rpcOf, APPROVAL, LONG_APPROVAL } from '../scripts/demo-card-stack.mjs';
 const require = createRequire(import.meta.url);
 const { PLAYWRIGHT, SHOTS, PREFIX = 'onay-karti', SCHEME = 'dark', OLD, KEEP } = process.env;
 if (!PLAYWRIGHT || process.argv.length < 3) throw Error('Set PLAYWRIGHT and pass one dsh CLI entry path');
@@ -85,23 +86,33 @@ try {
   const log = await page.evaluate(() => globalThis.__onayLog);
   console.log(`  1b: Onay card presence while the chat ran: ${JSON.stringify(log)}`);
   assert.ok(log.every(([, on]) => on), 'the Onay card stays while the chat works without a message of yours');
-  // 2. A new message of yours: the block has no button now.
+  // 2. A new message of yours: the button stays; a click on it sends the sentence, and no block has a button then.
   const { rpc, get } = await rpcOf(demo.url);
   await rpc('session/prompt', { request: { requestId: `thanks-${Date.now()}`, sessionId, mode: 'queue', content: [{ type: 'text', text: 'Teşekkürler' }] } });
   await until(() => calls.some((c) => c.newest === 'Teşekkürler'), 'the model got the message');
   await until(async () => (await page.locator('[data-chat-node-key]').filter({ hasText: 'Bu bir demo modelidir' }).count()) > 0, 'the reply');
+  if (!OLD) {
+    await pause(1500);
+    const approve = onay.locator('[data-composer-plus-approve="card"]');
+    assert.equal(await approve.count(), 1, 'your message does not end the approval');
+    // The summary window of 1b is open over the page (a modal): Esc closes it.
+    assert.equal(await page.locator('dialog[data-composer-plus-summary][open]').count(), 1, 'the summary window is open');
+    await page.keyboard.press('Escape'); await until(async () => (await page.locator('dialog[open]').count()) === 0, 'Esc closes the summary window');
+    await approve.click();
+    await until(() => calls.some((c) => c.newest === APPROVAL), 'the model got the approved sentence');
+  }
   await until(async () => (OLD ? /Onayla gelir/.test(await panel.innerText()) : (await onay.count()) === 0), 'the panel after the reply');
   const items = ((await get(`/api/composer-plus.assistant-todos?sessionId=${encodeURIComponent(sessionId)}`)).items ?? []).filter((i) => /^Onay:/.test(i.text));
   assert.equal(items.length, 2, 'the "Onay:" items stay in the Host\'s list');
   await shot('blok-yok');
   if (!OLD) {
     await pause(1500);
-    assert.equal(await onay.count(), 0, 'no block: no Onay card');
+    assert.equal(await onay.count(), 0, 'no approval waits: no Onay card');
     assert.doesNotMatch(await panel.innerText(), /Onayla gelir/, 'no note');
     assert.ok(!(await tabNames()).includes('onay'), 'no "onay" tab');
     assert.doesNotMatch(await panel.locator('[role="tablist"]').innerText(), /onay/i, 'no "onay" in the tabs');
     assert.doesNotMatch(await panel.locator('[data-composer-plus-active]').evaluate((e) => e.textContent), /Onay/, 'no Onay item in the queue');
-    console.log('  2: no block: the "Onay:" items stay in the list; no Onay card, no note, no onay tab, no queue item');
+    console.log('  2: your message keeps Onayla; after its click the "Onay:" items stay in the list; no Onay card, no note, no onay tab, no queue item');
     // 3. A long sentence.
     await rpc('session/prompt', { request: { requestId: `long-${Date.now()}`, sessionId, mode: 'queue', content: [{ type: 'text', text: 'DEMO-LONG-APPROVAL' }] } });
     await onay.locator('[data-composer-plus-approve="card"]').waitFor({ timeout: 30000 });
@@ -115,9 +126,6 @@ try {
     assert.equal(await onay.locator('details').evaluate((e) => e.open), true, 'the list of the "Onay:" items is open');
     assert.equal(await onay.locator('details li').count(), 2, 'both "Onay:" items');
     for (const li of await onay.locator('details li').all()) assert.ok(await li.isVisible(), 'an "Onay:" item shows without a click');
-    // The summary window of 1b is open over the page (a modal): Esc closes it.
-    assert.equal(await page.locator('dialog[data-composer-plus-summary][open]').count(), 1, 'the summary window is open');
-    await page.keyboard.press('Escape'); await until(async () => (await page.locator('dialog[open]').count()) === 0, 'Esc closes the summary window');
     // The end of the sentence and the button can come into view, and nothing covers the button.
     const button = onay.locator('[data-composer-plus-approve="card"]');
     await button.scrollIntoViewIfNeeded();
