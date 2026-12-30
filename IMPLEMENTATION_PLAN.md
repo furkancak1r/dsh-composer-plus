@@ -38,9 +38,9 @@ The task covers the fix on this branch, one review round, the branch push, the C
 
 ## Allowed paths
 
-`src/approval-kinds.mjs`, `src/client/*`, `client.js` (generated), `scripts/build-client.mjs`, `index.js`, `docs/features.json` (`llms` only) and its generated files, `tether/ios/Sources/{Core,UI}.swift`, `tether/ios/Tests/Tests.swift`, `tether/FEATURES.md`, `test/*`, `package.json` (test list), `AGENTS.md` (when a rule changes), this file.
+`src/approval-kinds.mjs`, `src/client/*`, `client.js` (generated), `scripts/build-client.mjs`, `scripts/demo-card-stack.mjs` (comments only), `index.js`, `docs/features.json` (`llms` only) and its generated files, `docs/limits/<lang>.md` (one sentence, approved by the owner on 2026-12-30), `tether/ios/Sources/{Core,UI}.swift`, `tether/ios/Tests/Tests.swift`, `tether/FEATURES.md`, `test/*`, `package.json` (test list), `AGENTS.md` (when a rule changes), this file.
 
-No user-visible text changes. When one must change, the work stops and the report names the text and the languages.
+No other user-visible text changes. When one must change, the work stops and the report names the text and the languages.
 
 ## Finish condition
 
@@ -48,7 +48,7 @@ No user-visible text changes. When one must change, the work stops and the repor
 2. `npm test` ends with exit code 0.
 3. The iOS unit tests pass: `xcodebuild -project DSHMobile.xcodeproj -scheme DSHMobile -destination 'platform=iOS Simulator,name=iPhone 17 Pro' test CODE_SIGNING_ALLOWED=NO` in `tether/ios`.
 4. `test/browser-approve-button.mjs` and `test/browser-approval-card.mjs` pass headless on dsh 0.2.1-rc.2 and 0.3.0-rc.5.
-5. The five CI jobs of the branch pass on the pushed commit, and the CI of main passes after the merge.
+5. All CI jobs of the branch (`CI_JOBS` in `scripts/release-gate.mjs`, 11 jobs) pass on the pushed commit, and the CI of main passes after the merge.
 
 ## Risks
 
@@ -60,35 +60,37 @@ No user-visible text changes. When one must change, the work stops and the repor
 ## Not verified
 
 - Whether the two messages with fence lines came from a button or from a manual copy. The test shows only that a button could send them.
-- Whether a real dsh gives each answer a time in `finalNode.time` or `data.time`. An answer without a time does not expire.
+- The time of an answer in dsh 0.2.1-rc.2. In 0.3.0-rc.5 the code sets `finalNode.time` to the time of the `assistant/message` event (`conversation-nodes/assistant.ts` of `dsh-client-ui-chat`). For 0.2.1-rc.2, only the type was read (`AssistantChatData.time: number`). An answer without a time does not expire. No test waited 24 hours in a real dsh.
 - What dsh's queue does with a sent message on a reload.
 - Whether dsh loads older answers of a chat later. `readSaid` keeps its first reading of a message, and that reading uses the answers that the page had then.
 
-## State (2026-12-30, 00:57; stopped: a user-visible text must change)
+## State (2026-12-30; the code and the local tests are done; open: review round, push, CI, merge)
 
 Phase 1, Composer Plus: closed. The code is written, `client.js` is built, and `npm test` ends with 237 of 237 (exit code 0).
 
 Phase 2, Tether: closed (commit `c6f3f9a9`). `Core.swift`, `UI.swift`, `Tests.swift` and `test/tether-approve.test.mjs` have the same rules. The phone has no pause of 500 ms: each send needs its own confirmation, and `optionBusy` blocks a second send.
 
-### Blocked: the text that must change
+Phase 3, texts and browser tests: closed. `608c7f4c` has the approved sentence, `861bbedb` merges main `7783e02a`, `f3513f55` and `eccdc391` have the technical texts, `f9d68903` has the browser tests.
 
-`docs/limits/<lang>.md`, bullet "Approve button", in all 13 languages (en, zh, tr, es, pt-BR, fr, de, ru, ja, ko, id, vi, hi). This sentence is false now:
+### Solved: the text that had to change
 
-- en: "Only the newest turn gets buttons, and only for answers after your newest message, so an old approval sentence cannot approve a later step."
-- tr: "Düğme yalnız en yeni turda ve yalnız son mesajınızdan sonraki yanıtlar için çıkar; böylece eski bir onay cümlesi sonraki bir adımı onaylayamaz."
-
-Draft for the owner (not approved, not written to the page):
+The bullet "Approve button" of `docs/limits/<lang>.md` said that only the newest turn gets buttons. Furkan (2026-12-30, 07:59): "Onaylıyorum: Sınırlar sayfasındaki Onayla düğmesi cümlesini 13 dilde önerilen yeni metinle değiştir (canlı değil)." Commit `608c7f4c` has the new sentence in all 13 languages:
 
 - en: "Each approval waits on its own: it keeps its button until you send it, a newer block replaces it, you take it back or 24 hours pass. A live deploy line also loses its button when you type a message."
 - tr: "Her onay kendi başına bekler: siz gönderene, daha yeni bir blok onun yerini alana, siz geri çekene ya da 24 saat geçene kadar düğmesi kalır. Canlı deploy satırının düğmesi, siz mesaj yazınca da kalkar."
 
 Read and still true on the Mac, but incomplete (they name no 24 hours and no withdrawal): `approveButton.how` in `docs/features.json` and the Settings text `feature.approveButton.description`, both in 13 languages. They need no change for this fix.
 
+Not from this change: `approveButton.how` says that no button shows while the chat runs. Approvals keep their button while the chat runs since 2026-12-10.
+
 ### Evidence
 
+- `npm test` on the tree of `f9d68903`: 238 of 238, exit code 0.
+- `test/browser-approve-button.mjs` and `test/browser-approval-card.mjs`, headless: PASS on dsh 0.2.1-rc.2 and on 0.3.0-rc.5. Step 4b of the first test shows three approvals. A double click on one sends only that one. The others work after the reply, another message and a reload.
+- `test/browser-card-stack.mjs` and `test/browser-status-canvas.mjs`: PASS on 0.3.0-rc.5. They did not run on 0.2.1-rc.2.
 - iOS unit tests (`iPhone 17 Pro`, iOS 26.5 simulator): 146 tests, 143 passed, 0 failed, 3 skipped (screenshot tests without `SHOT_DIR`). The destination needs `OS=26.5` on this Mac: without it, xcodebuild looks for iOS 27.2 and ends with exit code 70.
 - A second iOS run (`test-without-building`) ended with exit code 65: the simulator did not start the app (`Busy`). No test ran in it. The first run has the full result.
-- `npm test` on the tree of `c6f3f9a9`: 237 of 237.
+- The last commit that changed `tether/ios` is `c6f3f9a9`.
 
 Evidence (Node 26.15.1):
 
@@ -105,14 +107,15 @@ Changed expectations of old tests. Each one stated the old rule; no input change
 - `test/approve-button.test.mjs`, a newest block that is too long: the older approval stays, because it is another approval.
 - Four stores in `test/approve-tickboxes.test.mjs` and `test/approve-button.test.mjs` have a pause of 0, because the checks send again at once. `test/pending-approvals.test.mjs` checks the 500 ms.
 
-Not run: the two browser tests, the CI, the review round. No real iPhone was used. Nothing is pushed or merged.
+Not run: the CI and the review round. No real iPhone was used. Nothing is pushed or merged.
 
 Next steps:
 
-1. Done: the three tests, the test list, decision 12.
-2. Done: Tether. Open: the owner's answer about the sentence in `docs/limits/<lang>.md`. After a yes, change it in the 13 languages.
-3. English technical texts: `APPROVE_SECTION` and `assistantNewsNote` (two variants) in `index.js` with the asserts of `test/onay-no-repeat.test.mjs`, `approveButton.llms` in `docs/features.json` (then `npm run build:readme`), `tether/FEATURES.md` (rows `approveButton` and "Phase-2 tick boxes").
-4. The finish condition above, in its order. Then one review round, its fixes, the push, the CI of the branch, the merge and the CI of main.
+1. One review round in a separate read-only agent on `7783e02a...HEAD`. Write each finding to this section and commit it.
+2. Correct all findings, add a test for each P0, P1 and P2, run `npm test`.
+3. Push the branch. Read all CI jobs on the exact commit.
+4. Fetch main, merge it when it moved, test again. Merge into main, push main, read the CI of main.
+5. Delete the own cache folder `~/Library/Caches/fix-multiple-approval-buttons`.
 
 ---
 
