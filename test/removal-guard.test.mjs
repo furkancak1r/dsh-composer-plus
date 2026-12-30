@@ -1524,6 +1524,65 @@ await check('the gate: the agent\'s own temporary folder, review corrections', a
   assert.equal(wrong.length, 0, `${wrong.length} wrong rows: ${wrong.join(' | ')}`);
 });
 
+// Phase 3A: safe merged remote branch delete with --force-with-lease=<branch>:<sha> verified against origin/main.
+await check('the gate: verified merged remote delete with --force-with-lease', async () => {
+  const { execFileSync, spawn } = await import('node:child_process');
+  const tmp = mkdtempSync(join(tmpdir(), 'cp-remdel-'));
+  try {
+    const bare = join(tmp, 'origin.git');
+    const clone = join(tmp, 'repo');
+    const env = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
+    const g = (cwd, ...a) => execFileSync('git', a, { cwd, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+    mkdirSync(clone);
+    g(tmp, 'init', '-q', '--bare', '-b', 'main', bare);
+    g(clone, 'init', '-q', '-b', 'main');
+    writeFileSync(join(clone, 'a.txt'), '1\n'); g(clone, 'add', '.'); g(clone, 'commit', '-qm', 'init');
+    g(clone, 'remote', 'add', 'origin', bare); g(clone, 'push', '-q', '-u', 'origin', 'main');
+    // Merged branch pushed to origin.
+    g(clone, 'checkout', '-q', '-b', 'feat/merged');
+    writeFileSync(join(clone, 'b.txt'), '2\n'); g(clone, 'add', '.'); g(clone, 'commit', '-qm', 'merged work');
+    g(clone, 'push', '-q', '-u', 'origin', 'feat/merged');
+    const mergedSha = g(clone, 'rev-parse', 'HEAD');
+    g(clone, 'checkout', '-q', 'main'); g(clone, 'merge', '-q', '--no-ff', 'feat/merged', '-m', 'merge');
+    g(clone, 'push', '-q', 'origin', 'main');
+    // Unmerged branch pushed to origin.
+    g(clone, 'checkout', '-q', '-b', 'feat/unmerged');
+    writeFileSync(join(clone, 'c.txt'), '3\n'); g(clone, 'add', '.'); g(clone, 'commit', '-qm', 'unmerged work');
+    g(clone, 'push', '-q', '-u', 'origin', 'feat/unmerged');
+    const unmergedSha = g(clone, 'rev-parse', 'HEAD');
+    g(clone, 'checkout', '-q', 'main');
+
+    const subprocess = {
+      resolveExecutable: async () => execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim(),
+      spawn({ argv, cwd, env: e }) {
+        const ch = spawn(argv[0], argv.slice(1), { cwd, env: { ...process.env, ...e } });
+        let out = ''; let err = '';
+        ch.stdout.on('data', (d) => { out += d; }); ch.stderr.on('data', (d) => { err += d; });
+        ch.stdin.end();
+        return { done: new Promise((res) => ch.on('close', (code) => res({ exitCode: code, signal: null }))),
+          collected: { stdout: { readFrom: () => ({ text: out }) }, stderr: { readFrom: () => ({ text: err }) } } };
+      },
+    };
+    let listener;
+    host.installRemovalGuard({
+      ...ctx,
+      get: (n) => (n === 'subprocess' ? subprocess : n === 'workingDirectory' ? { get: () => clone } : ctx.get(n)),
+      on: (name, fn) => { listener = fn; },
+    }, assistant, () => now);
+    logs.set('damon', [typedEvent(1, 'Merhaba')]);
+    const runCmd = (command) => listener({ name: 'bash', arguments: JSON.stringify({ command }), agent: { id: 'chat-b', session: { header: { cwd: clone }, snapshotEvents: () => [] } } }, async () => ({ kind: 'allow' }));
+    assert.equal((await runCmd(`git push --force-with-lease=feat/merged:${mergedSha} origin --delete feat/merged`)).kind, 'allow', 'verified merged remote delete allowed');
+    assert.equal((await runCmd(`git push --force-with-lease=feat/merged:${mergedSha.slice(0, 10)} origin --delete feat/merged`)).kind, 'deny', 'short sha denied (prevents refname shadowing)');
+    assert.equal((await runCmd(`git push --force-with-lease=feat/unmerged:${unmergedSha} origin --delete feat/unmerged`)).kind, 'deny', 'unmerged remote delete denied');
+    assert.equal((await runCmd(`git push --force-with-lease=feat/merged:${'d'.repeat(40)} origin --delete feat/merged`)).kind, 'deny', 'wrong sha remote delete denied');
+    assert.equal((await runCmd('git push origin --delete feat/merged')).kind, 'deny', 'plain delete without --force-with-lease denied');
+    assert.equal((await runCmd(`git push --force-with-lease=main:${mergedSha} origin --delete main`)).kind, 'deny', 'main delete denied');
+    // Tag collision refuses bare remote delete.
+    g(clone, 'tag', 'feat/merged', mergedSha);
+    assert.equal((await runCmd(`git push --force-with-lease=feat/merged:${mergedSha} origin --delete feat/merged`)).kind, 'deny', 'matching tag refuses remote delete');
+  } finally { rmSync(tmp, { recursive: true, force: true }); }
+});
+
 for (const [name, state] of checks) console.log(`${name}: ${state}`);
 assert.ok(checks.every(([, state]) => state === 'ok'), 'every part passes');
 console.log('removal-guard checks passed');

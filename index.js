@@ -4480,6 +4480,16 @@ export async function detectTestCommand(dir) {
   if (await has('go.mod')) return 'go test ./...';
   const pyproject = await read('pyproject.toml');
   if ((await has('pytest.ini')) || pyproject?.includes('[tool.pytest')) return 'python3 -m pytest -q';
+  if (await has('Package.swift')) return 'swift test';
+  try {
+    const entries = await readdir(dir, { withFileTypes: true });
+    // Prefer .sln before .csproj so folders with multiple projects still run cleanly.
+    const slns = entries.filter((e) => (e.isFile() || e.isSymbolicLink()) && /\.sln$/i.test(e.name));
+    const csprojs = entries.filter((e) => (e.isFile() || e.isSymbolicLink()) && /\.csproj$/i.test(e.name));
+    for (const entry of [...slns, ...csprojs]) {
+      if (await has(entry.name)) return 'dotnet test';
+    }
+  } catch { /* unreadable dir */ }
   return undefined;
 }
 
@@ -7046,6 +7056,61 @@ function routineRemoval(command, pwsh, base) {
   }
   return false;
 }
+/** Returns `{ dir, branch, sha }` only for a single plain safe remote delete of a merged branch:
+ * `git [-C <dir>] push --force-with-lease=<branch>:<full-40-hex-sha> origin --delete <branch>` (exact flags only: full
+ * 40-char OID prevents short-OID ref shadowing; no -f/--force, no refs/ prefix, no vars/chains/pipes, not main/master/HEAD). */
+function routineRemoteDelete(command, pwsh, base) {
+  const words = plainWords(command, pwsh);
+  if (words === undefined || words.length < 6 || words[0] !== 'git') return undefined;
+  let i = 1;
+  let dir = base;
+  while (words[i] === '-C') {
+    const value = words[i + 1];
+    if (!isText(value, 4096) || value.startsWith('-') || unread(value)) return undefined;
+    dir = posix.resolve(dir, value.replace(/\\/g, '/'));
+    i += 2;
+  }
+  if (nameOf(words[i]) !== 'push') return undefined;
+  const rest = words.slice(i + 1);
+  if (rest.length !== 4) return undefined;
+  let leaseBranch; let sha; let hasDelete = false; const pos = [];
+  for (const w of rest) {
+    if (w === '--delete') { if (hasDelete) return undefined; hasDelete = true; continue; }
+    const lm = /^--force-with-lease=([^:]+):([0-9a-f]{40})$/i.exec(w);
+    if (lm !== null) { if (leaseBranch !== undefined) return undefined; leaseBranch = lm[1]; sha = lm[2].toLowerCase(); continue; }
+    if (w.startsWith('-')) return undefined;
+    pos.push(w);
+  }
+  if (!hasDelete || leaseBranch === undefined || pos.length !== 2) return undefined;
+  const [remote, branch] = pos;
+  if (remote !== 'origin' || branch !== leaseBranch) return undefined;
+  if (!isText(branch, 256) || branch.startsWith('-') || branch.startsWith('refs/') || branch === 'HEAD' || /^(?:main|master)$/i.test(branch)) return undefined;
+  if (/[\s~^:?*[\\]/.test(branch) || branch.includes('..') || branch.includes('@{')) return undefined;
+  return { dir, branch, sha };
+}
+/** Verifies with read-only git calls that full 40-char `sha` equals `refs/remotes/origin/<branch>^{commit}`, is an
+ * ancestor of `origin/main` (or `origin/master`), and no tag shares `<branch>`. Returns false on any error (fail closed). */
+async function verifiedMergedRemoteDelete(ctx, { dir, branch, sha }) {
+  try {
+    const sub = ctx.subprocess ?? ctx.get?.('subprocess');
+    if (typeof sub?.resolveExecutable !== 'function' || typeof sub?.spawn !== 'function') return false;
+    // Refuse if a local tag shares the same name (bare --delete <name> could delete a remote tag if branch was removed).
+    const tag = await runGit(sub, dir, ['rev-parse', '--verify', `refs/tags/${branch}`]);
+    if (tag.code === 0) return false;
+    let target;
+    for (const cand of ['refs/remotes/origin/main', 'refs/remotes/origin/master']) {
+      const r = await runGit(sub, dir, ['rev-parse', '--verify', `${cand}^{commit}`]);
+      if (r.code === 0) { target = cand; break; }
+    }
+    if (target === undefined) return false;
+    const rem = await runGit(sub, dir, ['rev-parse', '--verify', `refs/remotes/origin/${branch}^{commit}`]);
+    if (rem.code !== 0) return false;
+    const remSha = String(rem.stdout ?? '').trim().toLowerCase();
+    if (remSha !== sha) return false;
+    const anc = await runGit(sub, dir, ['merge-base', '--is-ancestor', remSha, target]);
+    return anc.code === 0;
+  } catch { return false; }
+}
 /** The words of a text that is one plain command (routineRemoval, ownTempFolder); undefined for each other text: a
  * variable, a substitution, a glob, a brace, an escape, a comment, a pipe, a redirect, a chain or an open quote. */
 function plainWords(command, pwsh) {
@@ -7921,6 +7986,12 @@ export function installRemovalGuard(ctx, assistant, now = Date.now, read = remov
     // runs without a typed approval; git itself refuses an unmerged branch or a dirty worktree. Every other branch,
     // worktree or remote removal stays behind the approval gate below.
     if (found.routine === true) return next();
+    // Safe merged remote branch cleanup: `--force-with-lease=<branch>:<sha> origin --delete <branch>` only when
+    // `<sha>` matches `origin/<branch>` and is verified merged into `origin/main` or `origin/master`.
+    if (!found.odd && found.branch && !found.worktree && exec.host === undefined && exec.environment === undefined) {
+      const remoteDel = routineRemoteDelete(command, exec.name === 'pwsh', typeof cwd === 'string' && cwd !== '' ? cwd : '/');
+      if (remoteDel !== undefined && await verifiedMergedRemoteDelete(ctx, remoteDel)) return next();
+    }
     // Owner, 2026-12-29: a temporary folder that this agent made itself, when only the reading of it failed. The check
     // reads this computer, so a call for another execution host (`environment` in an older dsh) keeps the refusal.
     if (found.odd && !found.branch && !found.worktree && exec.name === 'bash' && exec.host === undefined && exec.environment === undefined && await ownTempFolder(command, session, cwd, ownTempLimit)) return next();

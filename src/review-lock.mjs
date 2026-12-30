@@ -15,6 +15,12 @@ const REVIEW_CLEAN_EN = 'No verified findings in the reviewed scope.';
 const INCOMPLETE = /İnceleme tamamlanamadı\s*:|İnceleme tamamlanamadı\b/;
 // review-guard: one finding per line: [P-Level] File:Line - `Snippet` - explanation.
 const FINDING_LINE = /^\[P[0-4]\]\s+\S.*?\s+-\s+`[^`]+`\s+-\s+\S/;
+// Loose blocking detector: catches [P0]/[P1]/[P2] even with minor list/bold formatting drift so blocking findings never slip through.
+const BLOCKING_FINDING_LOOSE = /^(?:[-*•]\s+|\*\*\s*)?\[P[0-2]\](?:\*\*)?(?:\s|$)/i;
+const REVIEWER_ROLE_RE = /\breview|inceleme|denetim/i;
+const NON_REVIEWER_ROLE_RE = /\b(?:worker|coder|builder|research|explorer|planner|browser|fixer|implementer)\b/i;
+const REVIEWER_TASK_RE = /\breview-guard\b|\bcode review\b|\breview (?:the )?(?:final )?diff\b|\bdiff(?:'i|'ini)?\s+incele|\binceleme(?:ci|yi)?\s+(?:yap|çalıştır)\b/i;
+const HARNESS_USER_PREFIX = /^(?:<|Current runtime context|Time sampled|Task discipline:|Composer Plus:|\[Composer Plus)/;
 // Tools that dispatch or talk to other agents; their own calls are observed on the child agents instead.
 const ORCHESTRATION = new Set(['subagent', 'subagent_fork', 'workflow', 'send_message', 'list_agents', 'interrupt_agent', 'chat_send', 'chat_new', 'chat_stop', 'chat_archive', 'list_subagent_models', 'wait_agent', 'wait_agents', 'wait_threads']);
 
@@ -25,7 +31,8 @@ export function blocksText(blocks) {
   return blocks.filter((b) => b && b.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n');
 }
 
-/** 'clean' (review-guard no-findings sentence), 'findings' (review-guard finding lines), 'no-verdict' or 'ambiguous'. */
+/** 'clean' (review-guard no-findings sentence), 'findings' (minor P3/P4 findings), 'blocking-findings' (open P0-P2
+ * findings that block merge into main), 'no-verdict' or 'ambiguous'. */
 export function classifyVerdict(value) {
   const text = blocksText(value).replace(/\r\n/g, '\n').trim();
   if (text === '') return { kind: 'no-verdict', reason: 'empty' };
@@ -33,9 +40,11 @@ export function classifyVerdict(value) {
   const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
   const clean = lines.filter((l) => l === REVIEW_CLEAN || l === REVIEW_CLEAN.replace(/\.$/, '') || l === REVIEW_CLEAN_EN || l === REVIEW_CLEAN_EN.replace(/\.$/, '') || /^Verdict:\s*ready\.?$/i.test(l)).length;
   const findings = lines.filter((l) => FINDING_LINE.test(l)).length;
-  if (clean > 0 && findings > 0) return { kind: 'ambiguous', reason: 'conflicting' };
+  const blocking = lines.filter((l) => BLOCKING_FINDING_LOOSE.test(l)).length;
+  if (clean > 0 && (findings > 0 || blocking > 0)) return { kind: 'ambiguous', reason: 'conflicting' };
   if (clean === 1) return { kind: 'clean' };
   if (clean > 1) return { kind: 'ambiguous', reason: 'repeated' };
+  if (blocking > 0) return { kind: 'blocking-findings', count: blocking };
   if (findings > 0) return { kind: 'findings' };
   return { kind: 'ambiguous', reason: 'unrecognized' };
 }
@@ -52,9 +61,60 @@ export function reviewOutcome({ before, after, verdict, contaminated = false } =
     return { pass: false, status: 'changed-files', reason: 'the reviewer changed files in the project folder' };
   }
   const v = verdict ?? { kind: 'no-verdict', reason: 'empty' };
+  if (v.kind === 'blocking-findings') return { pass: false, status: 'blocking-findings', reason: 'the reviewer reported open P0/P1/P2 findings that must be resolved before merging into main' };
   if (v.kind === 'clean' || v.kind === 'findings') return { pass: true, status: 'pass', verdict: v.kind };
   if (v.kind === 'no-verdict') return { pass: false, status: 'no-verdict', reason: 'the reviewer gave no clear verdict' };
   return { pass: false, status: 'ambiguous', reason: 'the reviewer gave an ambiguous verdict' };
+}
+
+/** True when a direct subagent represents a review-guard / reviewer run. Explicit non-reviewer worker/research subagents
+ * (e.g. damon-worker) return false immediately so they never lock the chat. Strips "auto review" phrases before matching
+ * task intent so parent instructions like "If Auto review denies a step, stop and report." never turn a coding worker
+ * into a reviewer. When no metadata or task text is available at all, defaults to true (fail-closed). */
+export function isReviewerRun(info, child, parent) {
+  const directRoles = [info?.preset, info?.agentPreset, info?.agent_preset, info?.role, info?.name, child?.session?.header?.preset, child?.session?.header?.agentPreset, child?.session?.header?.role, child?.session?.header?.title].filter((v) => typeof v === 'string' && v.trim() !== '');
+  if (directRoles.some((r) => REVIEWER_ROLE_RE.test(r))) return true;
+  if (directRoles.some((r) => NON_REVIEWER_ROLE_RE.test(r))) return false;
+  const tasks = [info?.description, info?.prompt, info?.task, child?.session?.header?.description].filter((v) => typeof v === 'string' && v.trim() !== '');
+  let childPrompt;
+  try {
+    const childEvents = child?.session?.snapshotEvents?.() ?? [];
+    for (const e of childEvents) {
+      if (e?.type !== 'user/message') continue;
+      const sk = e.data?.source?.kind;
+      if (sk === 'compact-checkpoint' || sk === 'task-checkpoint' || sk === 'system') continue;
+      const t = blocksText(e.data?.content).trim();
+      if (t === '' || HARNESS_USER_PREFIX.test(t)) continue;
+      childPrompt = t;
+      tasks.push(t);
+      break;
+    }
+  } catch { /* ignore */ }
+  const roles = [...directRoles];
+  try {
+    const parentEvents = parent?.session?.snapshotEvents?.() ?? [];
+    const subCalls = [];
+    for (let i = parentEvents.length - 1; i >= 0 && subCalls.length < 10; i--) {
+      const e = parentEvents[i];
+      if (e?.type !== 'tool/call' || (e.data?.name !== 'subagent' && e.data?.name !== 'subagent_fork')) continue;
+      let a;
+      try { a = host.argsOf(e.data?.arguments); } catch { a = undefined; }
+      if (a && typeof a === 'object') subCalls.push(a);
+    }
+    // Correlate with this child's prompt when available so parallel subagents never swap metadata.
+    let matched = childPrompt
+      ? subCalls.find((a) => [a.prompt, a.task, a.description].some((s) => typeof s === 'string' && s.trim() !== '' && (childPrompt.includes(s.trim().slice(0, 80)) || s.trim().includes(childPrompt.slice(0, 80)))))
+      : (subCalls.length === 1 ? subCalls[0] : undefined);
+    if (matched) {
+      for (const k of ['agent_preset', 'preset', 'role', 'name']) if (typeof matched[k] === 'string' && matched[k].trim() !== '') roles.push(matched[k]);
+      for (const k of ['description', 'prompt', 'task']) if (typeof matched[k] === 'string' && matched[k].trim() !== '') tasks.push(matched[k]);
+    }
+  } catch { /* ignore */ }
+  if (roles.some((r) => REVIEWER_ROLE_RE.test(r))) return true;
+  if (roles.some((r) => NON_REVIEWER_ROLE_RE.test(r))) return false;
+  if (tasks.some((t) => REVIEWER_TASK_RE.test(t.replace(/\bauto[\s-]+review\b/gi, ' ')))) return true;
+  if (roles.length === 0 && tasks.length === 0) return true; // no metadata available: fail-closed
+  return false;
 }
 
 /** A tool call that another agent can use to change project files. Read-only and orchestration tools do not count. */
@@ -167,6 +227,7 @@ export function installReviewLock(ctx, home, { snapshots, get, mergeKept, quietT
   const parents = new Map(); // child id -> direct parent id (from subagent/start; covers a child whose header lacks it)
   const runs = new Map(); // runId -> run of a reviewer subagent, from its start until its result is recorded
   const reviews = new Map(); // root chat id -> result of its ended runs: a failure stays, else the newest pass
+  let runSeq = 0;
   /** Waits for the results of the runs that ended (of one chat, or of all chats). A run that did not end is not awaited. */
   const settle = async (rootId) => { await Promise.allSettled([...runs.values()].filter((run) => rootId === undefined || run.rootId === rootId).map((run) => run.finish)); };
 
@@ -189,8 +250,10 @@ export function installReviewLock(ctx, home, { snapshots, get, mergeKept, quietT
     let child; let parent;
     try { child = agents()?.get?.(info.id); } catch { child = undefined; }
     try { parent = agents()?.get?.(parentId); } catch { parent = undefined; }
+    // Track only reviewer/review-guard runs; normal coding or research subagents must not lock the chat.
+    if (!isReviewerRun(info, child, parent)) return;
     const cwd = folderOf(child?.session) ?? folderOf(parent?.session);
-    const run = { runId: info.runId, childId: info.id, rootId, cwd, realFolder: undefined, before: undefined, startError: undefined, contaminated: false, skip: false, finish: undefined };
+    const run = { runId: info.runId, childId: info.id, rootId, cwd, startedSeq: ++runSeq, realFolder: undefined, before: undefined, startError: undefined, contaminated: false, skip: false, finish: undefined };
     runs.set(info.runId, run);
     run.ready = saved.then(async () => {
       if (!on || !lockOf(rootId)) { run.skip = true; return; }
@@ -249,10 +312,15 @@ export function installReviewLock(ctx, home, { snapshots, get, mergeKept, quietT
         } catch (error) {
           outcome = { pass: false, status: 'snapshot-error', reason: `the folder snapshot failed: ${String(error?.message ?? error)}` };
         }
-        const result = { ...outcome, runId: run.runId, childId: run.childId };
+        const result = { ...outcome, runId: run.runId, childId: run.childId, startedSeq: run.startedSeq, endedSeq: ++runSeq };
         // Read at the end, not at the start: a parallel run that failed meanwhile must block too.
+        // Only a brand-new clean review started AFTER an earlier blocking-findings run ended may supersede it;
+        // integrity failures (changed-files, cannot-verify, reviewer-failed) and overlapping failures stay sticky.
         const earlier = reviews.get(run.rootId);
-        if (earlier?.pass === false) { result.pass = false; result.status = earlier.status; result.reason = earlier.reason; result.blockedBy = 'an earlier review run of this chat'; }
+        const supersedesBlocking = earlier?.status === 'blocking-findings' && result.pass === true && run.startedSeq > (earlier.endedSeq ?? Infinity);
+        if (earlier?.pass === false && !supersedesBlocking) {
+          result.pass = false; result.status = earlier.status; result.reason = earlier.reason; result.blockedBy = 'an earlier review run of this chat';
+        }
         reviews.set(run.rootId, result);
         log(`review lock ${run.rootId}: ${result.status}`);
       } finally { runs.delete(info.runId); }
@@ -267,12 +335,13 @@ export function installReviewLock(ctx, home, { snapshots, get, mergeKept, quietT
     cache.set(folder, branch); return branch;
   };
 
-  /** The git/gh commands of this text that merge or push into main. Empty when none (or unreadable: fail-closed only
-   * for the obvious forms handled here). */
+  /** The git/gh commands of this text that merge or push into main. Fail-closed when a git/gh merge/push text cannot
+   * be parsed cleanly. */
   const mergeTargetsMain = async (text, pwsh, cwd, signal) => {
     const cache = new Map(); const found = [];
     let dir = cwd; let overridden; let commands;
-    try { commands = host.shellCommands(text, pwsh, 0, false, {}); } catch { return found; }
+    const seen = {};
+    try { commands = host.shellCommands(text, pwsh, 0, false, seen); } catch { return [{ sub: 'unreadable', dir }]; }
     for (const words of commands) {
       const prog = baseName(words[0] ?? '');
       if (['cd', 'pushd', 'chdir', 'set-location', 'sl'].includes(prog)) {
@@ -291,11 +360,15 @@ export function installReviewLock(ctx, home, { snapshots, get, mergeKept, quietT
         dir = at;
         continue;
       }
-  if ((call.sub === 'merge' && mergeCall(call)) || call.sub === 'push' || call.sub === 'send-pack') {
-    const branch = overridden ?? await branchAt(at, signal, cache);
-    const intoMain = call.sub !== 'merge' && call.args.some((w) => isMain(pushDestination(w, branch)));
+      if ((call.sub === 'merge' && mergeCall(call)) || call.sub === 'push' || call.sub === 'send-pack') {
+        const branch = overridden ?? await branchAt(at, signal, cache);
+        const intoMain = call.sub !== 'merge' && call.args.some((w) => isMain(pushDestination(w, branch)));
         if (targetsMain(call, branch) || intoMain) found.push({ sub: call.sub === 'merge' ? 'merge' : 'push', dir: at });
       }
+    }
+    if (found.length === 0 && (seen.odd === true || seen.over === true)) {
+      const dynamicGit = seen.text === true || commands.some((ws) => ws.some((w) => baseName(w) === 'git' || baseName(w) === 'gh') && ws.some((w) => /\$|\u0000/.test(w)));
+      if (dynamicGit) return [{ sub: 'unreadable', dir }];
     }
     return found;
   };
@@ -325,7 +398,7 @@ export function installReviewLock(ctx, home, { snapshots, get, mergeKept, quietT
     await settle(rootId);
     const targets = await mergeTargetsMain(text, exec.name === 'pwsh', cwd, exec.signal);
     if (targets.length === 0) return undefined;
-    const what = targets[0].sub === 'push' ? 'push into main' : 'merge into main';
+    const what = targets[0].sub === 'unreadable' ? 'unreadable git/gh merge or push command' : targets[0].sub === 'push' ? 'push into main' : 'merge into main';
     const head = `Composer Plus review lock: the ${what} was stopped before it ran. `;
     const tail = ' The lock does not start a second review round. Tell the user this reason and end the turn.';
     if ([...runs.values()].some((run) => run.rootId === rootId && !run.skip)) return stop(`${head}The reviewer subagent is still running or its result is not recorded yet.${tail}`);

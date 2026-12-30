@@ -27,7 +27,10 @@ provideReviewLockHost({ shellCommands, argsOf: (raw) => (typeof raw === 'string'
   json: (v, s = 200) => new Response(JSON.stringify(v), { status: s, headers: { 'content-type': 'application/json' } }) });
 const root = mkdtempSync(join(tmpdir(), 'cp-review-lock-'));
 const locks = [];
-const findings = '[P2] src/x.mjs:10 - `const a = 1` - An actionable finding.';
+const findings = '[P3] src/x.mjs:10 - `const a = 1` - A minor finding.';
+const blockingP2 = '[P2] src/x.mjs:10 - `const a = 1` - An actionable P2 finding.';
+const blockingP1 = '[P1] src/x.mjs:12 - `const b = 2` - A P1 bug.';
+const blockingP0 = '[P0] src/x.mjs:14 - `eval(x)` - A P0 security issue.';
 const LIMIT_MS = 30000;
 /** Waits for an event, never for a fixed time. Past the limit the test fails and names what did not happen. */
 const reached = (promise, what) => {
@@ -376,6 +379,58 @@ try {
     assert.deepEqual(h.warnings.filter((w) => /parent chat of subagent \S+ is unknown/.test(w)).map((w) => /subagent (\S+) is/.exec(w)[1]),
       ['child-unknown-parent', 'child-not-in-agents'], 'the log names each run that is not recorded');
     assert.match((await merge(h)).reason, /No reviewer subagent run is recorded/);
+  }
+  // 23. Phase 3A: non-reviewer coding/research subagents do not track or lock the chat (even when prompt mentions "Auto review" or "incele"); real reviewer runs do.
+  {
+    const h = setup({ chatId: 'chat-non-reviewer' });
+    const worker = { id: 'child-coder', session: { header: { cwd: repo, origin: 'subagent', parentSession: 'chat-non-reviewer', preset: 'damon-worker', description: 'Fix auth bug' } } };
+    h.agents.set('child-coder', worker);
+    h.emit('subagent/start', { runId: 'run-coder', id: 'child-coder', parentSessionId: 'chat-non-reviewer', preset: 'damon-worker', description: 'Fix auth bug', prompt: 'Fix auth bug.\nIf Auto review denies a step, stop and report.' });
+    assert.equal(h.lock.runs.has('run-coder'), false, 'damon-worker subagent with Auto review text is not tracked');
+    // Un-preset Turkish worker saying "Logları incele ve düzelt" is not tracked either.
+    const trWorker = { id: 'child-tr', session: { header: { cwd: repo, origin: 'subagent', parentSession: 'chat-non-reviewer' } } };
+    h.agents.set('child-tr', trWorker);
+    h.emit('subagent/start', { runId: 'run-tr', id: 'child-tr', parentSessionId: 'chat-non-reviewer', description: 'Logları incele ve düzelt', prompt: 'Logları incele ve düzelt. If Auto review denies a step, stop.' });
+    assert.equal(h.lock.runs.has('run-tr'), false, 'Turkish coding worker is not tracked');
+    // Worker edits files and finishes with plain prose; chat must NOT become permanently locked.
+    writeFileSync(join(repo, 'file.txt'), 'fixed by worker\n');
+    h.emit('subagent/end', { runId: 'run-coder', id: 'child-coder', parentSessionId: 'chat-non-reviewer', stopReason: 'completed', lastAssistantMessage: [{ type: 'text', text: 'Done implementing fix.' }] });
+    await h.lock.settle('chat-non-reviewer');
+    assert.equal(h.lock.reviews.has('chat-non-reviewer'), false, 'non-reviewer end records no failing review');
+    // Now real reviewer subagent runs and passes cleanly -> merge allowed!
+    h.agents.set('child-rev', { id: 'child-rev', session: { header: { cwd: repo, origin: 'subagent', parentSession: 'chat-non-reviewer', preset: 'damon-reviewer' } } });
+    h.emit('subagent/start', { runId: 'run-rev', id: 'child-rev', parentSessionId: 'chat-non-reviewer', preset: 'damon-reviewer', description: 'Run review-guard on final diff' });
+    assert.equal(h.lock.runs.has('run-rev'), true, 'damon-reviewer subagent is tracked');
+    await h.started('run-rev');
+    await h.end('run-rev', REVIEW_CLEAN);
+    assert.equal((await merge(h)).kind, 'allow', 'merge passes after worker + clean reviewer');
+    writeFileSync(join(repo, 'file.txt'), 'one\n');
+  }
+  // 24. Phase 3A: open P0/P1/P2 findings (including bulleted/unformatted lines alongside P3) block merge into main; a clean re-review started after fixes supersedes blocking-findings (unlike integrity failures).
+  for (const [label, text] of [['P0', blockingP0], ['P1', blockingP1], ['P2', blockingP2], ['bulleted P1 + P3', `${findings}\n- [P1] b.js:2 - \`eval(y)\` - critical RCE`], ['unquoted P0 + P3', `${findings}\n[P0] b.js:2 - eval(y) - critical RCE`]]) {
+    assert.equal(classifyVerdict(text).kind, 'blocking-findings', `${label} classified as blocking-findings`);
+    const h = setup({ chatId: `chat-block-${label.replace(/\W+/g, '-')}` });
+    h.start(`run-${label}`, `child-${label}`); await h.started(`run-${label}`);
+    await h.end(`run-${label}`, text);
+    const res = await merge(h);
+    assert.equal(res.kind, 'deny', `${label} finding blocks merge into main`);
+    assert.match(res.reason, /P0\/P1\/P2 findings/);
+    // A subsequent clean review started after blocking-findings ended unlocks merge.
+    h.start(`run-fix-${label}`, `child-fix-${label}`); await h.started(`run-fix-${label}`);
+    await h.end(`run-fix-${label}`, REVIEW_CLEAN);
+    assert.equal((await merge(h)).kind, 'allow', `${label}: subsequent clean re-review supersedes blocking-findings`);
+  }
+  // 25. Phase 3A: mergeTargetsMain is fail-closed when shellCommands throws on a git/gh command.
+  {
+    const h = setup({ chatId: 'chat-unreadable' });
+    provideReviewLockHost({ shellCommands: () => { throw new Error('boom'); } });
+    try {
+      const res = await merge(h);
+      assert.equal(res.kind, 'deny', 'unreadable git command fails closed');
+      assert.match(res.reason, /unreadable git\/gh merge or push command/);
+    } finally {
+      provideReviewLockHost({ shellCommands });
+    }
   }
   console.log('review lock checks passed');
 } finally { for (const lock of locks) await reached(lock.settle(), 'the open review runs end').catch(() => {}); rmSync(root, { recursive: true, force: true }); }

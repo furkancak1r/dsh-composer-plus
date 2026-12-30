@@ -115,6 +115,25 @@ try {
   assert.equal(r3.content, undefined, 'another chat: unchanged');
   const block = { kind: 'block', feedback: [{ type: 'text', text: 'no' }] };
   assert.equal(await post({ agent: agent('S'), name: 'bash' }, { content: [] }, async () => block), block);
+  // Phase 3A: subagents inherit root chat secret masking; structured decision.value, block feedback, and error messages are masked too.
+  const subAgent = agent('K-sub', { origin: 'subagent', parentSession: 'S', delegationDepth: 1 });
+  const rSub = await post({ agent: subAgent, name: 'bash' }, { content: [{ type: 'text', text: `leaked ${SECRET}` }] }, async () => ({ kind: 'accept' }));
+  assert.deepEqual(rSub.content, [{ type: 'text', text: 'leaked [secret]' }], 'subagent output masks parent secret');
+  const rVal = await post({ agent: agent('S'), name: 'bash' }, { content: [{ type: 'text', text: SECRET }] }, async () => ({ kind: 'accept', value: { token: SECRET, [SECRET]: 1, when: new Date(0), buf: Buffer.from(`x-${SECRET}`), nested: [`x-${SECRET}`] } }));
+  assert.equal(rVal.content, undefined, 'decision.value is not clobbered by result.content');
+  assert.equal(rVal.value.token, '[secret]');
+  assert.equal(rVal.value['[secret]'], 1, 'object key masked');
+  assert.ok(rVal.value.when instanceof Date, 'Date preserved');
+  assert.equal(rVal.value.buf.toString('utf8'), 'x-[secret]', 'Buffer masked');
+  const rBlock = await post({ agent: agent('S'), name: 'bash' }, { content: [] }, async () => ({ kind: 'block', feedback: [{ type: 'text', text: `err ${SECRET}` }], info: { reason: `bad ${SECRET}` } }));
+  assert.deepEqual(rBlock.feedback, [{ type: 'text', text: 'err [secret]' }], 'block feedback masks secret');
+  assert.equal(rBlock.info.reason, 'bad [secret]', 'block info.reason masks secret');
+  const rErr = await post({ agent: agent('S'), name: 'bash' }, { isError: true, error: { message: `failed with ${SECRET}` } }, async () => ({ kind: 'accept' }));
+  assert.equal(rErr.kind, 'block');
+  assert.deepEqual(rErr.feedback, [{ type: 'text', text: 'failed with [secret]' }], 'error message masks secret');
+  const rDualErr = await post({ agent: agent('S'), name: 'bash' }, { isError: true, content: [{ type: 'text', text: `out ${SECRET}` }], error: { message: `err ${SECRET}` } }, async () => ({ kind: 'accept' }));
+  assert.equal(rDualErr.kind, 'block', 'dual content+error leak converts to scrubbed block');
+  assert.deepEqual(rDualErr.feedback, [{ type: 'text', text: 'out [secret]' }]);
 
   // The gate: the agent's file tools cannot open the secrets folder, by any path to it.
   const pre = hooks.get('tools/pre-execute');
