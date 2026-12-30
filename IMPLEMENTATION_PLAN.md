@@ -1,3 +1,68 @@
+# Tether push history (branch fix/push-attempt-history, base main b35398a1, 2026-12-30; not live)
+
+Goal: a GitHub comment says that the gateway keeps only the last push error of each iPhone, in memory. The code shows that this is correct: `pushFails` held one entry for each phone, a later success deleted it, and a restart lost it. The Mac page must show the last push attempts of each iPhone with their result, also after a later success and after a restart.
+
+Approval of the owner (2026-12-30): "düzelt bunu adama da kibarca yanıt ver" (repair this, and also give the man a polite answer). The task covers the tests, one review round, the branch push, CI and main. It does not cover the live copy, a release, an npm publish, or a message on GitHub.
+
+## Finish condition
+
+- `node test/tether-gateway.test.mjs` exits 0. It shows the three results (accepted, failed, unknown), the restart, the limit, the removal, and that no text, token or key goes into the file or to the page.
+- `npm test` exits 0 on Node 26 and on Node 22.
+- One review round is closed, with each finding corrected.
+- Each job of `CI_JOBS` is green on the last commit of the branch and on the merge commit of main.
+
+## Design
+
+- `pushes.json` in the gateway folder (mode 0600, atomic write): for each paired iPhone, its newest 50 attempts as `{ at, kind, result, status?, reason? }`.
+- `result` is `accepted` (APNs answered 200), `failed` (APNs answered another status) or `unknown` (no answer: a timeout, a lost connection, or a gateway that closed during the send). `accepted` does not prove that the iPhone showed the notification.
+- The gateway saves the attempt as `unknown` before the send. The answer then changes this record. Thus a crash during the send also leaves a record.
+- No text can enter. `kind` comes from a fixed list, and another title becomes `Other`. `reason` stays only when it is one plain word, as in Apple's table. The same function makes each record when the file is read, so a changed file cannot add a field.
+- A failed write or a damaged file stops neither the gateway nor a push.
+- When an iPhone is removed or its pairing ends, its records go too. A late answer cannot bring them back.
+- A closed gateway ignores a late answer. Without this rule, it could overwrite the files of the new gateway in the same folder.
+- `state()` gives each iPhone its records, newest first. The line "Last push failed" comes from the newest record that has a result, so it also stays after a restart.
+- The page shows a closed "Push history" list under each iPhone. It also works with an older gateway that is still in memory and sends no history.
+- `put()` in the page compared the new HTML with `innerHTML`. The browser adds `<tbody>` to a table, so the two were never equal and each table was made again each second. That would close the list. Now `put()` compares with the last HTML that it wrote, and keeps an open list open.
+
+Allowed paths: `tether/gateway/server.mjs`, `tether/gateway/admin.html`, `test/tether-gateway.test.mjs`, `tether/README.md`, `tether/FEATURES.md` and this file.
+
+## Limits
+
+- Only a real send gets a record. A notification that a setting stops (switched off, outside the hours, only from Damon) has none, and Tether's own local alert has none.
+- The history is on the Mac page, not in the iPhone app.
+
+## Checks (2026-12-30, on this Mac, before the review)
+
+- `node test/tether-gateway.test.mjs`: 47 of 47 on Node 26. Three of these tests are new.
+- `npm test`: 237 of 237 on Node 26 and on Node 22.
+- The real page in headless Chrome, with invented phones and a closed port in the place of Apple, as a page (640 px) and as the DSH popover (420 px): the list is closed at first, a click and the Enter key change it, and a new attempt keeps it open at the same place. The table is not made again while nothing changes. No page error and no horizontal overflow.
+
+Not verified: a push through Apple's real server, and the page in the desktop app.
+
+## Review (one round, separate read-only agent, on `a7234db2`: P0 0, P1 0, P2 0, P3 1, P4 1; a second round is forbidden)
+
+1. P3: the limit of 10 seconds did not end a push when the connection to Apple stopped during its TLS start. `req.close()` gives no `close` event there, so `send()` never answered, and the line above the history kept the older result. The base has the same fault. Corrected: the time limit uses `req.destroy()`. Test: "push history: a connection that stops during its TLS start ends as no answer after the time limit".
+2. P4: a gateway that closed while it read the grants of an approval could still send the push, without a record. The base sends this push too. Corrected: a closed gateway sends no push. Test: "push history: a gateway that closes while it reads the grants of an approval sends no push".
+
+The agent also made 16 wrong versions in scratch copies, and the new tests failed on each one. One synchronous write needs a median of 0.4 to 0.5 ms with 1 to 10 phones.
+
+After the corrections, `node --test test/tether-gateway.test.mjs` passes 49 of 49 on Node 26. In a scratch copy without the two corrections, only these two tests of the nine push tests fail.
+
+Approval of the owner (typed in the chat, 2026-12-30): "Onaylıyorum (canlı değil): fix/push-attempt-history dalında review'un iki bulgusunu testleriyle düzelt, plana yaz, güncel main ile birleştir, commit'le, dalı origin'e push et, CI yeşil olunca main'e al ve main'i push et." Auto review refused the commit of the corrections. The owner then approved the commit of the three files, the merge, the push and main again in the chat (10:28).
+
+## Checks after the merge of main `c8bed06f` (2026-12-30, on `5e6a0629`)
+
+- `node --test test/tether-gateway.test.mjs`: 49 of 49 on Node 26.
+- `npm test` on Node 26: the first run gave 237 of 238, and `test/predict.test.mjs` ended with exit code 13. The second run gave 238 of 238. The load was 13.95 before the first run.
+- `npm test` on Node 22: 238 of 238.
+- `test/predict.test.mjs` and its code are the same as on main. The test gives two requests 20 ms to start. In a scratch copy, a delay of 60 ms for these two requests gives the same exit code 13: the third request then becomes the first one and waits for a release that comes only after it. Thus a slow start under load is the probable cause, but the failed run itself was not traced. This branch does not change that test.
+
+Main then moved to `29f0e9fa` before the merge into main, so the branch merged it too. It changed only `test/pdos-domain.test.mjs` and this file. On the merged tree, `test/pdos-domain.test.mjs` passes and `test/tether-gateway.test.mjs` passes 49 of 49 on Node 26. The full `npm test` did not run again on this Mac after this second merge. CI runs it.
+
+The CI results are not in this file, because each new commit needs a new CI run. Read them on GitHub for the last commit of the branch and for the merge commit of main.
+
+---
+
 # PDOS task graph: a random-graph test (branch test/pdos-random-dag-properties, base main c8bed06f, 2026-12-30; not live)
 
 Source: Furkan sent https://x.com/bholmesdev/status/2138010573598032078 (2026-12-30). The post recommends property tests. `docs/pdos/06-implementation-backlog.md` (E1.4) requires a "property test on random DAGs", and `test/pdos-domain.test.mjs` had only fixed examples and one chain of 10,000 tasks.
