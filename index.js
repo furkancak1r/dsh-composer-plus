@@ -24,7 +24,7 @@
  *   backups, session log check and repair, and a rescue console in the backup folder for a restore while dsh is closed.
  */
 import { mkdirSync, renameSync, writeFileSync, closeSync, constants, existsSync, fstatSync, lstatSync, opendirSync, openSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
-import { appendFile, chmod, copyFile, cp, lstat, mkdir, mkdtemp, open, readdir, readFile, readlink, realpath, rename, rm, rmdir, stat, symlink, unlink, writeFile } from 'node:fs/promises';
+import { appendFile, chmod, copyFile, cp, lstat, mkdir, mkdtemp, open, opendir, readdir, readFile, readlink, realpath, rename, rm, rmdir, stat, symlink, unlink, writeFile } from 'node:fs/promises';
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { cpus, homedir, loadavg, platform as osPlatform, release as osRelease, tmpdir, userInfo } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
@@ -6856,25 +6856,8 @@ function sameResolvedPath(a, b) {
  * parsed git command: no variables, substitutions, globs, quotes with expansion, pipes, redirections, chains, folder
  * changes or other commands; anything else stays behind the approval gate. Over-deny is accepted. */
 function routineRemoval(command, pwsh, base) {
-  if (typeof command !== 'string' || command === '') return false;
-  let quote = null;
-  for (let i = 0; i < command.length; i++) {
-    const c = command[i];
-    if (quote !== null) {
-      if (c === quote) { quote = null; continue; }
-      if (quote === '"' && (c === '\\' || c === '$' || c === '`')) return false;
-      if (c === '\n' || c === '\r' || c === '\0') return false;
-      continue;
-    }
-    if (c === "'" || c === '"') { quote = c; continue; }
-    if ('\\$`|&;<>(){}[]*?~#\n\r\0'.includes(c)) return false;
-  }
-  if (quote !== null) return false;
-  const seen = { odd: false, ps: new Set(), called: new Set(), exp: new Set(), remote: new Set() };
-  const commands = shellCommands(command, pwsh, 0, false, seen);
-  if (seen.odd || seen.over || seen.pipe || seen.called.size > 0 || seen.remote.size > 0 || commands.length !== 1) return false;
-  const words = commands[0];
-  if (words.length < 4 || words[0] !== 'git') return false;
+  const words = plainWords(command, pwsh);
+  if (words === undefined || words.length < 4 || words[0] !== 'git') return false;
   let i = 1;
   let dir = base;
   while (words[i] === '-C') {
@@ -6908,6 +6891,97 @@ function routineRemoval(command, pwsh, base) {
     return true;
   }
   return false;
+}
+/** The words of a text that is one plain command (routineRemoval, ownTempFolder); undefined for each other text: a
+ * variable, a substitution, a glob, a brace, an escape, a comment, a pipe, a redirect, a chain or an open quote. */
+function plainWords(command, pwsh) {
+  if (typeof command !== 'string' || command === '') return undefined;
+  let quote = null;
+  for (let i = 0; i < command.length; i++) {
+    const c = command[i];
+    if (quote !== null) {
+      if (c === quote) { quote = null; continue; }
+      if (quote === '"' && (c === '\\' || c === '$' || c === '`')) return undefined;
+      if (c === '\n' || c === '\r' || c === '\0') return undefined;
+      continue;
+    }
+    if (c === "'" || c === '"') { quote = c; continue; }
+    if ('\\$`|&;<>(){}[]*?~#\n\r\0'.includes(c)) return undefined;
+  }
+  if (quote !== null) return undefined;
+  const seen = { odd: false, ps: new Set(), called: new Set(), exp: new Set(), remote: new Set() };
+  const commands = shellCommands(command, pwsh, 0, false, seen);
+  if (seen.odd || seen.over || seen.pipe || seen.called.size > 0 || seen.remote.size > 0 || commands.length !== 1) return undefined;
+  return commands[0];
+}
+/** A path word that is literal and absolute, without a trailing "/"; undefined for each other word (also with "..",
+ * "." or "//"). */
+const literalPath = (word) => (isText(word, 4096) && word.startsWith('/') && word !== '/' && !unread(word) && posix.normalize(word) === word ? word.replace(/\/$/, '') : undefined);
+const OWN_TEMP_ENTRIES = 50000;
+/** Whether `command` (a bash call that removalKinds cannot read, for example because the folder has more entries than
+ * its budget) only removes a temporary folder that this agent made in this chat (owner, 2026-12-29). All of these must
+ * be true, and each doubt or error gives false (the refusal stays):
+ * - one plain command: rm with -r, -R and -f only, and one literal absolute path;
+ * - the path is below a scratch folder (scratchRoots) that does not hold the home folder, with no symlink below that
+ *   scratch folder, and it is a folder;
+ * - the agent's own log (after a fork's inherited events, without withdrawn steps) has a successful plain bash call that
+ *   made it: `mkdir <path>` or `mktemp -d` (no other option than -t: -u makes no folder) with the path as its output.
+ *   `mkdir -p` proves nothing: it also succeeds for a folder that another chat made while the call waited. A background
+ *   call neither: its result comes before its end. A call id counts for one call and its first result only: dsh makes
+ *   `call-<index>` when the provider sends no id, so a later step can use it again;
+ * - the folder on the disk was made during that call (its birth time), so it is not a later folder with the same name;
+ * - it is not in a repository (also a bare one) or below a .worktrees folder, and it holds none at any depth, and the
+ *   command does not run inside it (compared without letter case).
+ * ponytail: a file that somebody else put in that folder goes too, a folder of more than `limit` entries keeps the
+ * refusal, and a change of the folder between this check and the run of rm is not seen (an approval card can wait in
+ * between). Only rm itself could close that gap. */
+async function ownTempFolder(command, session, cwd, limit) {
+  try {
+    const words = plainWords(command, false);
+    if (words === undefined || words[0] !== 'rm' || words.length < 3 || !words.slice(1, -1).every((w) => /^-[rRf]+$/.test(w)) || !words.slice(1, -1).some((w) => /r/i.test(w))) return false;
+    const path = literalPath(words[words.length - 1]);
+    if (path === undefined) return false;
+    const real = realpathSync(path);
+    const home = realOr(homedir());
+    if (!scratchRoots().some((r) => path.startsWith(`${r}/`) && real === `${realpathSync(r)}${path.slice(r.length)}` && !`${home}/`.startsWith(`${realpathSync(r)}/`))) return false;
+    const born = lstatSync(real);
+    if (!born.isDirectory() || gitFolderOf(real) !== undefined || /\/\.worktrees\//iu.test(`${real}/`)) return false;
+    for (let d = real; d !== '/'; d = posix.dirname(d)) if (existsSync(join(d, 'HEAD')) && existsSync(join(d, 'refs'))) return false; // a bare repository
+    if (typeof cwd !== 'string' || `${realOr(cwd)}/`.toLowerCase().startsWith(`${real}/`.toLowerCase())) return false;
+    const events = session.snapshotEvents(); const from = session.inheritedEventCount;
+    if (!Number.isInteger(from)) return false;
+    const hidden = withdrawn(events); const calls = new Map(); let made = false;
+    for (const e of events.slice(from)) {
+      if (e.type === 'tool/call') calls.delete(e.data?.callId);
+      if (hidden(e.seq)) continue;
+      if (e.type === 'tool/call' && e.data?.name === 'bash') {
+        const args = argsOf(e.data.arguments);
+        if (args?.run_in_background === true || !/^\s*(?:mkdir|mktemp)\s/.test(args?.command)) continue;
+        const w = plainWords(args.command, false);
+        if (w?.[0] === 'mkdir' && w.length === 2 && literalPath(w[1]) === path) calls.set(e.data.callId, { time: e.time });
+        else if (w?.[0] === 'mktemp' && w[1] === '-d' && w.slice(2).every((x) => x === '-t' || !x.startsWith('-'))) calls.set(e.data.callId, { time: e.time, output: true });
+      } else if (e.type === 'tool/result') {
+        const message = e.data?.message; const call = calls.get(message?.source?.callId);
+        calls.delete(message?.source?.callId);
+        if (call === undefined || message.isError === true) continue;
+        const text = textBlocks(message.content);
+        // The kernel's coarse clock can be some milliseconds behind the clock of the log.
+        if (!BASH_FAIL.test(text) && (call.output !== true || text.trim() === path) && born.birthtimeMs >= call.time - 50 && Math.floor(born.birthtimeMs) <= e.time) made = true;
+      }
+    }
+    if (!made) return false;
+    const todo = [real]; let left = limit;
+    while (todo.length > 0) {
+      const dir = todo.pop(); const names = new Set();
+      for await (const e of await opendir(dir)) { // one entry at a time, so a large flat folder stops at the limit too
+        if (--left < 0) return false;
+        names.add(e.name.toLowerCase());
+        if (e.isDirectory()) todo.push(join(dir, e.name)); // a symlink is no folder here, and rm does not follow it
+      }
+      if (names.has('.git') || names.has('.worktrees') || (names.has('head') && names.has('refs'))) return false; // also a bare repository
+    }
+    return true;
+  } catch { return false; }
 }
 export function removalKinds(command, pwsh = false, cwd = undefined) {
   const out = { branch: false, worktree: false, odd: false, command: '', routine: false, reasons: [] };
@@ -7641,7 +7715,7 @@ export const removalRefusal = (what, shown, odd, reasons = []) => {
  * Else it lets each command run, so the Approve button must not hide a block for it. The client reads the same state from
  * the `assistant-status` route (`sessionId: null` when the guard is off). */
 export const removalGuardOn = (assistant) => assistant.isOn() && isText(assistant.id(), 128);
-export function installRemovalGuard(ctx, assistant, now = Date.now, read = removalKinds) { // `read`: a test can give a reader that throws
+export function installRemovalGuard(ctx, assistant, now = Date.now, read = removalKinds, ownTempLimit = OWN_TEMP_ENTRIES) { // `read` and `ownTempLimit`: a test can give a reader that throws and a low limit
   const get = serviceGetter(ctx);
   const logOf = async (id) => {
     try { const session = get('agents')?.get?.(id)?.session; if (typeof session?.snapshotEvents === 'function') return { events: session.snapshotEvents(), inherited: session.inheritedEventCount }; } catch { /* read the stored log */ }
@@ -7671,6 +7745,9 @@ export function installRemovalGuard(ctx, assistant, now = Date.now, read = remov
     // runs without a typed approval; git itself refuses an unmerged branch or a dirty worktree. Every other branch,
     // worktree or remote removal stays behind the approval gate below.
     if (found.routine === true) return next();
+    // Owner, 2026-12-29: a temporary folder that this agent made itself, when only the reading of it failed. The check
+    // reads this computer, so a call for another execution host (`environment` in an older dsh) keeps the refusal.
+    if (found.odd && !found.branch && !found.worktree && exec.name === 'bash' && exec.host === undefined && exec.environment === undefined && await ownTempFolder(command, session, cwd, ownTempLimit)) return next();
     const root = assistant.rootOf(exec.agent?.id);
     const named = removalApprovals(await logOf(home), root === home ? undefined : await logOf(root), now());
     const want = found.odd ? { branch: true, worktree: true } : found;
@@ -16751,6 +16828,8 @@ const RUN_WRAPPERS = new Set(['env', 'sudo', 'command', 'exec', 'nice', 'nohup',
 /** The options of a wrapper that take the next word as their value (review 1: `sudo -u bob node …` read bob as the command). */
 const WRAPPER_VALUE = { sudo: /^-[ugpCDhrRTU]$/, env: /^-[uCS]$/, nice: /^-n$/, exec: /^-a$/, timeout: /^-[sk]$/ };
 const realOr = (path) => { try { return realpathSync(path); } catch { return path; } };
+/** The scratch folders (~/Library/Caches, /tmp, /var/tmp, the system temp folder), as written and as real paths. */
+const scratchRoots = () => [...new Set([join(homedir(), 'Library', 'Caches'), '/tmp', '/private/tmp', '/var/tmp', '/private/var/tmp', tmpdir()].flatMap((r) => [r, realOr(r)]))];
 const homeWord = (word) => word.replace(/^(?:~|\$HOME|\$\{HOME\})(?=\/|$)/, homedir()).replace(/^(?:\$TMPDIR|\$\{TMPDIR\})(?=\/|$)/, tmpdir());
 /** The script path that `command` (a bash or pwsh text) runs from a scratch folder (~/Library/Caches, /tmp, /var/tmp, the
  * system temp folder, also as $TMPDIR) outside `folder` (the chat's folder), or undefined. A relative path starts at `base`
@@ -16762,7 +16841,7 @@ const homeWord = (word) => word.replace(/^(?:~|\$HOME|\$\{HOME\})(?=\/|$)/, home
  * runs those in a child shell); a script that another tool runs (npx, make) is not found. Auto review stays the gate. */
 export function scratchScript(command, base, folder, pwsh = false) {
   if (typeof command !== 'string' || typeof base !== 'string') return undefined;
-  const roots = [...new Set([join(homedir(), 'Library', 'Caches'), '/tmp', '/private/tmp', '/var/tmp', '/private/var/tmp', tmpdir()].flatMap((r) => [r, realOr(r)]))];
+  const roots = scratchRoots();
   const own = typeof folder === 'string' ? [folder, realOr(folder)] : [];
   let at = base;
   for (const words of shellCommands(command, pwsh)) {
