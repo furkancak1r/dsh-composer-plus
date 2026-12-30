@@ -3945,9 +3945,8 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
     }
     /** Approve button: an `onay` sentence shows once (the owner, 2026-11-12: "ikisinde de aynı metin yazıyor sadece onay
      * butonunun çıkması yeterli"). While its button shows, dsh's code block of the sentence is hidden: the button holds the
-     * whole sentence. Any other `onay` block with a button-worthy sentence (sent, answered, a newer block holds the
-     * approval, or its button is hidden for now: the chat runs, the composer has text) shows the sentence as plain gray
-     * text. A block that never gets a button (too long, a character outside APPROVAL_CHARS) stays dsh's code block. The
+     * whole sentence. Any other `onay` block with a button-worthy sentence (sent, replaced by a newer block, taken back,
+     * expired, or its button is hidden for now: the composer has text) shows the sentence as plain gray text. A block that never gets a button (too long, a character outside APPROVAL_CHARS) stays dsh's code block. The
      * chat log, dsh's Copy (the answer's Markdown), Tether and other viewers keep the block as it is.
      * ponytail: found through dsh's markup (a `.md-code-block` in the answer's `[data-chat-node-key]` row whose
      * `[data-code-block-content]` text is the sentence); if dsh changes it, the code block shows again. A code block of
