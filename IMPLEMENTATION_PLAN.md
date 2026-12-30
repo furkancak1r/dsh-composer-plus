@@ -35,7 +35,13 @@ Cause: the section "Review" of the three flaky tests (2026-12-17, "Perf, round 2
 
 - P3, this file, section "Evidence": the text said that the place of case 4 hides the fault. This was false. The reviewer ran case 4 after one `assertFast` without `warmUp()`, and it passed in 4 of 4 runs. The author repeated it: passed, 9.6 to 10.4 ms for each unit. Correction: the evidence item about the warmup. No code changed, so no new test.
 - No finding in index.js, in the tests or in the docs. The reviewer also saw both tests exit 1 with the old text. No native speaker checked the translations.
-- origin/main moved to `aec1234e` (v1.59.0) during the work. A trial merge (`git merge-tree`) had no conflict. This branch does not contain that merge.
+
+## Merge of origin/main `aec1234e` (v1.59.0, 2026-12-30, after the review)
+
+- The merge had no conflict. Only `index.js` changed on both sides, and git combined it. The merge line, `TASK_LINES` and `ASSISTANT_LIMITS` did not change on main.
+- `eb56512f` and `6fb57974` are on main as `029cd4ea` and `26920b56`. This branch has them only through main.
+- The generated pages did not change: `node scripts/build-docs.mjs --check` exits 0. A task with the line still keeps 3,651 characters.
+- `npm test` after the merge: 241 of 241, exit 0.
 
 # Weekly error fixes: task lines, removal refusal, BOM, old approve button (branch fix/weekly-composer-error-fixes-clean, base main efc86a2b, 2026-12-30; not live)
 
