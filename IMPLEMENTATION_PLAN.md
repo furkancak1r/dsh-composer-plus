@@ -40,8 +40,44 @@ Allowed paths: `index.js`, `src/host/chat-read.mjs`, `src/client/10-core.js`, `s
 
 ## State
 
-- 2026-12-30: the code and its tests are written. `npm test`: 239 of 239, exit 0.
-- Open: the proof that the new cases fail without the correction, the real isolated dsh, the measurement and the review round.
+- 2026-12-30: the code (`4fb46811`, then `e1db62c3`), its tests, the review round and the measurement are done. Local only: no push, no merge, not live.
+- **A gain is not proved.** The merge into main is a separate decision of the owner. Damon starts it after a check for the owner's own changes.
+
+## Checks (2026-12-30, on `e1db62c3`)
+
+- `npm test`: 240 of 240, exit 0.
+- `test/browser-reply-open.mjs`: PASS in a real isolated dsh 0.2.2-rc.3, 0.3.0-rc.5 and 0.4.0-alpha.1, with the case `cold` (first open after a dsh start).
+- `test/chat-read.test.mjs` finds the errors: 4 of its 6 tests fail with `4fb46811`, and 6 of 6 fail with the base `5a4d1873`.
+
+## Review (one round, separate read-only agent, on `4fb46811`: P0 0, P1 0, P2 2, P3 2, P4 1; all corrected in `e1db62c3`; a second round is forbidden)
+
+- The light GET added one more read of the whole log at the click. Now the routes share one read.
+- A read that began while dsh started the agent decoded the log again, and a read did not stop when the chat came into memory. Now it stops, and the caller gets the live chat.
+- An answer could have the state from before a rollback. Now a live chat is read directly.
+- The browser check had no first open after a dsh start: new case `cold`. The gap of Tether is in `tether/FEATURES.md`.
+
+## Measurement (first open of the Damon chat after a dsh start, 1,000 invented turns, dsh 0.3.0-rc.5, before = `5a4d1873`)
+
+Median (range) in ms, 5 runs per side, order A, B, B, A, 0 failed runs. "Apart" means that the two ranges have no common value. The rule from before the batches: a gain counts only when both batches are apart.
+
+| Code | Batch | Before | After | Apart |
+| --- | --- | --- | --- | --- |
+| `4fb46811` | 1 | 286 (246-348) | 275 (273-301) | no |
+| `4fb46811` | 2 | 293 (240-1083) | 287 (221-309) | no |
+| `e1db62c3` | 1 | 283 (267-354) | 262 (222-275) | no |
+| `e1db62c3` | 2 | 365 (301-434) | 267 (229-298) | yes |
+
+- The 10 runs per side of `e1db62c3` together: 349 (267-434) before, 265 (222-298) after. The ranges overlap.
+- One trace run per side gave the opposite order: 348 before, 368 after. One run is no evidence for a gain or a loss.
+- The 1-minute load at the start of a run was 4.2 to 8.0. The last run of batch 2 ended at 15.2, from other work on this Mac.
+- Cost: `loadHostCalls` 65 → 66, and `switchHostCallsP95` 7 → 8 (apart in both batches). No other value is apart in a batch.
+- Inference from the trace: the light GET ends at 162 ms, but dsh's own snapshot requests start at 348 ms and the cards show at 368 ms. So dsh's own read of the chat is now the longer wait. This plugin does not control that read.
+
+## Not verified
+
+- A clear gain, a real first click in the owner's DSH, a slow network, and a measurement on another dsh version.
+- dsh 0.2.0-rc.2 and 0.2.1-rc.2 (`AGENTS.md`, rule 5): they are not installed on this Mac.
+- The merge with the newer main (`eb56512f`), and `npm test` on that content.
 
 ---
 
