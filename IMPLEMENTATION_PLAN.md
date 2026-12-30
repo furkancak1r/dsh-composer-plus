@@ -10,6 +10,8 @@ Each approval has its own state. A click on one approval ends only that approval
 
 The task covers the fix on this branch, one review round, the branch push, the CI runs, the merge into main and the push of main. It does not cover the live copy, a release, an npm publish, a phone installation, or the removal of a branch or worktree. Rule of the owner for this work: "No live updates. Stop on the first definitive review denial."
 
+Auto review refused the first patch for the review findings. Furkan then approved the scope in the chat (2026-12-30): "Onaylıyorum (canlı değil): fix/multiple-approval-buttons dalında 13 review bulgusu Composer Plus ve Tether kodunda düzeltilsin, testleri eklensin, commit ve push edilsin, CI yeşil olunca dal main'e alınıp main push edilsin."
+
 ## Cause (from the code of ca727d96; the failing tests come first)
 
 1. `turnApprovals` read only the answers after the newest user message. The sent approval is such a message, so it ended the approvals beside it. Each other message did the same.
@@ -19,22 +21,23 @@ The task covers the fix on this branch, one review round, the branch push, the C
 
 ## Decisions
 
-1. Key of an approval: the id of its `onay-jetonu` line, else a hash of its sentence (NFC, white space folded). When two blocks of one answer have the same id, the sentence is the key of these blocks.
+1. Key of an approval: the id of its `onay-jetonu` line, else a hash of its sentence (NFC, white space folded). When two blocks of one answer have the same id, the sentence is the key of these blocks. A token that the app writes itself uses the place of the block in its answer, so another send does not change it.
 2. Pending: the blocks of each settled answer of this chat (not of a fork's parent, not withdrawn by a rollback), minus the approvals that left.
 3. A newer answer with other blocks does not hide an older approval. This replaces the rule of 2026-11-12 ("only the newest block"). Reason: the task names four ways to leave the list, and this is not one of them. The agent must not repeat an unchanged request, so a hidden approval would not come back.
 4. An approval leaves the list in four ways:
-   - Sent: a later user message has its token line, or its sentence as whole lines. A quote ("> ") does not count. A message that a rollback withdrew still counts, so the approval does not become clickable again.
+   - Sent: a later user message has its token line, or its sentence as whole lines. A quote ("> ") does not count. A message that a rollback withdrew still counts, so the approval does not become clickable again. The comparison drops only a line that is a pure fence, and only a token line in its exact form.
    - Replaced: a newer block has the same token or the same sentence, also when that block has no button or a rollback withdrew it.
-   - Withdrawn: a later user message withdraws it under the Host's rule (`revokeWordOf`). The functions move to `src/approval-kinds.mjs`, so the Host and the browser use one source. The sentences of sent approvals are not read as a withdrawal. "Sorun yok" is no withdrawal.
+   - Withdrawn: a later user message withdraws it under the Host's rule (`revokeWordOf`). The functions move to `src/approval-kinds.mjs`, so the Host and the browser use one source. The sentences of sent approvals are not read as a withdrawal. "Sorun yok" is no withdrawal. Only a block with a button is a sent approval: the words of each other block are the user's own words.
    - Expired: 24 hours after its answer. The 12 hours of `RELAY_WINDOW_MS` start at the user's message, not at the question. With 12 hours, an approval of the evening would lose its button before the next morning.
-5. The store keeps the sent keys of each chat, also in localStorage. dsh's queue can hold a sent message, so the chat does not show it at once. A reload in that time must not bring the button back.
-6. Tick boxes hold only the safe sentences of one answer, as before. An older answer has its own group, so no old sentence is ticked beside a new one. An unticked sentence stays pending and stays unticked.
+5. The store keeps the sent keys of each chat, also in localStorage. dsh's queue can hold a sent message, so the chat does not show it at once. A reload in that time must not bring the button back. Before each send, the store reads localStorage and merges it (the newest send of a key stays), so two windows do not send the same approval or lose each other's keys.
+6. Tick boxes hold only the safe sentences of one answer, as before. An older answer has its own group, so no old sentence is ticked beside a new one. An unticked sentence stays pending and stays unticked, also after a reload (localStorage `dsh-composer-plus.approvals-unticked`).
 7. Fence lines: the block parser does not change. The gate (`approvable`) refuses each text with a fence line, so such a block gets no button. This is stricter than before.
 8. While a turn runs, or after you stopped it, the pending approvals stay under the newest finished turn. A stopped answer gives no approval of its own.
 9. `approvalNeverJoined`, the 500-character limit and the limit of five blocks per answer do not change.
 10. The Host's readers of the last reply (`askNow`, `busyOf`) do not change.
 11. After a send, the buttons of the chat stay off for 500 ms (`APPROVAL_PAUSE_MS`). The other approvals move up after a click, and the second click of a double click must not send the next one.
-12. A strict live deploy line (`CANLI DEPLOY <PRODUCT> <SHA> ŞİMDİ` or `SAAT HH:MM`) keeps its old limit. Each message that the user types ends it, also an image without text and "Sorun yok". A message that holds only the sentences of other approvals (a click) does not end it. The strict line has no token line, so its product is its token: a newer line for the same product replaces it. The rule reads the strict line only. A looser live sentence ("canlı sunucuya deploy et") follows decision 4, because it is no deploy approval for the deploy gate.
+12. A strict live deploy line (`CANLI DEPLOY <PRODUCT> <SHA> ŞİMDİ` or `SAAT HH:MM`) keeps its old limit. Each message that the user types ends it, also an image (with or without text) and "Sorun yok". A message that holds only the sentences of other approvals (a click) does not end it. The strict line has no token line, so its product is its token. A click on one line ends the other lines for its product. A newer block about a live deploy of that product replaces it, in any form (`deployTokensOf`). A block for another product or a block that is not live keeps it. A looser live sentence ("canlı sunucuya deploy et") follows decision 4, because it is no deploy approval for the deploy gate.
+13. The Host's note about a block without a button goes when a newer note takes its place, or when a newer block has the same token, sentence or live deploy product (`approvalNamesOf`). A newer block for another approval keeps the note.
 
 ## Allowed paths
 
@@ -63,14 +66,19 @@ No other user-visible text changes. When one must change, the work stops and the
 - The time of an answer in dsh 0.2.1-rc.2. In 0.3.0-rc.5 the code sets `finalNode.time` to the time of the `assistant/message` event (`conversation-nodes/assistant.ts` of `dsh-client-ui-chat`). For 0.2.1-rc.2, only the type was read (`AssistantChatData.time: number`). An answer without a time does not expire. No test waited 24 hours in a real dsh.
 - What dsh's queue does with a sent message on a reload.
 - Whether dsh loads older answers of a chat later. `readSaid` keeps its first reading of a message, and that reading uses the answers that the page had then.
+- The content of a message with an image in dsh 0.2.1-rc.2 at run time (F5). In 0.3.0-rc.5 the user nodes hold the raw blocks. For 0.2.1-rc.2, only the type was read.
+- Whether the base version drew the button in the case of F6.
+- The cause of the failed `testFollowingChatStaysResponsive` (see "Evidence of the corrections").
 
-## State (2026-12-30; the code and the local tests are done; open: review round, push, CI, merge)
+## State (2026-12-30; the 13 review findings are corrected; open: a green iOS run, the two browser tests on the corrected code, merge of main `b35398a1`, push, CI, merge into main)
 
 Phase 1, Composer Plus: closed. The code is written, `client.js` is built, and `npm test` ends with 237 of 237 (exit code 0).
 
 Phase 2, Tether: closed (commit `c6f3f9a9`). `Core.swift`, `UI.swift`, `Tests.swift` and `test/tether-approve.test.mjs` have the same rules. The phone has no pause of 500 ms: each send needs its own confirmation, and `optionBusy` blocks a second send.
 
 Phase 3, texts and browser tests: closed. `608c7f4c` has the approved sentence, `861bbedb` merges main `7783e02a`, `f3513f55` and `eccdc391` have the technical texts, `f9d68903` has the browser tests.
+
+Phase 4, review findings: the code and the unit tests are done in Composer Plus and in Tether. It stays open until the iOS tests are green and the two browser tests pass on this code.
 
 ### Solved: the text that had to change
 
@@ -92,6 +100,22 @@ Not from this change: `approveButton.how` says that no button shows while the ch
 - A second iOS run (`test-without-building`) ended with exit code 65: the simulator did not start the app (`Busy`). No test ran in it. The first run has the full result.
 - The last commit that changed `tether/ios` is `c6f3f9a9`.
 
+The five lines above are for the code before the review corrections.
+
+### Evidence of the corrections (2026-12-30, before the merge of main `b35398a1`)
+
+- `npm test`: 238 of 238, exit code 0.
+- `test/pending-approvals.test.mjs`: 42 table cases, green. On the client code before the corrections (`b3462500`), 6 of the 7 new cases are red. The seventh case (a block that is not live keeps the live line) is a guard: it is green on both.
+- `test/approve-button.test.mjs` and `test/tether-approve.test.mjs` (204 shared cases): green.
+- iOS unit tests (`iPhone 17 Pro`, iOS 26.5 simulator, 09:28 to 09:31): **failed, exit code 65**. One test failed: `testFollowingChatStaysResponsive`, "the main thread hung for 5 s". The approval tests `testApproveClient`, `testApprovalBlocksMatchTheMac` and `testPendingApprovalsMatchTheMac` passed.
+  - The chat of the failed test has no `onay` block, so `chatApprovals` finds no approval there and the new comparison rules do not run (read in the code).
+  - The load average at 09:32 was 25.01 (1 minute) and 23.50 (5 minutes). The rule for heavy runs is below 15. The load in the second of the failure was not measured, so load is a suspicion, not the proved cause.
+  - The same test passed in the full run before the corrections.
+- Not run on the corrected code: `test/browser-approve-button.mjs`, `test/browser-approval-card.mjs` and the CI.
+- Changed expectation: case c4 of `test/approve-button.test.mjs` stated that each newer block of the right length removes the note. It keeps the note now, because it is another approval (decision 13).
+
+### Evidence of the first version
+
 Evidence (Node 26.15.1):
 
 - `test/pending-approvals.test.mjs` on the client code of `ca727d96`: 27 failures (19 of the 28 table cases and all 8 screen cases).
@@ -107,37 +131,38 @@ Changed expectations of old tests. Each one stated the old rule; no input change
 - `test/approve-button.test.mjs`, a newest block that is too long: the older approval stays, because it is another approval.
 - Four stores in `test/approve-tickboxes.test.mjs` and `test/approve-button.test.mjs` have a pause of 0, because the checks send again at once. `test/pending-approvals.test.mjs` checks the 500 ms.
 
-Not run: the CI and the review round. No real iPhone was used. Nothing is pushed or merged.
+Not run: the CI. No real iPhone was used. Nothing is pushed or merged.
 
 ### Review (one round, separate read-only agent, on `999924ac` against `7783e02a`, 2026-12-30: P0 0, P1 0, P2 2, P3 8, P4 3; a second round is forbidden)
 
-"Core.swift" in the column Place means that Tether has the same fault.
+"Core.swift" in the column Place means that Tether had the same fault. All findings are corrected in both places. "Table" is `test/fixtures/pending-approvals.json`, which `test/pending-approvals.test.mjs` and the XCTest `testPendingApprovalsMatchTheMac` read.
 
-| No. | Level | Place | Finding | State |
+| No. | Level | Place | Finding | Correction and its test |
 | --- | --- | --- | --- | --- |
-| F1 | P2 | `30-core.js` (`readSaid`), Core.swift | The text of each `onay` block leaves the message before the withdrawal check, also of a block that never gets a button. A typed refusal that equals such a block withdraws nothing. | open |
-| F2 | P2 | `30-core.js` (key of a live line), Core.swift | A newer deploy block that is not the strict line does not replace the older strict line for the same product. The old SHA stays clickable. | open |
-| F3 | P3 | `30-core.js` (`FENCE_LINE` filter), Core.swift | A one-line code span with three backticks is dropped together with its words, so its withdrawal word is lost. | open |
-| F4 | P3 | `30-core.js` (token line), Core.swift | A token line is dropped with any words after it: `onay-jetonu: hepsini iptal et` withdraws nothing. | open |
-| F5 | P3 | `30-core.js` (`readSaid`), Core.swift | A message with an image and the sentence of another approval does not end the live line. | open |
-| F6 | P3 | `30-core.js` (place of the offer) | When the running turn writes the block, the button shows above that answer, and the sentence disappears from the answer. | open |
-| F7 | P3 | `30-core.js` (store) | The sent keys in memory overwrite the keys that another window saved for other chats. | open |
-| F8 | P3 | `30-core.js` (store) | The store reads the saved keys only at its start, so a second window can send the same approval again. | open |
-| F9 | P3 | `30-core.js` (`unticked`) | The ticks that the user removed come back after a page load. | open |
-| F10 | P3 | `30-core.js` (sent check), Core.swift | Two strict lines for one product in one answer: the other SHA stays clickable after a click. | open |
-| F11 | P4 | `30-core.js` (generated token) | The generated token contains the position in the waiting list, so it changes after another send. | open |
-| F12 | P4 | `index.js` (`long.delete`) | A newer good block for another approval removes the waiting note about an older block that is too long or refused. | open |
-| F13 | P4 | `10-core.js`, `index.js` | Two comments describe the old rule (only the newest block). | open |
+| F1 | P2 | `30-core.js` (`readSaid`), Core.swift | The text of each `onay` block leaves the message before the withdrawal check, also of a block that never gets a button. A typed refusal that equals such a block withdraws nothing. | Only blocks with a button (`approvable`) leave the message. Table. |
+| F2 | P2 | `30-core.js` (key of a live line), Core.swift | A newer deploy block that is not the strict line does not replace the older strict line for the same product. The old SHA stays clickable. | `deployTokensOf`: a newer live deploy block in any form replaces it. Table (two cases). |
+| F3 | P3 | `30-core.js` (`FENCE_LINE` filter), Core.swift | A one-line code span with three backticks is dropped together with its words, so its withdrawal word is lost. | `FENCE_ONLY`: only a pure fence line is dropped. Table. |
+| F4 | P3 | `30-core.js` (token line), Core.swift | A token line is dropped with any words after it: `onay-jetonu: hepsini iptal et` withdraws nothing. | Only an exact token line is dropped. Table. |
+| F5 | P3 | `30-core.js` (`readSaid`), Core.swift | A message with an image and the sentence of another approval does not end the live line. | An image counts as typed. Table. |
+| F6 | P3 | `30-core.js` (place of the offer) | When the running turn writes the block, the button shows above that answer, and the sentence disappears from the answer. | `onayMarks`: an answer below the buttons keeps its sentence as text. `test/approve-button.test.mjs`. |
+| F7 | P3 | `30-core.js` (store) | The sent keys in memory overwrite the keys that another window saved for other chats. | `readSent` merges the saved keys before each send. Test with two windows. |
+| F8 | P3 | `30-core.js` (store) | The store reads the saved keys only at its start, so a second window can send the same approval again. | The same merge. Test with two windows. |
+| F9 | P3 | `30-core.js` (`unticked`) | The ticks that the user removed come back after a page load. | The unticked boxes are in localStorage. Test with a reload and two windows. |
+| F10 | P3 | `30-core.js` (sent check), Core.swift | Two strict lines for one product in one answer: the other SHA stays clickable after a click. | A click ends the other lines for the product, also before dsh shows the message. Table, store test, `testApproveClient`. |
+| F11 | P4 | `30-core.js` (generated token) | The generated token contains the position in the waiting list, so it changes after another send. | The token uses the place in the answer. Unit test. |
+| F12 | P4 | `index.js` (`long.delete`) | A newer good block for another approval removes the waiting note about an older block that is too long or refused. | `approvalNamesOf` (decision 13). `test/approve-button.test.mjs`, c4 and c11 to c14. |
+| F13 | P4 | `10-core.js`, `index.js` | Two comments describe the old rule (only the newest block). | The comments state the new rule. |
 
 Suspicions of the reviewer, not verified: a stopped answer that repeats a waiting block; the speed of `chatApprovals` in Tether in a long chat; an approval in Tether with no assistant row at or after its answer.
 
 Next steps:
 
-1. Correct all findings, add a test for each P2, run `npm test`, the iOS unit tests and the two browser tests.
-2. Push the branch only when no finding is open.
-3. Push the branch. Read all CI jobs on the exact commit.
-4. Fetch main, merge it when it moved, test again. Merge into main, push main, read the CI of main.
-5. Delete the own cache folder `~/Library/Caches/fix-multiple-approval-buttons`.
+1. When the 1-minute load is below 15, run the iOS unit tests again (destination with `OS=26.5`). When `testFollowingChatStaysResponsive` fails again, run it on `origin/main` too and find the cause. Do not raise its time limit only to get a green run.
+2. Run the two browser tests, headless, on dsh 0.2.1-rc.2 and 0.3.0-rc.5.
+3. Merge `origin/main` (`b35398a1` at 09:28) into the branch by hand: a conflict at the top of this file is probable. Run `npm run build:client` and `npm test`.
+4. Push the branch. Read all 11 CI jobs on the exact commit.
+5. Fetch main again and merge it when it moved. Merge into main, push main, read the CI of main.
+6. Delete the own cache folder `~/Library/Caches/fix-multiple-approval-buttons`.
 
 ---
 

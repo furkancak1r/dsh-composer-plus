@@ -1,5 +1,5 @@
     // GENERATED from src/approval-kinds.mjs. Do not edit: change the module, then run npm run build:client.
-    const { APPROVAL_STOP, approvalGap, contentWordsOf, revokeRead, revokeWordOf } = (() => {
+    const { APPROVAL_STOP, approvalGap, contentWordsOf, deployTokensOf, revokeRead, revokeWordOf } = (() => {
 /* The removal kinds (branch, worktree) that an approval names. One source for the Host and the browser (owner,
  * 2026-12-29): Branch and worktree removal (index.js installRemovalGuard) reads approvalKinds, and the Approve button
  * (client.js approvable, index.js approveRuleNote) reads approvalGap, so a block that the guard would refuse gets no
@@ -182,6 +182,13 @@ const approvalGap = (text) => {
 /** Auto review's stop words: a literal copy of the plugin's list (index.js, approveRuleNote, has its history). */
 const APPROVAL_STOP = /(?<![\p{L}\p{N}])(dur|durdur\p{L}*|durun|bekle|bekleyelim|iptal\p{L}*|yapma|etme|kurma|yayınlama|gönderme|silme|atma|başlatma|\p{L}+m[ae]y(?:ın|in|alım|elim)|\p{L}+m[ae]s[ıi]n|ertele\p{L}*|vazgeç\p{L}*|geri al\p{L}*|geri çek\p{L}*|bırak|hayır|kalsın|yok|gerek yok|onay vermedim|onaylamıyorum|stop|cancel|do not|don't)(?![\p{L}\p{N}])/u;
 const stopWordOf = (text) => { const t = text.normalize('NFC').trim().replace(/\s+/g, ' '); return (APPROVAL_STOP.exec(t.toLocaleLowerCase('tr')) ?? APPROVAL_STOP.exec(t.toLowerCase()))?.[0]; };
+const DEPLOY_NAME = /(?<![\p{L}\p{N}-])[a-z][a-z0-9-]{1,30}(?![\p{L}\p{N}-])/gu;
+/** The strict live deploy lines that a newer `onay` block replaces, as their tokens `canli-deploy-<product>`: one for
+ * each word that can be a product when the block speaks of a live deploy in any form, else none. So a newer block that
+ * is not the strict line ends the button of an older commit too. `folded`: the deploy gate's text form (index.js
+ * foldDeploy, client.js gateFold); `scope`: the same text without its not-live phrases (APPROVAL_SCOPE_OFF).
+ * ponytail: words only. A block that names a second product ends its line too: a lost button, never a wrong deploy. */
+const deployTokensOf = (folded, scope) => (scope.includes('canli') && scope.includes('deploy') ? (folded.match(DEPLOY_NAME) ?? []).map((name) => `canli-deploy-${name}`) : []);
 /* The later-message revoke cut (owner, 2026-12-16): a later human message drops an earlier approval only when the
  * message is short (at most REVOKE_SHORT_MAX folded characters), has an explicit revoke phrase (REVOKE_PHRASE), or
  * shares a content word of at least REVOKE_WORD_MIN letters with the approved quote. Before this cut, any stop
@@ -215,5 +222,5 @@ const revokeRead = (text) => {
  * `stems`, or undefined when the message does not revoke it under the cut above. */
 const revokeWordOf = (read, stems) => read.phrase
   ?? (read.word !== undefined && (read.short || read.stems.some((s) => stems.has(s))) ? read.word : undefined);
-    return { APPROVAL_STOP, approvalGap, contentWordsOf, revokeRead, revokeWordOf };
+    return { APPROVAL_STOP, approvalGap, contentWordsOf, deployTokensOf, revokeRead, revokeWordOf };
     })();

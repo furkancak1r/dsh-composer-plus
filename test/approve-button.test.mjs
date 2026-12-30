@@ -743,6 +743,12 @@ newest.unmount(); older.unmount(); third.unmount(); live.unmount();
   assert.deepEqual(onayMarks(two, undefined), [['s1', A, 'text'], ['s2', B, 'text']], 'no button on screen (sent, chat runs, composer text): each sentence is plain text');
   const running = { nodes: new Map([['s3', step('s3', 70, block(B), 'running')]]) };
   assert.deepEqual(onayMarks(running, undefined), [], 'a streaming answer is not touched');
+  // A turn that still runs wrote the block in a middle step (the one review of 2026-12-30, F6): the button shows above it,
+  // under the finished turn, so the sentence stays as text in its own answer.
+  const below = { nodes: new Map([['s1', step('s1', 50, 'Old.')], ['t1', stepTail('t1', 1, 50, 'Old.')], ['s2', step('s2', 60, block(B))], ['t2', { ...tail(2, 65, 'Working.', 'running'), key: 't2' }]]) };
+  const belowOffer = chatOffer(below, [], 0, parseApprovals);
+  assert.deepEqual([belowOffer.seq, belowOffer.options.map((o) => [o.text, o.from])], [50, [[B, 60]]], 'the button is under the finished turn');
+  assert.deepEqual(onayMarks(below, belowOffer), [['s2', B, 'text']], 'an answer below the buttons keeps its sentence');
   assert.match(ONAY_CSS, /\.md-code-block\[data-composer-plus-onay="button"\]\{display:none\}/, 'the button sentence: dsh\'s code block is hidden');
   assert.match(ONAY_CSS, /\[data-composer-plus-onay="text"\]>:not\(\[data-code-block-content\]\)\{display:none\}/, 'plain text: no code header, no copy button');
   for (const rule of ONAY_CSS.split('}').map((r) => r.trim()).filter(Boolean)) assert.match(rule.split('{')[0], /data-composer-plus-onay/, `only marked blocks: ${rule}`);
@@ -1297,8 +1303,19 @@ try {
   assert.deepEqual(noteOf(await step('c2', [typed])), [], 'a block of the limit gets no note');
   say('c3', 5, block(LONG_BLOCK)); say('c3', 6, 'Done.');
   assert.equal(noteOf(await step('c3', [typed])).length, 1, 'an answer without a block keeps the long block');
+  // Each approval waits on its own (2026-12-29): a good block for another approval does not take the note away. A newer
+  // block for the same approval does: the same token, the same sentence or the same live deploy product.
   say('c4', 5, block(LONG_BLOCK)); say('c4', 7, block(PUSH));
-  assert.deepEqual(noteOf(await step('c4', [typed])), [], 'a newer block of the right length replaces it');
+  assert.deepEqual(noteOf(await step('c4', [typed])), [approveLongNote(APPROVAL_MAX + 1)], 'a newer block for another approval keeps the note');
+  say('c11', 5, block(`${LONG_BLOCK}\nonay-jetonu: 2026-12-29-a-1`)); say('c11', 7, block(`${PUSH}\nonay-jetonu: 2026-12-29-a-1`));
+  assert.deepEqual(noteOf(await step('c11', [typed])), [], 'the same token: the note goes');
+  { const same = `Onaylıyorum: ${'a'.repeat(APPROVAL_MAX - 20)}.`;
+    say('c12', 5, block(`${same}\nonay-jetonu: 2026-12-29-a-1`)); say('c12', 7, block(same));
+    assert.deepEqual(noteOf(await step('c12', [typed])), [], 'the same sentence without its token line: the note goes'); }
+  for (const [id, line, notes] of [['c13', 'CANLI DEPLOY PROSOLOCAL 15c101d7 ŞİMDİ', 0], ['c14', 'CANLI DEPLOY PROSO 15c101d7 ŞİMDİ', 1]]) {
+    say(id, 5, block("CANLI DEPLOY PROSOLOCAL 15c101d7 ŞİMDİ: 2.19'a betikle yedekli deploy.")); say(id, 7, block(line));
+    assert.equal(noteOf(await step(id, [typed])).length, notes, `the strict line of ${notes === 0 ? 'the same product: the note goes' : 'another product: the note stays'}`);
+  }
   // A block that Auto review's deploy gate refuses (2026-11-16): one note with the reason, once.
   say('c8', 5, block("Onaylıyorum: 2.19 ayarı değişsin (CANLI sunucu ayarı, kod deploy'u yok)."));
   assert.deepEqual(noteOf(await step('c8', [typed])), [approveRuleNote("Onaylıyorum: 2.19 ayarı değişsin (CANLI sunucu ayarı, kod deploy'u yok).")], 'a hold word: one note');

@@ -6699,8 +6699,8 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       // aside layer inside the scroll body; Furkan, 2026-12-14: a click showed nothing).
       + `[${REPLIES_ATTR}="hidden"] [data-conversation-scroll] [data-session-panel]{visibility:visible}`;
     const calloutLabels = (t) => ({ ...Object.fromEntries(CALLOUT_KINDS.map((k) => [k, t(`callouts.${k}`)])), note: t('notes.field'), tip: t('advisor.card.title') });
-    /** One reply card (the Kararlar card's look): the newest approval offer of the chat (`offerNow`) gives Onayla buttons
-     * only on the card that holds its blocks, and the option offer (`choiceNow`) gives option buttons only on its answer,
+    /** One reply card (the Kararlar card's look): each approval of the chat that still waits (`offerNow`) gives its Onayla
+     * button only on the card that holds its block, and the option offer (`choiceNow`) gives option buttons only on its answer,
      * each while the message box is empty, through Option picks' store (`picks.pick`: one send per chat). An older card
      * shows the same sentences and options as text. A click, Enter or a button marks it read (`onRead`). With a card stack
      * (`stacked`), the buttons and the approval sentences are there: `replyOffer` and `replyChoice` are what the stack leaves

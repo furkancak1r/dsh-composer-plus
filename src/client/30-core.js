@@ -3353,7 +3353,8 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
         && approvable(body) && !approvalNeverJoined(parsed.sentence);
     };
     /** The ticked blocks as ONE message: each sentence as it is, then its own token line (the block's existing line, or a
-     * stable generated one). The joined text passes the same approvable check and the 500-character limit with tokens. */
+     * stable generated one: `at` is the block's place in its answer, so a send of another approval does not change it).
+     * The joined text passes the same approvable check and the 500-character limit with tokens. */
     const approvalJoin = (options, ns, day) => {
       if (!Array.isArray(options) || !Array.isArray(ns) || ns.length === 0 || ns.some((n) => !Number.isSafeInteger(n)) || new Set(ns).size !== ns.length) return { ok: false, reason: ns?.length === 0 ? 'none' : 'invalid' };
       const chosen = ns.map((n) => options.find((o) => o?.n === n));
@@ -3362,7 +3363,7 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
       for (const option of chosen) {
         if (!approvalCanJoin(option)) return { ok: false, reason: 'invalid' };
         const parsed = approvalTokenOf(option.message);
-        parts.push(`${parsed.sentence}\n${parsed.tokenLine ?? approvalTokenFor(parsed.sentence, option.n, day)}`);
+        parts.push(`${parsed.sentence}\n${parsed.tokenLine ?? approvalTokenFor(parsed.sentence, option.at ?? option.n, day)}`);
       }
       const message = parts.join('\n');
       if (message.length > APPROVAL_MAX) return { ok: false, reason: 'long', length: message.length };
@@ -3459,42 +3460,52 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
     };
     const APPROVAL_TTL_MS = 24 * 3_600_000; // an approval waits for one day after its answer
     const approvalFold = (text) => String(text ?? '').normalize('NFC').replace(/\s+/g, ' ').trim();
+    /** A line that is only a fence of an `onay` block. A line with other words after the fence is text. */
+    const FENCE_ONLY = /^\s*(?:`{3,}|~{3,})\s*(?:onay\s*)?$/iu;
     /** A text as lines to compare, each between new lines: NFC, white space folded, one form for a token line, no empty
-     * line and no code fence line (a copy of the answer's Markdown has them). */
-    const approvalLines = (text) => `\n${String(text ?? '').replace(/\r\n?/g, '\n').split('\n').filter((line) => !FENCE_LINE.test(line))
+     * line and no fence line of an `onay` block (a copy of the answer's Markdown has them). */
+    const approvalLines = (text) => `\n${String(text ?? '').replace(/\r\n?/g, '\n').split('\n').filter((line) => !FENCE_ONLY.test(line))
       .map((line) => approvalFold(line).replace(/^onay-jetonu: ?([A-Za-z0-9-]+)\.?$/u, 'onay-jetonu: $1')).filter((line) => line !== '').join('\n')}\n`;
     const onayLists = new WeakMap(); // a settled answer's blocks → its `onay` blocks (each chat change reads all answers again)
-    /** The `onay` blocks of an answer as `{ body, sentence, lines, token, deploy }`, also the ones that get no button. A
-     * strict live deploy line (`deploy`) has no token line, so its product is its token: a newer line for that product
-     * replaces it. */
+    /** The token of a strict live deploy line (DEPLOY_LINE): it has no token line, so its product is its token. */
+    const deployTokenOf = (sentence) => { const product = DEPLOY_LINE.exec(gateFold(sentence))?.[1]; return product === undefined ? undefined : `canli-deploy-${product}`; };
+    /** The `onay` blocks of an answer as `{ body, sentence, lines, token, deploy, replaces }`, also the ones that get no
+     * button. `deploy`: a strict live deploy line; a newer line for its product replaces it. `replaces`: the tokens of the
+     * older deploy lines that the block replaces when it speaks of a live deploy in any form (deployTokensOf). */
     const onayListOf = (blocks) => {
       let list = onayLists.get(blocks);
       if (list === undefined) {
         onayLists.set(blocks, list = onayBlocks(answerText(blocks)).filter((body) => body !== '').map((body) => {
           const parsed = approvalTokenOf(body); const text = parsed === null ? body : parsed.sentence; const sentence = approvalFold(text);
-          const product = DEPLOY_LINE.exec(gateFold(sentence))?.[1];
-          return { body, sentence, lines: approvalLines(text), deploy: product !== undefined, token: product === undefined ? /^onay-jetonu:[ \t]*([A-Za-z0-9-]+)/u.exec(parsed?.tokenLine ?? '')?.[1] : `canli-deploy-${product}` };
+          const live = deployTokenOf(sentence); const folded = gateFold(sentence);
+          return { body, sentence, lines: approvalLines(text), deploy: live !== undefined, token: live ?? /^onay-jetonu:[ \t]*([A-Za-z0-9-]+)/u.exec(parsed?.tokenLine ?? '')?.[1],
+            replaces: deployTokensOf(folded, folded.replace(APPROVAL_SCOPE_OFF, ' ')) };
         }));
       }
       return list;
     };
-    const saidReads = new WeakMap(); // a message's data → { count, lines, typed, read }
+    const saidReads = new WeakMap(); // a message's data → { count, rules, lines, typed, deploys, read }
     /** Your message for the approvals before it: `lines` (approvalLines) and `read` (revokeRead, the Host's rule for a
      * message that takes an approval back; null when nothing is left to read). The sentences that the message sends
-     * (the `onay` blocks of the `answers` before it) and their token lines are left out first, so one approval does not take
-     * another one back ("onaylama kartını güncelle"). "Sorun yok" is no stop here; the Host's guards read it as before.
-     * `typed`: the message is more than a click on approvals (other words, or no text: an image). The message is read again
-     * when the chat has more answers with blocks (`count`). */
+     * (the `onay` blocks with a button of the `answers` before it) and their token lines are left out first, so one
+     * approval does not take another one back ("onaylama kartını güncelle"). A block without a button is never a click:
+     * its words are yours. "Sorun yok" is no stop here; the Host's guards read it as before.
+     * `typed`: the message is more than a click on approvals (other words, no text, or an image). `deploys`: the tokens of
+     * the live deploy lines that a click sent. The message is read again when the chat has more answers with blocks
+     * (`count`) or a rule of `approvable` changed (`rules`). */
     const readSaid = (data, answers) => {
       let said = saidReads.get(data);
-      if (said?.count !== answers.length) {
-        const lines = approvalLines(typeof data.text === 'string' ? data.text : (Array.isArray(data.content) ? data.content : []).filter((b) => b?.type === 'text' && typeof b.text === 'string').map((b) => b.text).join(''));
+      if (said?.count !== answers.length || said.rules !== approvalRules.version) {
+        const content = Array.isArray(data.content) ? data.content : [];
+        const lines = approvalLines(typeof data.text === 'string' ? data.text : content.filter((b) => b?.type === 'text' && typeof b.text === 'string').map((b) => b.text).join(''));
         let rest = lines;
-        for (const block of answers.filter((a) => a.seq < data.seq).flatMap((a) => a.list).sort((a, b) => b.lines.length - a.lines.length)) while (rest.includes(block.lines)) rest = rest.replace(block.lines, '\n');
-        rest = rest.replace(/^onay-jetonu:.*$/gmu, '').trim();
-        const typed = rest !== '' || lines.trim() === '';
+        for (const block of answers.filter((a) => a.seq < data.seq).flatMap((a) => a.list).sort((a, b) => b.lines.length - a.lines.length)) {
+          if (rest.includes(block.lines) && approvable(block.body)) while (rest.includes(block.lines)) rest = rest.replace(block.lines, '\n');
+        }
+        rest = rest.replace(/^onay-jetonu: [A-Za-z0-9-]+$/gmu, '').trim();
+        const typed = rest !== '' || lines.trim() === '' || content.some((b) => b?.type !== 'text');
         rest = rest.replace(/(?<![\p{L}\p{N}])sorun yok(?![\p{L}\p{N}])/giu, ' ').trim();
-        saidReads.set(data, said = { count: answers.length, lines, typed, read: rest === '' ? null : revokeRead(rest) });
+        saidReads.set(data, said = { count: answers.length, rules: approvalRules.version, lines, typed, deploys: typed ? [] : lines.split('\n').map(deployTokenOf), read: rest === '' ? null : revokeRead(rest) });
       }
       return said;
     };
@@ -3506,12 +3517,14 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
      * - a newer block has the same token or the same sentence, also a block that gets no button;
      * - a later message takes it back (readSaid, revokeWordOf);
      * - its answer is older than APPROVAL_TTL_MS.
-     * A strict live deploy line (DEPLOY_LINE) keeps its old, shorter limit too: each message that you type ends it. A click
-     * on another approval does not.
+     * A strict live deploy line (DEPLOY_LINE) keeps its old, shorter limit too: each message that you type ends it, and so
+     * does a click on another line for the same product or a newer block about a live deploy of that product in any form
+     * (`replaces`). A click on another approval does not.
      * A rollback of the message or of the newer block does not bring it back. The same sentence in an answer after the
      * send is a new approval. An answer that a rollback withdrew (`spans`), one that you stopped and a fork's inherited one
      * (`from`) give none. `key` names an approval in its answer (`from`): the token, or the sentence when it has none or
-     * another sentence of the answer has the same token. `until`: when it expires (a node without a time: never).
+     * another sentence of the answer has the same token. `at`: its place in that answer, `n` its place in this list.
+     * `until`: when it expires (a node without a time: never).
      * test/fixtures/pending-approvals.json has the cases; Tether's chatApprovals reads the same table. */
     function turnApprovals(chat, spans, from) {
       const answers = new Map(); const said = []; const stopped = new Set();
@@ -3536,20 +3549,21 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
           const stems = contentWordsOf(sentence);
           const left = said.some((data) => {
             if (data.seq <= seq) return false;
-            const { lines: text, typed, read } = readSaid(data, ordered);
-            return (deploy && typed) || text.includes(lines) || (named && text.includes(`\nonay-jetonu: ${token}\n`)) || (read !== null && revokeWordOf(read, stems) !== undefined);
+            const { lines: text, typed, deploys, read } = readSaid(data, ordered);
+            return (deploy && (typed || deploys.includes(token))) || text.includes(lines) || (named && text.includes(`\nonay-jetonu: ${token}\n`)) || (read !== null && revokeWordOf(read, stems) !== undefined);
           });
-          if (!left) out.push({ ...option, n: out.length + 1, from: seq, key: named ? `t:${token}` : `s:${sentence}`, ...(Number.isFinite(time) ? { until: time + APPROVAL_TTL_MS } : {}) });
+          if (!left) out.push({ ...option, n: out.length + 1, at: option.n, from: seq, key: named ? `t:${token}` : `s:${sentence}`, ...(deploy ? { deploy: token } : {}), ...(Number.isFinite(time) ? { until: time + APPROVAL_TTL_MS } : {}) });
         }
-        for (const { token, sentence } of list) { if (token !== undefined) tokens.add(token); sentences.add(sentence); }
+        for (const { token, sentence, replaces } of list) { for (const name of token === undefined ? replaces : [token, ...replaces]) tokens.add(name); sentences.add(sentence); }
       }
       return out;
     }
     const APPROVALS_SENT_KEY = 'dsh-composer-plus.approvals-sent'; // { [chat]: { [approval]: [answer seq, time of the send] } }
+    const APPROVALS_UNTICKED_KEY = 'dsh-composer-plus.approvals-unticked'; // { [chat]: { [answer seq:approval]: [answer seq, time of the click] } }
     /** After a send, the buttons of the other approvals move up: they stay off for the time of a double click. */
     const APPROVAL_PAUSE_MS = 500;
-    const approvalSent = () => { // the sends of the last day, from storage
-      let saved; try { saved = JSON.parse(localStorage.getItem(APPROVALS_SENT_KEY)); } catch { /* storage blocked or damaged: this page only */ }
+    const savedApprovals = (storageKey) => { // the entries of the last day, from storage
+      let saved; try { saved = JSON.parse(localStorage.getItem(storageKey)); } catch { /* storage blocked or damaged: this page only */ }
       const out = {};
       for (const [id, sends] of Object.entries(saved !== null && typeof saved === 'object' ? saved : {})) {
         const fresh = Object.entries(sends !== null && typeof sends === 'object' ? sends : {}).filter(([, v]) => Array.isArray(v) && Number.isSafeInteger(v[0]) && Date.now() - v[1] < APPROVAL_TTL_MS);
@@ -3557,14 +3571,17 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
       }
       return out;
     };
+    const saveApprovals = (storageKey, value) => { try { localStorage.setItem(storageKey, JSON.stringify(value)); } catch { /* storage blocked or full: this page only */ } };
     /** Option picks (client store), per chat: `busy` while a pick is sent, `picked` (the answer's seq and the newest turn
      * then) and the last `error`. Every entry point (button, digit key, a second click) goes through `pick` (rule 7): one
      * pick per chat at a time, and never the same answer twice. The buttons of a picked answer stay off until a newer turn
      * shows in the chat, so a rollback of the pick brings them back. A failed send leaves the buttons on.
      * `send(sessionId, text)` sends a message like the composer (dsh's queue).
-     * Approvals (options with a `message`): each one is sent once, and the others of the chat stay. The store keeps what
-     * was sent, also in localStorage: dsh's queue can hold the message for some time, and a page load must not offer the
-     * approval again. When the message is in the chat, turnApprovals finds it there.
+     * Approvals (options with a `message`): each one is sent once, and the others of the chat stay. A sent live deploy line
+     * takes the other lines for its product with it. The store keeps what was sent, also in localStorage: dsh's queue can
+     * hold the message for some time, and a page load or another window must not offer the approval again (readSent, before
+     * each send). When the message is in the chat, turnApprovals finds it there. The ticks that you took away stay in
+     * localStorage too, so a page load does not tick them again.
      * ponytail: an approval that you take out of dsh's queue again stays sent; ask the assistant to write it again.
      * Upgrade when the browser can read dsh's queue here. */
     function createOptionPicks(send, pause = APPROVAL_PAUSE_MS) {
@@ -3575,9 +3592,20 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
       const of = (id) => chats.get(id) ?? EMPTY;
       const patch = (id, next) => { chats.set(id, Object.freeze({ ...of(id), ...next })); for (const fn of [...listeners]) fn(); };
       const isApproval = (offer) => offer?.options?.[0]?.message !== undefined;
-      const keyOf = (option) => { const key = option.key ?? `s:${approvalFold(approvalTokenOf(option.message)?.sentence ?? option.message)}`; return `${approvalHash(key, 2166136261)}${approvalHash(key, 2246822519)}`; };
-      let sent = approvalSent();
-      const NONE = new Set(); const unticked = new Map(); // chat → the approvals whose tick you took away, in any place that shows them
+      const keyOf = (option) => {
+        const key = option.deploy !== undefined ? `t:${option.deploy}` : option.key ?? `s:${approvalFold(approvalTokenOf(option.message)?.sentence ?? option.message)}`;
+        return `${approvalHash(key, 2166136261)}${approvalHash(key, 2246822519)}`;
+      };
+      let sent = savedApprovals(APPROVALS_SENT_KEY);
+      /** `sent` with the sends of the other windows (storage) and `more`; the newest send of an approval stays. */
+      const readSent = (more = {}) => {
+        const all = savedApprovals(APPROVALS_SENT_KEY);
+        for (const part of [sent, more]) for (const [id, sends] of Object.entries(part)) for (const [key, send] of Object.entries(sends)) {
+          if (!(all[id]?.[key]?.[1] > send[1])) all[id] = { ...all[id], [key]: send };
+        }
+        sent = all;
+      };
+      let unticked = savedApprovals(APPROVALS_UNTICKED_KEY); // the approvals whose tick you took away, in any place that shows them
       const tickOf = (offer, option) => `${option.from ?? offer.seq}:${keyOf(option)}`;
       const views = new WeakMap(); // offer → its last `waiting` answer: the same object until an approval leaves
       /** The offer with only the approvals that still wait (not sent, not expired), or undefined when none is left. */
@@ -3600,9 +3628,8 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
       const sendApprovals = async (id, offer, options, message) => {
         patch(id, { busy: true, error: null });
         try { await send(id, message); } catch (error) { patch(id, { busy: false, error: String(error?.message ?? error) }); return false; }
-        const saved = approvalSent(); // another window can have sent one too
-        sent = { ...saved, ...sent, [id]: { ...saved[id], ...sent[id], ...Object.fromEntries(options.map((o) => [keyOf(o), [o.from ?? offer.seq, Date.now()]])) } };
-        try { localStorage.setItem(APPROVALS_SENT_KEY, JSON.stringify(sent)); } catch { /* storage blocked or full: this page only */ }
+        readSent({ [id]: Object.fromEntries(options.map((o) => [keyOf(o), [o.from ?? offer.seq, Date.now()]])) });
+        saveApprovals(APPROVALS_SENT_KEY, sent);
         patch(id, { busy: pause > 0 });
         if (pause > 0) setTimeout(() => patch(id, { busy: false }), pause);
         return true;
@@ -3613,16 +3640,19 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
         waiting,
         subscribe: (fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; },
         /** Tick boxes: whether the approval is ticked (all are at first), and a click on its box. */
-        ticked: (id, offer, option) => !(unticked.get(id) ?? NONE).has(tickOf(offer, option)),
+        ticked: (id, offer, option) => unticked[id]?.[tickOf(offer, option)] === undefined,
         tick(id, offer, option, on) {
-          const next = new Set(unticked.get(id)); if (on) next.delete(tickOf(offer, option)); else next.add(tickOf(offer, option));
-          unticked.set(id, next); patch(id, {});
+          const saved = savedApprovals(APPROVALS_UNTICKED_KEY); const next = { ...saved[id], ...unticked[id] };
+          if (on) delete next[tickOf(offer, option)]; else next[tickOf(offer, option)] = [option.from ?? offer.seq, Date.now()];
+          unticked = { ...unticked, ...saved, [id]: next };
+          saveApprovals(APPROVALS_UNTICKED_KEY, unticked); patch(id, {});
         },
         /** Send option `n` of `offer` as your message `Option n: <item>` (an approval: its `message` as it is); true when
          * dsh took it. */
         async pick(sessionId, offer, n) {
           if (isApproval(offer)) {
             if (of(sessionId).busy) return false;
+            readSent();
             const now = waiting(sessionId, offer); const approval = now?.options.find((o) => o.n === n);
             if (approval === undefined) { patch(sessionId, {}); return false; } // expired or sent since the last draw: draw again
             return approvalChoices(now.options).group.includes(approval) ? false : sendApprovals(sessionId, now, [approval], approval.message);
@@ -3637,9 +3667,10 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
         /** Ticked approvals of one answer: ONE message, each ticked sentence and its own token line. Same guard and send
          * path as pick; invalid, sensitive, empty or too long selections and sentences of two answers send nothing. */
         async approve(sessionId, offer, ns) {
-          if (!Array.isArray(ns) || ns.length === 0 || new Set(ns).size !== ns.length || !open(sessionId, offer)) return false;
+          if (!Array.isArray(ns) || ns.length === 0 || new Set(ns).size !== ns.length || of(sessionId).busy) return false;
+          readSent();
           const now = waiting(sessionId, offer);
-          const group = approvalChoices(now.options).groups.find((g) => ns.every((n) => g.some((o) => o.n === n)));
+          const group = approvalChoices(now?.options ?? []).groups.find((g) => ns.every((n) => g.some((o) => o.n === n)));
           if (group === undefined) { patch(sessionId, {}); return false; }
           const joined = approvalJoin(group, ns);
           return joined.ok ? sendApprovals(sessionId, now, group.filter((o) => ns.includes(o.n)), joined.message) : false;
@@ -3959,7 +3990,8 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
 .md-code-block[${ONAY_ATTR}="text"] pre{padding:0;font:inherit;color:var(--dsw-alias-label-secondary);background:none!important;white-space:pre-wrap;word-break:normal;overflow-wrap:anywhere}`;
     let onaySentences = new WeakMap(); // a settled answer's blocks → its button-worthy `onay` sentences (approvalRules empties it)
     /** The `onay` sentences of the chat's settled answers as `[node key, sentence, 'button' | 'text']`: 'button' for the
-     * sentences of `offer` (the buttons on screen) in their own answer (`from`), 'text' for the rest. */
+     * sentences of `offer` (the buttons on screen) in their own answer (`from`), 'text' for the rest. An answer below the
+     * buttons (`offer.seq`; the turn that runs wrote it) keeps its sentence as text: its button shows above it. */
     function onayMarks(chat, offer) {
       const out = [];
       for (const node of chat?.nodes?.values?.() ?? []) {
@@ -3967,7 +3999,7 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
         let sentences = onaySentences.get(node.data.blocks);
         if (sentences === undefined) onaySentences.set(node.data.blocks, sentences = [...new Set(onayBlocks(answerText(node.data.blocks)).filter(approvable))]);
         const seq = node.data.finalNode?.seq;
-        for (const text of sentences) out.push([node.key, text, offer?.options.some((o) => o.from === seq && o.text === text) ? 'button' : 'text']);
+        for (const text of sentences) out.push([node.key, text, seq <= offer?.seq && offer.options.some((o) => o.from === seq && o.text === text) ? 'button' : 'text']);
       }
       return out;
     }

@@ -19,7 +19,7 @@ const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 const src = read('client.js'), core = read('tether/ios/Sources/Core.swift'), ui = read('tether/ios/Sources/UI.swift');
 let mod; globalThis.window = { __ModuleLoader__: { load: (m) => { mod = m; } } };
 const ANCHOR = '/** Feature switches, in Settings order.';
-eval(src.replace(ANCHOR, `globalThis.__ta = { parseApprovals, APPROVAL_MAX, APPROVAL_CHARS, APPROVAL_HOLD, APPROVAL_STOP, APPROVAL_SCOPE_OFF, APPROVAL_LIVE_WORD, DEPLOY_ASK, DEPLOY_LINE, FENCE_LINE, APPROVAL_TTL_MS };\n    ${ANCHOR}`));
+eval(src.replace(ANCHOR, `globalThis.__ta = { parseApprovals, APPROVAL_MAX, APPROVAL_CHARS, APPROVAL_HOLD, APPROVAL_STOP, APPROVAL_SCOPE_OFF, APPROVAL_LIVE_WORD, DEPLOY_ASK, DEPLOY_LINE, FENCE_LINE, FENCE_ONLY, APPROVAL_TTL_MS };\n    ${ANCHOR}`));
 mod.factory((n) => (n === 'react' ? { createElement: () => null } : {}));
 const js = globalThis.__ta;
 
@@ -40,10 +40,12 @@ const host = read('index.js');
 // Several approvals at once: the same fence rule, the same end after one day and the same rule for a message that takes
 // an approval back (src/approval-kinds.mjs).
 assert.equal(swiftRe('approvalFence'), `(?m)${js.FENCE_LINE.source}`, "Tether's approvalFence = client.js FENCE_LINE"); assert.equal(js.FENCE_LINE.flags, 'mu');
+assert.equal(swiftRe('approvalFenceOnly'), `(?i)${js.FENCE_ONLY.source}`, "Tether's approvalFenceOnly = client.js FENCE_ONLY"); assert.equal(js.FENCE_ONLY.flags, 'iu');
 assert.equal(js.APPROVAL_TTL_MS, 24 * 3_600_000); assert.ok(core.includes('let approvalTTL: TimeInterval = 24 * 3600 '), 'an approval waits for the same time');
 const revokeSrc = read('src/approval-kinds.mjs');
 const fromSrc = (re, name) => { const m = revokeSrc.match(re); assert.ok(m, `approval-kinds.mjs has ${name}`); return m[1]; };
 assert.equal(swiftRe('revokePhrase'), fromSrc(/^const REVOKE_PHRASE = \/(.*)\/u;/m, 'REVOKE_PHRASE'), "Tether's revokePhrase = REVOKE_PHRASE");
+assert.equal(swiftRe('deployName'), fromSrc(/^const DEPLOY_NAME = \/(.*)\/gu;/m, 'DEPLOY_NAME'), "Tether's deployName = DEPLOY_NAME");
 assert.ok(core.includes(`let revokeShortMax = ${fromSrc(/REVOKE_SHORT_MAX = (\d+);/, 'REVOKE_SHORT_MAX')}, revokeWordMin = ${fromSrc(/REVOKE_WORD_MIN = (\d+);/, 'REVOKE_WORD_MIN')}\n`), 'the same limits of a withdraw message');
 assert.deepEqual(JSON.parse(core.match(/let revokeFrame: Set<String> = (\[[^\]]*\])/)[1]), JSON.parse(fromSrc(/REVOKE_FRAME = new Set\((\[[^\]]*\])\)/, 'REVOKE_FRAME').replaceAll("'", '"')), 'the same frame words');
 const xctests = read('tether/ios/Tests/Tests.swift');

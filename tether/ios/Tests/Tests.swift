@@ -1853,7 +1853,7 @@ final class AgentboxIdeasTests: XCTestCase {
     func testPendingApprovalsMatchTheMac() throws {
         let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../test/fixtures/pending-approvals.json")
         let cases = try XCTUnwrap((try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? J)?["cases"] as? [J])
-        XCTAssertGreaterThanOrEqual(cases.count, 35)
+        XCTAssertGreaterThanOrEqual(cases.count, 42)
         let now = Date()
         for c in cases {
             let name = c["name"] as? String ?? ""
@@ -1865,7 +1865,7 @@ final class AgentboxIdeasTests: XCTestCase {
             for entry in try XCTUnwrap(c["log"] as? [J], name) {
                 first.append(seq + 1)
                 if let user = entry["user"] as? String {
-                    add("user/message", ["content": [["type": "text", "text": user]], "source": ["kind": "user"]])
+                    add("user/message", ["content": [["type": "text", "text": user]] + (entry["image"] as? Bool == true ? [["type": "image"]] : []), "source": ["kind": "user"]])
                 } else if let answer = entry["answer"] as? String {
                     let ms = Int((now.timeIntervalSince1970 - (entry["age"] as? Double ?? 1) * 3600) * 1000), end = entry["end"] as? String
                     add("turn/start", [:])
@@ -1933,6 +1933,11 @@ final class AgentboxIdeasTests: XCTestCase {
         XCTAssertEqual(c.approvalOffer?.sentences, [ask], "a typed message ends the live deploy line only")
         c.replaySnapshot(three + turn(10, two, "Bitti.\n\n```onay\n\(two)\n```"))
         XCTAssertEqual(c.approvalOffer?.items.map(\.from), [12, 3, 3], "asked again after the send: a new approval, and a tap on one keeps the live deploy line")
+        let demo2 = "CANLI DEPLOY DEMO 54e0a07e ŞİMDİ", shop = "CANLI DEPLOY SHOP 15c101d7 ŞİMDİ"
+        c.replaySnapshot(turn(20, "canlı", "```onay\n\(live)\n```\n\n```onay\n\(demo2)\n```\n\n```onay\n\(shop)\n```"))
+        let deploys = try XCTUnwrap(c.approvalOffer); XCTAssertEqual(deploys.sentences, [live, demo2, shop])
+        c.noteApproved("A", deploys.items[1])
+        XCTAssertEqual(c.approvalOffer?.sentences, [shop], "a sent live deploy line takes the other line for its product with it")
         c.sessions = [Sess(["sessionId": "A", "parentSessionId": "P", "origin": "subagent"])!]
         XCTAssertNil(c.approvalOffer)
         XCTAssertEqual(approveWords(macLang: "tr").button, "Onayla"); XCTAssertEqual(approveWords(macLang: "en-US", phone: "tr").button, "Approve")

@@ -11,9 +11,9 @@ const manifestFile = new URL('src/client/manifest.json', root);
 const kindsFragment = new URL('src/client/25-approval-kinds.js', root);
 export const buildKindsFragment = (source = readFileSync(new URL('src/approval-kinds.mjs', root), 'utf8')) => [
   '    // GENERATED from src/approval-kinds.mjs. Do not edit: change the module, then run npm run build:client.',
-  '    const { APPROVAL_STOP, approvalGap, contentWordsOf, revokeRead, revokeWordOf } = (() => {',
+  '    const { APPROVAL_STOP, approvalGap, contentWordsOf, deployTokensOf, revokeRead, revokeWordOf } = (() => {',
   source.replace(/^export /gm, '').trimEnd(),
-  '    return { APPROVAL_STOP, approvalGap, contentWordsOf, revokeRead, revokeWordOf };',
+  '    return { APPROVAL_STOP, approvalGap, contentWordsOf, deployTokensOf, revokeRead, revokeWordOf };',
   '    })();',
   '',
 ].join('\n');

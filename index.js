@@ -48,7 +48,7 @@ import { installMemoryLog } from './src/memory-log.mjs';
 import { installPdos } from './src/pdos/routes/host-routes.mjs';
 import { switchStore } from './src/pdos/store/switch-store.mjs';
 import { installIntentEngine } from './src/intent-engine.mjs';
-import { APPROVAL_STOP, approvalGap, approvalKinds, contentWordsOf, END, relayFold, REVOKE_SHORT_MAX, REVOKE_WORD_MIN, revokeRead, revokeWordOf, stopWordOf, TR_ANY_BRANCH, TR_ANY_WORKTREE, trFold, WORD } from './src/approval-kinds.mjs';
+import { APPROVAL_STOP, approvalGap, approvalKinds, contentWordsOf, deployTokensOf, END, relayFold, REVOKE_SHORT_MAX, REVOKE_WORD_MIN, revokeRead, revokeWordOf, stopWordOf, TR_ANY_BRANCH, TR_ANY_WORKTREE, trFold, WORD } from './src/approval-kinds.mjs';
 export { approvalKinds };
 import { patchPaths, relativeInside, isRootChat, argsOf, PROTECT_READS, PROTECT_WRITES, toolTarget, toolFiles, textOutput, ASSISTANT_NAME, json, isText, plainObject, refused } from './src/host/tools.mjs';
 export { patchPaths, toolFiles, ASSISTANT_NAME };
@@ -12787,6 +12787,15 @@ const approveAdvice = (low) => {
   if (all !== undefined && !langs.every((id) => new RegExp(`(?<![\\p{L}\\p{N}-])${id}(?![\\p{L}\\p{N}-])`, 'iu').test(fold))) return `Composer Plus → Approve button: your last \`onay\` block has "${all}" but does not name each language. Auto review checks each language by name, so name each language in the block with its name and code, for example "Almanca (de)": ${langs.join(', ')}.`;
   return undefined;
 };
+/** The names of an `onay` block, as client.js onayListOf. `own`: its sentence, and its token or the product of a strict
+ * live deploy line. `all`: also each word that a looser live deploy block can mean as its product. */
+const approvalNamesOf = (body) => {
+  const lines = body.split('\n'); const token = lines.length > 1 ? /^[ \t]*onay-jetonu:[ \t]*([A-Za-z0-9-]+)\.?[ \t]*$/u.exec(lines.at(-1))?.[1] : undefined;
+  const sentence = relayFold(token === undefined ? body : lines.slice(0, -1).join('\n')); const folded = foldDeploy(sentence);
+  const product = DEPLOY_LINE.exec(folded)?.[1]; const id = product === undefined ? token : `canli-deploy-${product}`;
+  const own = [`s:${sentence}`, ...(id === undefined ? [] : [`t:${id}`])];
+  return { own, all: [...own, ...deployTokensOf(folded, folded.replace(APPROVAL_SCOPE_OFF, ' ')).map((name) => `t:${name}`)] };
+};
 /** The prompt rule; `products` (deployProductsOf) takes the place of <PRODUCT> in the strict deploy line. */
 export const approveSection = (products = []) => APPROVE_SECTION.replaceAll('<PRODUCT>', productSlot(products));
 export const APPROVE_SECTION = `# Approve button (Composer Plus)
@@ -12801,14 +12810,15 @@ export function installApproveButton(ctx, home, file = join(home, 'storages', 'd
   const section = approveSection(products);
   let on = false;
   let fiber;
-  const long = new Map(); // chat id → { seq, note } of its newest `onay` blocks when one of them gets no button (too long, a hold word, a loose deploy line)
+  const long = new Map(); // chat id → { seq, note, names } of its newest `onay` block that gets no button (too long, a hold word, a loose deploy line)
   const apply = (next) => {
     on = next;
     if (on && fiber === undefined && typeof ctx.inject === 'function') {
       fiber = ctx.inject(['systemPrompt'], (sub) => { sub.systemPrompt.section({ name: 'composer-plus:approve-button', order: 661, interpolate: false, text: () => section }); });
     } else if (!on) { fiber?.dispose?.(); fiber = undefined; long.clear(); }
   };
-  // A chat whose newest `onay` block is too long gets one note in its next step.
+  // A chat with an `onay` block that gets no button gets one note in its next step, also when a newer answer has a good
+  // block for another approval: each approval waits on its own (client.js turnApprovals).
   // ponytail: the note joins only a step that has a message with text already (your message, a subagent's result, a
   // note); it never starts a step or a turn, so it cannot loop. dsh's runtime context and an empty wake marker do not
   // count (another hook can remove the marker). A long block whose next step has no such message gets the note later.
@@ -12822,11 +12832,13 @@ export function installApproveButton(ctx, home, file = join(home, 'storages', 'd
     const from = Number.isSafeInteger(session.inheritedEventCount) ? session.inheritedEventCount : 0;
     if (event?.type !== 'assistant/message' || !(event.seq >= from)) return; // a fork's copied answer is not its own (rule 10)
     const blocks = onayBlocks(onceText(event.data?.message?.content)); // the text that the client reads (answerText)
-    if (blocks.length === 0) return; // an answer without a block keeps the newest block (the client does the same)
-    const length = Math.max(...blocks.map((b) => b.length));
-    long.delete(session.id);
-    const note = length > APPROVAL_MAX ? approveLongNote(length) : blocks.map((b) => approveRuleNote(b, products, guardOn())).find((n) => n !== undefined);
-    if (note !== undefined) long.set(session.id, { seq: event.seq, note });
+    if (blocks.length === 0) return;
+    const longest = blocks.reduce((a, b) => (b.length > a.length ? b : a), '');
+    const found = longest.length > APPROVAL_MAX ? { body: longest, note: approveLongNote(longest.length) }
+      : blocks.map((body) => ({ body, note: approveRuleNote(body, products, guardOn()) })).find((b) => b.note !== undefined);
+    // The old note goes when a new note takes its place, or when a newer block has a name of its block (a corrected block).
+    if (found !== undefined || blocks.some((b) => approvalNamesOf(b).own.some((name) => long.get(session.id)?.names.includes(name)))) long.delete(session.id);
+    if (found !== undefined) long.set(session.id, { seq: event.seq, note: found.note, names: approvalNamesOf(found.body).all });
     if (long.size > 100) long.delete(long.keys().next().value);
   });
   ctx.on?.('agent/pre-step', async (payload, next) => {

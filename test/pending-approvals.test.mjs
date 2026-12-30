@@ -10,7 +10,7 @@ const mem = new Map(); globalThis.localStorage = { getItem: (k) => mem.get(k) ??
 let mod; globalThis.window = { __ModuleLoader__: { load: (m) => { mod = m; } } };
 const ANCHOR = '/** Feature switches, in Settings order.';
 assert.ok(src.includes(ANCHOR));
-eval(src.replace(ANCHOR, `globalThis.__pa = { parseApprovals, ApproveButtons, OnayCodeBlocks, ReplyCard, StatusPanel, createOptionPicks, createCardOffers, createRollbackCheck, createTodos, chatOffer };\n    ${ANCHOR}`));
+eval(src.replace(ANCHOR, `globalThis.__pa = { parseApprovals, approvalJoin, ApproveButtons, OnayCodeBlocks, ReplyCard, StatusPanel, createOptionPicks, createCardOffers, createRollbackCheck, createTodos, chatOffer };\n    ${ANCHOR}`));
 
 let cur;
 const React = { Fragment: 'F', createElement: (t, p, ...c) => (typeof t === 'function' ? t(p ?? {}) : { t, p: p ?? {}, c }),
@@ -24,7 +24,7 @@ const React = { Fragment: 'F', createElement: (t, p, ...c) => (typeof t === 'fun
 const mount = (C, props) => { const inst = { state: [], refs: [], deps: [], cleanups: [] };
   return () => { cur = inst; inst.si = 0; inst.ri = 0; inst.ei = 0; return C(props); }; };
 mod.factory((n) => (n === 'react' ? React : n === 'react-dom' ? { createPortal: (el, host) => ({ portal: el, host }) } : {}));
-const { parseApprovals, ApproveButtons, OnayCodeBlocks, ReplyCard, StatusPanel, createOptionPicks, createCardOffers, createRollbackCheck, createTodos, chatOffer } = globalThis.__pa;
+const { parseApprovals, approvalJoin, ApproveButtons, OnayCodeBlocks, ReplyCard, StatusPanel, createOptionPicks, createCardOffers, createRollbackCheck, createTodos, chatOffer } = globalThis.__pa;
 
 const walk = (n, pred, out = []) => { if (Array.isArray(n)) { for (const x of n) walk(x, pred, out); return out; } if (n === null || typeof n !== 'object') return out; if (pred(n)) out.push(n); for (const x of n.c ?? []) walk(x, pred, out); return out; };
 const texts = (n) => (Array.isArray(n) ? n.flatMap(texts) : n === null || n === undefined || n === false ? [] : typeof n !== 'object' ? [String(n)] : (n.c ?? []).flatMap(texts));
@@ -38,7 +38,7 @@ const build = ({ log, fork }) => {
   let seq = 0; let turn = 0; const nodes = []; const spans = []; const first = [];
   for (const entry of log) {
     first.push(seq + 1);
-    if (entry.user !== undefined) { seq += 1; nodes.push({ kind: 'user', anchorSeq: seq, data: { seq, content: [{ type: 'text', text: entry.user }] } }); continue; }
+    if (entry.user !== undefined) { seq += 1; nodes.push({ kind: 'user', anchorSeq: seq, data: { seq, content: [{ type: 'text', text: entry.user }, ...(entry.image ? [{ type: 'image' }] : [])] } }); continue; }
     if (entry.answer === undefined) { seq += 1; spans.push([first[entry.rollback], seq]); continue; }
     turn += 1; seq += 1;
     const blocks = [{ kind: 'text', text: entry.answer }]; const finalNode = { seq, time: Date.now() - (entry.age ?? 1) * HOUR };
@@ -166,6 +166,45 @@ await check('expired: the button goes, and a click on an old draw sends nothing'
   const button = buttons(s.reply())[0]; assert.equal(button.p.title, LIVE);
   const now = Date.now; Date.now = () => now() + 2 * HOUR;
   try { button.p.onClick(); await wait(); assert.deepEqual(s.sent, [], 'nothing sent after 24 hours'); assert.deepEqual(buttons(s.reply()), [], 'the button is gone'); } finally { Date.now = now; }
+});
+
+/** The offer of a `log`, and a new window: its own store on the same localStorage. */
+const offerOf = (log) => { const { chat, spans, from } = build({ log }); return chatOffer(chat, spans, from, parseApprovals); };
+const openWindow = (sent) => createOptionPicks(async (id, text) => { sent.push(text); }, 0);
+const DEMO = 'CANLI DEPLOY DEMO 15c101d7 ŞİMDİ'; const DEMO_2 = 'CANLI DEPLOY DEMO 54e0a07e ŞİMDİ'; const SHOP = 'CANLI DEPLOY SHOP 15c101d7 ŞİMDİ';
+
+await check('two windows: an approval that the other window sent is not sent again', async () => {
+  const sent = []; const one = openWindow(sent); const two = openWindow(sent); const offer = offerOf([{ answer: fence(LIVE, A, B, PUBLISH) }]);
+  assert.equal(await one.pick('windows', offer, 1), true); assert.equal(await two.pick('windows', offer, 1), false, 'its own button');
+  assert.equal(await one.approve('windows', offer, [2, 3]), true); assert.equal(await two.approve('windows', offer, [2, 3]), false, 'tick boxes');
+  assert.equal(await two.pick('windows', offer, 4), true, 'an approval that still waits goes');
+  assert.equal(sent.length, 3); assert.equal(sent.filter((text) => text === LIVE).length, 1);
+  assert.equal(await two.approve('windows', offer, [2, 3]), false, 'nothing waits: no send and no error');
+  assert.equal(openWindow(sent).waiting('windows', offer), undefined, 'the sends of the two windows are saved');
+});
+
+await check('a sent live deploy line takes the other line for its product with it, before dsh shows the message', async () => {
+  const sent = []; const picks = openWindow(sent); const offer = offerOf([{ answer: fence(DEMO, DEMO_2, SHOP) }]);
+  assert.equal(await picks.pick('deploys', offer, 1), true);
+  assert.deepEqual(picks.waiting('deploys', offer).options.map((o) => o.message), [SHOP], 'another product stays');
+  assert.equal(await picks.pick('deploys', offer, 2), false); assert.deepEqual(sent, [DEMO]);
+});
+
+await check('unticked boxes stay unticked after a reload and beside another window', async () => {
+  const s = screen('unticked', [{ answer: fence(A, B, C) }]); await s.draw(); const rest = () => boxes(s.reply()).map((b) => [b.text, b.box.p.checked]);
+  const offer = offerOf([{ answer: fence(A, B, C) }]); const other = openWindow([]);
+  boxes(s.reply())[1].box.p.onChange({ target: { checked: false } });
+  await s.reload(); assert.deepEqual(rest(), [[A, true], [B, false], [C, true]], 'after a reload');
+  other.tick('unticked', offer, offer.options[2], false);
+  await s.reload(); assert.deepEqual(rest(), [[A, true], [B, false], [C, false]], 'the ticks of the two windows');
+  boxes(s.reply())[1].box.p.onChange({ target: { checked: true } }); await s.reload(); assert.deepEqual(rest(), [[A, true], [B, true], [C, false]], 'ticked again');
+  sendTicked(s.reply()); await wait(); assert.equal(s.sent.length, 1); assert.equal(s.sent[0].includes(C), false, 'the unticked sentence is not sent');
+});
+
+await check('a send of another approval does not change the token line of the rest', async () => {
+  const log = [{ answer: fence(A, B, C) }]; const before = offerOf(log).options; const after = offerOf([...log, { user: A }]).options;
+  assert.deepEqual(after.map((o) => [o.message, o.n, o.at]), [[B, 1, 2], [C, 2, 3]]);
+  assert.deepEqual(approvalJoin(after, [1, 2], '2026-12-29'), approvalJoin(before, [2, 3], '2026-12-29'));
 });
 
 await check('a failed send keeps the approval, and a store without localStorage works', async () => {

@@ -931,6 +931,10 @@ private let deployAsk = try! NSRegularExpression(pattern: #"^(?:onayliyorum:? *)
 private let deployLine = try! NSRegularExpression(pattern: #"^(?:onayliyorum:? {1,3})?canli {1,3}deploy {1,3}([a-z][a-z0-9-]{1,30}) {1,3}(?=[0-9]*[a-f])[0-9a-f]{7,40} {1,3}(?:saat {1,3}(?:[01]\d|2[0-3])[:.][0-5]\d|simdi) {0,20}\.?$"#)
 /// client.js FENCE_LINE: a block with a code fence line in it is two blocks with a lost end; no button sends it.
 private let approvalFence = try! NSRegularExpression(pattern: #"(?m)^[ \t]*(?:`{3,}|~{3,})"#)
+/// client.js FENCE_ONLY: a line that is only a fence of an `onay` block. A line with other words after the fence is text.
+private let approvalFenceOnly = try! NSRegularExpression(pattern: #"(?i)^\s*(?:`{3,}|~{3,})\s*(?:onay\s*)?$"#)
+/// src/approval-kinds.mjs DEPLOY_NAME: a word that can be a product in a live deploy line.
+private let deployName = try! NSRegularExpression(pattern: #"(?<![\p{L}\p{N}-])[a-z][a-z0-9-]{1,30}(?![\p{L}\p{N}-])"#)
 /// client.js onayBlocks' fence line; JS `.` is written as the class of what it matches here.
 private let onayFenceRE = try! NSRegularExpression(pattern: #"^( {0,3})(?:(`{3,})([^`]*)|(~{3,})([^\n\r\u2028\u2029]*))$"#)
 /// What JS `trim()` removes: Zs, tab, VT, FF, line ends and U+FEFF.
@@ -956,9 +960,13 @@ private func passesGate(_ text: String) -> Bool {
     let flat = text.precomposedStringWithCanonicalMapping.trimmingCharacters(in: jsTrim).replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
     if hits(approvalStop, flat.lowercased(with: tr)) || hits(approvalStop, flat.lowercased()) { return false }
     let folded = gateFold(text)
-    let scope = approvalScopeOff.stringByReplacingMatches(in: folded, range: NSRange(location: 0, length: (folded as NSString).length), withTemplate: " ")
+    let scope = gateScope(folded)
     if hits(approvalLiveWord, scope) && held(approvalHold) { return false }
     return !hits(deployAsk, scope) || wholeMatch(deployLine, folded) != nil
+}
+/// A gateFold text without its not-live phrases (client.js APPROVAL_SCOPE_OFF).
+private func gateScope(_ folded: String) -> String {
+    approvalScopeOff.stringByReplacingMatches(in: folded, range: NSRange(location: 0, length: (folded as NSString).length), withTemplate: " ")
 }
 /// client.js gateFold: the text form of the deploy gate's expressions.
 private func gateFold(_ text: String) -> String {
@@ -1018,15 +1026,24 @@ private func approvalFold(_ s: String) -> String {
     s.precomposedStringWithCanonicalMapping.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression).trimmingCharacters(in: jsTrim)
 }
 private let approvalTokenLine = try! NSRegularExpression(pattern: #"^onay-jetonu: ?([A-Za-z0-9-]+)\.?$"#)
-/// client.js approvalLines: a text as lines to compare, each between new lines, without empty lines and fence lines.
+/// client.js approvalLines: a text as lines to compare, each between new lines, without empty lines and without the fence
+/// lines of an `onay` block.
 private func approvalLines(_ text: String) -> String {
     let lines = text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n").components(separatedBy: "\n")
-        .filter { !hits(approvalFence, $0) }.map(approvalFold).filter { !$0.isEmpty }
+        .filter { !hits(approvalFenceOnly, $0) }.map(approvalFold).filter { !$0.isEmpty }
     return "\n" + lines.map { l in wholeMatch(approvalTokenLine, l)?[1].map { "onay-jetonu: \($0)" } ?? l }.joined(separator: "\n") + "\n"
 }
+/// client.js deployTokenOf: the token of a strict live deploy line, its product (it has no token line).
+private func deployToken(_ sentence: String) -> String? { wholeMatch(deployLine, gateFold(sentence))?[1].map { "canli-deploy-\($0)" } }
+/// src/approval-kinds.mjs deployTokensOf: the live deploy lines that a newer block about a live deploy in any form replaces.
+private func deployTokens(_ sentence: String) -> [String] {
+    let folded = gateFold(sentence), scope = gateScope(folded), ns = folded as NSString
+    guard scope.contains("canli"), scope.contains("deploy") else { return [] }
+    return deployName.matches(in: folded, range: NSRange(location: 0, length: ns.length)).map { "canli-deploy-" + ns.substring(with: $0.range) }
+}
 /// client.js onayListOf: an `onay` block of an answer, also one that gets no button. A strict live deploy line (`deploy`)
-/// has its product as its token.
-private struct OnayBlock { let body, sentence, lines: String; let token: String?; let deploy: Bool }
+/// has its product as its token. `replaces`: the tokens of the older deploy lines that it replaces.
+private struct OnayBlock { let body, sentence, lines: String; let token: String?; let deploy: Bool; let replaces: [String] }
 private let onayTokenRE = try! NSRegularExpression(pattern: #"^[ \t]*onay-jetonu:[ \t]*([A-Za-z0-9-]+)\.?[ \t]*$"#)
 private func onayList(_ text: String) -> [OnayBlock] {
     onayBlocks(text).filter { !$0.isEmpty }.map { body in
@@ -1034,21 +1051,24 @@ private func onayList(_ text: String) -> [OnayBlock] {
         var lines = body.components(separatedBy: "\n"); let last = lines.removeLast()
         let rest = lines.joined(separator: "\n").trimmingCharacters(in: jsTrim)
         if !rest.isEmpty, let id = wholeMatch(onayTokenRE, last)?[1] { own = rest; token = id } // else: one sentence without a token
-        let sentence = approvalFold(own), product = wholeMatch(deployLine, gateFold(sentence))?[1]
-        return OnayBlock(body: body, sentence: sentence, lines: approvalLines(own), token: product.map { "canli-deploy-\($0)" } ?? token, deploy: product != nil)
+        let sentence = approvalFold(own), live = deployToken(sentence)
+        return OnayBlock(body: body, sentence: sentence, lines: approvalLines(own), token: live ?? token, deploy: live != nil, replaces: deployTokens(sentence))
     }
 }
-/// client.js readSaid: your message for the approvals before it. `typed`: it is more than a tap on approvals.
+/// client.js readSaid: your message for the approvals before it. `typed`: it is more than a tap on approvals (other words,
+/// no text, or an image: `extra`). `deploys`: the tokens of the live deploy lines that a tap sent. A block without a button
+/// is never a tap: its words are yours.
 private struct SaidRead {
-    let lines: String, typed: Bool, phrase: Bool, word: Bool, short: Bool, stems: [String]
-    init(_ text: String, known: [OnayBlock]) {
+    let lines: String, typed: Bool, deploys: Set<String>, phrase: Bool, word: Bool, short: Bool, stems: [String]
+    init(_ text: String, extra: Bool, known: [OnayBlock]) {
         lines = approvalLines(text)
         var rest = lines
-        for b in known.sorted(by: { $0.lines.utf16.count > $1.lines.utf16.count }) {
+        for b in known.sorted(by: { $0.lines.utf16.count > $1.lines.utf16.count }) where rest.range(of: b.lines, options: .literal) != nil && approvable(b.body) {
             while let r = rest.range(of: b.lines, options: .literal) { rest.replaceSubrange(r, with: "\n") }
         }
-        rest = rest.replacingOccurrences(of: #"(?m)^onay-jetonu:.*$"#, with: "", options: .regularExpression).trimmingCharacters(in: jsTrim)
-        typed = !rest.isEmpty || lines.trimmingCharacters(in: jsTrim).isEmpty
+        rest = rest.replacingOccurrences(of: #"(?m)^onay-jetonu: [A-Za-z0-9-]+$"#, with: "", options: .regularExpression).trimmingCharacters(in: jsTrim)
+        typed = extra || !rest.isEmpty || lines.trimmingCharacters(in: jsTrim).isEmpty
+        deploys = typed ? [] : Set(lines.components(separatedBy: "\n").compactMap(deployToken))
         rest = rest.replacingOccurrences(of: #"(?<![\p{L}\p{N}])sorun yok(?![\p{L}\p{N}])"#, with: " ", options: [.regularExpression, .caseInsensitive]).trimmingCharacters(in: jsTrim)
         let t = trFold(rest)
         phrase = hits(revokePhrase, t); word = hasStopWord(rest); short = t.unicodeScalars.count <= revokeShortMax; stems = approvalStems(approvalWords(t))
@@ -1057,8 +1077,9 @@ private struct SaidRead {
 }
 
 /// One approval that waits: `sentence` is the whole block (the text that a tap sends), `from` the answer that holds it,
-/// `key` its name in that answer (its token, else its sentence), `until` its end (nil: the log has no time).
-struct Approval: Hashable { let from: Int, sentence: String, key: String, until: Date? }
+/// `key` its name in that answer (its token, else its sentence), `until` its end (nil: the log has no time), `deploy` the
+/// token of a strict live deploy line (its product).
+struct Approval: Hashable { let from: Int, sentence: String, key: String, until: Date?; var deploy: String? = nil }
 struct ApprovalOffer: Equatable {
     let items: [Approval]
     var sentences: [String] { items.map(\.sentence) }
@@ -1068,7 +1089,8 @@ let approvalTTL: TimeInterval = 24 * 3600 // client.js APPROVAL_TTL_MS
 /// turnApprovals, read from the log (one table: test/fixtures/pending-approvals.json). Another message, a newer answer or
 /// a new turn ends none. An approval leaves for good when you sent it, a newer block has its token or its sentence, a later
 /// message takes it back, or its answer is older than `approvalTTL`. A strict live deploy line also leaves with each
-/// message that you type. An answer that a rollback withdrew, one that you stopped and a fork's inherited one give none.
+/// message that you type, with a tap on another line for its product, and with a newer block about a live deploy of that
+/// product in any form. An answer that a rollback withdrew, one that you stopped and a fork's inherited one give none.
 /// ponytail: only the part of the log that this phone loaded; Load earlier brings an older approval.
 func chatApprovals(_ events: [J], from: Int = 0, now: Date = Date()) -> ApprovalOffer? {
     let spans = events.compactMap(rollbackSpan)
@@ -1077,7 +1099,7 @@ func chatApprovals(_ events: [J], from: Int = 0, now: Date = Date()) -> Approval
         c as? String ?? (c as? [J] ?? []).compactMap { $0["type"] as? String == "text" ? $0["text"] as? String : nil }.joined()
     }
     var turns: [(end: Int?, stopped: Bool, answer: Int?)] = []
-    var answers: [(seq: Int, time: Date?, list: [OnayBlock])] = [], said: [(seq: Int, text: String)] = []
+    var answers: [(seq: Int, time: Date?, list: [OnayBlock])] = [], said: [(seq: Int, text: String, extra: Bool)] = []
     for e in events {
         guard let seq = e["seq"] as? Int else { continue }
         let d = e["data"] as? J
@@ -1085,7 +1107,7 @@ func chatApprovals(_ events: [J], from: Int = 0, now: Date = Date()) -> Approval
         case "turn/start": turns.append((nil, false, nil))
         case "user/message":
             let kind = (d?["source"] as? J)?["kind"] as? String
-            if kind == nil || kind == "user" { said.append((seq, texts(d?["content"]))) }
+            if kind == nil || kind == "user" { said.append((seq, texts(d?["content"]), (d?["content"] as? [J] ?? []).contains { $0["type"] as? String != "text" })) }
         case "assistant/message":
             if let i = turns.indices.last, turns[i].end == nil { turns[i].answer = seq }
             let text = texts(dropRepeatedText((d?["message"] as? J)?["content"])) // the Mac's answerText
@@ -1113,15 +1135,15 @@ func chatApprovals(_ events: [J], from: Int = 0, now: Date = Date()) -> Approval
                 let stems = contentStems(b.sentence)
                 let left = said.contains { m in
                     guard m.seq > a.seq else { return false }
-                    let read = reads[m.seq] ?? SaidRead(m.text, known: answers.filter { $0.seq < m.seq }.flatMap(\.list))
+                    let read = reads[m.seq] ?? SaidRead(m.text, extra: m.extra, known: answers.filter { $0.seq < m.seq }.flatMap(\.list))
                     reads[m.seq] = read
-                    return (b.deploy && read.typed) || read.lines.range(of: b.lines, options: .literal) != nil
+                    return (b.deploy && (read.typed || b.token.map(read.deploys.contains) ?? false)) || read.lines.range(of: b.lines, options: .literal) != nil
                         || named.map { read.lines.range(of: "\nonay-jetonu: \($0)\n", options: .literal) != nil } ?? false || read.revokes(stems)
                 }
-                if !left { out.append(Approval(from: a.seq, sentence: b.body, key: named.map { "t:\($0)" } ?? "s:\(b.sentence)", until: until)) }
+                if !left { out.append(Approval(from: a.seq, sentence: b.body, key: named.map { "t:\($0)" } ?? "s:\(b.sentence)", until: until, deploy: b.deploy ? b.token : nil)) }
             }
         }
-        for b in a.list { if let t = b.token { tokens.insert(t) }; sentences.insert(b.sentence) }
+        for b in a.list { if let t = b.token { tokens.insert(t) }; tokens.formUnion(b.replaces); sentences.insert(b.sentence) }
     }
     return out.isEmpty ? nil : ApprovalOffer(items: out)
 }
@@ -2936,7 +2958,8 @@ final class Pinner: NSObject, URLSessionTaskDelegate {
     private static func freshApprovals(_ all: [String: [String: [Double]]]) -> [String: [String: [Double]]] {
         all.mapValues { $0.filter { $0.value.count == 2 && $0.value[1] + approvalTTL > Date().timeIntervalSince1970 } }.filter { !$0.value.isEmpty }
     }
-    private static func approvalID(_ a: Approval) -> String { sha256Hex(Data(a.key.utf8)) }
+    /// A live deploy line is named by its product: a sent one takes the other lines for that product with it.
+    private static func approvalID(_ a: Approval) -> String { sha256Hex(Data((a.deploy.map { "t:\($0)" } ?? a.key).utf8)) }
     /// Sends the sentence of `approval` exactly as your message (Auto review accepts an approval only from your message).
     /// One send per chat at a time, never the same approval twice; a failed send keeps it, and the others stay.
     /// `sid`: the chat whose button was tapped. The approval must still wait now: a newer block for it, your message that
