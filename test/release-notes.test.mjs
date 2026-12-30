@@ -81,18 +81,19 @@ assert.equal(shippedNotes(text({ version: '1.2.3', notes: { en: '  ', tr: 7 } })
 const odd = shippedNotes('{"version":"1.2.3","notes":{"__proto__":"P.","EN_us":"B.","x":"C.","pt-BR":"Ok."}}', '1.2.3');
 assert.deepEqual(Object.keys(odd), ['pt-BR'], 'only language ids'); assert.equal(Object.getPrototypeOf(odd), Object.prototype);
 assert.equal(shippedNotes(text({ version: '1.2.3', notes: { en: 'a'.repeat(NOTES_MAX + 9) } }), '1.2.3').en.length, NOTES_MAX);
-// The 1.58.0 release: the English notes name each change that the user sees, with the limits that the user must know.
+// The 1.59.0 release: the English notes name each change that the user sees, with the limits that the user must know.
 // These checks read the text only. The tests of each feature check its behavior.
 const en = file.notes.en;
-assert.match(en, /\*\*Assistant:\*\*[^\n]*word for word[^\n]*do not give an approval[^\n]*as text only[^\n]*50,000 characters \(4,000 in a subagent text\)[^\n]*do not get your words automatically/, 'the English notes describe the typed words and their limits');
-assert.match(en, /\*\*Continue in a new chat:\*\*[^\n]*newest message that you typed[^\n]*as text only/, 'the English notes describe the typed words of a handover');
-assert.match(en, /\*\*Approve button:\*\*[^\n]*only in Turkish[^\n]*tells agents to write it in Turkish[^\n]*only as code[^\n]*a removal that needs an approval is still refused[^\n]*Tether[^\n]*does not have this check/, 'the English notes describe the removal check of the button and its limits');
-assert.match(en, /\*\*Memory log:\*\*[^\n]*`text`[^\n]*`unreadEvents` is 0[^\n]*no chat text[^\n]*not a measurement[^\n]*does not correct the stop/, 'the English notes say what the text size is and that it is no fix');
-assert.match(en, /\*\*Branch and worktree removal:\*\*[^\n]*without a typed approval[^\n]*in the same chat[^\n]*`mkdir` \(without `-p`\)[^\n]*at most 50,000 entries[^\n]*no repository[^\n]*each other removal do not change/, 'the English notes describe which folder needs no approval');
-assert.match(en, /\*\*Review lock:\*\*[^\n]*dsh 0\.2\.1-rc\.2/, 'the English notes describe Review lock');
-assert.match(en, /\*\*Reject with note:\*\*[^\n]*Esc no longer deletes it/, 'the English notes describe Reject with note');
-assert.match(en, /\*\*Switches in Settings:\*\*[^\n]*shows the saved state/, 'the English notes describe the switches');
-assert.match(en, /\*\*Assistant status panel:\*\*[^\n]*after the switch-off[^\n]*is not saved[^\n]*the focus goes back/, 'the English notes describe the status panel');
+assert.match(en, /\*\*Test gate:\*\*[^\n]*off by default[^\n]*`Package\.swift` \(`swift test`\)[^\n]*`dotnet test`[^\n]*Not in Tether/, 'the English notes describe Test gate and its limits');
+assert.match(en, /\*\*Goal check:\*\*[^\n]*test file changes[^\n]*repeated refusal/, 'the English notes describe Goal check');
+assert.match(en, /\*\*Approve button:\*\*[^\n]*independent state[^\n]*24 hours old/, 'the English notes describe Approve button');
+assert.match(en, /\*\*Mobile connect \(iPhone\):\*\*[^\n]*push attempt history[^\n]*TLS/, 'the English notes describe Mobile connect');
+assert.match(en, /\*\*Protected files:\*\*[^\n]*outside the chat folder[^\n]*cordis\.patch\.yml[^\n]*Gizli/, 'the English notes describe Protected files');
+assert.match(en, /\*\*Review lock:\*\*[^\n]*`\[P0\]`[^\n]*`\[P1\]`[^\n]*`\[P2\]`[^\n]*`after_review`/, 'the English notes describe Review lock');
+assert.match(en, /\*\*Secret input:\*\*[^\n]*subagent tool results[^\n]*`Error`[^\n]*`Buffer`/, 'the English notes describe Secret input');
+assert.match(en, /\*\*Branch and worktree removal:\*\*[^\n]*`--force-with-lease`[^\n]*40-character commit SHA[^\n]*`origin\/main`/, 'the English notes describe verified merged remote branch removal');
+assert.match(en, /\*\*Assistant status panel:\*\*[^\n]*morning summary[^\n]*canvas view/, 'the English notes describe Assistant status panel');
+assert.match(en, /\*\*Security and desktop routes:\*\*[^\n]*`desktopRequest`[^\n]*fail closed/, 'the English notes describe security and desktop routes');
 // Each translation names the features in bold with the app's own label: `en` and `zh` in client.js, the others in locales/<id>.json.
 const client = read('client.js');
 const inClient = (key) => [...client.matchAll(new RegExp(`^ +'${key.replaceAll('.', '\\.')}': (['"])(.+)\\1,`, 'gm'))].map((m) => m[2]);
@@ -100,8 +101,19 @@ const label = (id, key) => {
   if (id === 'en' || id === 'zh') return inClient(key)[id === 'en' ? 0 : 1];
   return Object.values(JSON.parse(read(`locales/${id}.json`))).find((texts) => typeof texts?.[key] === 'string')?.[key];
 };
-// null: Memory log, Branch and worktree removal, and Switches in Settings have no label in the app.
-const BULLETS = ['feature.assistant', 'feature.handoffChat', 'feature.approveButton', null, null, 'feature.reviewLock', 'feature.rejectNote', null, 'feature.assistantTodos'];
+// null: Branch and worktree removal and Security and desktop routes have no label in the app.
+const BULLETS = [
+  'feature.testGate',
+  'feature.goalCheck',
+  'feature.approveButton',
+  'feature.mobileConnect',
+  'feature.protectedFiles',
+  'feature.reviewLock',
+  'feature.secretInput',
+  null,
+  'feature.assistantTodos',
+  null,
+];
 for (const id of NOTES_LANGUAGES) {
   const names = [...file.notes[id].matchAll(/^- \*\*(.+?)\s?[:：]\*\*/gm)].map((m) => m[1]);
   assert.equal(names.length, BULLETS.length, `${id}: each bullet starts with a bold name`);
@@ -111,9 +123,6 @@ for (const id of NOTES_LANGUAGES) {
     assert.ok(name, `${id}: the app has the label ${key}`);
     assert.equal(names[i], name, `${id}: bullet ${i + 1} has the app label of ${key}`);
   }
-  // The third bullet names another feature in bold.
-  const assistant = label(id, 'feature.assistant');
-  assert.equal(file.notes[id].split(`**${assistant}**`).length, 2, `${id}: the Approve button bullet names "${assistant}"`);
 }
 assert.notEqual(label('en', 'feature.reviewLock'), label('zh', 'feature.reviewLock'), 'en and zh are two texts of client.js');
 console.log(`release notes checks passed (${NOTES_LANGUAGES.length} languages)`);

@@ -2745,6 +2745,7 @@ export function apply(ctx, config) {
   installAssistantGuards(ctx, assistant, { todos });
   installRemovalGuard(ctx, assistant);
   installNotifyGuard(ctx);
+  installSettingsGuard(ctx, home);
   installAssistantMorning(ctx, home, assistant, { todos });
   installAssistantRenew(ctx, assistant, { todos, memory, moved });
   installAssistantSetup(ctx, assistant, memory, { dir: join(home, 'storages', 'dsh-composer-plus') });
@@ -4479,6 +4480,16 @@ export async function detectTestCommand(dir) {
   if (await has('go.mod')) return 'go test ./...';
   const pyproject = await read('pyproject.toml');
   if ((await has('pytest.ini')) || pyproject?.includes('[tool.pytest')) return 'python3 -m pytest -q';
+  if (await has('Package.swift')) return 'swift test';
+  try {
+    const entries = await readdir(dir, { withFileTypes: true });
+    // Prefer .sln before .csproj so folders with multiple projects still run cleanly.
+    const slns = entries.filter((e) => (e.isFile() || e.isSymbolicLink()) && /\.sln$/i.test(e.name));
+    const csprojs = entries.filter((e) => (e.isFile() || e.isSymbolicLink()) && /\.csproj$/i.test(e.name));
+    for (const entry of [...slns, ...csprojs]) {
+      if (await has(entry.name)) return 'dotnet test';
+    }
+  } catch { /* unreadable dir */ }
   return undefined;
 }
 
@@ -5726,39 +5737,68 @@ export const ENV_TEMPLATE = /^\.env(?:\.[\w-]+)?\.example$/;
 /** The first pattern that covers `path` (relative to the folder, `/` separators) for this access, or undefined. A pattern
  * without `/` matches the file name at any depth. `template`: the caller checked that the file that the tool opens is a
  * template (see protectedHit); then `.env*` skips a path whose name is a template. Other patterns still apply. */
-export function protectedBy(patterns, path, write, template = false) {
+export function protectedBy(patterns, path, write, template = false, outside = false) {
   const rel = path.replace(/\\/g, '/');
   const name = rel.slice(rel.lastIndexOf('/') + 1);
   const skip = template && ENV_TEMPLATE.test(name);
-  return patterns.find((p) => (write || p.mode === 'all') && !(skip && p.pattern.toLowerCase() === '.env*')
-    && protectGlob(p.pattern.replace(/\\/g, '/'), p.pattern.includes('/') ? rel : name));
+  return patterns.find((p) => {
+    if (!write && p.mode !== 'all') return false;
+    const pat = p.pattern.replace(/\\/g, '/');
+    if (skip && pat.toLowerCase() === '.env*') return false;
+    if (pat.includes('/')) {
+      if (outside && !pat.startsWith('**/')) return false;
+      return protectGlob(pat, rel);
+    }
+    return protectGlob(pat, name);
+  });
 }
+const outsidePath = (p) => p.replace(/\\/g, '/').replace(/^\/+/, '');
 /** The paths of one tool call that a pattern covers: the path as given (relative to the chat's folder) and the real path
  * that dsh's file tools use (a symlink to a protected file or a symlinked folder is protected too; a path outside the
- * folder is checked by its name). Answers the first `{path, pattern}` or undefined. `str_replace_editor` `view` reads,
- * its other commands write. ponytail: a symlink swapped in between this check and the tool's own call is not seen
- * (a guard rail, not a sandbox; see docs/limits/en.md). */
+ * folder is checked by its name and against universal leading-glob patterns). Answers the first `{path, pattern}` or undefined.
+ * `str_replace_editor` `view` reads, its other commands write. ponytail: a symlink swapped in between this check and the
+ * tool's own call is not seen (a guard rail, not a sandbox; see docs/limits/en.md). */
 export async function protectedHit(patterns, name, args, cwd) {
   let key = PROTECT_READS[name] ?? PROTECT_WRITES[name];
   let write = PROTECT_WRITES[name] !== undefined;
   if (name === 'str_replace_editor') { key = 'path'; write = args?.command !== 'view'; }
-  const raw = key === undefined ? undefined : args?.[key];
+  let raw = key === undefined ? undefined : args?.[key];
+  if ((raw === undefined || raw === '') && (name === 'grep' || name === 'glob')) raw = '.';
   if (typeof raw !== 'string' || raw === '' || typeof cwd !== 'string' || !isAbsolute(cwd)) return undefined;
   const full = resolve(cwd, raw);
-  const candidates = [relativeInside(cwd, full) ?? basename(full)];
+  const candidates = [];
+  const addCandidate = (base, abs) => {
+    const rel = relativeInside(base, abs);
+    if (rel !== undefined) candidates.push({ path: rel, outside: false });
+    // Always also test the full path against universal leading-glob patterns so a chat whose cwd is
+    // inside a protected folder (for example Gizli/ or .dsh/profiles/desktop/) still matches.
+    candidates.push({ path: outsidePath(abs), outside: true });
+  };
+  addCandidate(cwd, full);
   // dsh 0.2.2 and later read `~/…` from the home folder (dsh-fs-local `expandHomePrefix`); older dsh reads it literally.
   const home = raw === '~' || raw.startsWith('~/') || (process.platform === 'win32' && raw.startsWith('~\\')) ? `${homedir()}${raw.slice(1)}` : undefined;
+  if (home !== undefined) addCandidate(cwd, resolve(home));
   const reals = await Promise.all([raw, home].filter((p) => p !== undefined).map((p) => toolTarget(cwd, p)));
   let root = cwd;
   try { root = await realpath(cwd); } catch { /* the folder as given */ }
-  for (const real of reals) if (real !== undefined) candidates.push(relativeInside(root, real) ?? basename(real));
+  for (const real of reals) {
+    if (real === undefined) continue;
+    const rel = relativeInside(root, real);
+    const out = outsidePath(real);
+    if (rel !== undefined) candidates.push({ path: rel, outside: false });
+    candidates.push({ path: out, outside: true });
+    if (await lstat(real).then((s) => s.isDirectory(), () => false)) {
+      if (rel !== undefined) candidates.push({ path: `${rel}/`, outside: false });
+      candidates.push({ path: `${out}/`, outside: true });
+    }
+  }
   // The env template exception holds only when each file that the tool can open is a template too: a regular file with
   // one link (not a hard link of `.env`), or a missing name (not a dangling link that a write follows). Unresolved: none.
   const isTemplate = (real) => real !== undefined && ENV_TEMPLATE.test(basename(real))
     && lstat(real).then((s) => s.isFile() && s.nlink === 1, (error) => error?.code === 'ENOENT');
   const template = (await Promise.all(reals.map(isTemplate))).every(Boolean);
-  for (const path of candidates) {
-    const hit = protectedBy(patterns, path, write, template);
+  for (const { path, outside } of candidates) {
+    const hit = protectedBy(patterns, path, write, template, outside);
     if (hit !== undefined) return { path: raw, pattern: hit.pattern };
   }
   return undefined;
@@ -5790,6 +5830,7 @@ export function installProtectedFiles(ctx, home, file = join(home, 'storages', '
     path: PROTECTED_PATH, methods: ['GET', 'POST'], requestBody: 'buffered',
     fetch: async (request) => {
       await read;
+      if (!desktopRequest(ctx, request)) return json({ error: 'Desktop authentication required' }, 403);
       if (request.method === 'POST') {
         let body;
         try { body = await request.json(); } catch { return json({ error: 'bad request' }, 400); }
@@ -6246,6 +6287,7 @@ export function installBlockedCommands(ctx, home, file = join(home, 'storages', 
     path: BLOCKED_PATH, methods: ['GET', 'POST'], requestBody: 'buffered',
     fetch: async (request) => {
       await read;
+      if (!desktopRequest(ctx, request)) return json({ error: 'Desktop authentication required' }, 403);
       if (request.method === 'POST') {
         let body;
         try { body = await request.json(); } catch { return json({ error: 'bad request' }, 400); }
@@ -7013,6 +7055,61 @@ function routineRemoval(command, pwsh, base) {
     return true;
   }
   return false;
+}
+/** Returns `{ dir, branch, sha }` only for a single plain safe remote delete of a merged branch:
+ * `git [-C <dir>] push --force-with-lease=<branch>:<full-40-hex-sha> origin --delete <branch>` (exact flags only: full
+ * 40-char OID prevents short-OID ref shadowing; no -f/--force, no refs/ prefix, no vars/chains/pipes, not main/master/HEAD). */
+function routineRemoteDelete(command, pwsh, base) {
+  const words = plainWords(command, pwsh);
+  if (words === undefined || words.length < 6 || words[0] !== 'git') return undefined;
+  let i = 1;
+  let dir = base;
+  while (words[i] === '-C') {
+    const value = words[i + 1];
+    if (!isText(value, 4096) || value.startsWith('-') || unread(value)) return undefined;
+    dir = posix.resolve(dir, value.replace(/\\/g, '/'));
+    i += 2;
+  }
+  if (nameOf(words[i]) !== 'push') return undefined;
+  const rest = words.slice(i + 1);
+  if (rest.length !== 4) return undefined;
+  let leaseBranch; let sha; let hasDelete = false; const pos = [];
+  for (const w of rest) {
+    if (w === '--delete') { if (hasDelete) return undefined; hasDelete = true; continue; }
+    const lm = /^--force-with-lease=([^:]+):([0-9a-f]{40})$/i.exec(w);
+    if (lm !== null) { if (leaseBranch !== undefined) return undefined; leaseBranch = lm[1]; sha = lm[2].toLowerCase(); continue; }
+    if (w.startsWith('-')) return undefined;
+    pos.push(w);
+  }
+  if (!hasDelete || leaseBranch === undefined || pos.length !== 2) return undefined;
+  const [remote, branch] = pos;
+  if (remote !== 'origin' || branch !== leaseBranch) return undefined;
+  if (!isText(branch, 256) || branch.startsWith('-') || branch.startsWith('refs/') || branch === 'HEAD' || /^(?:main|master)$/i.test(branch)) return undefined;
+  if (/[\s~^:?*[\\]/.test(branch) || branch.includes('..') || branch.includes('@{')) return undefined;
+  return { dir, branch, sha };
+}
+/** Verifies with read-only git calls that full 40-char `sha` equals `refs/remotes/origin/<branch>^{commit}`, is an
+ * ancestor of `origin/main` (or `origin/master`), and no tag shares `<branch>`. Returns false on any error (fail closed). */
+async function verifiedMergedRemoteDelete(ctx, { dir, branch, sha }) {
+  try {
+    const sub = ctx.subprocess ?? ctx.get?.('subprocess');
+    if (typeof sub?.resolveExecutable !== 'function' || typeof sub?.spawn !== 'function') return false;
+    // Refuse if a local tag shares the same name (bare --delete <name> could delete a remote tag if branch was removed).
+    const tag = await runGit(sub, dir, ['rev-parse', '--verify', `refs/tags/${branch}`]);
+    if (tag.code === 0) return false;
+    let target;
+    for (const cand of ['refs/remotes/origin/main', 'refs/remotes/origin/master']) {
+      const r = await runGit(sub, dir, ['rev-parse', '--verify', `${cand}^{commit}`]);
+      if (r.code === 0) { target = cand; break; }
+    }
+    if (target === undefined) return false;
+    const rem = await runGit(sub, dir, ['rev-parse', '--verify', `refs/remotes/origin/${branch}^{commit}`]);
+    if (rem.code !== 0) return false;
+    const remSha = String(rem.stdout ?? '').trim().toLowerCase();
+    if (remSha !== sha) return false;
+    const anc = await runGit(sub, dir, ['merge-base', '--is-ancestor', remSha, target]);
+    return anc.code === 0;
+  } catch { return false; }
 }
 /** The words of a text that is one plain command (routineRemoval, ownTempFolder); undefined for each other text: a
  * variable, a substitution, a glob, a brace, an escape, a comment, a pipe, a redirect, a chain or an open quote. */
@@ -7889,6 +7986,12 @@ export function installRemovalGuard(ctx, assistant, now = Date.now, read = remov
     // runs without a typed approval; git itself refuses an unmerged branch or a dirty worktree. Every other branch,
     // worktree or remote removal stays behind the approval gate below.
     if (found.routine === true) return next();
+    // Safe merged remote branch cleanup: `--force-with-lease=<branch>:<sha> origin --delete <branch>` only when
+    // `<sha>` matches `origin/<branch>` and is verified merged into `origin/main` or `origin/master`.
+    if (!found.odd && found.branch && !found.worktree && exec.host === undefined && exec.environment === undefined) {
+      const remoteDel = routineRemoteDelete(command, exec.name === 'pwsh', typeof cwd === 'string' && cwd !== '' ? cwd : '/');
+      if (remoteDel !== undefined && await verifiedMergedRemoteDelete(ctx, remoteDel)) return next();
+    }
     // Owner, 2026-12-29: a temporary folder that this agent made itself, when only the reading of it failed. The check
     // reads this computer, so a call for another execution host (`environment` in an older dsh) keeps the refusal.
     if (found.odd && !found.branch && !found.worktree && exec.name === 'bash' && exec.host === undefined && exec.environment === undefined && await ownTempFolder(command, session, cwd, ownTempLimit)) return next();
@@ -8080,6 +8183,222 @@ export function installNotifyGuard(ctx) {
       }
     } catch (error) { what = `Composer Plus could not read this call (${String(error?.message ?? error).slice(0, 120)})`; }
     return what === undefined ? next() : { kind: 'deny', reason: notifyRefusal(what) };
+  });
+}
+
+/* Security settings self-protection (Phase 0): only the user changes Composer Plus's security gate settings files
+ * (protected-files.json, blocked-commands.json, test-gate.json, review-lock.json, secrets.json, audit.json and the
+ * merged-worktree-cleanup log) or calls their desktop-only settings routes. Follows the exact fail-closed structure of
+ * installNotifyGuard, scoped to the Composer Plus storage folder so project files named secrets.json or audit.json are
+ * never blocked. Always on: no switch, no port, no model call. */
+export const SECURITY_SETTINGS_FILES = Object.freeze([
+  'protected-files.json',
+  'blocked-commands.json',
+  'test-gate.json',
+  'review-lock.json',
+  'secrets.json',
+  'audit.json',
+]);
+const SECURITY_SETTINGS_SET = new Set(SECURITY_SETTINGS_FILES);
+const SECURITY_ROUTE_NAMES = Object.freeze([
+  'protected-files',
+  'blocked-commands',
+  'test-gate',
+  'review-lock',
+  'secrets',
+  'audit-log',
+  'merged-worktree-cleanup',
+]);
+const SECURITY_ROUTE_RE = /composer-plus\.(?:protected-files|blocked-commands|test-gate|review-lock|secrets|audit-log|merged-worktree-cleanup)(?![a-z0-9-])/iu;
+const SECURITY_FILE_RE = /(?:protected-files|blocked-commands|test-gate|review-lock|secrets|audit)\.json|merged-worktree-cleanup/iu;
+const SECURITY_STORE_PATH_RE = /(?:storages[\\/]+dsh-composer-plus|\.dsh[\\/]+storages)/iu;
+export const settingsRefusal = (what) => `Composer Plus → Security settings: ${what}. Only the user changes Composer Plus security settings in dsh Settings. Do not change them in another way (a script, another shell, a variable, a request to the Host). Ask the user. To inspect the settings, use the read tool or a read-only command (cat, grep, jq, git log).`;
+export function installSettingsGuard(ctx, home, dir = join(home, 'storages', 'dsh-composer-plus')) {
+  const get = serviceGetter(ctx);
+  const fold = (s) => s.normalize('NFKC').replace(/[ßẞ]/gu, 'ss').toLowerCase();
+  const foldPath = (p) => fold(String(p ?? '').replace(/\\/g, '/')).replace(/\/+$/, '');
+  const storeRaw = foldPath(resolve(dir));
+  const storeRealOf = async () => foldPath((await toolTarget(sep, resolve(dir))) ?? resolve(dir));
+  const storeAncestorsOf = (storeReal) => {
+    const out = new Set();
+    for (const s of [storeRaw, storeReal]) {
+      if (!s) continue;
+      out.add(s);
+      const parent = foldPath(dirname(s));
+      if (parent && parent !== s && parent !== '/') out.add(parent); // .../storages
+    }
+    return [...out];
+  };
+  const isStoreTarget = (p, storeReal) => {
+    if (typeof p !== 'string' || p === '') return false;
+    const f = foldPath(p);
+    for (const s of [storeRaw, storeReal]) {
+      if (!s) continue;
+      if (f === s) return true;
+      if (!f.startsWith(`${s}/`)) continue;
+      const rel = f.slice(s.length + 1);
+      if (SECURITY_SETTINGS_SET.has(rel)
+        || rel === 'merged-worktree-cleanup' || rel.startsWith('merged-worktree-cleanup/')
+        || rel === 'audit' || rel.startsWith('audit/')) return true;
+    }
+    return false;
+  };
+  const inStoreDir = (p, storeReal) => {
+    if (typeof p !== 'string' || p === '') return false;
+    const f = foldPath(p);
+    return [storeRaw, storeReal].some((s) => s && (f === s || f.startsWith(`${s}/`)));
+  };
+  const resolveWorkdir = async (baseCwd, rawWorkdir) => {
+    if (typeof rawWorkdir !== 'string' || rawWorkdir.trim() === '') return baseCwd;
+    const w = rawWorkdir.trim();
+    const expanded = w === '~' || w.startsWith('~/') || w.startsWith('~\\') ? `${homedir()}${w.slice(1)}` : w;
+    const base = typeof baseCwd === 'string' && isAbsolute(baseCwd) ? baseCwd : sep;
+    const resolved = await toolTarget(base, expanded);
+    if (resolved !== undefined) return resolved;
+    if (isAbsolute(expanded)) return resolve(expanded);
+    return typeof baseCwd === 'string' && isAbsolute(baseCwd) ? resolve(baseCwd, expanded) : undefined;
+  };
+  const writes = async (name, args, cwd, storeReal) => {
+    for (const [tool, a] of toolFiles(name, args)) {
+      const key = PROTECT_WRITES[tool] ?? (tool === 'str_replace_editor' && a?.command !== 'view' ? 'path' : undefined);
+      const raw = key === undefined ? undefined : a?.[key];
+      if (typeof raw !== 'string' || raw === '') continue;
+      const expanded = raw === '~' || raw.startsWith('~/') || raw.startsWith('~\\') ? `${homedir()}${raw.slice(1)}` : undefined;
+      const known = typeof cwd === 'string' && isAbsolute(cwd);
+      const absRaw = known || isAbsolute(raw) ? resolve(known ? cwd : sep, raw) : undefined;
+      const absHome = expanded !== undefined ? resolve(expanded) : undefined;
+      const reals = await Promise.all([raw, expanded].filter((p) => p !== undefined && (known || isAbsolute(p))).map((p) => toolTarget(known ? cwd : sep, p)));
+      if ([absRaw, absHome, ...reals].some((p) => isStoreTarget(p, storeReal))) return raw;
+    }
+    return undefined;
+  };
+  const globMatchesList = (word, list) => {
+    if (!/[*?[]/.test(word)) return false;
+    return [word.replace(/\\/g, '/'), notifyForms(word)[1]].some((form) => {
+      const cut = form.lastIndexOf('/') + 1;
+      const last = form.slice(cut);
+      const from = last.indexOf('['); const to = last.lastIndexOf(']');
+      const part = fold(from !== -1 && to > from ? `${last.slice(0, from)}*${last.slice(to + 1)}` : last);
+      if (!/[*?]/.test(part)) return false;
+      return list.some((f) => wildMatch(part, f));
+    });
+  };
+  const globMatchesSecurity = (word) => globMatchesList(word, [...SECURITY_SETTINGS_FILES, 'merged-worktree-cleanup', 'audit']);
+  const globMatchesStoreDir = (word) => globMatchesList(word, ['dsh-composer-plus']);
+  const routeGlob = (word) => /[[{]/.test(word) && /composer|protect|block|gate|review|secret|audit|cleanup/i.test(word) && [word, notifyForms(word)[1]].some((form) => {
+    const f = fold(form);
+    return [f, f.slice(f.lastIndexOf('/') + 1)].some((s) => {
+      const path = s.replace(/\[[^[\]]*\]|\{[^{}]*\}/g, '*').split(/[?#]/)[0];
+      const part = path.slice(path.lastIndexOf('/') + 1).split(/[(){}[\];,<>|&]/)[0];
+      return part.includes('*') && /[^*]/.test(part) && SECURITY_ROUTE_NAMES.some((r) => wildMatch(part, `composer-plus.${r}`));
+    });
+  });
+  const expands = (w, pwsh) => w.includes('$') || w.includes(SUBST) || /^[*?[]|^~[-+\d]/.test(w)
+    || (w.startsWith('-') && /[*?[]/.test(w)) || (w.includes('{') && /,|\.\./.test(w.slice(w.indexOf('{'))))
+    || (pwsh && w.startsWith('@'));
+  const readOnly = (all, pwsh) => {
+    const words = [];
+    for (let k = 0; k < all.length; k++) {
+      if (/^(?:\d*|&)>>?\/dev\/null$|^\d*>&\d+$/.test(all[k])) continue;
+      if (/^(?:\d*|&)>>?$/.test(all[k]) && all[k + 1] === '/dev/null') { k += 1; continue; }
+      words.push(all[k]);
+    }
+    if (words.some((w) => NOTIFY_WRITE_WORD.test(w) || expands(w, pwsh) || (pwsh && /[({]/.test(w)))) return false;
+    const name = (words[0] ?? '').toLowerCase();
+    if (NOTIFY_READ.has(name)) return true;
+    if (name !== 'git') return false;
+    let k = 1;
+    while (words[k] === '--no-pager' || words[k] === '-C') k += words[k] === '-C' ? 2 : 1;
+    return NOTIFY_GIT_READ.has(words[k]);
+  };
+  const wordTargetsStore = async (word, cwd, storeReal, ancestors) => {
+    const cleaned = String(word ?? '').replace(/^[\d&*]*[<>]+/, '').replace(/\\/g, '/');
+    if (cleaned === '' || cleaned.startsWith('-') || cleaned.length > 512) return false;
+    const rawParts = [cleaned, notifyForms(cleaned)[1]];
+    if (cleaned.includes('=')) rawParts.push(cleaned.slice(cleaned.indexOf('=') + 1));
+    const known = typeof cwd === 'string' && isAbsolute(cwd);
+    const parentInAncestors = (p) => p !== undefined && ancestors.includes(foldPath(p));
+    for (const form of new Set(rawParts)) {
+      if (form === '') continue;
+      const f = foldPath(form);
+      const isStorePath = SECURITY_STORE_PATH_RE.test(form) || f.includes(storeReal) || f.includes(storeRaw);
+      if (/[*?[]/.test(form)) {
+        const matchSec = globMatchesSecurity(form);
+        const matchDir = globMatchesStoreDir(form);
+        if (!matchSec && !matchDir) continue;
+        if (isStorePath) return true;
+        const parent = form.includes('/') ? form.slice(0, form.lastIndexOf('/')) || '/' : '.';
+        const expanded = parent === '~' || parent.startsWith('~/') ? `${homedir()}${parent.slice(1)}` : parent;
+        if (known || isAbsolute(expanded)) {
+          const resolved = await toolTarget(known ? cwd : sep, expanded);
+          if (matchSec && inStoreDir(resolved, storeReal)) return true;
+          if (matchDir && parentInAncestors(resolved)) return true;
+        }
+        continue;
+      }
+      if (isStorePath && (SECURITY_FILE_RE.test(form) || /(?:^|[\\/])audit(?:[\\/]|$)/iu.test(form) || /(?:storages[\\/]+dsh-composer-plus|\.dsh[\\/]+storages)\/?$/iu.test(form))) return true;
+      const expanded = form === '~' || form.startsWith('~/') ? `${homedir()}${form.slice(1)}` : form;
+      if (known || isAbsolute(expanded)) {
+        const resolved = await toolTarget(known ? cwd : sep, expanded);
+        if (isStoreTarget(resolved, storeReal) || parentInAncestors(resolved)) return true;
+      }
+    }
+    return false;
+  };
+  const shellNames = async (command, pwsh, cwd, storeReal) => {
+    const text = String(command ?? '');
+    const seen = {};
+    const forms = [shellCommands(text, pwsh), shellCommands(text, pwsh, 0, false, seen)];
+    const textForms = notifyForms(text);
+    const ancestors = storeAncestorsOf(storeReal);
+    const hasRoute = textForms.some((s) => SECURITY_ROUTE_RE.test(s)) || forms.some((commands) => commands.flat().some(routeGlob));
+    const storeMentioned = inStoreDir(cwd, storeReal) || textForms.some((s) => SECURITY_STORE_PATH_RE.test(s) || foldPath(s).includes(storeReal) || foldPath(s).includes(storeRaw));
+    const fileMentioned = textForms.some((s) => SECURITY_FILE_RE.test(s))
+      || (storeMentioned && textForms.some((s) => /(?:^|[\\/'"\s])audit(?:[\\/'"\s]|$)/iu.test(s)))
+      || forms.some((commands) => commands.flat().some((w) => globMatchesSecurity(w) || (storeMentioned && globMatchesStoreDir(w))));
+    const dirTargeted = textForms.some((s) => /(?:storages[\\/]+dsh-composer-plus|\.dsh[\\/]+storages)(?:[\\/'"\s`;|&]|$)/iu.test(s));
+    let targets = hasRoute || (storeMentioned && fileMentioned) || dirTargeted;
+    if (!targets) {
+      const uniqueWords = [...new Set(forms.flatMap((commands) => commands.flat()))];
+      let checked = 0;
+      for (const w of uniqueWords) {
+        if (checked >= 250 && !w.includes('/') && !w.startsWith('~') && !SECURITY_FILE_RE.test(w)) continue;
+        checked += 1;
+        if (await wordTargetsStore(w, cwd, storeReal, ancestors)) { targets = true; break; }
+      }
+    }
+    if (!targets) return false;
+    if (seen.odd === true || /`|<<|\(\(|\$\[/.test(text) || (pwsh && /<#|[\u0085\u2013-\u2015\u2018-\u201e]|[^\S \t\n\r]/.test(text))) return true;
+    return !forms.every((commands) => commands.every((c) => readOnly(c, pwsh)));
+  };
+  ctx.on('tools/pre-execute', async (exec, next) => {
+    let what;
+    try {
+      const args = argsOf(exec.arguments);
+      const text = () => (typeof exec.arguments === 'string' ? exec.arguments : JSON.stringify(exec.arguments ?? null));
+      const session = exec.agent?.session;
+      let cwd;
+      try { cwd = get('workingDirectory')?.get?.(session); } catch { cwd = undefined; }
+      cwd ??= session?.header?.cwd;
+      const storeReal = await storeRealOf();
+      if (exec.name === 'bash' || exec.name === 'pwsh') {
+        const effectiveCwd = await resolveWorkdir(cwd, args?.workdir);
+        if (await shellNames(args?.command, exec.name === 'pwsh', effectiveCwd, storeReal)) what = `this ${exec.name} command targets Composer Plus security settings or routes and is not a read-only command`;
+      } else if (NOTIFY_TERMINAL.test(String(exec.name))) {
+        const rawText = text();
+        const tf = notifyForms(rawText);
+        const routeHit = tf.some((s) => SECURITY_ROUTE_RE.test(s) || s.split(/\s+/).some(routeGlob));
+        const storeMentioned = inStoreDir(cwd, storeReal) || tf.some((s) => SECURITY_STORE_PATH_RE.test(s) || foldPath(s).includes(storeReal) || foldPath(s).includes(storeRaw));
+        const storeHit = storeMentioned && tf.some((s) => SECURITY_FILE_RE.test(s) || /(?:storages[\\/]+dsh-composer-plus|\.dsh[\\/]+storages|(?:^|[\\/'"\s])audit(?:[\\/'"\s]|$))/iu.test(s));
+        if (routeHit || storeHit) what = `${exec.name} targets Composer Plus security settings or routes`;
+      } else if (NOTIFY_TOOLS.test(String(exec.name)) && notifyForms(text()).some((s) => SECURITY_ROUTE_RE.test(s))) {
+        what = `${exec.name} calls a Composer Plus security settings route`;
+      } else {
+        const raw = await writes(exec.name, args, cwd, storeReal);
+        if (raw !== undefined) what = `${exec.name} writes ${shownCommand(raw)}, a Composer Plus security settings file`;
+      }
+    } catch (error) { what = `Composer Plus could not read this call (${String(error?.message ?? error).slice(0, 120)})`; }
+    return what === undefined ? next() : { kind: 'deny', reason: settingsRefusal(what) };
   });
 }
 

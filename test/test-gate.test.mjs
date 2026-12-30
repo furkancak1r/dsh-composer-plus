@@ -427,3 +427,27 @@ test('settings: a damaged file is off, a rule is checked, and only the desktop w
   await met.call(MERGE);
   assert.deepEqual((await met.request('GET')).body.projects.map((x) => x.path), [p.main]);
 });
+
+test('Phase 3A: universal detectTestCommand recognizes .NET (.sln/.csproj) and Swift (Package.swift) safely', async () => {
+  const { symlinkSync } = await import('node:fs');
+  const dirDotnetSln = join(root, 'detect-sln'); mkdirSync(dirDotnetSln); writeFileSync(join(dirDotnetSln, 'App.sln'), '');
+  assert.equal(await detectTestCommand(dirDotnetSln), 'dotnet test');
+  const dirCsproj = join(root, 'detect-csproj'); mkdirSync(dirCsproj); writeFileSync(join(dirCsproj, 'Api.csproj'), '<Project/>');
+  assert.equal(await detectTestCommand(dirCsproj), 'dotnet test');
+  const dirSwift = join(root, 'detect-swift'); mkdirSync(dirSwift); writeFileSync(join(dirSwift, 'Package.swift'), '// swift-tools-version:5.9\n');
+  assert.equal(await detectTestCommand(dirSwift), 'swift test');
+  // Symlink escaping the folder must be ignored (AGENTS.md Rule 6).
+  const outsideFile = join(root, 'outside.csproj'); writeFileSync(outsideFile, '<Project/>');
+  const dirEscape = join(root, 'detect-escape'); mkdirSync(dirEscape); symlinkSync(outsideFile, join(dirEscape, 'Bad.csproj'));
+  assert.equal(await detectTestCommand(dirEscape), undefined);
+  // FIFO named like a .csproj must not hang and must not match (AGENTS.md Rule 6).
+  if (process.platform !== 'win32') {
+    const dirFifo = join(root, 'detect-fifo'); mkdirSync(dirFifo);
+    const fifo = join(dirFifo, 'Hang.csproj');
+    execFileSync('mkfifo', [fifo]);
+    const { open } = await import('node:fs/promises');
+    const unhang = setTimeout(() => { open(fifo, 'w').then((h) => h.close()).catch(() => {}); }, 2000);
+    try { assert.equal(await detectTestCommand(dirFifo), undefined, 'FIFO ignored without hanging'); }
+    finally { clearTimeout(unhang); }
+  }
+});

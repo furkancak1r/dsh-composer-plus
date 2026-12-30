@@ -5,6 +5,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { chmod, constants, lstat, mkdir, open, readdir, realpath, unlink } from 'node:fs/promises';
 import { isAbsolute, join, resolve } from 'node:path';
+import { desktopRequest } from './desktop-request.mjs';
 import { switchStore } from './pdos/store/switch-store.mjs';
 import { serviceGetter } from './host/services.mjs';
 import { ASSISTANT_NAME, PROTECT_READS, PROTECT_WRITES, argsOf, isRootChat, isText, json, plainObject, relativeInside, textOutput, toolFiles, toolTarget } from './host/tools.mjs';
@@ -32,6 +33,82 @@ export function parseSecretAsk(args) {
   if (purpose.length > SECRET_PURPOSE_MAX || purpose.includes('\0')) return { error: `purpose must be at most ${SECRET_PURPOSE_MAX} characters` };
   return { label, purpose };
 }
+/** Put SECRET_MARK in place of each value (longest first, so a value inside another goes with it) in one string. */
+function maskText(text, sorted) {
+  if (typeof text !== 'string' || sorted.length === 0) return undefined;
+  let out = text;
+  for (const v of sorted) if (out.includes(v)) out = out.split(v).join(SECRET_MARK);
+  return out === text ? undefined : out;
+}
+/** Recursively replace secret values inside structured tool `value` payloads (keys, Errors, Maps, Sets, Buffers; preserves Date/RegExp). */
+export function maskSecretValue(value, values) {
+  if (value === undefined || value === null || values.length === 0) return undefined;
+  const sorted = [...values].sort((a, b) => b.length - a.length);
+  let changed = false;
+  const seen = new WeakMap();
+  const walk = (v) => {
+    if (typeof v === 'string') {
+      const m = maskText(v, sorted);
+      if (m !== undefined) { changed = true; return m; }
+      return v;
+    }
+    if (v === null || typeof v !== 'object') return v;
+    if (v instanceof Date || v instanceof RegExp) return v;
+    if (Buffer.isBuffer(v)) {
+      const s = v.toString('utf8');
+      const m = maskText(s, sorted);
+      if (m !== undefined) { changed = true; return Buffer.from(m, 'utf8'); }
+      return v;
+    }
+    if (v instanceof Uint8Array) {
+      const s = Buffer.from(v.buffer, v.byteOffset, v.byteLength).toString('utf8');
+      const m = maskText(s, sorted);
+      if (m !== undefined) { changed = true; return new TextEncoder().encode(m); }
+      return v;
+    }
+    if (seen.has(v)) return seen.get(v);
+    if (v instanceof Error) {
+      const msg = maskText(v.message, sorted);
+      const stack = typeof v.stack === 'string' ? maskText(v.stack, sorted) : undefined;
+      if (msg === undefined && stack === undefined && Object.keys(v).length === 0) return v;
+      const err = new Error(msg ?? v.message);
+      err.name = v.name;
+      if (msg !== undefined || stack !== undefined) changed = true;
+      if (stack !== undefined) err.stack = stack;
+      seen.set(v, err);
+      for (const [k, val] of Object.entries(v)) {
+        const mk = maskText(k, sorted);
+        if (mk !== undefined) changed = true;
+        err[mk ?? k] = walk(val);
+      }
+      return err;
+    }
+    if (v instanceof Map) {
+      const out = new Map(); seen.set(v, out);
+      for (const [k, val] of v.entries()) out.set(walk(k), walk(val));
+      return out;
+    }
+    if (v instanceof Set) {
+      const out = new Set(); seen.set(v, out);
+      for (const item of v.values()) out.add(walk(item));
+      return out;
+    }
+    if (Array.isArray(v)) {
+      const out = []; seen.set(v, out);
+      for (const item of v) out.push(walk(item));
+      return out;
+    }
+    const out = {}; seen.set(v, out);
+    for (const [k, val] of Object.entries(v)) {
+      const mk = maskText(k, sorted);
+      if (mk !== undefined) changed = true;
+      out[mk ?? k] = walk(val);
+    }
+    return out;
+  };
+  const masked = walk(value);
+  return changed ? masked : undefined;
+}
 /** Put SECRET_MARK in place of each value (longest first, so a value inside another goes with it) in the text blocks. */
 export function maskSecrets(blocks, values) {
   if (!Array.isArray(blocks) || values.length === 0) return undefined;
@@ -39,9 +116,8 @@ export function maskSecrets(blocks, values) {
   let changed = false;
   const out = blocks.map((b) => {
     if (b?.type !== 'text' || typeof b.text !== 'string') return b;
-    let text = b.text;
-    for (const v of sorted) if (text.includes(v)) text = text.split(v).join(SECRET_MARK);
-    if (text === b.text) return b;
+    const text = maskText(b.text, sorted);
+    if (text === undefined) return b;
     changed = true;
     return { ...b, text };
   });
@@ -56,16 +132,40 @@ export function installSecrets(ctx, home, dir = join(home, 'storages', 'dsh-comp
   let fiber;
   const asks = new Map(); // askId → { sessionId, callId, label, purpose, resolve }
   const values = new Map(); // sessionId → Map(file name → value)
-  const valuesOf = (sessionId) => [...(values.get(sessionId)?.values() ?? [])];
-  /** Remove one chat's files (or all files, at start) and forget their values. A name that is not ours is left. */
-  const sweep = async (sessionId) => {
+  /** Collect secret values of this chat AND its ancestor chain (so subagents also mask root chat secrets). */
+  const valuesOf = (session) => {
+    const collected = [];
+    const seen = new Set();
+    let cur = typeof session === 'string' ? { id: session } : session;
+    for (let depth = 0; cur && depth < 12; depth++) {
+      const id = cur.id ?? cur.header?.id;
+      if (typeof id !== 'string' || id === '' || seen.has(id)) break;
+      seen.add(id);
+      const map = values.get(id);
+      if (map !== undefined) for (const v of map.values()) collected.push(v);
+      const parentId = cur.header?.parentSession;
+      if (typeof parentId !== 'string' || parentId === '') break;
+      let parentSession;
+      try { parentSession = get('agents')?.get?.(parentId)?.session ?? get('sessions')?.get?.(parentId); } catch { parentSession = undefined; }
+      cur = parentSession ?? { id: parentId };
+    }
+    return collected;
+  };
+  /** Remove one chat's files (or all files, at start) and forget their values unless a child subagent still runs. */
+  const sweep = async (sessionId, keepValues = false) => {
     const names = sessionId === undefined ? [] : [...(values.get(sessionId)?.keys() ?? [])];
-    if (sessionId === undefined) values.clear(); else values.delete(sessionId);
+    if (sessionId === undefined) values.clear(); else if (!keepValues) values.delete(sessionId);
     // A swapped-in symlink must not make us list or delete files in another folder.
     const info = await lstat(folder).catch(() => undefined);
     if (!info?.isDirectory()) return;
     const all = sessionId === undefined ? await readdir(folder).catch(() => []) : names;
     for (const name of all) if (SECRET_FILE_RE.test(name)) await unlink(join(folder, name)).catch(() => {});
+  };
+  const hasRunningChild = (parentId) => {
+    try {
+      const list = get('agents')?.list?.() ?? [];
+      return list.some((a) => a?.status === 'running' && a?.session?.header?.parentSession === parentId);
+    } catch { return false; }
   };
   /** Write one value to a new owner-only file; the folder is a real folder of ours (0700), never a link. */
   const save = async (sessionId, value) => {
@@ -119,10 +219,37 @@ export function installSecrets(ctx, home, dir = join(home, 'storages', 'dsh-comp
         sub.tools.register(tool);
         sub.on('tools/post-execute', async (exec, result, next) => {
           const decision = await next();
-          const list = valuesOf(exec.agent?.session?.id);
-          if (list.length === 0 || decision?.kind !== 'accept' || decision.value !== undefined) return decision;
-          const content = maskSecrets(decision.content ?? result?.content, list);
-          return content === undefined ? decision : { ...decision, content };
+          const list = valuesOf(exec.agent?.session ?? exec.agent?.id);
+          if (list.length === 0 || !decision || typeof decision !== 'object') return decision;
+          const sorted = [...list].sort((a, b) => b.length - a.length);
+          let nextDecision = decision;
+          if (decision.kind === 'accept') {
+            const hasValue = Object.hasOwn(decision, 'value') && decision.value !== undefined;
+            const content = decision.content !== undefined || !hasValue ? maskSecrets(decision.content ?? result?.content, list) : undefined;
+            const maskedValue = hasValue ? maskSecretValue(decision.value, list) : undefined;
+            const errMsg = result?.isError === true ? (maskText(result?.error?.message, sorted) ?? maskText(result?.error?.info?.reason, sorted)) : undefined;
+            if (errMsg !== undefined) {
+              // Error text leaked a secret: convert to a scrubbed block even when result.content also matched.
+              nextDecision = { kind: 'block', feedback: content ?? [{ type: 'text', text: errMsg }] };
+            } else if (content !== undefined || maskedValue !== undefined) {
+              nextDecision = {
+                ...decision,
+                ...(content !== undefined ? { content } : {}),
+                ...(maskedValue !== undefined ? { value: maskedValue } : {}),
+              };
+            }
+          } else if (decision.kind === 'block') {
+            const feedback = maskSecrets(decision.feedback, list);
+            const reason = typeof decision.info?.reason === 'string' ? maskText(decision.info.reason, sorted) : undefined;
+            if (feedback !== undefined || reason !== undefined) {
+              nextDecision = {
+                ...decision,
+                ...(feedback !== undefined ? { feedback } : {}),
+                ...(reason !== undefined ? { info: { ...decision.info, reason } } : {}),
+              };
+            }
+          }
+          return nextDecision;
         });
       });
     } else if (!on) {
@@ -152,10 +279,15 @@ export function installSecrets(ctx, home, dir = join(home, 'storages', 'dsh-comp
     if (!hit) return decision;
     return { kind: 'deny', reason: 'This file holds a secret from Composer Plus → Secret input. Use it only as input in a shell command; do not open it with a file tool.' };
   });
-  // A chat's files go when its turn ends (any end: done, stopped, failed).
+  // A chat's files go when its turn ends (any end: done, stopped, failed); keep RAM values until running children end.
   ctx.on('agent/status', ({ agent, status }) => {
-    if (status === 'running' || agent?.id === undefined || !values.has(agent.id)) return;
-    sweep(agent.id).catch(() => {});
+    if (status === 'running' || agent?.id === undefined) return;
+    if (values.has(agent.id)) sweep(agent.id, hasRunningChild(agent.id)).catch(() => {});
+    const parentId = agent?.session?.header?.parentSession;
+    if (typeof parentId === 'string' && values.has(parentId) && !hasRunningChild(parentId)) {
+      const parent = get('agents')?.get?.(parentId);
+      if (parent && parent.status !== 'running') sweep(parentId, false).catch(() => {});
+    }
   });
   const ready = sweep().then(() => sw.read()).then(apply, () => apply(true));
   ctx.effect?.(() => () => { on = false; fiber?.dispose?.(); fiber = undefined; for (const askId of [...asks.keys()]) end(askId, { decline: true }); sweep().catch(() => {}); }, 'dsh-composer-plus: secret input');
@@ -164,6 +296,7 @@ export function installSecrets(ctx, home, dir = join(home, 'storages', 'dsh-comp
     path: SECRETS_PATH, methods: ['GET', 'POST'], requestBody: 'buffered',
     fetch: async (request) => {
       await ready;
+      if (!desktopRequest(ctx, request)) return json({ error: 'Desktop authentication required' }, 403);
       if (request.method === 'POST') {
         let body;
         try { body = await request.json(); } catch { return json({ error: 'bad request' }, 400); }

@@ -38,9 +38,10 @@ try {
   let disposed = 0;
   const chats = { S: join(root, 'project'), T: join(root, 'other') };
   await mkdir(chats.S, { recursive: true }); await mkdir(chats.T, { recursive: true });
+  const desktopHeaders = { host: 'localhost', origin: 'http://localhost', 'sec-fetch-site': 'same-origin', 'content-type': 'application/json' };
   const ctx = {
     effect: (fn) => effects.push(fn()),
-    connection: { fetch: { register: (r) => routes.set(r.path, r) } },
+    connection: { browserPeer: 'me', admit: () => ({ peer: 'me' }), fetch: { register: (r) => routes.set(r.path, r) } },
     on: (name, fn) => { hooks.set(name, fn); },
     get: (name) => (name === 'workingDirectory' ? { get: (session) => chats[session.id] } : undefined),
     inject: (deps, setup) => {
@@ -56,7 +57,13 @@ try {
     (agent) => (agent?.id === 'N' ? { name: 'quiet', secretScope: 'none' } : undefined));
   await host.ready;
   assert.deepEqual((await readdir(folder)).sort(), ['not-ours.txt'], 'start sweep: our leftovers go (also a FIFO), another name stays');
-  const req = async (path, body, query = '') => { const r = await routes.get(path).fetch(new Request(`http://h${path}${query}`, body === undefined ? undefined : { method: 'POST', body: JSON.stringify(body) })); return { status: r.status, body: await r.json() }; };
+  const req = async (path, body, query = '', headers = path === SECRETS_PATH ? desktopHeaders : undefined) => {
+    const init = body === undefined ? (headers ? { headers } : undefined) : { method: 'POST', ...(headers ? { headers } : {}), body: JSON.stringify(body) };
+    const r = await routes.get(path).fetch(new Request(`http://localhost${path}${query}`, init));
+    return { status: r.status, body: await r.json() };
+  };
+  assert.equal((await req(SECRETS_PATH, undefined, '', {})).status, 403, 'SECRETS_PATH requires desktop authentication');
+  assert.equal((await req(SECRETS_PATH, { on: false }, '', { ...desktopHeaders, 'x-composer-plus-via': 'computer' })).status, 403, 'SECRETS_PATH refuses remote relay');
   assert.deepEqual((await req(SECRETS_PATH)).body, { on: true }, 'on by default');
   assert.ok(live.tools.has(SECRET_TOOL) && live.on.has('tools/post-execute'));
   const tool = live.tools.get(SECRET_TOOL);
@@ -108,6 +115,25 @@ try {
   assert.equal(r3.content, undefined, 'another chat: unchanged');
   const block = { kind: 'block', feedback: [{ type: 'text', text: 'no' }] };
   assert.equal(await post({ agent: agent('S'), name: 'bash' }, { content: [] }, async () => block), block);
+  // Phase 3A: subagents inherit root chat secret masking; structured decision.value, block feedback, and error messages are masked too.
+  const subAgent = agent('K-sub', { origin: 'subagent', parentSession: 'S', delegationDepth: 1 });
+  const rSub = await post({ agent: subAgent, name: 'bash' }, { content: [{ type: 'text', text: `leaked ${SECRET}` }] }, async () => ({ kind: 'accept' }));
+  assert.deepEqual(rSub.content, [{ type: 'text', text: 'leaked [secret]' }], 'subagent output masks parent secret');
+  const rVal = await post({ agent: agent('S'), name: 'bash' }, { content: [{ type: 'text', text: SECRET }] }, async () => ({ kind: 'accept', value: { token: SECRET, [SECRET]: 1, when: new Date(0), buf: Buffer.from(`x-${SECRET}`), nested: [`x-${SECRET}`] } }));
+  assert.equal(rVal.content, undefined, 'decision.value is not clobbered by result.content');
+  assert.equal(rVal.value.token, '[secret]');
+  assert.equal(rVal.value['[secret]'], 1, 'object key masked');
+  assert.ok(rVal.value.when instanceof Date, 'Date preserved');
+  assert.equal(rVal.value.buf.toString('utf8'), 'x-[secret]', 'Buffer masked');
+  const rBlock = await post({ agent: agent('S'), name: 'bash' }, { content: [] }, async () => ({ kind: 'block', feedback: [{ type: 'text', text: `err ${SECRET}` }], info: { reason: `bad ${SECRET}` } }));
+  assert.deepEqual(rBlock.feedback, [{ type: 'text', text: 'err [secret]' }], 'block feedback masks secret');
+  assert.equal(rBlock.info.reason, 'bad [secret]', 'block info.reason masks secret');
+  const rErr = await post({ agent: agent('S'), name: 'bash' }, { isError: true, error: { message: `failed with ${SECRET}` } }, async () => ({ kind: 'accept' }));
+  assert.equal(rErr.kind, 'block');
+  assert.deepEqual(rErr.feedback, [{ type: 'text', text: 'failed with [secret]' }], 'error message masks secret');
+  const rDualErr = await post({ agent: agent('S'), name: 'bash' }, { isError: true, content: [{ type: 'text', text: `out ${SECRET}` }], error: { message: `err ${SECRET}` } }, async () => ({ kind: 'accept' }));
+  assert.equal(rDualErr.kind, 'block', 'dual content+error leak converts to scrubbed block');
+  assert.deepEqual(rDualErr.feedback, [{ type: 'text', text: 'out [secret]' }]);
 
   // The gate: the agent's file tools cannot open the secrets folder, by any path to it.
   const pre = hooks.get('tools/pre-execute');
