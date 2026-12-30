@@ -212,6 +212,14 @@ try {
       top: [{ id: '00000001', bytes: 2 * TEXT_STEPS + 11, unreadEvents: 0 }, { id: '00000002', bytes: 6, unreadEvents: 0 }] });
   }
   {
+    // 8c2. Review P3: the length of a string is also work. Without this limit, one sample read 4,000 tool results of 35,000
+    // characters in 55 ms. Here each string costs 1,001 steps, so one sample reads 100 of 250 strings.
+    const large = 'b'.repeat(64_000); const t = text('text-length', [chat(id(1), [{ results: Array(250).fill(large) }]), chat(id(2), ['second'])]);
+    const read = () => { const { bytes, unreadEvents } = t.line().text; return [bytes / large.length, unreadEvents]; };
+    assert.deepEqual([read(), read()], [[100, 2], [200, 2]]);
+    assert.deepEqual(read(), [250 + 6 / large.length, 0], 'the last sample also reads the next chat');
+  }
+  {
     // 8d. A chat that cannot be read (a later dsh without eventAt, an error, an event that is not in memory): the other chats
     // and the other fields stay, and its events are unread.
     const chats = [chat(id(1), 4, null), chat(id(2), 3, () => { throw new Error('gone'); }), chat(id(3), 2, () => undefined), chat(id(4), ['good'])];
@@ -238,16 +246,14 @@ try {
   }
   {
     // 8g. The cost, with a large invented chat: 28 events for each turn, five of them are answers with 240 streamed pieces.
-    // Only a print: a time limit fails on a busy computer. 8c checks the limit of the work.
+    // Only a print: a time limit fails on a busy computer. 8c and 8c2 check the limit of the work.
     const answer = (n) => ({ type: 'assistant/message', seq: n, time: n, data: { message: { role: 'assistant', content: [{ type: 'text', text: `answer ${n}`.repeat(100) }] },
       stream: [{ dt: Array.from({ length: 240 }, (_, i) => i % 40), texts: Array.from({ length: 240 }, (_, i) => ` w${(n + i) % 4000}`) }] } });
     const log = Array.from({ length: 20000 }, (_, n) => (n % 28 < 5 ? answer(n) : { type: 'step/start', seq: n, time: n, data: { turn: n, step: 1 } }));
-    const t = text('text-cost', [chat(id(1), log)]); const ms = [];
-    const timed = (run) => { const from = performance.now(); run(); ms.push(performance.now() - from); };
-    timed(t.sample);
-    while (t.line().text.unreadEvents) timed(t.second);
-    const { bytes } = t.line().text; const idle = performance.now(); t.second();
-    console.log(`text size of ${log.length} events (${(bytes / MB).toFixed(1)} MB): ${ms.length} timed samples, at most ${Math.max(...ms).toFixed(1)} ms for each, ${(performance.now() - idle).toFixed(2)} ms when each event is read`);
+    const t = text('text-cost', [chat(id(1), log)]); const ms = []; let last;
+    do { const from = performance.now(); last = t.line().text; ms.push(performance.now() - from); } while (last.unreadEvents);
+    const idle = performance.now(); t.second();
+    console.log(`text size of ${log.length} events (${(last.bytes / MB).toFixed(1)} MB): ${ms.length} samples, at most ${Math.max(...ms).toFixed(1)} ms for each with its line, ${(performance.now() - idle).toFixed(2)} ms when each event is read`);
   }
   assert.deepEqual(loads, [], 'no chat log is copied or loaded, no other field is read');
 

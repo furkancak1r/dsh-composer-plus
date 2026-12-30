@@ -24,11 +24,11 @@ const APPEND = constants.O_WRONLY | constants.O_CREAT | constants.O_APPEND | (co
 export const shortId = (id) => /([0-9a-f]{8})(?:(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|[0-9a-f]{56})$/i.exec(id)?.[1].toLowerCase()
   ?? createHash('sha256').update(String(id)).digest('hex').slice(0, 8);
 
-/** Adds the bytes of each string value in the next events of one chat to `size`, and returns the steps that are left. One step
- * is one value or the end of one list. `size.open` is the place in the event that is read now, so a very large event also
- * continues in the next sample.
- * ponytail: the values of one object are one step, and one string is one step (about 5 ms for 10 million characters). An
- * event with a very large object needs a limit here too. */
+/** Adds the bytes of each string value in the next events of one chat to `size`, and returns the steps that are left (0 or less:
+ * none). One step is one value or the end of one list, and each 64 characters of a string are one step more, because WIDE reads
+ * them. `size.open` is the place in the event that is read now, so a very large event also continues in the next sample.
+ * ponytail: the values of one object are one step, and one string is read in one piece (about 5 ms for 10 million characters).
+ * An event with a very large object or string needs a limit here too. */
 function readText(session, size, events, steps) {
   try {
     for (; steps > 0 && size.read < events; steps--) {
@@ -44,21 +44,26 @@ function readText(session, size, events, steps) {
         continue;
       }
       const value = part.list[part.at++];
-      if (typeof value === 'string') size.bytes += WIDE.test(value) ? 2 * value.length : value.length;
-      else if (value !== null && typeof value === 'object') size.open.push({ list: Array.isArray(value) ? value : Object.values(value), at: 0 });
+      if (typeof value === 'string') {
+        size.bytes += WIDE.test(value) ? 2 * value.length : value.length;
+        steps -= Math.floor(value.length / 64);
+      } else if (value !== null && typeof value === 'object') size.open.push({ list: Array.isArray(value) ? value : Object.values(value), at: 0 });
     }
   } catch { /* a later dsh without eventAt: the events of this chat stay unread, and the other numbers stay */ }
   return steps;
 }
 
-/** `counts(sessions)`: the number of open chats, the event counts of the largest ones, and the text size. `list()`, `seq` and
- * `eventAt` are dsh's public view of the chats that are already in memory: `seq` is the length of the event array, and
- * `eventAt` gives one event of it. Do not use snapshotEvents, readEvents or observeSession here: they copy or load a chat
+/** `counts(sessions)`: the number of open chats, the event counts of the largest ones, and the text size. `list()` and `seq` are
+ * dsh's public view of the chats that are already in memory: `seq` is the length of the event array. `eventAt` gives one event
+ * of that array. dsh deprecates it and wants no new calls, but only this call is synchronous and copies nothing: readEvents
+ * gives a promise, and snapshotEvents is deprecated too and copies the events. Do not use observeSession here: it loads a chat
  * log. dsh's cache of closed chats has no public count, so it is not here.
- * `text.bytes` is the heap size of the string values only. Keys, numbers and the objects around them need more: the open chats
- * of test/idle-chat-heap.mjs held 1.1 to 2.2 times this size. The size is complete only when `unreadEvents` is 0. An event
- * never changes and a log only grows, so each event is read one time. A forked chat shares the events of its parent: they
- * count for both chats. */
+ * `text.bytes` is the size of the string values by their content. It is an indication of the heap, not a measurement of it:
+ * - Keys, numbers and the objects around the strings need more heap.
+ * - A string that more than one place shares counts each time. A forked chat shares the strings of its parent.
+ * - A part of a string with 2 bytes for each character can keep 2 bytes, also without such a letter.
+ * Invented chats held 0.9 to 2.2 times this size. The size is complete only when `unreadEvents` is 0. An event never changes
+ * and a log only grows, so each event is read one time. */
 function chatCounter() {
   const sizes = new WeakMap(); // does not hold a closed chat
   return (sessions) => {

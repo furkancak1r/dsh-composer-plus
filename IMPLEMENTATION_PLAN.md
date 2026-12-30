@@ -14,11 +14,11 @@ Approval of the owner (typed in the chat of this work, 2026-12-30): "Onaylıyoru
 ## Design
 
 - The new field is `text: { bytes, unreadEvents, top: [{ id, bytes, unreadEvents }] }`. The old fields do not change.
-- `bytes` is the heap size of all string values in the events of the open chats. V8 uses 1 byte for each character of a Latin-1 string and 2 bytes for each character of another string. Object keys, numbers and the objects themselves are not in this size.
+- `bytes` is the size of all string values in the events of the open chats, by their content: 1 byte for each character of a Latin-1 string and 2 bytes for each character of another string, as V8 keeps them. A string that more than one place shares counts each time. Object keys, numbers and the objects themselves are not in this size. Thus the size is an indication of the heap, not a measurement of it.
 - The size is complete only when `unreadEvents` is 0.
-- `session.eventAt(seq)` gives one event from memory: no copy and no disk. `snapshotEvents` and `readEvents` make a full array copy, so the log does not use them. dsh marks `eventAt` as deprecated. When a later dsh removes it, each event stays unread and the other fields stay.
+- `session.eventAt(seq)` gives one event from memory: no copy and no disk. dsh deprecates it and wants no new calls. The log uses it, because it is the only call that is synchronous and copies nothing: `readEvents` gives a promise, and `snapshotEvents` is deprecated too and copies the events. When a later dsh removes `eventAt`, each event stays unread and the other fields stay.
 - An event never changes and the log of a chat only grows. Thus each event is read one time, and a `WeakMap` keeps the count for each open chat. It does not hold a closed chat.
-- The limit is 100,000 steps for each sample (one each second). The next sample continues at the same place, also in the middle of a large event.
+- The limit is 100,000 steps for each sample (one each second). One value is one step, and each 64 characters of a string are one step more. The next sample continues at the same place, also in the middle of a large event.
 - `text.top` has 5 entries, not 10 as `top`, because each file has a limit of 1 MB and longer lines keep fewer days.
 - `test/idle-chat-heap.mjs` also prints the text size of the memory log (`textMB`) and the heap for each MB of it (`perTextMB`). Thus one run in a throwaway dsh compares the text with the heap, with real dsh session objects.
 
@@ -28,9 +28,9 @@ Allowed paths: `src/memory-log.mjs`, `test/memory-log.test.mjs`, `test/idle-chat
 
 ## Measured (2026-12-30, on this Mac)
 
-- Cost, with an invented chat of 20,000 events and 8.8 MB of text: 10 samples, at most 1.9 ms for each. During `npm test`, with four test jobs at the same time, the maximum was 3.5 ms (Node 26) and 4.8 ms (Node 22). When each event is read, a sample takes 0.01 to 0.02 ms.
-- `npm test` before the review: 237 of 237 on Node 26 and on Node 22.
-- Text and heap, with `test/idle-chat-heap.mjs --counts 5,15 --turns 15,75` on dsh 0.4.0-alpha.1 with the binary of the app. The heap is the part above the heap with no open chat. The values with and without Composer Plus differ by 0.1 or less in the factor.
+- Cost, with an invented chat of 20,000 events and 8.8 MB of text: 21 samples, at most 3.6 ms for each with its line. When each event is read, a sample takes 0.01 to 0.02 ms.
+- Cost, with 12,000 invented tool results of 35,000 characters, each with one letter outside Latin-1: the median of the CPU time was 4.2 ms for one sample, and the maximum was 8.4 ms. The clock showed up to 144 ms for the same samples, because this Mac was busy (load 14). Before the correction of the review, one sample needed 54.6 ms (measured in the review).
+- Text and heap, with `test/idle-chat-heap.mjs --counts 5,15 --turns 15,75` on dsh 0.4.0-alpha.1 with the binary of the app, with Composer Plus. The heap is the part above the heap with no open chat. Without Composer Plus, the factor differs by 0.1 or less. A second run after the corrections of the review gave the same values.
 
 | 15 open chats | Text (MB) | Heap (MB) | Heap for each MB of text |
 | --- | --- | --- | --- |
@@ -40,17 +40,29 @@ Allowed paths: `src/memory-log.mjs`, `test/memory-log.test.mjs`, `test/idle-chat
 | 15 turns, small tool results, after one turn more | 9.1 | 19.5 | 2.2 |
 
 - Each released chat leaves the text size: 0 MB after the release, in each case.
-- One sample reads about 1,000 events of these chats. A chat of 180,000 events thus needs about 3 minutes until its size is complete (a calculation, not a measurement).
+- `npm test`: 237 of 237 on Node 26 and on Node 22, before the review and again after its corrections. In the second pair of runs, with four test jobs at the same time, one sample needed at most 5.0 ms (Node 26) and 3.6 ms (Node 22).
+- 15 chats with 31,600 events together needed 23 samples. A chat of 180,000 such events thus needs about 2 to 3 minutes until its size is complete (a calculation, not a measurement).
 
-How to read a line: multiply `text.bytes` by 1.1 to 2.2. When the result is near the growth of `heapUsedMB`, the open chats are the cause. When it is far below, the cause is something else.
+How to read a line: invented chats held 0.9 to 2.2 times `text.bytes` (1.1 to 2.2 in the table, 0.9 in the review for calls that write large files). When `text.bytes` grows and this product is near the growth of `heapUsedMB`, the open chats are the probable cause. When it is far below, look for another cause. The size is an indication, not a proof.
 
 ## Risks and limits
 
-- A forked chat starts with the event objects of its parent. The text of the shared part counts for both chats, but the heap can hold it one time.
+- A forked chat has its own event objects but shares the strings of its parent. This text counts for both chats, but the heap can hold it one time.
+- The strings of one tool call are in three places of the log (the stream, the message and the call), and dsh shares them until it reads the chat from the disk again. They count three times.
+- A part of a string with 2 bytes for each character can keep 2 bytes for each character, also without such a letter. Then the size is too small.
 - The log does not show text that is not in the events of an open chat: the chat window, the model request, or the dsh cache of closed chats.
 - When dsh stops in the first minutes after its start, the text size can still be partial. `unreadEvents` shows this.
 
-Not verified: the factor for real chats (only invented chats were measured), and the new field in the desktop app and on dsh 0.2.1-rc.2. The other chat reported that its measurement script did not start dsh 0.4.0-alpha.1 with Composer Plus ("two copies of the same package"). The run above started it in each of the three cases with Composer Plus, so that error did not occur here and its cause is not known.
+## Review (one round, separate read-only agent, on `6408b06e`: P0 0, P1 0, P2 0, P3 2, P4 4; a second round is forbidden)
+
+1. P3: `bytes` was described as the heap size, and the factor started at 1.1. The comment and this section now say that it is the size by content, with the factor 0.9 to 2.2.
+2. P3: the limit of a sample did not include the length of a string. Now each 64 characters are one step. Test 8c2 checks it.
+3. P4: a forked chat shares the strings and not the event objects. Corrected in the comment and here.
+4. P4: the reason for `eventAt` was not correct, and the comment did not name the deprecation. Corrected in both.
+5. P4: the measurement stopped after 200 samples. Now it stops only when a sample reads nothing more.
+6. P4: the test did not time each sample. Now it does.
+
+Not verified: the factor for real chats (only invented chats were measured), a small part of a very large string that keeps the large string in the heap, and the new field in the desktop app and on dsh 0.2.1-rc.2. The other chat reported that its measurement script did not start dsh 0.4.0-alpha.1 with Composer Plus ("two copies of the same package"). The two runs above started it in each case with Composer Plus, so that error did not occur here and its cause is not known.
 
 ---
 

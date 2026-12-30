@@ -60,17 +60,18 @@ export function apply(ctx, { warm, tiny, chats, counts, snapshots, noInitiator, 
   };
   // dsh keeps the last closed chats that it read. Reading the tiny chats moves the measured chats out of that cache.
   const emptyCache = async () => { for (const id of tiny) (await ctx.sessionQuery.observeSession(id))[Symbol.dispose](); };
-  // The text size of the open chats, as the memory log of Composer Plus writes it. One sample has a work limit, so this fails when
-  // the log starts again at each sample, or when this dsh does not give an event.
+  // The text size of the open chats, as the memory log of Composer Plus writes it. One sample has a work limit, so this takes samples
+  // until each event is read. It fails when a sample reads nothing more, for example when this dsh does not give an event.
   const logFile = join(process.env.HOME, 'memory-log.jsonl'); let up = 0;
   const sample = memoryLog({ file: logFile, sessions: () => ctx.get('sessions'), uptime: () => (up += LINE_EVERY_S) });
   const textSize = () => {
-    for (let i = 1; i <= 200; i++) {
+    for (let i = 1, before; ; i++) {
       sample();
       const { text } = JSON.parse(readFileSync(logFile, 'utf8').trimEnd().split('\n').at(-1));
       if (!text.unreadEvents) return { textBytes: text.bytes, textSamples: i };
+      if (text.unreadEvents === before?.unreadEvents && text.bytes === before.bytes) throw Error(`the memory log did not read ${text.unreadEvents} events`);
+      before = text;
     }
-    throw Error('the memory log did not read each event');
   };
   const measure = async (state) => {
     const heapUsed = await heapAfterGc();
