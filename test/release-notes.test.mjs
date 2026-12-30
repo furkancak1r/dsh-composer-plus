@@ -86,9 +86,9 @@ assert.equal(shippedNotes(text({ version: '1.2.3', notes: { en: 'a'.repeat(NOTES
 const en = file.notes.en;
 assert.match(en, /\*\*Assistant:\*\*[^\n]*word for word[^\n]*do not give an approval[^\n]*as text only[^\n]*50,000 characters \(4,000 in a subagent text\)[^\n]*do not get your words automatically/, 'the English notes describe the typed words and their limits');
 assert.match(en, /\*\*Continue in a new chat:\*\*[^\n]*newest message that you typed[^\n]*as text only/, 'the English notes describe the typed words of a handover');
-assert.match(en, /\*\*Approve button:\*\*[^\n]*only in Turkish[^\n]*only as code[^\n]*a removal that needs an approval is still refused[^\n]*Tether[^\n]*does not have this check/, 'the English notes describe the removal check of the button and its limits');
+assert.match(en, /\*\*Approve button:\*\*[^\n]*only in Turkish[^\n]*tells agents to write it in Turkish[^\n]*only as code[^\n]*a removal that needs an approval is still refused[^\n]*Tether[^\n]*does not have this check/, 'the English notes describe the removal check of the button and its limits');
 assert.match(en, /\*\*Memory log:\*\*[^\n]*`text`[^\n]*`unreadEvents` is 0[^\n]*no chat text[^\n]*not a measurement[^\n]*does not correct the stop/, 'the English notes say what the text size is and that it is no fix');
-assert.match(en, /\*\*Branch and worktree removal:\*\*[^\n]*without a typed approval[^\n]*in the same chat[^\n]*at most 50,000 entries[^\n]*no repository[^\n]*each other removal do not change/, 'the English notes describe which folder needs no approval');
+assert.match(en, /\*\*Branch and worktree removal:\*\*[^\n]*without a typed approval[^\n]*in the same chat[^\n]*`mkdir` \(without `-p`\)[^\n]*at most 50,000 entries[^\n]*no repository[^\n]*each other removal do not change/, 'the English notes describe which folder needs no approval');
 assert.match(en, /\*\*Review lock:\*\*[^\n]*dsh 0\.2\.1-rc\.2/, 'the English notes describe Review lock');
 assert.match(en, /\*\*Reject with note:\*\*[^\n]*Esc no longer deletes it/, 'the English notes describe Reject with note');
 assert.match(en, /\*\*Switches in Settings:\*\*[^\n]*shows the saved state/, 'the English notes describe the switches');
