@@ -1,6 +1,8 @@
-# Weekly error fixes: task lines, removal refusal, BOM, old approve button (branch fix/weekly-composer-error-fixes, base main 21be398e, 2026-12-30; not live)
+# Weekly error fixes: task lines, removal refusal, BOM, old approve button (branch fix/weekly-composer-error-fixes-clean, base main efc86a2b, 2026-12-30; not live)
 
 Goal: correct four causes from the error review of 2026-12-30. No live copy, tag, release, npm publish or DSH restart. The approval reader (a separate live-scope note at the end of a sentence) is out of scope.
+
+Approval of the owner (2026-12-30, exact text): "Onaylıyorum (canlı değil): Composer Plus haftalık hata düzeltmeleri, main'den açılan yeni bir dala yalnız kendi commit'leriyle taşınsın; testler, dal push'u, CI, main ve main push'u dahil"
 
 ## Finish condition
 
@@ -8,7 +10,8 @@ Goal: correct four causes from the error review of 2026-12-30. No live copy, tag
 - `npm test` exits 0.
 - One review round by a new subagent is closed: each finding is corrected, and each P0/P1/P2 correction has a test.
 - Each job of `CI_JOBS` is green on the last commit of the branch, and on main. Main contains the change.
-- The branch and the worktree stay. The report names them.
+- `origin/main..HEAD` contains only the commits of this task: not `eb56512f` and not `6fb57974`, which are only in the owner's local main.
+- The two branches (`fix/weekly-composer-error-fixes` and the clean one) and their worktrees stay. The report names them.
 
 ## Design
 
@@ -37,7 +40,7 @@ Goal: correct four causes from the error review of 2026-12-30. No live copy, tag
 
 Not verified: `str_replace_editor` with a real dsh, item 4 in a real dsh and on an iPhone, and the effect of the new task lines on real tasks.
 
-## Merge of origin/main `efc86a2b` (2026-12-30, before the review)
+## Merge of origin/main `efc86a2b` (2026-12-30, before the review, on the first branch)
 
 - Seven files had a conflict. Both sides stay: this file, `package.json` (`test:all` has the new test of each side), `docs/features.json`, `index.js` and `src/client/10-core.js`. `client.js` and `docs/ROUTES.md` are built again.
 - main has a new light GET (`?sessionId&withdrawn=1`), and the Approve button now shows after its answer. This answer now has `moved` too. Without it, the button of an ended approval shows after a dsh start until the full GET answers.
@@ -53,8 +56,16 @@ Not verified: `str_replace_editor` with a real dsh, item 4 in a real dsh and on 
 
 - P3: `removalRefusal` says "names such a removal" and "If the user wants the removal, ask for this form". The new rows in `test/removal-guard.test.mjs` failed before the correction. The third example of the review gives the word "kalsın", not "değil".
 - P4: `endedByMove` (client) and `chatApprovals` (Tether) ignore a move that is still to come, and such a time does not hide a later move (`movedOf`, `noteMoved`). New: a row in `test/fixtures/pending-approvals.json`, a click case, and cases in `test/turn-rollback-client.test.mjs` and `testApproveClient`. The new rows fail with the old client.
-- `npm test`: 241 of 241, exit 0.
-- iOS unit tests on the iPhone 17 Pro simulator (iOS 26.5): 143 passed, 0 failed, 3 skipped (they only write screenshots).
+- `npm test`: 241 of 241, exit 0. iOS unit tests: 143 passed, 0 failed, 3 skipped. Both on the first branch.
+
+## Move to a clean branch (2026-12-30)
+
+- Cause: the first branch `fix/weekly-composer-error-fixes` started from the local main, so it also contained the owner's commit `eb56512f`, which is not on origin. A push would have published it. Nothing of that branch was pushed.
+- The commits of this task are now on `fix/weekly-composer-error-fixes-clean`, which starts from `origin/main` `efc86a2b`. There is no merge commit: its conflict solutions are in the commits that they belong to.
+- The review ran on `7852e8b2` of the first branch. Without this file, the diff of the clean branch to `origin/main` has the same changed lines as the reviewed diff with the two corrections. No code of this task needs `eb56512f` or `6fb57974`.
+- `npm run build:client` and `npm run build:readme` change no file.
+- `npm test` on the clean branch (`6938744d`): 241 of 241, exit 0.
+- iOS unit tests on the clean branch, iPhone 17 Pro simulator (iOS 26.5): 143 passed, 0 failed, 3 skipped (they only write screenshots).
 - The branch and main CI results are in the final report, because no commit comes after them.
 
 ---
