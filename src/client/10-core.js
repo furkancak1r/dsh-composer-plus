@@ -1076,12 +1076,12 @@ ${row} [data-composer-plus-grants] { flex: none; white-space: nowrap; }`;
     }
     function createRollback(call = (init, query = '') => fetch(`${ROLLBACK_ROUTE}${query}`, init)) {
       // sessionId → { spans (ours), withdrawn (ours and dsh-rewind-plugin's), rewind, busy, error, redo, inherited (a fork's
-      // inherited event count) }
+      // inherited event count), moved (the time when the chat's work moved to another chat, or 0: the Approve button) }
       const chats = new Map();
       const listeners = new Set();
       const changed = () => { for (const fn of [...listeners]) fn(); };
       // One frozen empty state: useSyncExternalStore needs the same object back until something changes.
-      const EMPTY = Object.freeze({ spans: Object.freeze([]), withdrawn: Object.freeze([]), rewind: false, busy: false, error: null, redo: null, inherited: 0 });
+      const EMPTY = Object.freeze({ spans: Object.freeze([]), withdrawn: Object.freeze([]), rewind: false, busy: false, error: null, redo: null, inherited: 0, moved: 0 });
       const of = (id) => chats.get(id) ?? EMPTY;
       const patch = (id, next) => { chats.set(id, { ...of(id), ...next }); changed(); };
       const ask = async (init, query) => {
@@ -1100,6 +1100,8 @@ ${row} [data-composer-plus-grants] { flex: none; white-space: nowrap; }`;
       // Merge: a rollback that ended while a GET ran keeps its span.
       const merge = (now, more) => { const out = [...now]; for (const span of Array.isArray(more) ? more : []) if (!out.some(([a, b]) => a === span[0] && b === span[1])) out.push(span); return out; };
       const countOf = (n) => (Number.isSafeInteger(n) && n > 0 ? n : 0);
+      // The newest move stays: an answer that started before it does not bring an ended approval back.
+      const movedOf = (sessionId, data) => Math.max(of(sessionId).moved, countOf(data.moved));
       /** Load the chat's hidden spans (after a reload they come from its log); true when the Host answered. */
       const load = (sessionId) => freshRead(loads, sessionId, async () => {
         try {
@@ -1111,7 +1113,7 @@ ${row} [data-composer-plus-grants] { flex: none; white-space: nowrap; }`;
           // The Redo offer from a GET that started before a rollback or a redo ended is old: that action's answer wins.
           const redo = rev === (revs.get(sessionId) ?? 0) ? (Number.isSafeInteger(data.redo) ? data.redo : null) : of(sessionId).redo;
           whole.add(sessionId);
-          patch(sessionId, { spans, withdrawn, rewind: data.rewind === true, redo, inherited: countOf(data.inherited) });
+          patch(sessionId, { spans, withdrawn, rewind: data.rewind === true, redo, inherited: countOf(data.inherited), moved: movedOf(sessionId, data) });
           return true;
         } catch { return false; /* no spans: nothing hidden */ }
       }, true);
@@ -1119,7 +1121,7 @@ ${row} [data-composer-plus-grants] { flex: none; white-space: nowrap; }`;
         of,
         subscribe: (fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; },
         load,
-        /** Only `withdrawn` and `inherited`, for the reply cards, Option picks and the other readers of an answer. The first
+        /** Only `withdrawn`, `inherited` and `moved`, for the reply cards, Option picks and the other readers of an answer. The first
          * `load` of a chat after a dsh start waits until the Host started the chat's agent; this GET starts none, so the cards
          * do not wait for that. It has its own reads (`cuts`), and it never sets the state of ↶ and Redo. After the first
          * `load` answer the agent runs, and one GET serves all. An older Host answers with all fields: that works too. */
@@ -1128,7 +1130,7 @@ ${row} [data-composer-plus-grants] { flex: none; white-space: nowrap; }`;
             const data = await ask(undefined, `?sessionId=${encodeURIComponent(sessionId)}&withdrawn=1`);
             const withdrawn = data?.withdrawn ?? data?.spans;
             if (!Array.isArray(withdrawn)) return false;
-            patch(sessionId, { withdrawn: merge(of(sessionId).withdrawn, withdrawn), inherited: countOf(data.inherited) });
+            patch(sessionId, { withdrawn: merge(of(sessionId).withdrawn, withdrawn), inherited: countOf(data.inherited), moved: movedOf(sessionId, data) });
             return true;
           } catch { return false; }
         }, true)),
@@ -1555,10 +1557,11 @@ ${row} [data-composer-plus-grants] { flex: none; white-space: nowrap; }`;
 
     /** Continue in a new chat: the Host writes a handoff note with the chat's own model (`POST {sessionId}`); the dialog shows
      * it to edit; Start makes a new chat with the note (`POST {sessionId, note, start: true}`) and opens it. One dialog for
-     * the whole app and one action at a time: Write again, Start and the Enter key all check `busy` in the store. */
+     * the whole app and one action at a time: Write again, Start and the Enter key all check `busy` in the store.
+     * `started(id)` gets the old chat's id after a start (its waiting approvals end). */
     const HANDOFF_ROUTE = '/api/composer-plus.handoff';
     const HANDOFF_NOTE_MAX = 12000; // the Host's limit
-    function createHandoff(post = (body) => fetch(HANDOFF_ROUTE, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })) {
+    function createHandoff(post = (body) => fetch(HANDOFF_ROUTE, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }), started = () => {}) {
       let state = { request: null, busy: null, note: '', model: null, error: null };
       let seq = 0;
       const listeners = new Set();
@@ -1601,6 +1604,7 @@ ${row} [data-composer-plus-grants] { flex: none; white-space: nowrap; }`;
           try {
             const data = await call({ sessionId: request.sessionId, note: state.note, start: true });
             if (mine === seq) set({ request: null, busy: null, note: '', model: null, error: null });
+            started(request.sessionId);
             return typeof data.sessionId === 'string' ? data.sessionId : undefined;
           } catch (error) { if (mine === seq) set({ busy: null, error: String(error?.message ?? error) }); return undefined; }
         },
@@ -3824,7 +3828,7 @@ ${row} [data-composer-plus-grants] { flex: none; white-space: nowrap; }`;
     /** New Damon chat (a button of the status panel): the Host makes a new Damon chat that continues the work, moves the
      * to-do list, the summary and the scheduled tasks to it and archives this one. The dialog asks first. One request at a
      * time from every entry point (button, Enter, double click; the Host also refuses a second one from another window).
-     * `done(id)` gets the new chat's id. */
+     * `done(id, old)` gets the new chat's id and the old one's. */
     const RENEW_ROUTE = '/api/composer-plus.assistant-renew';
     function createRenew(done = () => {}, post = (body) => fetch(RENEW_ROUTE, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })) {
       let state = { sessionId: null, busy: false, error: null };
@@ -3846,7 +3850,7 @@ ${row} [data-composer-plus-grants] { flex: none; white-space: nowrap; }`;
             if (response.status === 404 && data?.error === undefined) throw new Error('restart dsh to load the new Composer Plus');
             if (!response.ok || typeof data?.sessionId !== 'string') throw new Error(data?.error ?? `HTTP ${response.status}`);
             set({ busy: false, sessionId: null });
-            done(data.sessionId);
+            done(data.sessionId, sessionId);
             return true;
           } catch (error) { set({ busy: false, error: String(error?.message ?? error) }); return false; }
         },

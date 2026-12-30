@@ -15,6 +15,7 @@ Goal: correct four causes from the error review of 2026-12-30. No live copy, tag
 1. Task lines (`TASK_LINES`): three more fixed lines. One plain shell command with literal paths for each call. Review findings are written to the plan and committed before the corrections start. A limit about live systems is copied word for word into the text of each subagent.
    - The last line sets no limit itself: a fixed sentence such as "Do not update the live copy" would also set the limit in a task that is approved for the live copy. A test checks this.
    - Composer Plus cannot add the sentence to a subagent call, because dsh does not let a gate change the input of a call. The refusal comes from a plugin of the owner, not from this repository.
+   - `ASSISTANT_LIMITS.text` is 8500 (it was 8000): with the longer lines, a task with the after_review line keeps at least 3,500 characters for its own text.
 2. Removal refusal (`removalRefusal`): when a recent message of the user names the removal but has a word that stops the reading, the refusal names this word and shows a form that passes. For a command that the guard cannot read, the text asks for one plain command. Only the text changes: the decisions of the guard stay the same, and a test checks this.
 3. BOM: dsh's edit, patch, move and write tools drop the UTF-8 BOM of an existing file. The Host records before the change if the file starts with EF BB BF, and puts the three bytes back after the call when they are gone. The write is guarded with the file version. A file without a BOM gets none.
    - `src/keep-bom.mjs`: the events `fs/write-intent`, `fs/edit-intent`, `fs/delete-intent` and `fs/observed` have the same `exec` object as `tools/execute`, so the module knows which call changed which file. It works after a failed `apply_patch` too, because dsh keeps the changes before the stop.
@@ -22,6 +23,19 @@ Goal: correct four causes from the error review of 2026-12-30. No live copy, tag
    - Checked in a separate test dsh with a made-up project: 0.2.1-rc.2, 0.3.0-rc.5 and the 0.4.0-rc.2 of the desktop app (`test/browser-harness-ideas.mjs`, part 1a).
 4. Old approve button: the client reads only its own chat, so a chat that continued in a new chat keeps its button. The Host saves the time of a successful move for the old chat, and the answer of the rollback route gives it. The client ends the approvals of answers that are not newer than the move. A failed move saves nothing.
    - Difference from the report: no record of a move exists in the code. This is the smallest record that makes the correction possible.
+   - `movedStore` (`moved.json`, one time for each old chat, 24 hours). Continue in a new chat, New Damon chat, and `chat_send` or `chat_new` with the new optional parameter `moves_from` save the time, only after the message went. The approval card of the assistant's call names the old chat.
+   - A click asks the Host for the time first (at most 3 seconds). A Host that does not answer never blocks the send.
+   - The Status panel uses the same time, so an old chat does not stay under "waits for you".
+   - Tether has the same rule and the same test table (`movedAt`, `test/fixtures/pending-approvals.json`).
+   - Limit: after a move by the assistant or in another window, the button of an open old chat stays on screen until a click, the next change of the chat or the next open. The click sends nothing.
+   - Limit: the assistant must name the old chat with `moves_from`. Without it, a task that repeats the work of another chat ends no approval.
+
+## Checks before the review (2026-12-30, on this Mac, Node 26.15.1)
+
+- iOS unit tests on the iPhone 17 Pro simulator (iOS 26.5): 143 passed, 0 failed, 3 skipped (they only write screenshots).
+- Each new check of item 4 failed before its correction, except the Tether checks: the Swift tests were written after the Swift code.
+
+Not verified: `str_replace_editor` with a real dsh, item 4 in a real dsh and on an iPhone, and the effect of the new task lines on real tasks.
 
 ---
 

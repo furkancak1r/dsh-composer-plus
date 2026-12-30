@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync, lstatSync, openSync, closeSync, constants } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { apply, ROLLBACK_PATH, ROLLBACK_SOURCE, REWIND_SOURCE, SNAPSHOT_MAX, STORE_MAX_AGE_MS, rollbackMarker, rollbackPlan, rollbackSpans, redoTarget, snapshotStore, startupCleanup, writeBack } from '../index.js';
+import { apply, HANDOFF_PATH, ROLLBACK_PATH, ROLLBACK_SOURCE, REWIND_SOURCE, SNAPSHOT_MAX, STORE_MAX_AGE_MS, rollbackMarker, rollbackPlan, rollbackSpans, redoTarget, snapshotStore, startupCleanup, writeBack } from '../index.js';
 
 const subprocess = {
   resolveExecutable: async () => execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim(),
@@ -298,10 +298,12 @@ try {
     };
     let commands = {};
     const forks = []; let forkFails = false;
+    const sessionQuery = {}; let promptFails = false; // for Continue in a new chat (`moved` below)
     apply({
       // Like Cordis, every listener of an event runs (other features listen to session/event too).
-      on: (name, fn) => { const prev = listeners.get(name); listeners.set(name, prev === undefined ? fn : (...a) => { const r = prev(...a); fn(...a); return r; }); }, sessionQuery: {}, subprocess,
-      sessionController: { resolveAgent: async (id) => (id === 'chat-a' ? { agent } : { error: 'missing' }),
+      on: (name, fn) => { const prev = listeners.get(name); listeners.set(name, prev === undefined ? fn : (...a) => { const r = prev(...a); fn(...a); return r; }); }, sessionQuery, subprocess,
+      sessionController: { resolveAgent: async (id) => (id === 'chat-a' ? { agent } : id === 'moved-to' ? { agent: { id } } : { error: 'missing' }),
+        create: async () => ({ sessionId: 'moved-to' }), prompt: async () => { if (promptFails) throw new Error('queue refused'); },
         fork: async (request) => { if (forkFails) throw new Error('fork failed'); forks.push(request); return { sessionId: `fork-${forks.length}` }; } },
       connection: { fetch: { register: (r) => routes.set(r.path, r) } },
       get: (name) => (name === 'commands' ? commands : name === 'agents' ? { get: () => agent } : undefined),
@@ -312,7 +314,17 @@ try {
       return { status: response.status, json: await response.json() };
     };
     assert.deepEqual((await call({}, 'GET')).json, { on: true }, 'on by default');
-    assert.deepEqual((await call({ sessionId: 'chat-a' }, 'GET')).json, { on: true, rewind: false, spans: [], withdrawn: [], inherited: 0, redo: null });
+    assert.deepEqual((await call({ sessionId: 'chat-a' }, 'GET')).json, { on: true, rewind: false, spans: [], withdrawn: [], inherited: 0, redo: null, moved: 0 });
+    // `moved`: the time when the work of this chat moved to another chat (Continue in a new chat, through apply()'s own
+    // routes). The browser ends the older approvals of this chat with it. A start that fails moves nothing.
+    {
+      const handoff = async () => (await routes.get(HANDOFF_PATH).fetch(new Request('http://h', { method: 'POST', body: JSON.stringify({ sessionId: 'chat-a', note: 'n', start: true }) }))).status;
+      sessionQuery.observeSession = async () => ({ header: { cwd: repo }, events: [], inheritedEventCount: 0, [Symbol.dispose]() {} });
+      promptFails = true; assert.equal(await handoff(), 502); assert.equal((await call({ sessionId: 'chat-a' }, 'GET')).json.moved, 0, 'a failed start');
+      promptFails = false; const from = Date.now(); assert.equal(await handoff(), 200); delete sessionQuery.observeSession;
+      const { moved } = (await call({ sessionId: 'chat-a' }, 'GET')).json;
+      assert.ok(moved >= from && moved <= Date.now(), `the time of the move: ${moved}`);
+    }
     // A fork's inherited event count (dsh's Session.inheritedEventCount), for Option picks (rule 10).
     session.inheritedEventCount = 9;
     assert.equal((await call({ sessionId: 'chat-a' }, 'GET')).json.inherited, 9, 'a fork: its inherited event count');
@@ -421,10 +433,13 @@ try {
     assert.equal((await call({ sessionId: 'chat-a' }, 'GET')).json.rewind, true);
   }
 
-  // 4b. The light GET (`withdrawn=1`, the reply cards after a dsh start): the same `withdrawn` and `inherited` as the full
-  // GET, from dsh's read of the stored chat. It starts no agent, and it does not wait while a full GET starts one.
+  // 4b. The light GET (`withdrawn=1`, the reply cards after a dsh start): the same `withdrawn`, `inherited` and `moved` as the
+  // full GET, from dsh's read of the stored chat. It starts no agent, and it does not wait while a full GET starts one.
   {
     process.env.DSH_HOME = join(root, 'light-home');
+    // The work of `cold` moved to another chat before this dsh start: the Approve button shows after the light answer.
+    const moved = Date.now() - 60_000; mkdirSync(join(root, 'light-home', 'storages', 'dsh-composer-plus'), { recursive: true });
+    writeFileSync(join(root, 'light-home', 'storages', 'dsh-composer-plus', 'moved.json'), JSON.stringify({ cold: moved }), { mode: 0o600 });
     const said = (seq, source, more) => ({ seq, type: 'user/message', data: { source: { kind: source } }, ...more });
     const events = [said(0, 'user'), said(3, 'user'), said(5, ROLLBACK_SOURCE, { sourceEventSeqs: [3, 4] }), said(7, 'user'), said(9, REWIND_SOURCE, { sourceEventSeqs: [7, 8] }),
       said(12, 'compact-checkpoint', { surfaceOp: { op: 'replace', startSeq: 0, endSeq: 11 }, sourceEventSeqs: [0, 5, 9] })];
@@ -449,12 +464,13 @@ try {
       get: (name) => (name === 'agents' ? { get: (id) => live.get(id) } : undefined),
     });
     const ask = async (sessionId, light) => { const r = await routes.get(ROLLBACK_PATH).fetch(new Request(`http://h${ROLLBACK_PATH}?${new URLSearchParams({ sessionId, ...(light ? { withdrawn: '1' } : {}) })}`)); return { status: r.status, json: await r.json() }; };
-    const cut = { withdrawn: [[3, 5], [7, 9]], inherited: 6 };
+    const cut = { withdrawn: [[3, 5], [7, 9]], inherited: 6, moved };
     const soon = (promise) => Promise.race([promise, new Promise((r) => setTimeout(() => r('it waits'), 1000))]);
     const until = async (fn, what) => { const end = Date.now() + 5000; while (!fn()) { if (Date.now() > end) throw new Error(`timed out: ${what}`); await new Promise((r) => setTimeout(r, 5)); } };
     reads = [];
     assert.deepEqual(await soon(ask('cold', true)), { status: 200, json: cut }, 'both marker kinds, a fork\'s count, and /compact withdraws nothing');
     assert.deepEqual([starts, reads, open], [[], [['cold', 'none']], 0], 'no agent starts, one read without projections, the read is released');
+    assert.equal((await ask('plain', true)).json.moved, 0, 'a chat whose work did not move');
     for (const id of ['missing', 'child']) assert.equal((await ask(id, true)).status, 409, `${id}: not available, as the full GET says`);
     assert.equal((await ask('missing')).status, 409); assert.equal((await ask('child')).status, 409);
     assert.equal((await ask('broken', true)).status, 500, 'a read that fails is no answer: no card over a withdrawn reply');
@@ -467,8 +483,8 @@ try {
     readOn(); assert.deepEqual((await soon(early)).json, cut);
     await until(() => starts.length === 1, 'the start of the agent');
     assert.deepEqual((await soon(ask('cold', true))).json, cut, 'it does not wait for the agent'); assert.equal(reads.length, 1, 'the log is not read again while the agent starts');
-    begin(); const { spans, withdrawn, inherited } = (await full).json;
-    assert.deepEqual([spans, { withdrawn, inherited }], [[[3, 5]], cut], 'the full GET answers as before, with the same withdrawn spans');
+    begin(); const { spans, withdrawn, inherited, moved: movedAt } = (await full).json;
+    assert.deepEqual([spans, { withdrawn, inherited, moved: movedAt }], [[[3, 5]], cut], 'the full GET answers as before, with the same withdrawn spans');
     // The agent runs: the full GET does not read the stored log, and the light one reads the chat of now.
     stored.cold = { ...stored.cold, events: [...events, said(20, ROLLBACK_SOURCE, { sourceEventSeqs: [14] })] };
     reads = []; await ask('cold'); assert.deepEqual(reads, [], 'no extra read for a chat with an agent');

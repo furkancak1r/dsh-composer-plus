@@ -2646,7 +2646,10 @@ export function apply(ctx, config) {
   installContentSearch(ctx, home);
   installActiveCount(ctx, home);
   installMemoryLog(ctx, home);
-  installRollback(ctx, home, snapshots);
+  // The chats whose work moved to another chat (Continue in a new chat, New Damon chat, chat_new and chat_send with
+  // moves_from): their waiting Approve buttons end. The rollback route gives the time to the browser and to Tether.
+  const moved = movedStore(join(home, 'storages', 'dsh-composer-plus', 'moved.json'), { log: (text) => ctx.logger?.warn?.(`dsh-composer-plus: ${text}`) });
+  installRollback(ctx, home, snapshots, moved);
   installDeleteChat(ctx, home, snapshots);
   // One queue change (a move or an edit) per chat at a time.
   const queueBusy = new Set();
@@ -2711,7 +2714,7 @@ export function apply(ctx, config) {
   installProtectedFiles(ctx, home);
   installKeepBom(ctx);
   installBlockedCommands(ctx, home);
-  installHandoff(ctx, home);
+  installHandoff(ctx, home, moved);
   installIssueReport(ctx);
   installSideChat(ctx, home);
   installContext(ctx);
@@ -2732,18 +2735,18 @@ export function apply(ctx, config) {
   installTurkishSkill(ctx, home);
   installUntangle(ctx, home);
   installApproveButton(ctx, home, undefined, deployProductsOf(config), () => removalGuardOn(assistant));
-  const assistant = installAssistant(ctx, home, { cleanup, memory });
+  const assistant = installAssistant(ctx, home, { cleanup, memory, moved });
   // The news note follows the status panel's switch (its cards show the news while it is on).
   let todos;
   installAssistantBot(ctx, home, assistant, { outage, run: (id) => ended.get(id), panel: () => todos?.isOn?.() !== false });
   installReplyImage(ctx);
-  todos = installAssistantTodos(ctx, home, assistant, { outage, onTodoChange: (event) => syncDamonTodoToPdos(pdosHandle, event, ctx.logger) });
+  todos = installAssistantTodos(ctx, home, assistant, { outage, moved, onTodoChange: (event) => syncDamonTodoToPdos(pdosHandle, event, ctx.logger) });
   const corvidMemory = installCorvidMemory(ctx, home, assistant);
   installAssistantGuards(ctx, assistant, { todos });
   installRemovalGuard(ctx, assistant);
   installNotifyGuard(ctx);
   installAssistantMorning(ctx, home, assistant, { todos });
-  installAssistantRenew(ctx, assistant, { todos, memory });
+  installAssistantRenew(ctx, assistant, { todos, memory, moved });
   installAssistantSetup(ctx, assistant, memory, { dir: join(home, 'storages', 'dsh-composer-plus') });
   installMemoryImport(ctx, home, assistant, memory);
   installSecrets(ctx, home, undefined, delegated, (agent) => profiles.profileOf(agent));
@@ -3043,14 +3046,40 @@ export function redoneStore(file) {
     },
   };
 }
+/** The chats whose work moved to another chat, `{ [old chat id]: time in ms }` in one owner-only file; a missing or broken
+ * file is empty. An approval that waits in the old chat from before that time has no button: the other chat does its work
+ * now. A record lives 24 hours, as an approval does (APPROVAL_TTL_MS in the client).
+ * ponytail: one dsh reads the file at its start, so a second dsh on the same home sees the move after its next start. */
+const MOVED_TTL_MS = 24 * 60 * 60 * 1000;
+export function movedStore(file, { now = Date.now, log = () => {} } = {}) {
+  const store = settingsStore(file, (v) => Object.fromEntries(Object.entries(plainObject(v) ? v : {}).filter(([, at]) => Number.isSafeInteger(at) && at > 0)));
+  let data = {};
+  const ready = store.read().then((v) => { data = v; });
+  return {
+    ready,
+    /** The time of the newest move of this chat, or 0. A time that is still to come (the clock went back) is no record: it
+     * would also end the approvals after the move. */
+    at: (sessionId) => { const at = Object.hasOwn(data, sessionId) ? data[sessionId] : 0; return at <= now() && at > now() - MOVED_TTL_MS ? at : 0; },
+    /** Call it after the message went to the other chat. In memory first; a failed save is only logged (the message went),
+     * and the record then counts until dsh ends. */
+    add: async (sessionId) => {
+      await ready;
+      const time = now();
+      const plus = (d) => Object.fromEntries([...Object.entries(d).filter(([id, at]) => id !== sessionId && at > time - MOVED_TTL_MS), [sessionId, time]]);
+      data = plus(data);
+      await store.change(plus).catch((error) => log(`the move of chat ${sessionId} is not saved: ${error?.message ?? error}`));
+    },
+  };
+}
 
 /** Turn rollback (Host half): a git snapshot of the chat's work tree before each user message, and `/api/composer-plus.rollback`:
- * `GET ?sessionId` → `{ on, rewind, spans, withdrawn, inherited, redo }`; `GET ?sessionId&withdrawn=1` → only `{ withdrawn,
- * inherited }`, without a start of the chat's agent; `POST {on}` moves the switch; `POST {sessionId, seq, preview: true}` →
- * the files a rollback with files would change; `POST {sessionId, seq, files}` stops a running turn, withdraws the message
- * and everything after it (one marker), and with `files` puts the project files back. When dsh-rewind-plugin is loaded it
- * owns rollback: no snapshots, and the route answers `rewind: true`. */
-function installRollback(ctx, home, store) {
+ * `GET ?sessionId` → `{ on, rewind, spans, withdrawn, inherited, redo, moved }` (`moved`: movedStore's time, or 0);
+ * `GET ?sessionId&withdrawn=1` → only `{ withdrawn, inherited, moved }`, without a start of the chat's agent;
+ * `POST {on}` moves the switch; `POST {sessionId, seq, preview: true}` → the files a rollback with files would change;
+ * `POST {sessionId, seq, files}` stops a running turn, withdraws the message and everything after it (one marker), and with
+ * `files` puts the project files back. When dsh-rewind-plugin is loaded it owns rollback: no snapshots, and the route
+ * answers `rewind: true`. */
+function installRollback(ctx, home, store, moved) {
   const get = serviceGetter(ctx);
   const saved = mobileSwitch(join(home, 'storages', 'dsh-composer-plus', 'rollback.json'), true);
   let on = true;
@@ -3102,13 +3131,14 @@ function installRollback(ctx, home, store) {
         try { await done; } catch (error) { return json({ error: String(error?.message ?? error) }, 500); }
         return json({ on });
       }
-      await read; await redone.ready;
+      await read; await redone.ready; await moved?.ready;
       if (body?.sessionId === undefined && request.method === 'GET') return json({ on });
       if (!isText(body?.sessionId)) return json({ error: 'bad request' }, 400);
       try {
         if (light) {
           const cut = await readCut(body.sessionId);
-          return cut === undefined ? json({ error: 'this chat is not available' }, 409) : json(cut);
+          // `moved` too: the Approve button shows after this answer, so without it an ended approval would show until the full GET.
+          return cut === undefined ? json({ error: 'this chat is not available' }, 409) : json({ ...cut, moved: moved?.at(body.sessionId) ?? 0 });
         }
         const found = await (request.method === 'GET' ? chats.start(body.sessionId) : ctx.sessionController.resolveAgent(body.sessionId));
         if ('error' in found) return json({ error: 'this chat is not available' }, 409);
@@ -3117,7 +3147,7 @@ function installRollback(ctx, home, store) {
         const rewind = rewindLoaded(agent);
         if (request.method === 'GET') {
           const events = session.snapshotEvents();
-          return json({ on, rewind, spans: rollbackSpans(events), ...cutOf(events, session.inheritedEventCount), redo: on && !rewind && isRootChat(session) && !redone.has(session.id, redoTarget(events)) ? redoTarget(events) ?? null : null });
+          return json({ on, rewind, spans: rollbackSpans(events), ...cutOf(events, session.inheritedEventCount), redo: on && !rewind && isRootChat(session) && !redone.has(session.id, redoTarget(events)) ? redoTarget(events) ?? null : null, moved: moved?.at(session.id) ?? 0 });
         }
         if (!on) return json({ error: 'Turn rollback is switched off' }, 409);
         if (!isRootChat(session)) return json({ error: 'a subagent chat cannot be rolled back' }, 409);
@@ -5269,7 +5299,8 @@ export async function startHandoff({ sessionController, sessionQuery, workspaces
   }
   return { sessionId: created };
 }
-export function installHandoff(ctx, home) {
+/** `moved`: movedStore. A started chat continues the work, so the approvals that wait in the old chat end. */
+export function installHandoff(ctx, home, moved) {
   const get = serviceGetter(ctx);
   // A note changes nothing: a newer one stops the older call (the desktop app does not pass a closed dialog's cancel on to
   // the Host, and Tether's gateway runs it to its end), so a closed dialog never locks the chat. A start makes a chat: one
@@ -5290,7 +5321,11 @@ export function installHandoff(ctx, home) {
       if (start) {
         if (writing.has(id)) return json({ error: 'the handoff note is still being written' }, 409);
         starting.add(id);
-        try { return json(await startHandoff({ sessionController: ctx.sessionController, sessionQuery: ctx.sessionQuery, workspaces: get('workspaceRegistry'), registry: get('workspaceRegistry') }, id, body.note, request.signal)); }
+        try {
+          const started = await startHandoff({ sessionController: ctx.sessionController, sessionQuery: ctx.sessionQuery, workspaces: get('workspaceRegistry'), registry: get('workspaceRegistry') }, id, body.note, request.signal);
+          await moved?.add(id);
+          return json(started);
+        }
         catch (error) { return json({ error: String(error?.message ?? error) }, status(error)); }
         finally { starting.delete(id); }
       }
@@ -13238,6 +13273,9 @@ export const MERGE_MAIN_LINES = {
 };
 export const MERGE_MAIN_PARAM = { type: 'string', enum: Object.keys(MERGE_MAIN_LINES),
   description: 'When the text or the user\'s message of this turn mentions a merge or push into main: "none" if the task must not merge into main, "after_review" if it must (this needs a review-guard skill). Each adds one fixed line to the text; do not add a merge step that the user did not ask for.' };
+/** Error review of 2026-12-30 (H15): a chat got an approval hours after another chat had done its work. */
+const MOVES_FROM_PARAM = { type: 'string',
+  description: 'Only when this message gives the work of another chat to this one: the id of that other chat. When the message went, the Approve buttons that wait in that chat go, so the user cannot approve the same work twice. Leave it out when that chat keeps its work.' };
 /** The lines that chat_send and chat_new append to each task text that does not have them (error review of 2026-11-30:
  * some branch tasks missed the first line; Auto review refusals were retried, and work files went to /tmp). Error review
  * of 2026-12-01: a test log written to ~/Library/Caches was denied as a forbidden trial; agents weakened a test gate
@@ -13856,7 +13894,7 @@ const EXCLUDED_LIST_NOTE = 'The chats of a project that the user excluded from D
 const excludedReply = (hit) => `${excludedNote(hit)}, so you get no note. When the user asks for the reply, read it with chat_read. Add no to-do item, summary or suggestion for it.`;
 
 /** Assistant (Host half): the switch route; while on, the `assistant` route, the tools, the approval and the section. */
-export function installAssistant(ctx, home, { cleanup, memory, dir = join(home, 'storages', 'dsh-composer-plus'), folder = join(homedir(), 'Assistant'), zone, installed = installedUpdate, changed = codeChanged } = {}) {
+export function installAssistant(ctx, home, { cleanup, memory, moved, dir = join(home, 'storages', 'dsh-composer-plus'), folder = join(homedir(), 'Assistant'), zone, installed = installedUpdate, changed = codeChanged } = {}) {
   const get = serviceGetter(ctx);
   const chats = chatReads(ctx);
   const log = (text) => ctx.logger?.warn?.(`dsh-composer-plus: assistant: ${text}`);
@@ -14027,6 +14065,17 @@ export function installAssistant(ctx, home, { cleanup, memory, dir = join(home, 
     return { id, header, events };
   };
   const signalOf = (exec) => AbortSignal.any([exec?.signal ?? new AbortController().signal, AbortSignal.timeout(STOP_WAIT_MS)]);
+  /** The chat of `moves_from` (chat_send, chat_new), checked before anything is made or sent, or undefined. `to`: the chat
+   * that gets the message. */
+  const moveSource = async (raw, exec, to) => {
+    if (raw === undefined) return undefined;
+    if (!isText(String(raw ?? '').trim(), 128)) throw refused('moves_from is the id of a chat from chats_list.');
+    const { id } = await target(raw, signalOf(exec));
+    if (id === to) throw refused('moves_from is another chat than chat_id.');
+    return id;
+  };
+  /** After the message went: keep the move (movedStore). The sentence for the tool's result. */
+  const moveWork = async (from) => { if (from === undefined) return ''; await moved?.add(from); return ` The approvals that waited in chat ${from} ended.`; };
   /** A skill named review-guard for the target folder: dsh's own skill lookup (as its skill tool: the assistant agent's
    * scope, whose preset reads ~/.dsh/skills and ~/.agents/skills, and the folder's .dsh/skills and .agents/skills). A dsh
    * without skills: false. A failed lookup: true (the gate stays closed; the first failure is logged). */
@@ -14149,12 +14198,14 @@ export function installAssistant(ctx, home, { cleanup, memory, dir = join(home, 
         chat_id: { type: 'string', description: 'The chat id from chats_list' },
         text: { type: 'string', description: `The message, at most ${ASSISTANT_LIMITS.text} characters. The messages that the user typed in this turn are added after it, unchanged (not to the answer of a question card)` },
         merge_main: MERGE_MAIN_PARAM,
+        moves_from: MOVES_FROM_PARAM,
       }, required: ['chat_id', 'text'] },
       output: textOutput,
       async execute(args, exec) {
         const { typed, own, words } = taskText(exec, args?.text);
         const { id, header, events } = await target(args?.chat_id, signalOf(exec));
         if (archived().has(id)) throw refused('This chat is archived. Ask the user to unarchive it first.');
+        const from = await moveSource(args?.moves_from, exec, id);
         if (args?.merge_main === 'none' && !typed.split(/\r?\n/).some((l) => l.trim() === MERGE_WITHDRAWN || l.trim() === MERGE_DONE) && mergeKept(events)) throw refused(MERGE_KEEP_REFUSAL);
         // The fixed task lines and the user's words go with a task, not with the answer of a question card (each question
         // gets the text); only words that the assistant wrote itself stay in an answer. One read of the card for the gate
@@ -14191,6 +14242,7 @@ export function installAssistant(ctx, home, { cleanup, memory, dir = join(home, 
         }
         // After the message went: if dsh refused it, no card is answered.
         const answered = card && cards.answer(agent, text);
+        const ended = await moveWork(from);
         // dsh checks the inbox for the last time a few microtasks before the chat is idle: a steer in that gap waits with no
         // turn. Wake the chat for it when that turn completed (installAssistantBot's pre-step hook takes out the wake
         // markers). After a Stop or an error it waits for the next turn, as a queued message does in dsh.
@@ -14205,7 +14257,7 @@ export function installAssistant(ctx, home, { cleanup, memory, dir = join(home, 
         const where = answered ? ' It answered the question card that waited there, so the chat continues now.'
           : mode === 'steer' ? ` The chat runs: the message went into its running turn, and the chat reads it at its next step.${waits ? ' The chat waits for the user now (an approval or a plan review): it reads the message after that answer.' : ''}`
             : ' The chat was idle: the message went into its queue and starts a turn.';
-        return `Sent to "${title ?? id}" (${id}).${where} ${hit === undefined ? 'You get a note with its reply when the turn of this message ends or the chat waits for the user.' : excludedReply(hit)}`;
+        return `Sent to "${title ?? id}" (${id}).${where} ${hit === undefined ? 'You get a note with its reply when the turn of this message ends or the chat waits for the user.' : excludedReply(hit)}${ended}`;
       },
     },
     {
@@ -14217,6 +14269,7 @@ export function installAssistant(ctx, home, { cleanup, memory, dir = join(home, 
         branch: { type: 'boolean', description: 'true: start the chat on a new branch in its own worktree (for a code or configuration change in a git project)' },
         title: { type: 'string', description: `The chat title in the user's language, 1 to ${ASSISTANT_LIMITS.title} characters; a longer one is cut at a word end (default: dsh names it from the message)` },
         merge_main: MERGE_MAIN_PARAM,
+        moves_from: MOVES_FROM_PARAM,
       }, required: ['project', 'text'] },
       output: textOutput,
       async execute(args, exec) {
@@ -14228,6 +14281,7 @@ export function installAssistant(ctx, home, { cleanup, memory, dir = join(home, 
         const title = full === undefined || full.length <= ASSISTANT_LIMITS.title ? full
           : (/^[^]*\S(?=\s)/u.exec(full.slice(0, ASSISTANT_LIMITS.title + 1))?.[0] ?? full.slice(0, ASSISTANT_LIMITS.title).replace(/[\uD800-\uDBFF]$/, ''));
         if (title !== undefined && !isText(title, ASSISTANT_LIMITS.title)) throw refused(`title is 1 to ${ASSISTANT_LIMITS.title} characters.`);
+        const from = await moveSource(args?.moves_from, exec);
         const list = workspaces();
         const want = String(args?.project ?? '').trim();
         const hits = list.filter((w) => w.path === want || foldName(w.title) === foldName(want));
@@ -14255,7 +14309,7 @@ export function installAssistant(ctx, home, { cleanup, memory, dir = join(home, 
               throw Object.assign(new Error(`${error?.message ?? error}; ${undone ? 'the new chat was archived' : `the new chat ${started.sessionId} stays without a message`}`), Number.isInteger(error?.status) ? { status: error.status } : {});
             });
           await saving;
-          return `Started a new chat (${r.sessionId}) on the new branch ${r.branch} of ${hits[0].title}, in ${r.path}. The sidebar lists it as the project "${r.branch}" (inside ${hits[0].title} in the Workspace Tree view). ${news}`;
+          return `Started a new chat (${r.sessionId}) on the new branch ${r.branch} of ${hits[0].title}, in ${r.path}. The sidebar lists it as the project "${r.branch}" (inside ${hits[0].title} in the Workspace Tree view). ${news}${await moveWork(from)}`;
         }
         const reservation = queueAdmissions.get(exec);
         const model = await newChatModel(exec?.signal);
@@ -14295,7 +14349,7 @@ export function installAssistant(ctx, home, { cleanup, memory, dir = join(home, 
           const undone = await Promise.resolve(get('workspaceRegistry')?.archiveSession?.(sessionId)).then(() => true, () => false);
           throw new Error(`${error?.message ?? error}; ${undone ? 'the new chat was archived' : `the new chat ${sessionId} stays without a message`}`);
         } finally { if (folder !== undefined) openingFolders.delete(folder); }
-        return `Started a new chat (${sessionId}) in ${hits[0].title}. ${news}`;
+        return `Started a new chat (${sessionId}) in ${hits[0].title}. ${news}${await moveWork(from)}`;
       },
     },
     {
@@ -14446,6 +14500,9 @@ export function installAssistant(ctx, home, { cleanup, memory, dir = join(home, 
     const a = argsOf(exec.arguments) ?? {};
     const name = isText(a.chat_id, 128) ? `"${cutEnd(String(await titleOf(a.chat_id) ?? a.chat_id), 80)}"` : '';
     const words = { chat_send: `send a message to ${name}`, chat_new: `start a new chat${a.branch === true ? ' on a new branch' : ''} in "${cutEnd(String(a.project ?? ''), 80)}"${typeof a.title === 'string' && a.title.trim() !== '' ? ` named "${cutEnd(a.title.trim(), 80)}"` : ''}`, chat_stop: `stop ${name}`, chat_archive: `archive ${name}` }[exec.name];
+    // With moves_from, the user approves the end of the approvals in that chat too.
+    const from = exec.name === 'chat_send' || exec.name === 'chat_new' ? String(a.moves_from ?? '').trim() : '';
+    const move = isText(from, 128) ? ` and move the work of "${cutEnd(String(await titleOf(from) ?? from), 80)}" there (the approvals that wait in that chat end)` : '';
     // The whole message (the tools refuse more than ASSISTANT_LIMITS.text): the user approves what is sent, so the card
     // must not cut it. dsh's card draws the reason as plain text (no HTML) in its scrolling body.
     // With merge_main, the card shows its line too (the tool appends it when the text does not have it).
@@ -14462,7 +14519,7 @@ export function installAssistant(ctx, home, { cleanup, memory, dir = join(home, 
     if (answers === '' && typeof sent === 'string' && sent.trim() !== '') { try { sent = withTaskLines(sent.trim()); } catch { /* the tool refuses it */ } }
     const quote = typeof sent === 'string' ? `: "${cutEnd(sent.trim(), ASSISTANT_LIMITS.text)}"` : '';
     // The user's own words, short: the user typed them.
-    const own = `Composer Plus → Assistant wants to ${words}${quote}${answers}${wordsCard(task?.raw ?? (answers === '' && note !== undefined ? task.now : []))}`;
+    const own = `Composer Plus → Assistant wants to ${words}${move}${quote}${answers}${wordsCard(task?.raw ?? (answers === '' && note !== undefined ? task.now : []))}`;
     return { kind: 'ask', reason: decision.kind === 'ask' && typeof decision.reason === 'string' && decision.reason !== '' ? `${own} ${decision.reason}` : own };
   });
 
@@ -17662,7 +17719,7 @@ export async function syncPdosTaskUpdatedToDamon(todos, chatId, task, pdos, logg
   }
 }
 
-export function installAssistantTodos(ctx, home, assistant, { dir = join(home, 'storages', 'dsh-composer-plus'), now = Date.now, outage, onTodoChange, changed = codeChanged } = {}) {
+export function installAssistantTodos(ctx, home, assistant, { dir = join(home, 'storages', 'dsh-composer-plus'), now = Date.now, outage, moved, onTodoChange, changed = codeChanged } = {}) {
   const sw = mobileSwitch(join(dir, 'assistant-todos-switch.json'), true);
   // Only the current Damon session sees the panel. The old session has no
   // alias after a switch. Never redirect its late writes to the new session.
@@ -18256,16 +18313,20 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
     const closed = [];
     /** A delegated chat whose turn ended can still work or wait (the owner, 2026-11-16: a live deploy chat did not show
      * under Tasks): 'running' while one of its background jobs runs (dsh's jobs), 'waiting' when its last answer asks the
-     * user (an `onay` block, a question that stays open, a refused step), else undefined. Only a live chat (dsh keeps root
-     * chats live while dsh runs). The jobs are read at each read; the log's answer is kept per chat until its log grows
-     * (`busyLogs`), so a poll every 5 s does not scan idle logs again (review 1). */
+     * user (an `onay` block, a question that stays open, a refused step), else undefined. An `onay` block from before the
+     * chat's work moved to another chat (movedStore) has no button, so it does not wait. Only a live chat (dsh keeps root
+     * chats live while dsh runs). The jobs and the move are read at each read; the log's answer is kept per chat until its
+     * log grows (`busyLogs`), so a poll every 5 s does not scan idle logs again (review 1). */
     const busyOf = (id, live, log) => {
       if (live === undefined) return undefined;
       if (jobRuns(get, id)) return 'running';
-      return perLog(busyLogs, id, live, log, (own) => {
+      const asks = perLog(busyLogs, id, live, log, (own) => { // the time of the answer whose `onay` block waits; Infinity: another question
         const end = own.findLast((e) => e?.type === 'turn/end')?.data?.reason?.kind;
-        return (end === 'completed' || end === 'max-tokens') && (onayBlocks(lastReply(own)).length > 0 || askOf(own) !== '') ? 'waiting' : undefined;
+        if (end !== 'completed' && end !== 'max-tokens') return undefined;
+        if (askOf(own) !== '') return Infinity;
+        return onayBlocks(lastReply(own)).length > 0 ? own.findLast((e) => e?.type === 'assistant/message' && onayBlocks(textBlocks(e.data?.message?.content)).length > 0)?.time ?? Infinity : undefined;
       });
+      return asks === undefined || asks <= (moved?.at(id) ?? 0) ? undefined : 'waiting';
     };
     const turnOf = (log, from) => { const turn = log.findLast((e) => e?.type === 'turn/start')?.time; return Number.isFinite(turn) ? Math.max(turn, from) : from; };
     const where = (t) => { const text = [t?.project, t?.branch].filter((x) => isText(x, 200)).join(' · '); return text === '' ? {} : { result: text }; };
@@ -20076,7 +20137,7 @@ async function copyMemoryChoice(memory, old, to, undo) {
  * the Damon chat of the moment (`assistant.id()`). */
 export const ASSISTANT_RENEW_PATH = '/api/composer-plus.assistant-renew';
 const RENEW_BUSY = 'Damon is working. Try again when its turn and its subagents end.';
-export function installAssistantRenew(ctx, assistant, { todos, memory } = {}) {
+export function installAssistantRenew(ctx, assistant, { todos, memory, moved } = {}) {
   const get = serviceGetter(ctx);
   /** The Damon chat or one of its subagents runs a turn. */
   const busy = (id) => (get('agents')?.list?.() ?? []).some((a) => a?.status === 'running' && isText(a.id) && assistant.rootOf(a.id) === id);
@@ -20113,6 +20174,8 @@ export function installAssistantRenew(ctx, assistant, { todos, memory } = {}) {
       await chatFolder(ctx.sessionQuery, old, AbortSignal.timeout(STOP_WAIT_MS), (chat) => { words = lastWords(chat.events, chat.inheritedEventCount); });
       // dsh's prompt() needs a signal (it calls signal.throwIfAborted()).
       await ctx.sessionController.prompt({ requestId: randomUUID(), sessionId: fresh, mode: 'queue', content: [{ type: 'text', text: handoffMessage(note, sessionLink(old), words) }] }, AbortSignal.timeout(STOP_WAIT_MS));
+      // The new chat does the work now: the approvals that wait in the old chat end (movedStore; a failed save never fails).
+      await moved?.add(old);
       return { sessionId: fresh, schedules };
     } catch (error) {
       const left = [];

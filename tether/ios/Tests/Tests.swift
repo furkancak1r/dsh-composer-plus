@@ -1853,7 +1853,7 @@ final class AgentboxIdeasTests: XCTestCase {
     func testPendingApprovalsMatchTheMac() throws {
         let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../test/fixtures/pending-approvals.json")
         let cases = try XCTUnwrap((try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? J)?["cases"] as? [J])
-        XCTAssertGreaterThanOrEqual(cases.count, 42)
+        XCTAssertGreaterThanOrEqual(cases.count, 46)
         let now = Date()
         for c in cases {
             let name = c["name"] as? String ?? ""
@@ -1876,7 +1876,8 @@ final class AgentboxIdeasTests: XCTestCase {
                     add("user/message", ["content": [], "source": ["kind": rollbackSource]], ["sourceEventSeqs": Array(first[back]...seq)])
                 }
             }
-            let offer = chatApprovals(events, from: (c["fork"] as? Int).map { first[$0] } ?? 0, now: now)
+            let moved = (c["moved"] as? Double).map { now - $0 * 3600 }
+            let offer = chatApprovals(events, from: (c["fork"] as? Int).map { first[$0] } ?? 0, moved: moved, now: now)
             XCTAssertEqual(offer?.sentences ?? [], c["pending"] as? [String], name)
             XCTAssertEqual(Set(offer?.items ?? []).count, offer?.items.count ?? 0, "each approval has its own identity: \(name)")
         }
@@ -1940,6 +1941,20 @@ final class AgentboxIdeasTests: XCTestCase {
         XCTAssertEqual(c.approvalOffer?.sentences, [shop], "a sent live deploy line takes the other line for its product with it")
         c.sessions = [Sess(["sessionId": "A", "parentSessionId": "P", "origin": "subagent"])!]
         XCTAssertNil(c.approvalOffer)
+        // The work moved to another chat (the Mac's rollback route, `moved`): the approvals up to then leave, a newer one stays.
+        let m = Client(), start = Date().timeIntervalSince1970 * 1000 - 7_200_000
+        let timed = { (events: [J], ms: Double) in events.map { $0.merging(["time": ms]) { $1 } } }
+        m.current = "M"; m.path = ["M"]; m.sessions = [Sess(["sessionId": "M", "projections": ["values": ["title": "M"]]])!]
+        m.replaySnapshot(timed(turn(1, "a", blk), start)); m.optionsFrom = 0; m.plus = ["rollback"]
+        let old = try XCTUnwrap(m.approvalOffer?.items.first)
+        m.noteMoved(nil); m.noteMoved(0); m.noteMoved(start - 1); XCTAssertEqual(m.approvalOffer?.items, [old], "no move, an older Mac, or a move before the answer")
+        do { try await m.approve("M", old); XCTFail("no Mac: the send fails") } catch {} // a Mac that does not answer never blocks the send
+        m.noteMoved(start + 1000); XCTAssertNil(m.approvalOffer)
+        try await m.approve("M", old) // from before the move: nothing is sent
+        m.noteMoved(start - 1); XCTAssertNil(m.approvalOffer, "the newest move stays")
+        m.replaySnapshot(timed(turn(1, "a", blk), start) + timed(turn(10, "b", "```onay\n\(two)\n```"), start + 2000))
+        XCTAssertEqual(m.approvalOffer?.sentences, [two], "an answer after the move")
+        m.current = nil; m.follow("N"); XCTAssertNil(m.movedAt, "another chat starts without a move")
         XCTAssertEqual(approveWords(macLang: "tr").button, "Onayla"); XCTAssertEqual(approveWords(macLang: "en-US", phone: "tr").button, "Approve")
         XCTAssertEqual(approveWords(macLang: nil, phone: "tr-TR").button, "Onayla", "an older Mac: the phone's language")
         XCTAssertEqual(assistantName, "Damon")

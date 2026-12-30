@@ -19,7 +19,7 @@ const find = (node, test, out = []) => { if (node && typeof node === 'object') {
 
 // One request per click; the dialog stays while it runs; the new id goes to `done`.
 let go; const posted = []; const done = [];
-const renew = createRenew((id) => done.push(id), (body) => { posted.push(body); return new Promise((r) => { go = r; }); });
+const renew = createRenew((id, old) => done.push([id, old]), (body) => { posted.push(body); return new Promise((r) => { go = r; }); });
 assert.equal(await renew.confirm(), false, 'nothing asked: no request');
 renew.ask('s-damon');
 assert.equal(RenewDialog({ renew, sessionId: 's-other', t }), null, 'another chat\'s panel shows no dialog');
@@ -36,7 +36,7 @@ assert.equal(find(dialog, (n) => n.p?.role === 'status').length, 1, 'the pending
 go(reply(200, { sessionId: 's-new', schedules: [] }));
 assert.equal(await first, true);
 assert.deepEqual(posted, [{ sessionId: 's-damon' }], 'one request');
-assert.deepEqual(done, ['s-new']);
+assert.deepEqual(done, [['s-new', 's-damon']], 'the new chat, and the chat whose work moved (its approvals are read again)');
 assert.equal(renew.getSnapshot().sessionId, null, 'the dialog closes');
 
 // The Host's reason stays in the dialog; a missing route asks for a restart; a new try clears the reason.

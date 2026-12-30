@@ -4000,7 +4000,7 @@
           const scope = ctx.sessions?.scope?.(sessionId);
           if (scope === undefined) throw new Error('the chat is closed');
           await scope.get('conversation').send(text);
-        });
+        }, undefined, async (sessionId) => { await rollback.load(sessionId); return rollback.of(sessionId).moved; });
         // The assistant chat's id (Assistant apart from chats, Assistant messages only, Option picks' [quiet] rule).
         const assistantStatus = createAssistantStatus();
         const optionsGate = createOptionsGate(optionPicks, rollback, assistantStatus);
@@ -4075,7 +4075,8 @@
           inject: () => ({ exportChat }),
         }, ExportChatDialog)), () => exportChat.close()]);
         // Continue in a new chat: an item in the chat's "…" menu and one dialog for the whole app (a model call only on a click).
-        const handoff = createHandoff();
+        // After a start, the old chat's buttons end at once (rollback's `moved`).
+        const handoff = createHandoff(undefined, (id) => { rollback.load(id); });
         feature('handoffChat', () => [ctx.slots.inject('sidebar.workspaces.session.menu.item', () => ctx.slots.register({
           name: 'sidebar.workspaces.session.menu.item',
           id: 'handoff-chat',
@@ -4368,7 +4369,8 @@
         if (typeof fetch === 'function') calloutsSwitch.refresh();
         const todos = createTodos(() => ctx.locale?.getSnapshot?.().active);
         // New Damon chat: the new chat is the Damon chat at once (the sidebar row, the panel), and it opens when dsh lists it.
-        const renew = createRenew((id) => {
+        const renew = createRenew((id, old) => {
+          rollback.load(old); // the approvals of the old chat end
           assistant.reset(); assistantStatus.set(id);
           listedChat(ctx.sessions?.list, id).then(() => { try { ctx.get('uiWorkspace')?.openSession(id); } catch { /* the chat is in the sidebar */ } });
         });

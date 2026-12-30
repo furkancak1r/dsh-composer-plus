@@ -394,7 +394,8 @@ const ctx = {
 };
 let onDisk; // a newer Composer Plus version on disk than the one that runs (installedUpdate)
 let codeOnDisk = false; // index.js on disk is not the code that runs (codeChanged)
-const host = installAssistant(ctx, home, { folder, zone: 'Europe/Istanbul', installed: () => onDisk, changed: () => codeOnDisk });
+const moves = []; // [the chat whose work moved, the messages sent by then] (movedStore)
+const host = installAssistant(ctx, home, { folder, zone: 'Europe/Istanbul', installed: () => onDisk, changed: () => codeOnDisk, moved: { add: async (id) => { moves.push([id, prompts.length]); } } });
 await host.ready;
 const call = async (path, method = 'GET', body) => {
   const route = routes.get(path);
@@ -1038,6 +1039,38 @@ assert.equal(prompts.at(-1).content[0].text, withTaskLines(withLine), 'chat_new 
 
 // Issue #24 review: a delegated chat (depth 1, no subagent origin) is not a root chat; two chat_new calls at once
 // for one folder make one chat; the opening reservation goes after a failure and a success.
+// H15 (error review of 2026-12-30): a chat got an approval hours after another chat had finished its work. `moves_from`
+// names the chat whose work the message takes over: after the message went, the approvals that wait in that chat end.
+{
+  const mine = (name) => me3.agent.registered.get(name);
+  newAgent('s-old', { cwd: '/demo/weather-cli' }); logs['s-old'] = [um(0, 'old work')];
+  assert.deepEqual(moves, [], 'no call above named a chat: no move');
+  for (const name of ['chat_new', 'chat_send']) assert.equal(mine(name).parameters.properties.moves_from?.type, 'string', `${name} has the parameter`);
+  assert.match(await mine('chat_send').execute({ chat_id: 's-web', text: 'Take over the report.', moves_from: ' s-old ' }, me3), /Sent to "Login page".* The approvals that waited in chat s-old ended\./);
+  assert.deepEqual(moves, [['s-old', prompts.length]], 'chat_send: kept after the message went');
+  assert.match(await mine('chat_new').execute({ project: 'acme-web', text: 'Go on with the report.', moves_from: 's-old' }, me3), /Started a new chat .* The approvals that waited in chat s-old ended\./);
+  assert.deepEqual(moves.slice(1), [['s-old', prompts.length]], 'chat_new too'); moves.length = 0;
+  // A message that did not go moves nothing. A wrong chat is refused before anything is made or sent.
+  ctx.sessionController.prompt = async () => { throw new Error('queue is full'); };
+  await assert.rejects(mine('chat_send').execute({ chat_id: 's-web', text: 'x', moves_from: 's-old' }, me3), /queue is full/);
+  await assert.rejects(mine('chat_new').execute({ project: 'acme-web', text: 'x', moves_from: 's-old' }, me3), /queue is full/);
+  ctx.sessionController.prompt = sendOf;
+  const before = [created, prompts.length];
+  newAgent('s-old-sub', { cwd: '/demo', origin: 'subagent', parentSession: 's-old' });
+  for (const [from, why] of [['s-none', /No chat has the id s-none/], ['s-old-sub', /subagent chat/], ['s-assistant-3', /assistant chat itself/], ['', /moves_from is the id of a chat/], [5, /No chat has the id 5/]]) {
+    await assert.rejects(mine('chat_send').execute({ chat_id: 's-web', text: 'x', moves_from: from }, me3), why, `chat_send: ${from}`);
+    await assert.rejects(mine('chat_new').execute({ project: 'acme-web', text: 'x', moves_from: from }, me3), why, `chat_new: ${from}`);
+  }
+  await assert.rejects(mine('chat_send').execute({ chat_id: 's-web', text: 'x', moves_from: 's-web' }, me3), /moves_from is another chat than chat_id/);
+  assert.deepEqual([created, prompts.length], before, 'nothing made and nothing sent'); assert.deepEqual(moves, [], 'and no move');
+  // The approval card says what ends, with the title of that chat.
+  const cardOf = async (name, args) => (await listeners.get('tools/pre-execute')[0]({ name, agent: me3.agent, arguments: args }, async () => ({ kind: 'allow' }))).reason;
+  assert.match(await cardOf('chat_send', { chat_id: 's-run', text: 'x', moves_from: 's-web' }), /wants to send a message to "Deploy" and move the work of "Login page" there \(the approvals that wait in that chat end\): "x/);
+  assert.match(await cardOf('chat_new', { project: 'acme-web', text: 'x', moves_from: 's-web' }), /wants to start a new chat in "acme-web" and move the work of "Login page" there \(the approvals that wait in that chat end\): "x/);
+  assert.doesNotMatch(await cardOf('chat_send', { chat_id: 's-run', text: 'x' }), /move the work/);
+  agents.delete('s-old'); agents.delete('s-old-sub'); delete logs['s-old'];
+}
+
 {
   const delegated = newAgent('s-delegated', { cwd: '/demo/acme-web', delegationDepth: 1, parentSession: 's-web' });
   delegated.status = 'running';

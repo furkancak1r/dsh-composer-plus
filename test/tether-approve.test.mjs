@@ -65,6 +65,11 @@ assert.ok(core.includes(`let approvalMax = ${js.APPROVAL_MAX}\n`), 'the same len
 const approve = core.slice(core.indexOf('func approve(_ sid: String, _ approval: Approval)'), core.indexOf('/// The Composer Plus language of the Mac'));
 assert.match(approve, /guard current == sid, !optionBusy\.contains\(sid\), approvalOffer\?\.items\.contains\(approval\) == true else \{ return \}/, 'only an approval that waits in this chat now, one send at a time');
 assert.match(approve, /try await prompt\(approval\.sentence, images: \[\]\)\n\s*noteApproved\(sid, approval\)/, 'the exact sentence, nothing added; only a send that worked ends that approval');
+// The work of the chat moved to another chat: the phone asks the Mac for the time first, as the Mac's button does, and
+// checks the offer again directly before the send.
+assert.match(approve, /plusCall\("rollback", query: \["sessionId": sid\], wait: 3\), current == sid \{ noteMoved\(o\["moved"\] as\? Double\) \}\n\s*guard current == sid, approvalOffer\?\.items\.contains\(approval\) == true else \{ return \}\n\s*try await prompt\(/, 'the move first, then the offer again, then the send');
+assert.ok(src.includes('const MOVED_WAIT_MS = 3000;'), 'the phone and the Mac wait for the same time');
+assert.ok(core.includes('chatApprovals(events, from: from, moved: movedAt)') && core.includes('optionsFrom = nil; movedAt = nil;'), 'the offer reads the move, and another chat starts without one');
 assert.match(core.slice(core.indexOf('private func deliver(')), /rpc\("session\/prompt", \["request": \["requestId": rid, "sessionId": sid, "mode": steer \? "steer" : "queue", "content": content\]\]\)/, 'sent as a user prompt');
 const buttons = ui.slice(ui.indexOf('struct ApproveButtons: View'), ui.indexOf('struct LineView: View'));
 // The look (Furkan, 2026-11-18: "Bu ne kadar çirkin bir onay butonu"): the Mac's outlined card, the sentence as plain gray

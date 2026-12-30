@@ -130,7 +130,8 @@ try {
   await assistant.ready;
   const todos = installAssistantTodos(ctx, home, assistant);
   await todos.ready;
-  installAssistantRenew(ctx, assistant, { todos, memory });
+  const moves = []; // the chats whose work moved (movedStore): their waiting approvals end
+  installAssistantRenew(ctx, assistant, { todos, memory, moved: { add: async (id) => { moves.push([id, prompts.length]); } } });
   const items = [{ id: 'aaaaaaaa', text: 'Karar ver: release day', owner: 'user', created: 1 }];
   await todos.store.change('s-damon', () => ({ list: items }));
   const summary = { at: 5, projects: [{ project: 'acme-web', text: 'The release waits for QA.' }] };
@@ -158,6 +159,7 @@ try {
       assert.equal(off.has(id), false, `${what}: no memory switch on ${id}`);
     }
     assert.equal(prompts.length, 0, `${what}: no message sent`);
+    assert.deepEqual(moves, [], `${what}: no move is kept, so the approvals of the Damon chat stay`);
   };
 
   // Bad requests.
@@ -237,6 +239,7 @@ try {
   assert.equal(r.status, 200, JSON.stringify(r.body));
   const fresh = 's-new-8';
   assert.equal(created, 8); assert.equal(r.body.sessionId, fresh);
+  assert.deepEqual(moves, [['s-damon', 1]], 'the move of the old Damon chat is kept after the note went');
   // The tasks: the two active tasks of the old chat move, the old id in an active prompt becomes the new id.
   assert.deepEqual(r.body.schedules, [
     { id: 'task-morning', title: 'Morning summary', target: true, prompt: false },

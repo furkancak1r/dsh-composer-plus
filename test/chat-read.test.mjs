@@ -76,7 +76,7 @@ async function start(hold = {}) {
     full: () => ask(ROLLBACK_PATH, { sessionId: 'damon' }), light: () => ask(ROLLBACK_PATH, { sessionId: 'damon', withdrawn: '1' }),
   });
 }
-const CUT = { withdrawn: [[3, 5]], inherited: 0 };
+const CUT = { withdrawn: [[3, 5]], inherited: 0, moved: 0 };
 
 test('all requests of the first click share one decode, and the start of the agent needs no other', async () => {
   const s = await start({ decode: gate() });

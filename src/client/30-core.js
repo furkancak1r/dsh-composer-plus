@@ -3401,15 +3401,15 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
      * until its own first answer. Approve button: all approvals that still wait (turnApprovals), under the newest finished
      * turn; a turn that runs or that you stopped does not take them away. A turn without a text answer (tools only, dsh's
      * `closing` is null) is finished too: dsh gives the slot the turn end's seq. The assistant does not write an unchanged
-     * block again in a reply to news (2026-11-15: 38 news turns repeated one block). */
-    function chatOffer(chat, spans, from = 0, parse = parseOptions, quiet = false) {
+     * block again in a reply to news (2026-11-15: 38 news turns repeated one block). `moved`: turnApprovals. */
+    function chatOffer(chat, spans, from = 0, parse = parseOptions, quiet = false, moved = 0) {
       const tails = [];
       for (const node of chat?.nodes?.values?.() ?? []) if (node?.kind === 'turn-tail' && Number.isSafeInteger(node.data?.turn)) tails.push(node);
       if (tails.length === 0) return undefined;
       tails.sort((a, b) => b.data.turn - a.data.turn);
       const kept = tails.filter((node) => !inSpans(spans ?? [], node.data.closing?.finalNode?.seq ?? node.data.seq));
       if (parse === parseApprovals) {
-        const options = turnApprovals(chat, spans ?? [], from);
+        const options = turnApprovals(chat, spans ?? [], from, moved);
         if (options.length === 0) return undefined;
         const endOf = ({ data }) => (data.closing === null ? data.seq : Array.isArray(data.closing?.blocks) && data.closing.status !== 'running' && data.closing.status !== 'interrupted' ? data.closing.finalNode?.seq : undefined);
         const under = kept.find((node) => endOf(node) >= from);
@@ -3516,6 +3516,8 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
      * - you sent it: a later message has its token line, or its sentence as whole lines (not a "> " quote);
      * - a newer block has the same token or the same sentence, also a block that gets no button;
      * - a later message takes it back (readSaid, revokeWordOf);
+     * - the work of the chat moved to another chat after its answer (`moved`: the Host's movedStore, or 0). Error review of
+     *   2026-12-30: a chat got an approval hours after another chat had done its work;
      * - its answer is older than APPROVAL_TTL_MS.
      * A strict live deploy line (DEPLOY_LINE) keeps its old, shorter limit too: each message that you type ends it, and so
      * does a click on another line for the same product or a newer block about a live deploy of that product in any form
@@ -3526,7 +3528,7 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
      * another sentence of the answer has the same token. `at`: its place in that answer, `n` its place in this list.
      * `until`: when it expires (a node without a time: never).
      * test/fixtures/pending-approvals.json has the cases; Tether's chatApprovals reads the same table. */
-    function turnApprovals(chat, spans, from) {
+    function turnApprovals(chat, spans, from, moved = 0) {
       const answers = new Map(); const said = []; const stopped = new Set();
       const add = (seq, blocks, time) => { if (Number.isSafeInteger(seq) && !answers.has(seq) && Array.isArray(blocks) && onayListOf(blocks).length > 0) answers.set(seq, { seq, time, list: onayListOf(blocks) }); };
       for (const node of chat.nodes.values()) {
@@ -3541,7 +3543,7 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
       const out = []; const tokens = new Set(); const sentences = new Set(); const now = Date.now();
       const ordered = [...answers.values()].sort((a, b) => b.seq - a.seq);
       for (const { seq, time, list } of ordered) {
-        const offers = seq >= from && !stopped.has(seq) && !inSpans(spans, seq) && !(time + APPROVAL_TTL_MS <= now);
+        const offers = seq >= from && !stopped.has(seq) && !inSpans(spans, seq) && !(time + APPROVAL_TTL_MS <= now) && !(time <= moved);
         for (const option of offers ? approvalsOf(list.filter((b, i) => list.findIndex((x) => x.sentence === b.sentence) === i).map((b) => b.body)) : []) {
           const { token, sentence, lines, deploy } = list.find((b) => b.body === option.message);
           if (tokens.has(token) || sentences.has(sentence)) continue;
@@ -3562,6 +3564,8 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
     const APPROVALS_UNTICKED_KEY = 'dsh-composer-plus.approvals-unticked'; // { [chat]: { [answer seq:approval]: [answer seq, time of the click] } }
     /** After a send, the buttons of the other approvals move up: they stay off for the time of a double click. */
     const APPROVAL_PAUSE_MS = 500;
+    /** How long a click waits for `movedAt`. Then the approval goes: a Host that does not answer never locks the button. */
+    const MOVED_WAIT_MS = 3000;
     const savedApprovals = (storageKey) => { // the entries of the last day, from storage
       let saved; try { saved = JSON.parse(localStorage.getItem(storageKey)); } catch { /* storage blocked or damaged: this page only */ }
       const out = {};
@@ -3582,9 +3586,13 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
      * hold the message for some time, and a page load or another window must not offer the approval again (readSent, before
      * each send). When the message is in the chat, turnApprovals finds it there. The ticks that you took away stay in
      * localStorage too, so a page load does not tick them again.
+     * `movedAt(sessionId)` asks the Host for the time when the chat's work moved to another chat (0: it did not). A move by
+     * the assistant or in another window changes nothing in this chat, so its buttons stay on screen here: each send asks
+     * first, and an approval from before the move is not sent. ponytail: such a button goes at the click, at the next
+     * change of the chat or when the chat opens again. Upgrade when the Host can tell the browser about a move.
      * ponytail: an approval that you take out of dsh's queue again stays sent; ask the assistant to write it again.
      * Upgrade when the browser can read dsh's queue here. */
-    function createOptionPicks(send, pause = APPROVAL_PAUSE_MS) {
+    function createOptionPicks(send, pause = APPROVAL_PAUSE_MS, movedAt) {
       const chats = new Map();
       const listeners = new Set();
       // One frozen state per change: useSyncExternalStore needs the same object back until something changes.
@@ -3627,6 +3635,14 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
       /** Send `options` (approvals of one answer of `offer`) as one message. */
       const sendApprovals = async (id, offer, options, message) => {
         patch(id, { busy: true, error: null });
+        if (movedAt !== undefined) {
+          let timer;
+          const moved = await Promise.race([Promise.resolve(id).then(movedAt).catch(() => 0), new Promise((resolve) => { timer = setTimeout(() => resolve(0), MOVED_WAIT_MS); })]);
+          clearTimeout(timer);
+          readSent(); // another window can have sent one meanwhile
+          const now = waiting(id, offer)?.options ?? [];
+          if (options.some((o) => !now.includes(o) || o.until - APPROVAL_TTL_MS <= moved)) { patch(id, { busy: false }); return false; }
+        }
         try { await send(id, message); } catch (error) { patch(id, { busy: false, error: String(error?.message ?? error) }); return false; }
         readSent({ [id]: Object.fromEntries(options.map((o) => [keyOf(o), [o.from ?? offer.seq, Date.now()]])) });
         saveApprovals(APPROVALS_SENT_KEY, sent);
@@ -3741,13 +3757,13 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
     };
     /** chatOffer, once per chat snapshot and parser: every answer of a chat asks for the same offer. */
     const offerMemos = new Map([[parseOptions, new WeakMap()], [parseApprovals, new WeakMap()]]);
-    const offerOf = (chat, withdrawn, inherited, parse = parseOptions, quiet = false) => {
+    const offerOf = (chat, withdrawn, inherited, parse = parseOptions, quiet = false, moved = 0) => {
       if (typeof chat !== 'object' || chat === null) return undefined;
       const memo = offerMemos.get(parse);
       const hit = memo.get(chat);
-      if (hit !== undefined && hit.withdrawn === withdrawn && hit.inherited === inherited && hit.quiet === quiet) return hit.offer;
-      const offer = chatOffer(chat, withdrawn, inherited, parse, quiet);
-      memo.set(chat, { withdrawn, inherited, quiet, offer });
+      if (hit !== undefined && hit.withdrawn === withdrawn && hit.inherited === inherited && hit.quiet === quiet && hit.moved === moved) return hit.offer;
+      const offer = chatOffer(chat, withdrawn, inherited, parse, quiet, moved);
+      memo.set(chat, { withdrawn, inherited, quiet, moved, offer });
       return offer;
     };
     const sameOffer = (a, b) => a === b || (a !== undefined && b !== undefined && a.seq === b.seq && a.latest === b.latest && a.topic === b.topic && a.options.length === b.options.length
@@ -3899,7 +3915,8 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
       const state = React.useSyncExternalStore(picks.subscribe, () => picks.of(sessionId));
       // `assistant`: the assistant chat's id store (its hidden [quiet] news turns keep an older answer's options).
       const quiet = React.useSyncExternalStore(assistant?.subscribe ?? noSubscribe, () => assistant?.getSnapshot() === sessionId);
-      const found = useChat((chat) => ((approvals || idle) && ready ? offerOf(chat, rb.withdrawn, rb.inherited, parse, quiet) : undefined), sameOffer);
+      // A move to another chat ends approvals only, so Option picks keep their memo.
+      const found = useChat((chat) => ((approvals || idle) && ready ? offerOf(chat, rb.withdrawn, rb.inherited, parse, quiet, approvals ? rb.moved : 0) : undefined), sameOffer);
       // Approvals: only the ones that still wait. ponytail: no timer for the end of the 24 hours; the next draw takes the
       // button away, and a click before it sends nothing (pick checks again).
       const offer = approvals ? picks.waiting(sessionId, found) : found;

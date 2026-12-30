@@ -1091,8 +1091,9 @@ let approvalTTL: TimeInterval = 24 * 3600 // client.js APPROVAL_TTL_MS
 /// message takes it back, or its answer is older than `approvalTTL`. A strict live deploy line also leaves with each
 /// message that you type, with a tap on another line for its product, and with a newer block about a live deploy of that
 /// product in any form. An answer that a rollback withdrew, one that you stopped and a fork's inherited one give none.
+/// `moved`: when the work of the chat moved to another chat (the Mac's movedStore): the answers up to then give none.
 /// ponytail: only the part of the log that this phone loaded; Load earlier brings an older approval.
-func chatApprovals(_ events: [J], from: Int = 0, now: Date = Date()) -> ApprovalOffer? {
+func chatApprovals(_ events: [J], from: Int = 0, moved: Date? = nil, now: Date = Date()) -> ApprovalOffer? {
     let spans = events.compactMap(rollbackSpan)
     let gone = { (s: Int) in spans.contains { $0.contains(s) } }
     let texts = { (c: Any?) -> String in
@@ -1127,7 +1128,8 @@ func chatApprovals(_ events: [J], from: Int = 0, now: Date = Date()) -> Approval
     var out: [Approval] = [], tokens = Set<String>(), sentences = Set<String>(), reads: [Int: SaidRead] = [:]
     for a in answers.reversed() {
         let until = a.time.map { $0 + approvalTTL }
-        if a.seq >= from, !stopped.contains(a.seq), !gone(a.seq), until.map({ $0 > now }) ?? true {
+        let before = a.time.map { t in moved.map { t <= $0 } ?? false } ?? false // before the move; an answer without a time stays, as on the Mac
+        if a.seq >= from, !stopped.contains(a.seq), !gone(a.seq), !before, until.map({ $0 > now }) ?? true {
             var seen = Set<String>()
             let blocks = a.list.filter { seen.insert($0.sentence).inserted }.filter { approvable($0.body) }
             for b in blocks.count > 5 ? [] : blocks where !(b.token.map(tokens.contains) ?? false) && !sentences.contains(b.sentence) { // more than five: none, as on the Mac
@@ -2909,8 +2911,17 @@ final class Pinner: NSObject, URLSessionTaskDelegate {
         guard plus.contains("rollback"), let o = try? await plusCall("rollback", query: ["sessionId": sid]), current == sid else { return }
         rollbackOn = o["on"] as? Bool == true && o["rewind"] as? Bool != true
         redoOffer = o["redo"] as? Int
+        noteMoved(o["moved"] as? Double) // before optionsFrom: an ended approval never shows
         // Option buttons: where a fork's own events start (an older Mac does not send it: 0).
         optionsFrom = max(0, o["inherited"] as? Int ?? 0)
+    }
+    /// When the work of the open chat moved to another chat (the Mac's rollback route, `moved`, in ms; 0 or no field: it did
+    /// not). The newest move stays: an answer that started before it does not bring an ended approval back.
+    @Published private(set) var movedAt: Date? { didSet { approvalRead = nil } }
+    func noteMoved(_ ms: Double?) {
+        guard let ms, ms > 0 else { return }
+        let t = Date(timeIntervalSince1970: ms / 1000)
+        if movedAt.map({ t > $0 }) ?? true { movedAt = t }
     }
 
     // MARK: Option buttons (Composer Plus `optionPicks`)
@@ -2945,7 +2956,7 @@ final class Pinner: NSObject, URLSessionTaskDelegate {
     /// start. Each approval leaves on its own (sent or expired); the others stay.
     var approvalOffer: ApprovalOffer? {
         guard let sid = current, currentSess?.parent == nil, let from = optionsFrom else { return nil }
-        if approvalRead?.from != from { approvalRead = (from, chatApprovals(events, from: from)) }
+        if approvalRead?.from != from { approvalRead = (from, chatApprovals(events, from: from, moved: movedAt)) }
         let now = Date(), sent = approvalsSent[sid] ?? [:]
         let items = (approvalRead?.offer?.items ?? []).filter { a in a.until.map { $0 > now } ?? true && (sent[Self.approvalID(a)]?.first ?? -1) < Double(a.from) }
         return items.isEmpty ? nil : ApprovalOffer(items: items)
@@ -2963,11 +2974,15 @@ final class Pinner: NSObject, URLSessionTaskDelegate {
     /// Sends the sentence of `approval` exactly as your message (Auto review accepts an approval only from your message).
     /// One send per chat at a time, never the same approval twice; a failed send keeps it, and the others stay.
     /// `sid`: the chat whose button was tapped. The approval must still wait now: a newer block for it, your message that
-    /// takes it back or another chat on screen while the confirmation showed sends nothing.
+    /// takes it back or another chat on screen while the confirmation showed sends nothing. A move of the work by Damon or
+    /// on the Mac changes nothing in this chat, so the phone asks the Mac first (3 s, as on the Mac), and an approval from
+    /// before the move is not sent. A Mac that does not answer never blocks the send.
     func approve(_ sid: String, _ approval: Approval) async throws {
         guard current == sid, !optionBusy.contains(sid), approvalOffer?.items.contains(approval) == true else { return }
         optionBusy.insert(sid)
         defer { optionBusy.remove(sid) }
+        if plus.contains("rollback"), let o = try? await plusCall("rollback", query: ["sessionId": sid], wait: 3), current == sid { noteMoved(o["moved"] as? Double) }
+        guard current == sid, approvalOffer?.items.contains(approval) == true else { return }
         try await prompt(approval.sentence, images: [])
         noteApproved(sid, approval)
     }
@@ -3756,7 +3771,7 @@ final class Pinner: NSObject, URLSessionTaskDelegate {
         if let old = followId { send(["type": "cancel", "streamId": old]) }
         current = sid; transcript = []; clearLive(); usage = nil; contextWindow = nil; model = nil; goal = nil; inbox = [:]; liveTodos = nil
         hasOlder = false; oldestSeq = nil; throughSeq = nil; events = []; continueSeq = nil; rollbackOn = false; prediction = nil; redoOffer = nil
-        branch = nil; branchFacts = nil; newBranch = false; optionsFrom = nil; sideParent = nil
+        branch = nil; branchFacts = nil; newBranch = false; optionsFrom = nil; movedAt = nil; sideParent = nil
         running = currentSess?.running ?? false
         loadingChat = true
         openFollow(sid)

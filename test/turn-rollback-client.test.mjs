@@ -6,13 +6,13 @@ const src = readFileSync(new URL('../client.js', import.meta.url), 'utf8');
 const mem = new Map(); globalThis.localStorage = { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => { mem.set(k, String(v)); }, removeItem: (k) => { mem.delete(k); } };
 let mod; globalThis.window = { __ModuleLoader__: { load: (m) => { mod = m; } }, addEventListener() {}, removeEventListener() {} };
 globalThis.document = { visibilityState: 'visible', hasFocus: () => true, addEventListener() {}, removeEventListener() {} };
-eval(src.replace('const ROLLBACK_ROUTE = ', 'globalThis.__rb = () => ({ createRollback, createDeleteChat, inSpans, DeleteChatItem, rollbackSeqOf, ROLLBACK_ROWS });\n    const ROLLBACK_ROUTE = '));
+eval(src.replace('const ROLLBACK_ROUTE = ', 'globalThis.__rb = () => ({ createRollback, createHandoff, createDeleteChat, inSpans, DeleteChatItem, rollbackSeqOf, ROLLBACK_ROWS });\n    const ROLLBACK_ROUTE = '));
 const React = { createElement: (t, p, ...c) => ({ t, p: p ?? {}, c }), Fragment: 'F', useState: (v) => [v, () => {}], useRef: (v) => ({ current: v }), useEffect() {}, useSyncExternalStore: (s, g) => g() };
 const posted = [];
 let answer = () => ({ status: 200, body: { on: true } });
 globalThis.fetch = async (url, init) => { const body = init?.body === undefined ? undefined : JSON.parse(init.body); posted.push([url, body]); const r = answer(url, body); return { ok: r.status < 400, status: r.status, json: async () => r.body }; };
 const plugin = mod.factory((n) => (n === 'react' ? React : n === '@deepseek-ai/dsh-client-ui-primitives' ? { Switch: 'Switch', Input: 'Input', MenuItemButton: 'MenuItemButton', Modal: 'Modal', Button: 'Button' } : {}));
-const { createRollback, createDeleteChat, inSpans, DeleteChatItem, rollbackSeqOf, ROLLBACK_ROWS } = globalThis.__rb();
+const { createRollback, createHandoff, createDeleteChat, inSpans, DeleteChatItem, rollbackSeqOf, ROLLBACK_ROWS } = globalThis.__rb();
 const gate = () => { let go; const p = new Promise((r) => { go = r; }); return { p, go }; };
 const reply = (status, body) => ({ status, ok: status < 400, json: async () => body });
 
@@ -46,7 +46,7 @@ assert.equal(rollbackSeqOf(undefined, []), undefined);
   const done = await first; await other;
   assert.deepEqual(done, { span: [9, 20], text: 'second', markerSeq: 20 });
   assert.deepEqual(calls.map((c) => c[0]), [{ sessionId: 'chat-a', seq: 9, files: true }, { sessionId: 'chat-b', seq: 4, files: false }]);
-  assert.deepEqual(store.of('chat-a'), { spans: [[9, 20]], withdrawn: [[9, 20]], rewind: false, busy: false, error: null, redo: 20, inherited: 0 }, 'the newest rollback can be redone');
+  assert.deepEqual(store.of('chat-a'), { spans: [[9, 20]], withdrawn: [[9, 20]], rewind: false, busy: false, error: null, redo: 20, inherited: 0, moved: 0 }, 'the newest rollback can be redone');
   assert.ok(changes >= 3);
   g = gate(); g.go();
   const failing = createRollback(async () => reply(409, { error: 'the running turn did not stop' }));
@@ -99,6 +99,19 @@ assert.equal(rollbackSeqOf(undefined, []), undefined);
   assert.deepEqual(loaded.of('chat/x').spans, [[3, 7]]); assert.equal(loaded.of('chat/x').rewind, true); assert.equal(loaded.of('chat/x').inherited, 12, 'a fork');
   assert.deepEqual(loaded.of('chat/x').withdrawn, [[3, 7], [8, 9]], 'withdrawn: both marker kinds, kept once each');
   for (const bad of [-3, 2.5, '12', undefined]) { answerInherited = bad; await loaded.load('chat/x'); assert.equal(loaded.of('chat/x').inherited, 0, `not a count: ${bad}`); }
+  // `moved`: when the work of the chat moved to another chat (the Approve button). An answer of an older Host, or one that
+  // started before the move, does not bring an ended approval back.
+  {
+    let moved; const store = createRollback(async () => reply(200, { spans: [], moved }));
+    for (const [answer, want] of [[undefined, 0], ['5', 0], [-5, 0], [1.5, 0], [70, 70], [40, 70], [undefined, 70], [90, 90]]) { moved = answer; await store.load('m'); assert.equal(store.of('m').moved, want, `moved: ${answer}`); }
+    assert.equal(store.of('other').moved, 0);
+    // Continue in a new chat: after a start, the old chat is read again (its approvals end). Not after a note or a failure.
+    const started = []; let answer = () => reply(200, { note: 'n', model: 'm' });
+    const handoff = createHandoff(async (body) => answer(body), (id) => started.push(id));
+    await handoff.open('old', 'Old chat'); assert.equal(handoff.getSnapshot().note, 'n');
+    answer = () => reply(502, { error: 'queue refused' }); assert.equal(await handoff.start(), undefined); assert.deepEqual(started, []);
+    answer = () => reply(200, { sessionId: 'new' }); assert.equal(await handoff.start(), 'new'); assert.deepEqual(started, ['old']);
+  }
   // load tells whether the Host answered: Option picks shows no buttons before (rules 9 and 10).
   assert.equal(await loaded.load('chat/x'), true, 'the Host answered');
   // Turn rollback, Redo and Option picks load the same chat in one React commit: one GET for that run, a later load asks again.
@@ -134,7 +147,7 @@ assert.equal(rollbackSeqOf(undefined, []), undefined);
   // loadWithdrawn (the reply cards, Option picks): a light GET with its own reads. The full GET that starts the chat's agent
   // does not hold it, and it never sets the state of ↶ and Redo. After the first full answer, one GET serves all.
   {
-    const gets = []; const slow = gate(); let light = { withdrawn: [[3, 5], [7, 9]], inherited: 6 };
+    const gets = []; const slow = gate(); let light = { withdrawn: [[3, 5], [7, 9]], inherited: 6, moved: 70 };
     const store = createRollback(async (init, query) => {
       if (init !== undefined) return reply(200, { span: [30, 41], markerSeq: 41 });
       gets.push(query); if (query.endsWith('&withdrawn=1')) return reply(200, light);
@@ -145,11 +158,13 @@ assert.equal(rollbackSeqOf(undefined, []), undefined);
     const one = store.loadWithdrawn('a/b'); assert.equal(store.loadWithdrawn('a/b'), one, 'the callers of one run share the read');
     assert.equal(await soon(one), true, 'the answer comes while the full GET still runs');
     assert.deepEqual(gets, ['?sessionId=a%2Fb', '?sessionId=a%2Fb&withdrawn=1'], 'one full GET and one light GET');
-    assert.deepEqual(store.of('a/b'), { spans: [], withdrawn: [[3, 5], [7, 9]], rewind: false, busy: false, error: null, redo: null, inherited: 6 }, 'only `withdrawn` and `inherited`: no ↶ or Redo state from it');
+    assert.deepEqual(store.of('a/b'), { spans: [], withdrawn: [[3, 5], [7, 9]], rewind: false, busy: false, error: null, redo: null, inherited: 6, moved: 70 }, 'only `withdrawn`, `inherited` and `moved`: no ↶ or Redo state from it');
     // A rollback that ends while a light GET runs keeps its span and its Redo offer.
     light = { withdrawn: [[3, 5]], inherited: 6 }; const during = store.loadWithdrawn('a/b'); await store.run('a/b', 30, false); assert.equal(await during, true);
     assert.deepEqual([store.of('a/b').withdrawn, store.of('a/b').spans, store.of('a/b').redo], [[[3, 5], [7, 9], [30, 41]], [[30, 41]], 41]);
+    assert.equal(store.of('a/b').moved, 70, 'an answer without a move does not bring an ended approval back');
     slow.go(); assert.equal(await full, true); assert.equal(store.of('a/b').redo, 41, 'the older full answer does not take the offer back');
+    assert.equal(store.of('a/b').moved, 70, 'nor does an older full answer');
     gets.length = 0; const [x, y] = [store.load('a/b'), store.loadWithdrawn('a/b')];
     assert.equal(x, y, 'after the first full answer: one GET for all'); assert.equal(await x, true); assert.deepEqual(gets, ['?sessionId=a%2Fb']);
     // An older Host ignores the query and answers all fields. When it has no `withdrawn` yet, its spans count.

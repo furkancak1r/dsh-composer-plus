@@ -102,7 +102,8 @@ try {
     inject: (deps, setup) => { setup({ systemPrompt: { section: () => {} } }); return { dispose: () => {} }; },
     connection: { fetch: { register: (route) => { routes.set(route.path, route); return async () => routes.delete(route.path); } } },
     sessionQuery: {
-      observeSession: async () => { throw new Error('the assistant\'s chat_new must not read a source chat'); },
+      // Only the chat that moves_from names is read.
+      observeSession: async (id) => { if (id === 's-moved') return { header: { cwd: P }, events: [], [Symbol.dispose]() {} }; throw new Error('the assistant\'s chat_new must not read a source chat'); },
       readTitle: async (id) => ({ title: made.renames.find((r) => r.sessionId === id)?.title }),
     },
     sessionController: {
@@ -121,7 +122,8 @@ try {
       prompt: async (input, signal) => { signal.throwIfAborted(); if (promptFails) throw new Error('queue is full'); made.prompts.push(input); made.order.push(['prompt', input.sessionId]); },
     },
   };
-  const assistant = installAssistant(ctx, home, { folder, zone: 'UTC' });
+  const moves = []; // [the chat whose work moved, the messages sent by then] (movedStore)
+  const assistant = installAssistant(ctx, home, { folder, zone: 'UTC', moved: { add: async (id) => { moves.push([id, made.prompts.length]); } } });
   await assistant.ready;
   const assistantId = (await (await routes.get('/api/composer-plus.assistant').fetch(new Request('http://x/api/composer-plus.assistant'))).json()).sessionId;
   const me = agents.get(assistantId);
@@ -181,8 +183,13 @@ try {
   // A failed message: the task is dropped (no note for a chat that never got its work).
   promptFails = true;
   await assert.rejects(chatNew.execute({ project: 'acme-web', text: 'Fix the header', branch: true }, as), /queue is full; the new worktree stays at/);
+  await assert.rejects(chatNew.execute({ project: 'acme-web', text: 'Move the header', branch: true, moves_from: 's-moved' }, as), /queue is full; the new worktree stays at/);
   promptFails = false;
   assert.equal(assistant.tasks.has(`s-${created}`), false, 'no task without its message');
+  assert.deepEqual(moves, [], 'no move without its message');
+  // moves_from (H15): the approvals that wait in the chat whose work moves end after the message went, on a branch too.
+  assert.match(await chatNew.execute({ project: 'acme-web', text: 'Move the footer work', branch: true, moves_from: 's-moved' }, as), /on the new branch feat\/move-the-footer-work .* The approvals that waited in chat s-moved ended\./);
+  assert.deepEqual(moves, [['s-moved', made.prompts.length]], 'kept once, after the message');
   // Without branch: a chat in the project folder, with the title.
   assert.match(await chatNew.execute({ project: 'acme-web', text: 'Only a question', title: 'Soru' }, as), /Started a new chat \(s-\d+\) in acme-web\./);
   assert.deepEqual(made.renames.at(-1), { sessionId: `s-${created}`, title: 'Soru' });

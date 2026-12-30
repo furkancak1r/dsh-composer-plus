@@ -163,7 +163,8 @@ try {
   await assistant.tasks.add('s-deleg', { title: 'Fix the login form', project: 'acme-web', branch: 'assistant/fix-login' });
   newAgent('s-deleg', { cwd: '/demo/acme-web' }, [ev(0, 'turn/start', {}), ev(1, 'approval/asked', { id: 'q' })]).status = 'running';
   let clock = NOW;
-  const todos = installAssistantTodos(ctx, home, assistant, { now: () => clock }); await todos.ready;
+  const movedAt = {}; // old chat id → the time when its work moved to another chat (movedStore)
+  const todos = installAssistantTodos(ctx, home, assistant, { now: () => clock, moved: { ready: Promise.resolve(), at: (id) => movedAt[id] ?? 0 } }); await todos.ready;
   const call = async (query) => { const res = await routes.get(ASSISTANT_TODOS_PATH).fetch(new Request(`http://x${ASSISTANT_TODOS_PATH}${query}`)); return { status: res.status, body: await res.json() }; };
   assert.ok(TODO_TOOLS.includes('status_summary_set')); assert.ok(assistantAgent.registered.has('status_summary_set'), 'the assistant has the tool');
 
@@ -538,6 +539,11 @@ try {
     archivedIds.pop();
     assert.deepEqual((await rowsOf('s-onay')).map((t) => t.state), ['waiting'], 'unarchived: it waits again');
     assert.deepEqual((await rowsOf('s-plain')).map((t) => t.state), ['done'], 'an answer without a block: done');
+    // Error review of 2026-12-30: the work moved to another chat, so the approval has no button there. The log is the same.
+    const asked = o.session.snapshotEvents().findLast((e) => e.type === 'assistant/message').time;
+    movedAt['s-onay'] = asked + 1; assert.deepEqual((await rowsOf('s-onay')).map((t) => t.state), ['done'], 'the work moved: it waits no more');
+    movedAt['s-onay'] = asked - 1; assert.deepEqual((await rowsOf('s-onay')).map((t) => t.state), ['waiting'], 'an answer after the move waits');
+    delete movedAt['s-onay'];
     // Review 1: the 5 s poll does not read an unchanged log again (only the jobs); a grown log is read again.
     {
       const plainLog = agents.get('s-plain').session.snapshotEvents(); let scans = 0;

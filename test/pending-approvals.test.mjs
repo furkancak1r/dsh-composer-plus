@@ -34,7 +34,7 @@ const HOLD = 700; // more than the pause after a send, when a second click of a 
 const HOUR = 3_600_000;
 
 /** dsh's chat snapshot of a fixture `log`, with the withdrawn spans and the fork offset. */
-const build = ({ log, fork }) => {
+const build = ({ log, fork, moved }) => {
   let seq = 0; let turn = 0; const nodes = []; const spans = []; const first = [];
   for (const entry of log) {
     first.push(seq + 1);
@@ -46,7 +46,7 @@ const build = ({ log, fork }) => {
     seq += 1;
     nodes.push({ kind: 'turn-tail', anchorSeq: seq, data: { turn, seq, closing: { status: { running: 'running', stopped: 'interrupted' }[entry.end] ?? 'settled', turn, blocks, finalNode } } });
   }
-  return { chat: { nodes: new Map(nodes.map((n, i) => [`k${i}`, n])) }, spans, from: fork === undefined ? 0 : first[fork] };
+  return { chat: { nodes: new Map(nodes.map((n, i) => [`k${i}`, n])) }, spans, from: fork === undefined ? 0 : first[fork], moved: moved === undefined ? 0 : Date.now() - moved * HOUR };
 };
 
 const failures = [];
@@ -54,7 +54,7 @@ const check = async (name, fn) => { try { await fn(); } catch (error) { failures
 
 for (const c of cases) {
   await check(`table: ${c.name}`, () => {
-    const { chat, spans, from } = build(c); const offer = chatOffer(chat, spans, from, parseApprovals);
+    const { chat, spans, from, moved } = build(c); const offer = chatOffer(chat, spans, from, parseApprovals, false, moved);
     assert.deepEqual((offer?.options ?? []).map((o) => o.message), c.pending);
     assert.deepEqual((offer?.options ?? []).map((o) => o.n), c.pending.map((_, i) => i + 1), 'each approval has its own number');
     for (const o of offer?.options ?? []) assert.doesNotMatch(o.message, /^[ \t]*(?:`{3,}|~{3,})/mu, 'no button sends a fence line');
@@ -62,11 +62,11 @@ for (const c of cases) {
 }
 
 /** One chat on screen: its log can grow, and each surface draws again from the same store. */
-const screen = (id, log, send = async () => {}) => {
+const screen = (id, log, send = async () => {}, movedAt) => {
   const sent = []; const offers = createCardOffers(); let view = build({ log }); let running = false; let picks; let surfaces;
-  const rb = { spans: [], withdrawn: [], rewind: false, busy: false, error: null, redo: null, inherited: 0 };
+  let rb = { spans: [], withdrawn: [], rewind: false, busy: false, error: null, redo: null, inherited: 0, moved: 0 };
   const load = () => { // a page load: a new store and new components, the same localStorage
-    picks = createOptionPicks(async (sessionId, text) => { sent.push(text); await send(sessionId, text); });
+    picks = createOptionPicks(async (sessionId, text) => { sent.push(text); await send(sessionId, text); }, undefined, movedAt);
     const props = { sessionId: id, picks, check: createRollbackCheck(async () => true), rollback: { of: () => rb, subscribe: () => () => {} }, t,
       useSession: (sel) => sel({ blank: false, running, subagent: null, removed: false }), useInput: (sel) => sel({ phase: 'plain', draft: '', attachmentIds: [] }), useChat: (sel) => sel(view.chat) };
     const cells = new Map();
@@ -90,6 +90,7 @@ const screen = (id, log, send = async () => {}) => {
   return {
     sent, draw, picks: () => picks,
     say: async (entry) => { log.push(entry); view = build({ log }); running = entry.end === 'running'; await draw(); },
+    move: async (hours) => { rb = { ...rb, moved: Date.now() - hours * HOUR }; await draw(); }, // the Host's `moved` in the rollback store
     replace: async (entry) => { log[log.length - 1] = entry; view = build({ log }); running = false; await draw(); },
     reload: async () => { load(); await draw(); },
     reply: () => surfaces.reply(),
@@ -168,10 +169,50 @@ await check('expired: the button goes, and a click on an old draw sends nothing'
   try { button.p.onClick(); await wait(); assert.deepEqual(s.sent, [], 'nothing sent after 24 hours'); assert.deepEqual(buttons(s.reply()), [], 'the button is gone'); } finally { Date.now = now; }
 });
 
+// H15 (error review of 2026-12-30): a chat got an approval hours after another chat had finished its work.
+await check('the work moved to another chat: the older approvals leave every surface, a newer answer gives its own', async () => {
+  const old = fence(A, B, LIVE); const s = screen('moved', [{ answer: old, age: 5 }]); await s.draw();
+  assert.equal(boxes(s.reply()).length + buttons(s.reply()).length, 3); assert.notEqual(s.card(), null);
+  await s.move(3);
+  assert.deepEqual([...boxes(s.reply()), ...buttons(s.reply())], [], 'under the reply'); assert.equal(s.card(), null, 'no Onay card');
+  const card = s.replyCard(1, old); assert.deepEqual([...boxes(card), ...buttons(card)], [], 'on the reply card');
+  await s.say({ user: 'Bu sohbette başka iş var.' }); await s.say({ answer: fence(PUBLISH) });
+  assert.deepEqual(buttons(s.reply()).map((b) => b.p.title), [PUBLISH], 'a newer answer of this chat'); assert.deepEqual(buttons(s.card()).map((b) => b.p.title), [PUBLISH]);
+  buttons(s.reply())[0].p.onClick(); await wait(); assert.deepEqual(s.sent, [PUBLISH]);
+});
+
+await check('a move that this window did not see: the click asks the Host first and sends nothing', async () => {
+  let host = async () => 0; const asked = [];
+  const s = screen('late-move', [{ answer: fence(A, B, LIVE, PUBLISH), age: 5 }], undefined, async (id) => { asked.push(id); return host(); }); await s.draw();
+  host = async () => { await s.move(3); return Date.now() - 3 * HOUR; }; // as rollback.load: the store has the time too
+  const live = buttons(s.reply())[0]; const form = s.reply(); live.p.onClick(); await wait(20);
+  assert.deepEqual(asked, ['late-move']); assert.deepEqual(s.sent, [], 'its own button'); assert.deepEqual(s.picks().of('late-move'), { busy: false, picked: null, error: null }, 'no error, and nothing waits');
+  sendTicked(form); await wait(20); assert.deepEqual(s.sent, [], 'tick boxes'); assert.equal(asked.length, 2);
+  assert.deepEqual([...boxes(s.reply()), ...buttons(s.reply())], [], 'the buttons are gone');
+});
+
+await check('the Host does not move the chat, fails or does not answer: the approval goes', async () => {
+  for (const [name, host] of [['no move', async () => 0], ['an older move', async () => Date.now() - 9 * HOUR], ['fails', async () => { throw new Error('offline'); }], ['no number', async () => undefined]]) {
+    const s = screen(`host-${name}`, [{ answer: fence(LIVE), age: 5 }], undefined, host); await s.draw();
+    const button = buttons(s.reply())[0]; button.p.onClick(); button.p.onClick(); await wait(); assert.deepEqual(s.sent, [LIVE], `${name}: once`);
+  }
+  const s = screen('host-silent', [{ answer: fence(LIVE), age: 5 }], undefined, () => new Promise(() => {})); await s.draw();
+  const real = globalThis.setTimeout; const waits = []; globalThis.setTimeout = (fn, ms) => { waits.push(ms); return real(fn, 0); };
+  try { buttons(s.reply())[0].p.onClick(); await new Promise((resolve) => real(resolve, 20)); } finally { globalThis.setTimeout = real; }
+  assert.deepEqual(s.sent, [LIVE], 'a Host that does not answer never locks the button'); assert.ok(waits[0] >= 1000 && waits[0] <= 10000, `it waits some seconds: ${waits[0]}`);
+});
+
 /** The offer of a `log`, and a new window: its own store on the same localStorage. */
 const offerOf = (log) => { const { chat, spans, from } = build({ log }); return chatOffer(chat, spans, from, parseApprovals); };
 const openWindow = (sent) => createOptionPicks(async (id, text) => { sent.push(text); }, 0);
 const DEMO = 'CANLI DEPLOY DEMO 15c101d7 ŞİMDİ'; const DEMO_2 = 'CANLI DEPLOY DEMO 54e0a07e ŞİMDİ'; const SHOP = 'CANLI DEPLOY SHOP 15c101d7 ŞİMDİ';
+
+await check('another window sends the approval while the Host answers: it does not go twice', async () => {
+  const sent = []; let go; const offer = offerOf([{ answer: fence(LIVE) }]);
+  const one = createOptionPicks(async (id, text) => { sent.push(text); }, 0, () => new Promise((resolve) => { go = resolve; })); const two = openWindow(sent);
+  const first = one.pick('race', offer, 1); await wait(); assert.equal(await two.pick('race', offer, 1), true); go(0);
+  assert.equal(await first, false); assert.deepEqual(sent, [LIVE]); assert.equal(one.of('race').busy, false);
+});
 
 await check('two windows: an approval that the other window sent is not sent again', async () => {
   const sent = []; const one = openWindow(sent); const two = openWindow(sent); const offer = offerOf([{ answer: fence(LIVE, A, B, PUBLISH) }]);

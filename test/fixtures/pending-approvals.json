@@ -1,5 +1,5 @@
 {
- "about": "The approvals that a chat offers now: one table for client.js chatOffer (test/pending-approvals.test.mjs) and Tether's chatApprovals (testPendingApprovalsMatchTheMac). `log`: the chat, oldest first. `user`: your message; `image` true: it has an image too. `answer`: a finished turn with this text; `end` running or stopped: that turn runs now or you stopped it. `age`: hours before now (1 when it is not there). `rollback` n: a rollback withdrew the entries from index n up to here. `fork` n: the entries before index n are the parent's. `pending`: the block bodies that keep a button, the newest answer first.",
+ "about": "The approvals that a chat offers now: one table for client.js chatOffer (test/pending-approvals.test.mjs) and Tether's chatApprovals (testPendingApprovalsMatchTheMac). `log`: the chat, oldest first. `user`: your message; `image` true: it has an image too. `answer`: a finished turn with this text; `end` running or stopped: that turn runs now or you stopped it. `age`: hours before now (1 when it is not there). `rollback` n: a rollback withdrew the entries from index n up to here. `fork` n: the entries before index n are the parent's. `moved` n: the work of the chat moved to another chat n hours before now. `pending`: the block bodies that keep a button, the newest answer first.",
  "cases": [
   {
    "name": "three approvals at once: all three",
@@ -211,6 +211,30 @@
    "name": "two live deploy lines for one product in one answer: a click on one ends the other, another product stays",
    "log": [{ "answer": "```onay\nCANLI DEPLOY DEMO 15c101d7 ŞİMDİ\n```\n\n```onay\nCANLI DEPLOY DEMO 54e0a07e ŞİMDİ\n```\n\n```onay\nCANLI DEPLOY SHOP 15c101d7 ŞİMDİ\n```" }, { "user": "CANLI DEPLOY DEMO 15c101d7 ŞİMDİ" }],
    "pending": ["CANLI DEPLOY SHOP 15c101d7 ŞİMDİ"]
+  },
+  {
+   "name": "the work moved to another chat: the approvals before the move leave, a live deploy line too",
+   "log": [{ "answer": "```onay\nOnaylıyorum: A dalını push et.\n```\n\n```onay\nCANLI DEPLOY DEMO 15c101d7 ŞİMDİ\n```", "age": 5 }],
+   "moved": 3,
+   "pending": []
+  },
+  {
+   "name": "the work moved: an answer after the move keeps its approvals",
+   "log": [{ "answer": "```onay\nOnaylıyorum: A dalını push et.\n```", "age": 5 }, { "user": "Bu sohbette başka iş var." }, { "answer": "```onay\nOnaylıyorum: testleri çalıştır.\n```", "age": 2 }],
+   "moved": 3,
+   "pending": ["Onaylıyorum: testleri çalıştır."]
+  },
+  {
+   "name": "the work moved: the same sentence asked again after the move is a new approval",
+   "log": [{ "answer": "```onay\nOnaylıyorum: A dalını push et.\n```", "age": 5 }, { "answer": "```onay\nOnaylıyorum: A dalını push et.\n```", "age": 2 }],
+   "moved": 3,
+   "pending": ["Onaylıyorum: A dalını push et."]
+  },
+  {
+   "name": "an old move ends no approval of the answers after it",
+   "log": [{ "answer": "```onay\nOnaylıyorum: A dalını push et.\n```", "age": 5 }, { "answer": "```onay\nOnaylıyorum: testleri çalıştır.\n```", "age": 4 }],
+   "moved": 6,
+   "pending": ["Onaylıyorum: testleri çalıştır.", "Onaylıyorum: A dalını push et."]
   }
  ]
 }
