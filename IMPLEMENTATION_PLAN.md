@@ -1,3 +1,59 @@
+# Memory log: the text size of the open chats (branch feat/memory-log-text-size, base main 7783e02a, 2026-12-30; not live)
+
+Goal: the dsh host stopped 10 times from 23 to 29 December with "JavaScript heap out of memory", and the main cause is not found. Each line of `memory-log.jsonl` must also show the text size of the open chats. Then a reader can see if this text grows together with the heap. This work does not repair the crash.
+
+Approval of the owner (typed in the chat of this work, 2026-12-30): "Onaylıyorum (canlı değil): DSH bellek kaydına açık sohbetlerin metin boyutu da eklensin; testler, tek review turu, dal push'u, CI ve main dahil." The owner also typed an approval with the same scope in the Assistant chat. The approvals do not cover the live copy, a release, an npm publish, or the removal of a branch or folder.
+
+## Finish condition
+
+- `node test/memory-log.test.mjs` exits 0. It shows the new fields, that no text, title or path goes into a line, and that an old line stays readable.
+- `npm test` exits 0 on Node 26 and on Node 22.
+- One review round is closed, with each finding corrected.
+- Each job of `CI_JOBS` is green on the last commit of the branch and on the merge commit of main.
+
+## Design
+
+- The new field is `text: { bytes, unreadEvents, top: [{ id, bytes, unreadEvents }] }`. The old fields do not change.
+- `bytes` is the heap size of all string values in the events of the open chats. V8 uses 1 byte for each character of a Latin-1 string and 2 bytes for each character of another string. Object keys, numbers and the objects themselves are not in this size.
+- The size is complete only when `unreadEvents` is 0.
+- `session.eventAt(seq)` gives one event from memory: no copy and no disk. `snapshotEvents` and `readEvents` make a full array copy, so the log does not use them. dsh marks `eventAt` as deprecated. When a later dsh removes it, each event stays unread and the other fields stay.
+- An event never changes and the log of a chat only grows. Thus each event is read one time, and a `WeakMap` keeps the count for each open chat. It does not hold a closed chat.
+- The limit is 100,000 steps for each sample (one each second). The next sample continues at the same place, also in the middle of a large event.
+- `text.top` has 5 entries, not 10 as `top`, because each file has a limit of 1 MB and longer lines keep fewer days.
+- `test/idle-chat-heap.mjs` also prints the text size of the memory log (`textMB`) and the heap for each MB of it (`perTextMB`). Thus one run in a throwaway dsh compares the text with the heap, with real dsh session objects.
+
+Another chat made a first draft on `feat/memory-log-chat-size` (no commit). This branch uses its design and counts bytes, not characters. That worktree stays as it is.
+
+Allowed paths: `src/memory-log.mjs`, `test/memory-log.test.mjs`, `test/idle-chat-heap.mjs`, `test/idle-chat-heap-probe.mjs`, `test/idle-chat-heap.test.mjs` and this file. No feature page, README or `llms.txt` names this log, and this work makes no release.
+
+## Measured (2026-12-30, on this Mac)
+
+- Cost, with an invented chat of 20,000 events and 8.8 MB of text: 10 samples, at most 1.9 ms for each. During `npm test`, with four test jobs at the same time, the maximum was 3.5 ms (Node 26) and 4.8 ms (Node 22). When each event is read, a sample takes 0.01 to 0.02 ms.
+- `npm test` before the review: 237 of 237 on Node 26 and on Node 22.
+- Text and heap, with `test/idle-chat-heap.mjs --counts 5,15 --turns 15,75` on dsh 0.4.0-alpha.1 with the binary of the app. The heap is the part above the heap with no open chat. The values with and without Composer Plus differ by 0.1 or less in the factor.
+
+| 15 open chats | Text (MB) | Heap (MB) | Heap for each MB of text |
+| --- | --- | --- | --- |
+| 15 turns, small tool results | 7.5 | 13.4 | 1.8 |
+| 75 turns, small tool results | 35.6 | 55.3 | 1.6 |
+| 15 turns, large tool results | 42.4 | 48.2 | 1.1 |
+| 15 turns, small tool results, after one turn more | 9.1 | 19.5 | 2.2 |
+
+- Each released chat leaves the text size: 0 MB after the release, in each case.
+- One sample reads about 1,000 events of these chats. A chat of 180,000 events thus needs about 3 minutes until its size is complete (a calculation, not a measurement).
+
+How to read a line: multiply `text.bytes` by 1.1 to 2.2. When the result is near the growth of `heapUsedMB`, the open chats are the cause. When it is far below, the cause is something else.
+
+## Risks and limits
+
+- A forked chat starts with the event objects of its parent. The text of the shared part counts for both chats, but the heap can hold it one time.
+- The log does not show text that is not in the events of an open chat: the chat window, the model request, or the dsh cache of closed chats.
+- When dsh stops in the first minutes after its start, the text size can still be partial. `unreadEvents` shows this.
+
+Not verified: the factor for real chats (only invented chats were measured), and the new field in the desktop app and on dsh 0.2.1-rc.2. The other chat reported that its measurement script did not start dsh 0.4.0-alpha.1 with Composer Plus ("two copies of the same package"). The run above started it in each of the three cases with Composer Plus, so that error did not occur here and its cause is not known.
+
+---
+
 # Faster CI (branch chore/speed-up-ci, base main ca727d96, 2026-12-30; not live)
 
 Goal: the `test` workflow ends sooner, and no test is lost. A small win is valid when it is measured. A change without a measured win goes out again.

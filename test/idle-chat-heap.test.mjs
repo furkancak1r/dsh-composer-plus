@@ -36,7 +36,8 @@ if (kind !== 'hangs') {
   const nothing = () => {};
   const holdForSixSeconds = () => { const more = megabytes(4); setTimeout(() => more.length, 6000); };
   const live = new Map(); const listeners = new Set(); const leaked = [];
-  class ReactLoopAgent { status = 'idle'; constructor(id) { this.session = { id, seq: 100, log: megabytes(2) }; } async whenIdle() {} }
+  const event = { data: 'x'.repeat(10486) }; // 100 events have 1 MB of text. One object for all, so it does not change the heap.
+  class ReactLoopAgent { status = 'idle'; constructor(id) { this.session = { id, seq: 100, eventAt: () => event, log: megabytes(2) }; } async whenIdle() {} }
   const agents = {
     initiators: new AsyncLocalStorage(),
     async resume({ resumeSessionId: id }) { const agent = new ReactLoopAgent(id); live.set(id, agent); return { agent, async dispose() { live.delete(id); } }; },
@@ -45,6 +46,7 @@ if (kind !== 'hangs') {
   apply({
     agents, on: (_name, listener) => { listeners.add(listener); return () => listeners.delete(listener); },
     sessions: { list: () => [...live.values()].map(({ session }) => session) },
+    get() { return this.sessions; },
     sessionQuery: { observeSession: async () => ({ [Symbol.dispose]() {} }) },
     sessionController: {
       resolveAgent: async (id) => ({ agent: live.get(id) ?? (await agents.resume({ resumeSessionId: id })).agent }),
@@ -90,6 +92,8 @@ try {
       near(row('released').heldMB, 2, 0.8, 'released: the timer still holds the last chat');
       // The events count at the time of the value, and not only the events that the script wrote.
       assert.deepEqual(['open 2', 'after a turn', 'after more turns', 'released'].map((state) => row(state).events), [100, 110, 130, null]);
+      assert.deepEqual(['open 1', 'open 2', 'after a turn', 'after more turns', 'released'].map((state) => row(state).textMB), [1, 2, 2.2, 2.6, 0], 'the memory log has the text of the open chats');
+      near(row('open 2').perTextMB, row('open 2').heldMB / 2, 0.1, 'the heap for each MB of text'); assert.equal(row('released').perTextMB, null);
       const { heldMB, per1000EventsMB } = row('after more turns'); near(per1000EventsMB, heldMB / 260 * 1000, 0.3, 'MB for each 1,000 events');
       assert.equal(row('after a turn').perJsonMB, null, 'the size of the JSON after a turn is not known'); assert.ok(row('open 2').perJsonMB > 0);
     }
