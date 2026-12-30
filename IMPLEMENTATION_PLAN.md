@@ -4,6 +4,8 @@ Source: an X link of Furkan. His rule: examine the post, and build what helps ou
 
 Approval of Furkan (2026-12-30): the sentences in the `after_review` line, the test, `docs/features.json`, `llms.txt`, this plan, the commits, one review round, the push of the branch, green CI, then the merge and the push of main. It does not cover the live copy, a release, or the removal of a branch or folder.
 
+Second approval of Furkan (2026-12-30, after the review): the stop rule for a refusal by Auto review in the `after_review` line, and the exception for a self-review in the review rule of the assistant prompt.
+
 ## Finish condition
 
 - `node --test test/assistant.test.mjs test/assistant-task-guards.test.mjs` exits 0 with the new case.
@@ -15,12 +17,28 @@ Approval of Furkan (2026-12-30): the sentences in the `after_review` line, the t
 
 - The line says who does the one review: a new subagent that did not write the change. It names the `subagent` tool and excludes `subagent_fork`, because a fork copies the chat of the writer.
 - The reviewer gets the goal, the folder, the diff range and the review-guard skill. It does not get the reasoning of the writer.
-- Fallback: when no subagent can start or it gives no result, the writer does that one review and says so in the report. This is the same round. This plan has four self-reviews, each after a reviewer that gave no result.
+- Fallback: when no subagent can start or it gives no result, the writer does that one review and says so in the report. This is the same round. The reason: this plan has several records of a reviewer that gave no result.
+- When Auto review refuses the subagent call, the chat stops and reports. The fallback does not cover this case.
+- The review rule of the assistant prompt names the same exception, so that both texts give one rule.
 - The start of the line and the one-round rule do not change. Thus `mergeKept` still recognizes the line, and a chat that has the old line keeps it.
-- The line has 1996 characters (1674 before). A task text keeps 3731 of the 8000 characters with the line and the fixed task lines.
+- The line has 2077 characters (1674 before). A task text keeps 3650 of the 8000 characters with the line and the fixed task lines.
 - Review lock does not change. When it is on, a self-review is not sufficient for the merge, because the lock needs the recorded run of a reviewer subagent (read in the code, not tested in the app).
 
-Not verified: that a separate reviewer finds more defects in our system. No measurement exists.
+## Review (one round, separate read-only subagent, on `8e400854`: P0 0, P1 0, P2 0, P3 2, P4 1; all corrected; a second round is forbidden)
+
+1. P3: the fallback also covered a refusal of the subagent call by Auto review, against the fixed task line that stops a refused step. Fix: the line says stop and report. The test pins it.
+2. P3: the review rule of the assistant prompt always asked for another agent, but the line permits a self-review. Fix: the rule names the exception. The test pins it.
+3. P4: the number of self-reviews in this plan was wrong, here and in two code comments. Fix: the number is removed in the three places.
+
+## Checks after the review (2026-12-30, on this Mac)
+
+- `node --test test/assistant.test.mjs test/assistant-task-guards.test.mjs`: 2 of 2, exit 0. `node test/user-words.test.mjs`, `node test/review-lock.test.mjs` and `node scripts/build-docs.mjs --check`: exit 0.
+
+Not verified:
+
+- That a separate reviewer finds more defects in our system. No measurement exists.
+- The behavior of a model with the new line in a real dsh chat.
+- A risk that the reviewer named: when a branch chat ends its turn while its reviewer runs, the assistant can report the task as finished too early. This code is older than this branch, and it did not change here.
 
 ---
 

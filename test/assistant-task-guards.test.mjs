@@ -435,12 +435,12 @@ await check('items 4 and 10: the after_review merge line', async () => {
 });
 
 // 2026-12-30: a reviewer that has the chat of the writer also has its assumptions. The line asked for one review but named
-// no reviewer, and the plan has four self-reviews, each after a reviewer that gave no result. subagent_fork copies the chat.
+// no reviewer. subagent_fork copies the chat. Review (P3): a refusal by Auto review is no reason for the self-review.
 await check('the one review of the after_review line is the work of a new subagent', async () => {
   const line = host.MERGE_MAIN_LINES.after_review;
   assert.match(line, /The reviewer is a new subagent that did not write the change \(the subagent tool, not subagent_fork, which copies this chat\)\./, 'a new subagent, not a fork');
   assert.match(line, /Give it the goal, the folder, the diff range and the review-guard skill, not your reasoning\./, 'what the reviewer gets');
-  assert.match(line, /When no subagent can start or it gives no result, do that one review yourself and say so in the report\./, 'the fallback is the same round, and the report names it');
+  assert.match(line, /When Auto review refuses the subagent call, stop and report\. When no subagent can start for another reason, or it gives no result, do that one review yourself and say so in the report\./, 'a refusal stops the task; else the fallback is the same round, and the report names it');
   assert.equal(line.match(/subagent_fork/g).length, 1, 'subagent_fork only as the excluded tool');
   assert.ok(line.indexOf('A second or later review round is forbidden') < line.indexOf('The reviewer is a new subagent'), 'the one-round rule stays, before the reviewer');
   // The line uses the space of the task text (test/assistant.test.mjs sends the longest text with it): a task keeps 3500.
