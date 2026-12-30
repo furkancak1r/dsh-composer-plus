@@ -37,6 +37,18 @@ Goal: correct four causes from the error review of 2026-12-30. No live copy, tag
 
 Not verified: `str_replace_editor` with a real dsh, item 4 in a real dsh and on an iPhone, and the effect of the new task lines on real tasks.
 
+## Merge of origin/main `efc86a2b` (2026-12-30, before the review)
+
+- Seven files had a conflict. Both sides stay: this file, `package.json` (`test:all` has the new test of each side), `docs/features.json`, `index.js` and `src/client/10-core.js`. `client.js` and `docs/ROUTES.md` are built again.
+- main has a new light GET (`?sessionId&withdrawn=1`), and the Approve button now shows after its answer. This answer now has `moved` too. Without it, the button of an ended approval shows after a dsh start until the full GET answers.
+- `npm test` on the merged content: 241 of 241, exit 0.
+
+## Review (one round, 2026-12-30, separate read-only agent, on `7852e8b2`: P0 0, P1 0, P2 0, P3 1, P4 1; a second round is forbidden)
+
+- P3, removal refusal: the text says that the user "asks for this removal", also when the message says no ("Dalın silinmesini istemiyorum"). The guard still refuses. Correction: neutral text, and a test with a message that says no.
+- P4, old approve button: after the clock of the Mac goes back, an open client keeps a time of the move that is still to come, and a new approval in the old chat has no button. The Host already ignores such a time. Correction: the client and Tether ignore it too, with a row in the shared test table.
+- One refusal in the review: the guard of the task denied a script of the reviewer outside the repository. The reviewer stopped this step, so both findings come from the code and were not reproduced in the review.
+
 ---
 
 # First open of the Damon chat after a dsh start (branch fix/damon-first-open, base main 5a4d1873, 2026-12-30; not live)
