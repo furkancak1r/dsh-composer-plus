@@ -57,9 +57,24 @@ Approval of the owner (typed in the chat, 2026-12-30): "Onaylıyorum (canlı de�
 - `npm test` on Node 22: 238 of 238.
 - `test/predict.test.mjs` and its code are the same as on main. The test gives two requests 20 ms to start. In a scratch copy, a delay of 60 ms for these two requests gives the same exit code 13: the third request then becomes the first one and waits for a release that comes only after it. Thus a slow start under load is the probable cause, but the failed run itself was not traced. This branch does not change that test.
 
+Main then moved to `29f0e9fa` before the merge into main, so the branch merged it too. It changed only `test/pdos-domain.test.mjs` and this file. On the merged tree, `test/pdos-domain.test.mjs` passes and `test/tether-gateway.test.mjs` passes 49 of 49 on Node 26. The full `npm test` did not run again on this Mac after this second merge. CI runs it.
+
 The CI results are not in this file, because each new commit needs a new CI run. Read them on GitHub for the last commit of the branch and for the merge commit of main.
 
 ---
+
+# PDOS task graph: a random-graph test (branch test/pdos-random-dag-properties, base main c8bed06f, 2026-12-30; not live)
+
+Source: Furkan sent https://x.com/bholmesdev/status/2138010573598032078 (2026-12-30). The post recommends property tests. `docs/pdos/06-implementation-backlog.md` (E1.4) requires a "property test on random DAGs", and `test/pdos-domain.test.mjs` had only fixed examples and one chain of 10,000 tasks.
+
+- Change: `test/pdos-domain.test.mjs` makes 500 random graphs (seeds 1 to 500, 0 to 8 tasks) and checks `findCycle`, `dependencyWaves`, `readyTasks` and `criticalPath`. No product file and no dependency changes.
+- Rules: (1) an acyclic graph has no cycle, and an added loop gives a closed path of real edges. (2) Each task is one time in the waves, in the first wave after its dependencies. (3) `readyTasks` equals a simple reference, also with unknown dependencies. (4) The critical duration equals a brute-force result, and the path is a real chain whose durations add up to it. The test does not compare exact paths, because equal durations permit more than one path.
+- A failure shows the seed and the graph.
+- Result: the test found no defect in `src/pdos/domain/dag.mjs`.
+- `opencode/src/pdos` is a copy that a person makes, not a generated one. `test/opencode-pdos.test.mjs` fails when the two copies differ, except for the known goal and spec additions of the OpenCode copy. Both `dag.mjs` files are equal and did not change.
+- Proof (temporary copies, the product file did not change): the unchanged copy passes. Seven broken copies fail in the random part: three for rule 1 (wrong path, missed cycle, false cycle), one for rule 2, one for rule 3 and two for rule 4 (duration, path). The fixed examples accept all seven.
+- Review (the only round, 2026-12-30, separate read-only agent, diff c8bed06f..cacc1870): no defect in the test. One P4 finding about the sentence on the OpenCode copy is corrected here.
+- Finish condition: `node test/pdos-domain.test.mjs` and `npm test` end with exit code 0, one review round, CI of the branch and of main.
 
 # Several approval buttons at once: a click on one keeps the others (branch fix/multiple-approval-buttons, base main ca727d96, 2026-12-29; not live)
 
