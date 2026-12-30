@@ -208,6 +208,7 @@
     const INSTRUCTION_CHECK_ROUTE = '/api/composer-plus.instruction-check';
     const LOST_RULE_ROUTE = '/api/composer-plus.lost-rule-warning';
     const REVIEW_LOCK_ROUTE = '/api/composer-plus.review-lock';
+    const TEST_GATE_ROUTE = '/api/composer-plus.test-gate';
     function createInstructionCheck(route) {
       let state = {};
       let seq = 0;

@@ -495,7 +495,7 @@
 </td>
 <td valign="top">
 
-<a id="feature-goalcheck"></a>Start a goal with `/goal`. When the agent marks the goal complete in an automatic round, the goal closes only after two checks. First, the project's test command runs in the chat's folder, under the chat's sandbox mode. The command is your own one or the one found in `package.json`, `Makefile`, `Cargo.toml`, `go.mod` or pytest. When the agent's own newest step was a passing run of that test, it does not run again. Then one independent model call, with no tools, reads the goal, this chat, `git status` and the test result. The model answers with an evidence table: each part of the goal is verified, incorrect or unresolved, with the evidence and the fix; the goal closes only when every part is verified. If a check fails, the goal stays active and the agent reads each open part with its evidence and fix, then the next round goes on. A row under the goal bar (**Goal check**) shows the test, the last result and how many parts were verified (hover it for the table). **Edit** sets your own test command and a time or token limit; over the limit the goal becomes blocked. The token limit also counts the chat's subagents. **Run now** runs the check without closing the goal. It has its own **Model** menu in Settings (default: **Same as the chat's model**). When you complete the goal yourself, nothing is checked.
+<a id="feature-goalcheck"></a>Start a goal with `/goal`. When the agent marks the goal complete in an automatic round, the goal closes only after two checks. First, the project's test command runs in the chat's folder, under the chat's sandbox mode. The command is your own one or the one found in `package.json`, `Makefile`, `Cargo.toml`, `go.mod` or pytest. When the agent's own newest step was a passing run of that test, it does not run again. Then one independent model call, with no tools, reads the goal, this chat, `git status`, what changed since the goal started (deleted tests and new lines that skip a test) and the test result. The model answers with an evidence table: each part of the goal is verified, incorrect or unresolved, with the evidence and the fix; the goal closes only when every part is verified. If a check fails, the goal stays active and the agent reads each open part with its evidence and fix, then the next round goes on. A row under the goal bar (**Goal check**) shows the test, the last result and how many parts were verified (hover it for the table). **Edit** sets your own test command and a time or token limit; over the limit the goal becomes blocked. The token limit also counts the chat's subagents. **Run now** runs the check without closing the goal. It has its own **Model** menu in Settings (default: **Same as the chat's model**). When you complete the goal yourself, nothing is checked.
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/goalCheck.webp"><img src="../../assets/features/goalCheck.webp" width="160" alt="Screenshot: Goal check"></a></td>
@@ -1396,5 +1396,18 @@
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/reviewLock.webp"><img src="../../assets/features/reviewLock.webp" width="160" alt="Screenshot: Review lock"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**Test gate**
+
+</td>
+<td valign="top">
+
+<a id="feature-testgate"></a>Off by default. In Settings → Composer Plus → Test gate, turn it on. Then a merge or a push into main waits until the project's test passed on exactly the same files, in each chat and subagent. The Host runs the test command in a clean working tree that has these files, and the chat shows the command and the exit code. When the test fails or takes too long, the call is denied before it runs, and the agent reads why. Each project has a row with its own test command (for example `RUN_SCRIPT_TESTS=1 npm test`) and time limit. A project without a test command cannot merge into main until you write one or choose **Merge without a test**.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/testGate.webp"><img src="../../assets/features/testGate.webp" width="160" alt="Screenshot: Test gate"></a></td>
 </tr>
 </table>

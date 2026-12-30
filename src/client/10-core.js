@@ -2950,6 +2950,8 @@ ${row} [data-composer-plus-grants] { flex: none; white-space: nowrap; }`;
           // Keep the last confirmed switch until the Host accepts the change.
           return store.post({ on }, { busy: true });
         },
+        /** Sends another setting of the same route, one at a time: a click while one is saved does nothing. */
+        save: (body) => (available() ? store.post(body, { busy: true }) : Promise.resolve(store.getSnapshot())),
       };
     }
 

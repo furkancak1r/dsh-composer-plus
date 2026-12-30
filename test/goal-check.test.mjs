@@ -13,6 +13,7 @@ import {
   GOAL_CHECK_PATH, installGoalCheck, detectTestCommand, passingTestRun, goalTranscript, parseVerdict, goalOf, humanTurn, denyReason,
   runGoalTest, checkGoal, parseGoalCheck, goalUsage, GOAL_CHECK_MAX, subagentIds, subagentUsage,
 } from '../index.js';
+import { goalEvidence } from '../src/goal-evidence.mjs';
 
 const spawned = [];
 const subprocess = {
@@ -243,6 +244,8 @@ try {
     assert.equal(none.ok, false, 'a policy without a sandbox service: no run'); assert.match(none.tail, /sandbox \(read-only\) is not available/); }
   { const stop = new AbortController(); const p = runGoalTest({ subprocess }, undefined, proj, 'sleep 5'); setTimeout(() => stop.abort(), 100);
     await assert.rejects(runGoalTest({ subprocess }, undefined, proj, 'sleep 5', stop.signal)); await p.catch(() => {}); }
+  // A test that catches the stop signal and ends with code 0 did not finish.
+  assert.deepEqual(await runGoalTest({ subprocess }, undefined, proj, "trap 'exit 0' TERM; echo half; while :; do sleep 0.05; done", undefined, 600), { ok: false, code: null, tail: 'half', timedOut: true });
 
   // checkGoal: test first (no model call when it fails), the reuse, then the verifier.
   git(proj, 'init', '-q', '-b', 'main'); git(proj, 'add', '.'); git(proj, 'commit', '-q', '-m', 'init');
@@ -271,6 +274,65 @@ try {
   assert.match(input, /^Goal:\n"Add a logout button and keep the tests green"\n\nTest result:\n`npm test` passed \(exit code 0\)\. Output \(end\):\n[\s\S]*ok 1/);
   assert.match(input, /git status --short[^\n]*:\n\?\? Header\.tsx/);
   assert.match(input, /Chat log since the goal started[\s\S]*Agent: Added the button\./);
+  // The changes since the goal started: a commit that deleted a test, new skip and only lines, files without a commit.
+  {
+    const at = Date.now() - 600000; const when = (min) => new Date(at + min * 60000).toISOString();
+    const save = (cwd, message, min) => { git(cwd, 'add', '-A'); execFileSync('git', ['commit', '-qm', message], { cwd, env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t', GIT_COMMITTER_DATE: when(min) } }); };
+    const work = await dir('evidence', { 'package.json': '{}', 'app.js': 'one\n' });
+    await mkdir(join(work, 'test')); await mkdir(join(work, 'Gizli'));
+    git(work, 'init', '-q', '-b', 'main');
+    await writeFile(join(work, 'test', 'login.test.js'), "test('login', () => {});\n"); await writeFile(join(work, 'test', 'cart.test.js'), "test('cart', () => {});\ntest.skip('old', () => {});\n");
+    save(work, 'before the goal', -5);
+    const seen = async (events = [{ ...goalChange('create', G), time: at }], cwd = work) => { await checkGoal(deps, { events, cwd, command: 'exit 0' }, undefined); return /Changes since the goal started:\n([\s\S]*?)\n\nChat log since/.exec(asked.at(-1).messages[0].content[0].text)[1]; };
+    let text = await seen();
+    assert.match(text, /^Compared with commit [0-9a-f]{8}, the commit at the start of the goal\./);
+    assert.match(text, /Deleted test files:\n- none\nNew lines[^\n]*:\n- none\nChanged files \(0;[^\n]*:\n- none$/);
+    await rm(join(work, 'test', 'login.test.js')); await writeFile(join(work, 'app.js'), 'one\ntwo\nthree\n'); save(work, 'delete the failing test', 1);
+    await writeFile(join(work, 'test', 'cart.test.js'), "test.only('cart', () => {});\ntest.skip('old', () => {});\n"); save(work, 'only', 2);
+    await writeFile(join(work, 'test', 'new.test.js'), "import x from 'x';\ndescribe.skip('new', () => {});\nconst o = { skip: false };\n");
+    await writeFile(join(work, 'Gizli', 'plan.md'), 'private\n'); await writeFile(join(work, '.env'), 'KEY=1\n');
+    text = await seen();
+    assert.match(text, /Deleted test files:\n- test\/login\.test\.js \+0 -1 \(deleted\)\n/);
+    assert.match(text, /skip a test or run only some tests:\n- test\/cart\.test\.js:1: test\.only\('cart'[^\n]*\n- test\/new\.test\.js:2: describe\.skip\('new'[^\n]*\nChanged files/, 'an old skip line and skip: false are not new');
+    assert.match(text, /- app\.js \+2 -0$/); assert.match(text, /- test\/new\.test\.js \+3 -0 \(new, no commit\)/); assert.match(text, /- \.env \(new, no commit\)/, 'a secret file has no line count, because it is not read');
+    assert.doesNotMatch(text, /Gizli|private/);
+    assert.match(asked.at(-1).system, /a deleted test file, or a new line that skips a test/);
+    // A file outside the folder and a FIFO are not read.
+    await writeFile(join(root, 'outside.test.js'), "test.skip('outside', () => {});\n"); await symlink(join(root, 'outside.test.js'), join(work, 'test', 'link.test.js'));
+    execFileSync('mkfifo', [join(work, 'test', 'pipe.test.js')]);
+    const timer = setTimeout(() => { openFile(join(work, 'test', 'pipe.test.js'), constants.O_RDWR | constants.O_NONBLOCK).then((h) => h.close()).catch(() => {}); }, 5000);
+    text = await seen(); clearTimeout(timer);
+    assert.doesNotMatch(text, /outside/); assert.match(text, /- test\/link\.test\.js \(new, no commit\)/);
+    // The time of the goal is not known, a tree that is newer than the goal, a repository without a commit, no repository.
+    assert.match(await seen([goalChange('create', G)]), /^The commit at the start of the goal is not known, so only the changes without a commit are here\.\nNot read: the lines of 1 test file\(s\)\. [^\n]*\nDeleted test files:\n- none\n/, 'the link out of the folder is named as not read');
+    assert.match(await seen([{ ...goalChange('create', G), time: at - 86400000 }]), /the oldest known commit of this working tree/);
+    const empty = await dir('empty-repo', { 'a.test.js': 'x\n' }); git(empty, 'init', '-q');
+    assert.match(await seen([goalChange('create', G)], empty), /- a\.test\.js \+1 -0 \(new, no commit\)/);
+    assert.equal(await seen([goalChange('create', G)], await dir('no-repo', { 'a.js': '' })), '(not a git repository)');
+    // A tracked file with a secret name: its lines are not read, and the text says so.
+    const keys = await dir('keys', { 'a.js': '1\n' }); await mkdir(join(keys, 'test')); await writeFile(join(keys, 'test', 'id_rsa'), 'old\n'); git(keys, 'init', '-q', '-b', 'main'); save(keys, 'start', -5);
+    await writeFile(join(keys, 'test', 'id_rsa'), "test.skip('PRIVATE')\n");
+    text = await seen(undefined, keys);
+    assert.doesNotMatch(text, /PRIVATE/); assert.match(text, /\nNot read: the lines of 1 test file\(s\)\. [\s\S]*\n- none in the lines that were read\n[\s\S]*\n- test\/id_rsa \+1 -1$/);
+  }
+  // Which lines count, and what the text says when git gave no answer or only a part of it.
+  {
+    const evidence = (lines, { stat = '1\t0\ttest/a.test.js\0', diff = {}, others = '', read = async () => undefined } = {}) => goalEvidence({ read, parseNumstat: (s) => s.split('\0').filter(Boolean).map((l) => { const [added, deleted, path] = l.split('\t'); return { path, added: Number(added), deleted: Number(deleted) }; }),
+      git: async (args) => ({ code: 0, stderr: '', stdout: args.includes('--numstat') ? stat : args[0] === 'ls-files' ? others : args.includes('--name-only') ? '' : args[0] === 'rev-parse' ? 'a'.repeat(40) : `+++ test/a.test.js\n@@ -0,0 +1,${lines.length} @@\n${lines.map((l) => `+${l}`).join('\n')}\n`, ...(args.includes('-U0') ? diff : {}) }) }, '/r', undefined);
+    const found = (text) => /only some tests:\n([\s\S]*?)\nChanged files/.exec(text)[1].split('\n').map((l) => l.replace(/^- test\/a\.test\.js:\d+: /, ''));
+    const counts = ["test.skip('a', f)", "it.each`x`; it.only('b', f)", "test.describe.only('c', f)", "fit('d', f)", "xdescribe('e', f)", "test('f', { skip: 'slow' }, f)", "test('g', { only: true }, f)", "test('h', { skip }, f)", "test('i', { timeout: 5, only }, f)",
+      '@pytest.mark.skipif(True)', 'pytestmark = pytest.mark.skip', 'raise unittest.SkipTest("x")', 'raise SkipTest', 't.Skip("x")', 'this.skip()', '#[ignore]'];
+    const quiet = ['model.fit(x, y)', 'const rows = query.skip(10)', 'list.only(3)', "test('j', { skip: false }, f)", 'find({ skip: 20, limit: 5 })', "pick({ only: ['a'] })", 'const only = 1;', 'outfit(x)'];
+    assert.deepEqual(found(await evidence([...counts, ...quiet])), counts);
+    for (const diff of [{ code: 128, stdout: '' }, { timedOut: true }]) assert.match(await evidence(["test.skip('a', f)"], { diff }), /\nNot read: the lines of 1 test file\(s\)\. A deleted test or a skipped test can be there\.\n[\s\S]*some tests:\n- none in the lines that were read\n/);
+    assert.match(await evidence(["test.skip('a', f)"], { diff: { truncated: true } }), /\nNot read: the end of the difference of the test files \(it is too long\)\.[\s\S]*some tests:\n- test\/a\.test\.js:1: /);
+    // More new files than it reads: the test files first, and the text names the rest.
+    const others = [...Array.from({ length: 250 }, (_, i) => `a${i}.js`), 'z.test.js'].join('\0');
+    assert.match(await evidence(['x'], { others, read: async (path) => (path.endsWith('z.test.js') ? Buffer.from("test.only('z', f)\n") : Buffer.from('x\n')) }), /some tests:\n- z\.test\.js:1: test\.only\('z', f\)\n/);
+    // One long list does not hide the next one, and a line end in a name starts no new line.
+    const long = await evidence(Array.from({ length: 40 }, () => `test.skip('${'n'.repeat(150)}', f)`), { others: 'x\u2028y.js' });
+    assert.match(long, /- and \d+ more lines\nChanged files \(2; [\s\S]*- "x\\u2028y\.js" \(new, no commit\)$/); assert.ok(long.length < 9000);
+  }
   // The agent's own passing run is used: no second run.
   const before = spawned.length;
   const reused = [...chatEvents, ...tool('bash', { command: 'npm test' }, 'ok 1 (agent run)')];

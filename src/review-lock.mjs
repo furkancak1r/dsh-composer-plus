@@ -304,37 +304,40 @@ export function installReviewLock(ctx, home, { snapshots, get, mergeKept, quietT
   // so the model never reads the reason. The model receives the deny, tells the user the reason and ends its turn.
   const stop = (reason) => ({ kind: 'deny', reason });
 
-  ctx.on?.('tools/pre-execute', async (exec, next) => {
-    const decision = await next();
+  /** The denial of one call as the lock sees it now, or undefined. Test gate asks again after a test of many minutes. */
+  const check = async (exec) => {
     await saved;
-    if (!on || (decision?.kind !== 'allow' && decision?.kind !== 'ask')) return decision;
-    if (exec?.name !== 'bash' && exec?.name !== 'pwsh') return decision;
+    if (!on || (exec?.name !== 'bash' && exec?.name !== 'pwsh')) return undefined;
     const agent = exec.agent; const session = agent?.session;
-    if (!session || typeof agent?.id !== 'string') return decision;
+    if (!session || typeof agent?.id !== 'string') return undefined;
     const rootId = rootOf(agent.id);
-    if (rootId === undefined) return decision;
+    if (rootId === undefined) return undefined;
     const rootAgent = agents()?.get?.(rootId);
     const rootSession = rootAgent?.session ?? (rootId === agent.id ? session : undefined);
-    if (!rootSession) return decision;
+    if (!rootSession) return undefined;
     const text = host.argsOf(exec.arguments)?.command;
-    if (typeof text !== 'string' || !/\bgit\b|\bgh\b/.test(text)) return decision;
+    if (typeof text !== 'string' || !/\bgit\b|\bgh\b/.test(text)) return undefined;
     let kept = false;
     try { kept = mergeKept(rootSession.snapshotEvents?.() ?? []); } catch { kept = false; }
-    if (!kept) return decision;
+    if (!kept) return undefined;
     const cwd = folderOf(session) ?? folderOf(rootSession);
-    if (!cwd) return decision;
+    if (!cwd) return undefined;
     await settle(rootId);
     const targets = await mergeTargetsMain(text, exec.name === 'pwsh', cwd, exec.signal);
-    if (targets.length === 0) return decision;
+    if (targets.length === 0) return undefined;
     const what = targets[0].sub === 'push' ? 'push into main' : 'merge into main';
     const head = `Composer Plus review lock: the ${what} was stopped before it ran. `;
     const tail = ' The lock does not start a second review round. Tell the user this reason and end the turn.';
     if ([...runs.values()].some((run) => run.rootId === rootId && !run.skip)) return stop(`${head}The reviewer subagent is still running or its result is not recorded yet.${tail}`);
     const rec = reviews.get(rootId);
-    if (rec && rec.pass === true) return decision;
+    if (rec && rec.pass === true) return undefined;
     if (!rec) return stop(`${head}No reviewer subagent run is recorded for this chat.${tail}`);
     const earlier = rec.blockedBy ? ` (${rec.blockedBy})` : '';
     return stop(`${head}${rec.reason ?? rec.status}${earlier}.${tail}`);
+  };
+  ctx.on?.('tools/pre-execute', async (exec, next) => {
+    const decision = await next();
+    return decision?.kind === 'allow' || decision?.kind === 'ask' ? await check(exec) ?? decision : decision;
   });
 
   ctx.connection?.fetch?.register({
@@ -351,5 +354,5 @@ export function installReviewLock(ctx, home, { snapshots, get, mergeKept, quietT
       return host.json({ on });
     },
   });
-  return { ready: saved, isOn: () => on, reviews, runs, settle };
+  return { ready: saved, isOn: () => on, reviews, runs, settle, check };
 }

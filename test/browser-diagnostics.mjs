@@ -215,7 +215,7 @@ try {
   await toggle(false);
   assert.equal((await read()).on, false);
   assert.deepEqual(errors, []);
-  if (modern) for (const path of [api, '/api/composer-plus.audit-log', '/api/composer-plus.agent-profiles', '/api/composer-plus.merged-worktree-cleanup']) {
+  if (modern) for (const path of [api, '/api/composer-plus.audit-log', '/api/composer-plus.agent-profiles', '/api/composer-plus.merged-worktree-cleanup', '/api/composer-plus.test-gate']) {
     for (const on of [true, false]) {
       const saved = await shell(path, { on });
       assert.equal(saved.status, 200, path + ' ' + saved.text); assert.equal(JSON.parse(saved.text).on, on, path);
