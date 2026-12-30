@@ -27,8 +27,15 @@ Cause: the section "Review" of the three flaky tests (2026-12-17, "Perf, round 2
 - Before the change of index.js, both tests exited 1: "the merge line of the one-round rule" (`test/assistant.test.mjs`) and "one review round, then the reviewer" (`test/assistant-task-guards.test.mjs`). After the change, both exit 0.
 - `npm test` before the review: 241 of 241, exit 0.
 - Case 4 of `test/perf.test.mjs` cannot fail without its fix. A test copy without the `warmUp()` call in `assertFast` passed all cases in 5 of 5 runs. The cause: cases 1 to 3 call `calibration` many times first, so V8 has optimized it before case 4.
-- The assertion itself can fail. A copy with only case 4 and no `assertFast` before it failed in 3 of 3 runs (the first two units took 494 to 537 ms, the others 11 to 14 ms). With one `assertFast` before it, the copy passed in 3 of 3 runs. So the assertion is correct, but its place in the file hides the fault.
+- The assertion itself can fail. A copy with only case 4 and no `assertFast` before it failed in 3 of 3 runs (the first two units took 494 to 537 ms, the others 11 to 14 ms). With one `assertFast` before it, the copy passed in 3 of 3 runs.
+- This does not prove the warmup. Without `warmUp()`, one `assertFast` also makes the loop fast, because it calls `calibration` at least two times. So case 4 cannot find a missing warmup at any place after an `assertFast`, and a move of case 4 does not repair it. A repair must check the units inside `assertFast` (the proposal in "Perf, round 2"). Not verified: Node 22 and Node 24.
 - Not deleted: the three test copies `test/tmp-proof-alone.mjs`, `test/tmp-proof-case-nowarm.mjs` and `test/tmp-proof-perf-nowarm.mjs`. The removal guard refused the `rm` command, because the command also had a pipe. The step stopped there. The files are not tracked and are in no commit.
+
+## Review (one round, 2026-12-30, separate read-only agent, on `d5a5fde8`: P0 0, P1 0, P2 0, P3 1, P4 0; a second round is forbidden)
+
+- P3, this file, section "Evidence": the text said that the place of case 4 hides the fault. This was false. The reviewer ran case 4 after one `assertFast` without `warmUp()`, and it passed in 4 of 4 runs. The author repeated it: passed, 9.6 to 10.4 ms for each unit. Correction: the evidence item about the warmup. No code changed, so no new test.
+- No finding in index.js, in the tests or in the docs. The reviewer also saw both tests exit 1 with the old text. No native speaker checked the translations.
+- origin/main moved to `aec1234e` (v1.59.0) during the work. A trial merge (`git merge-tree`) had no conflict. This branch does not contain that merge.
 
 # Weekly error fixes: task lines, removal refusal, BOM, old approve button (branch fix/weekly-composer-error-fixes-clean, base main efc86a2b, 2026-12-30; not live)
 
