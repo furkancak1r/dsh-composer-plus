@@ -48,7 +48,16 @@ The agent also made 16 wrong versions in scratch copies, and the new tests faile
 
 After the corrections, `node --test test/tether-gateway.test.mjs` passes 49 of 49 on Node 26. In a scratch copy without the two corrections, only these two tests of the nine push tests fail.
 
-Approval of the owner (typed in the chat, 2026-12-30): "Onaylıyorum (canlı değil): fix/push-attempt-history dalında review'un iki bulgusunu testleriyle düzelt, plana yaz, güncel main ile birleştir, commit'le, dalı origin'e push et, CI yeşil olunca main'e al ve main'i push et."
+Approval of the owner (typed in the chat, 2026-12-30): "Onaylıyorum (canlı değil): fix/push-attempt-history dalında review'un iki bulgusunu testleriyle düzelt, plana yaz, güncel main ile birleştir, commit'le, dalı origin'e push et, CI yeşil olunca main'e al ve main'i push et." Auto review refused the commit of the corrections. The owner then approved the commit of the three files, the merge, the push and main again in the chat (10:28).
+
+## Checks after the merge of main `c8bed06f` (2026-12-30, on `5e6a0629`)
+
+- `node --test test/tether-gateway.test.mjs`: 49 of 49 on Node 26.
+- `npm test` on Node 26: the first run gave 237 of 238, and `test/predict.test.mjs` ended with exit code 13. The second run gave 238 of 238. The load was 13.95 before the first run.
+- `npm test` on Node 22: 238 of 238.
+- `test/predict.test.mjs` and its code are the same as on main. The test gives two requests 20 ms to start. In a scratch copy, a delay of 60 ms for these two requests gives the same exit code 13: the third request then becomes the first one and waits for a release that comes only after it. Thus a slow start under load is the probable cause, but the failed run itself was not traced. This branch does not change that test.
+
+The CI results are not in this file, because each new commit needs a new CI run. Read them on GitHub for the last commit of the branch and for the merge commit of main.
 
 ---
 
