@@ -4,6 +4,7 @@
 //    "Goal check failed … `npm test` exited with code 1"; no verifier call; the goal bar and the Goal check row stay.
 // 2. Round 2: write logout.js, `npm test` (passes), complete → the Host does not run the test again (test.js counts its
 //    runs), one verifier call answers "not done" (README) → the model reads the gap; the goal stays active.
+//    It is the second refusal in a row: the model also reads the count and the open part of round 1 (the failed test).
 // 4. Between rounds 2 and 3: the row shows the failed verifier result; Run now updates it; Edit → Token limit → Save posts
 //    {sessionId, check: {tokens}}; Clear posts check: null.
 // 3. Round 3: README edit, `npm test`, complete → the verifier passes (its input has the goal, git status and the chat
@@ -234,6 +235,8 @@ try {
       const r2 = updateOf('A', 2);
       assert.ok(r2?.text.includes('README does not mention the logout button'), r2?.text);
       assert.match(r2.text, /Goal check failed/);
+      assert.match(r2.text, /refused the completion of this goal 2 times in a row\. The open parts of the check before this one were:\n- The test command exited with code 1: `npm test`\. Output \(end\): [^\n]*not ok 1 - logout\.js is missing\n/);
+      assert.ok(!r1.text.includes('in a row'), 'the first refusal has no count');
       assert.equal(await runs(), 2, 'only the agent\'s own npm test ran in round 2');
       assert.equal(verifiers().length, 1, 'one verifier call');
       assert.ok(verifiers()[0].input.includes('The agent\'s own newest run of `npm test` passed'), 'the verifier read the agent\'s own run');

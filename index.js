@@ -4406,12 +4406,14 @@ export const GOAL_COMMAND_MAX = 2000;
 export const GOAL_MINUTES_MAX = 10080; // one week
 export const GOAL_TOKENS_MAX = 1e9;
 const GOAL_TAIL = 4000;
+const GOAL_OPEN_PARTS = 10; // open parts of a refused completion that goal-check.json keeps for the next refusal
 const cutEnd = (text, max) => (text.length > max ? `${text.slice(0, max)}…` : text);
 const tailOf = (text, max) => (text.length > max ? `…${text.slice(-max)}` : text);
 
 
-/** Saved settings: `{on, model?, sessions: {[sessionId]: {command?, minutes?, tokens?, window?, last?, at}}}`. No file or a
- * broken file reads as on with no own model; only a saved `on: false` (the user's switch) turns it off. */
+/** Saved settings: `{on, model?, sessions: {[sessionId]: {command?, minutes?, tokens?, window?, last?, refused?, at}}}`. No
+ * file or a broken file reads as on with no own model; only a saved `on: false` (the user's switch) turns it off.
+ * `refused` is the series of refused completions (countRefusal). */
 export const goalCheckStore = (file) => settingsStore(file, (v) => ({
   on: v?.on !== false, ...savedModel(v),
   sessions: plainObject(v?.sessions) ? Object.fromEntries(Object.entries(v.sessions).filter(([id, e]) => isText(id) && plainObject(e))) : {},
@@ -4622,12 +4624,35 @@ export async function subagentUsage({ persistence, sessionQuery }, id, since, si
 }
 
 const GOAL_BLOCK_HINT = '\nIf the same check keeps failing because of something outside your control (for example a missing service or a missing permission), call update_goal with action blocked when the goal tool allows it, and name that cause.';
-/** The text that the model reads in place of the update_goal result when the check fails. */
-export function denyReason(r) {
-  const head = 'Goal check failed: the goal stays active. Composer Plus checks the work before a goal completes, so the agent that did the work does not approve it.';
+const testEnd = (r) => (Number.isSafeInteger(r.code) ? `exited with code ${r.code}` : 'did not finish');
+/** The parts that a refused check found open, short enough to save (about 300 characters each): the failed test with the
+ * end of its output (two failures can have the same exit code), or the verifier's gaps. */
+function openParts(r) {
+  if (r.stage === 'test') return [`${cutEnd(`The test command ${testEnd(r)}: \`${r.command}\``, 100)}${r.tail ? `. Output (end): ${tailOf(r.tail.trim().replace(/\s+/g, ' '), 180)}` : ''}`];
+  const all = r.missing?.length ? r.missing : [r.reason || 'The verifier gave no reason.'];
+  const parts = all.slice(0, GOAL_OPEN_PARTS).map((m) => cutEnd(m, 300));
+  const more = (Number.isSafeInteger(r.total) ? r.total - r.verified : all.length) - parts.length;
+  return more > 0 ? [...parts, `${more} more open part(s)`] : parts;
+}
+/** The saved series of refused completions after one more refusal: `{goalId, checks: [{n, step, open}]}`, the newest two.
+ * `n` is the number of refusals in a row up to that check and `open` its open parts. `step` is the seq of the model's
+ * answer that asked for the completion: two calls of one answer count once. A check that Turn rollback or dsh-rewind
+ * withdrew (`hidden`) and a damaged one are left out. Another goal, or no check that is left, starts at 1. */
+function countRefusal(saved, goalId, step, open, hidden) {
+  const checks = (plainObject(saved) && saved.goalId === goalId && Array.isArray(saved.checks) ? saved.checks : []).filter((c) => plainObject(c) && Number.isSafeInteger(c.n) && c.n > 0
+    && Number.isSafeInteger(c.step) && !hidden(c.step) && Array.isArray(c.open) && c.open.length > 0 && c.open.every((p) => typeof p === 'string'));
+  const last = checks.at(-1);
+  return { goalId, checks: last?.step === step ? [...checks.slice(0, -1), { ...last, open }] : [...checks, { n: (last?.n ?? 0) + 1, step, open }].slice(-2) };
+}
+/** The text that the model reads in place of the update_goal result when the check fails. From the second refusal in a row
+ * (`refused` is the series of countRefusal) it also gives the count and the open parts of the check before. They come before
+ * the present result, because the next verifier reads only the end of a long tool result (goalTranscript). The text does not
+ * say that the two lists are equal: the verifier can use other words for the same part. */
+export function denyReason(r, refused) {
+  const [before, present] = refused?.checks.length === 2 ? refused.checks : [];
+  const head = `Goal check failed: the goal stays active. Composer Plus checks the work before a goal completes, so the agent that did the work does not approve it.${before === undefined ? '' : `\nGoal check refused the completion of this goal ${present.n} times in a row. The open parts of the check before this one were:\n${before.open.map((p) => `- ${p}`).join('\n')}\nCompare them with the result below. The two checks can use different words for the same part. When a part is still open, do not repeat the same attempt: find the cause and use a different approach.\nThe result of this check:`}`;
   if (r.stage === 'test') {
-    const how = Number.isSafeInteger(r.code) ? `exited with code ${r.code}` : 'did not finish';
-    return `${head}\nThe test command \`${r.command}\` ${how}.${r.tail ? `\nOutput (end):\n${r.tail}` : ''}\nFix the cause and run the test again, then call update_goal with action complete again.${GOAL_BLOCK_HINT}`;
+    return `${head}\nThe test command \`${r.command}\` ${testEnd(r)}.${r.tail ? `\nOutput (end):\n${r.tail}` : ''}\nFix the cause and run the test again, then call update_goal with action complete again.${GOAL_BLOCK_HINT}`;
   }
   if (r.stage === 'verifier' && r.items?.length) {
     const open = r.items.filter((i) => i.verdict !== 'verified');
@@ -4811,6 +4836,25 @@ export function installGoalCheck(ctx, home, file = join(home, 'storages', 'dsh-c
     }
   };
   const rootSession = (agent) => agent?.session !== undefined && agent.session.header?.origin !== 'subagent';
+  // The series of refused completions of the chat's goal, for the refusal text. Only the gate counts (Run now is no
+  // completion). A pass ends the series; a check that could not finish does not change it. Without a saved file there is
+  // no series, and the refusal itself stays.
+  const refusedSeries = async (id, events, result) => {
+    if (result.stage === 'error') return undefined;
+    const step = events.findLast((e) => e.type === 'assistant/message')?.seq ?? -1;
+    let series;
+    try {
+      await save(id, (e) => {
+        const { refused, ...rest } = e ?? {};
+        series = result.ok ? undefined : countRefusal(refused, goalOf(events).goal.id, step, openParts(result), withdrawn(events));
+        return series === undefined ? rest : { ...rest, refused: series };
+      });
+    } catch (error) {
+      ctx.logger?.warn?.(`dsh-composer-plus: refused completion not saved: ${error?.message ?? error}`);
+      return undefined;
+    }
+    return series;
+  };
 
   // The gate. It asks the gates after it first (`next()`) and checks only a call that they allow; a gate before it that
   // refuses the call never reaches it. (Auto Review classifies before it and asks the user, when it must, after it.)
@@ -4826,7 +4870,8 @@ export function installGoalCheck(ctx, home, file = join(home, 'storages', 'dsh-c
       result = { ok: false, stage: 'error', reason: String(error?.message ?? error) };
     }
     if (exec.signal?.aborted) return { kind: 'cancel' };
-    return result.ok ? decision : { kind: 'deny', reason: denyReason(result) };
+    const refused = await refusedSeries(exec.agent.id, events, result);
+    return result.ok ? decision : { kind: 'deny', reason: denyReason(result, refused) };
   });
 
   // The budget: at each idle edge of a top-level chat with an active goal. Over the limit → dsh's own blocked state (the
@@ -12975,7 +13020,7 @@ You are the user's personal assistant in this chat. Your name is ${ASSISTANT_NAM
 - The next two scope rules apply only when a new approval is required. Remaining steps means steps requiring that consent. Keep still-valid independent approvals. Never renew them just because another message arrived.
 - Auto review reads the newest approval of the user as the whole scope of that work: an \`onay\` block names every remaining step of the work, not only the step that Auto review denied.
 - When you relay an approval or write a task, keep the scope of the user's approval: add no step, method, access path or condition that the approval does not name. When the work needs more steps (for example a read-only check before or after a copy), ask for all of them first in one \`onay\` block. An agent may always delete the temporary files that it created in its task.
-- Before a merge, an agent other than the one that wrote the change reviews the final diff. When the agent that merges cannot start a separate reviewer, run the review in your own separate subagent or give the work to a branch chat (chat_new with branch true).
+- Before a merge, an agent other than the one that wrote the change reviews the final diff. When the agent that merges cannot start a separate reviewer, run the review in your own separate subagent or give the work to a branch chat (chat_new with branch true). One exception: a chat with the after_review line does that one review itself when its reviewer cannot start or gives no result, and says so in its report. This counts as the one review round. A refusal of the subagent call by Auto review is not such a case: the chat stops and reports.
 - In a live deploy task, tell the agent to run the exact deploy command (the runbook line) as the whole command, with nothing before or after it (no redirect, echo, date or tail).
 - When a subagent reports an Auto review denial without a reason, write that the reason is not verified. Do not give a cause, and do not tell the user to stop writing in this chat unless the reviewer reason says so.
 - When a task tells an agent to save files outside the repository (for example screenshots in /tmp), the task also says when the agent deletes them.
@@ -13160,7 +13205,10 @@ export const MERGE_MAIN_LINES = {
   // 2026-12-17 (Furkan's one-round rule): each change gets exactly one review-guard round. All its findings are fixed, each
   // P0/P1/P2 fix gets a test, the tests run, and the merge follows with no second round, also after a P0, P1 or P2 finding.
   // review-guard also gives P0 (its SKILL.md), so the line names P0 to P4 (Furkan's approval of 2026-12-17).
-  after_review: 'Before any merge or push into main: run review-guard on the final diff exactly once (one review round). Fix all its findings (P0 to P4), add a test for each P0/P1/P2 fix, and run the tests. Then do the merge steps below without another review round. A second or later review round is forbidden, also when the round had a P0, P1 or P2 finding. In IMPLEMENTATION_PLAN.md, do not cite line numbers of the plan file itself. Push the branch only after the fixes of that review round pass the tests. The approval of the merge into main also covers the commits of the branch, the review fixes, the plan record, the branch push, the CI run and the push of main. It does not cover a live deploy, a write to a live database or SAP, a release, an npm publish, the removal of a branch or folder, or a message to a person. Then, when the repository has a GitHub Actions workflow that runs on push, wait until the branch run passes (gh run watch) before the merge into main; when it fails, fix it on the branch and do not merge. When the branch push starts no run and the workflow has workflow_dispatch, start it by hand. Commit every plan and state record on the branch before the merge into main. After the merge, make no commit on the branch: report the merge result instead, so the branch has no commit that main lacks. When a merge of origin/main into the branch has conflicts, resolve each conflict by hand with the edit tool and combine the changes of both sides. Regenerate generated files only with the repo\'s own build command. Write no merge script. Run each git commit as its own command. When Auto review denies a step during a merge, stop and report: do not abort the merge.',
+  // 2026-12-30: a reviewer that has the writer's chat also has its assumptions, so the line names a new subagent, not
+  // subagent_fork (a copy of the chat). The fallback is the same one round, because a reviewer can give no result. It does
+  // not cover a refusal by Auto review (TASK_LINES: stop that step). The review rule of the assistant prompt names it too.
+  after_review: 'Before any merge or push into main: run review-guard on the final diff exactly once (one review round). Fix all its findings (P0 to P4), add a test for each P0/P1/P2 fix, and run the tests. Then do the merge steps below without another review round. A second or later review round is forbidden, also when the round had a P0, P1 or P2 finding. The reviewer is a new subagent that did not write the change (the subagent tool, not subagent_fork, which copies this chat). Give it the goal, the folder, the diff range and the review-guard skill, not your reasoning. When Auto review refuses the subagent call, stop and report. When no subagent can start for another reason, or it gives no result, do that one review yourself and say so in the report. In IMPLEMENTATION_PLAN.md, do not cite line numbers of the plan file itself. Push the branch only after the fixes of that review round pass the tests. The approval of the merge into main also covers the commits of the branch, the review fixes, the plan record, the branch push, the CI run and the push of main. It does not cover a live deploy, a write to a live database or SAP, a release, an npm publish, the removal of a branch or folder, or a message to a person. Then, when the repository has a GitHub Actions workflow that runs on push, wait until the branch run passes (gh run watch) before the merge into main; when it fails, fix it on the branch and do not merge. When the branch push starts no run and the workflow has workflow_dispatch, start it by hand. Commit every plan and state record on the branch before the merge into main. After the merge, make no commit on the branch: report the merge result instead, so the branch has no commit that main lacks. When a merge of origin/main into the branch has conflicts, resolve each conflict by hand with the edit tool and combine the changes of both sides. Regenerate generated files only with the repo\'s own build command. Write no merge script. Run each git commit as its own command. When Auto review denies a step during a merge, stop and report: do not abort the merge.',
 };
 export const MERGE_MAIN_PARAM = { type: 'string', enum: Object.keys(MERGE_MAIN_LINES),
   description: 'When the text or the user\'s message of this turn mentions a merge or push into main: "none" if the task must not merge into main, "after_review" if it must (this needs a review-guard skill). Each adds one fixed line to the text; do not add a merge step that the user did not ask for.' };
@@ -19389,7 +19437,7 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
 export const ASSISTANT_MORNING_PATH = '/api/composer-plus.assistant-morning';
 export const MORNING_TITLE = 'Morning summary';
 export const MORNING_PROMPT = `Write the morning summary for the user, per project, in the user's language.
-Sources: chats_list (the chats updated in the last 24 hours and their projects), list_agents when you have it (running, finished and blocked tasks), the to-do list in the runtime context, and schedule_list (the last state of the automations).
+Sources: chats_list (the chats updated in the last 24 hours and their projects), list_agents when you have it (running, finished and blocked tasks), the to-do list in the runtime context, and schedule_list (the last state of the automations). When a source fails or gives no data, name it in the summary and do not fill the gap from memory. Write this in the text of the first project, or in the chat sentence when there is no project. A runtime context without a to-do list is normal (the list is empty): do not name it.
 In the first answer of this turn, call status_summary_set with the summary: 1 or 2 sentences per project, at most 8 projects. When a subagent collects details, call status_summary_set again when its result comes.
 In the chat, write only one sentence: the one thing that the user must do today.`;
 const MORNING_TIME = /^(?:[01]\d|2[0-3]):[0-5]\d$/;

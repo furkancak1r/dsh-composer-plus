@@ -141,7 +141,7 @@ try {
       await page.evaluate(() => { const k = 'dsh-composer-plus.features'; localStorage.setItem(k, JSON.stringify({ ...JSON.parse(localStorage.getItem(k)), assistantReplyCards: false })); });
       await page.reload(); await chatShows(20000)().catch(() => {}); await pause(700); m.off = { runs: await frames() }; console.log(`  OPEN off: ${brief(m.off.runs)}`);
       await context.close(); await stop(demo.child); demo = await startDemo(bin, where, 3900 + index);
-      await openPage(); await damon.waitFor({ timeout: 20000 }); await pause(1500);
+      await openPage(); await damon.waitFor({ timeout: 20000 });
       const fullGet = (url) => rollbackGet(url) && url.searchParams.get('withdrawn') !== '1'; const full = [];
       await page.route(fullGet, (route) => { full.push(route); });
       await record('cold'); await page.unroute(fullGet); for (const route of full) await route.continue().catch(() => {});

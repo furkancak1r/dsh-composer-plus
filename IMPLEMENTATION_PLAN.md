@@ -40,8 +40,15 @@ Allowed paths: `index.js`, `src/host/chat-read.mjs`, `src/client/10-core.js`, `s
 
 ## State
 
-- 2026-12-30: the code (`4fb46811`, then `e1db62c3`), its tests, the review round and the measurement are done. Local only: no push, no merge, not live.
-- **A gain is not proved.** The merge into main is a separate decision of the owner. Damon starts it after a check for the owner's own changes.
+- 2026-12-30: the code (`4fb46811`, then `e1db62c3`), its tests, the review round and the measurement are done. Not live.
+- **A gain is not proved.** The owner knows this and decided to take the change into main (2026-12-30, exact text, relayed by Damon): "Olsun kar kardır al sen". The approval covers the branch push, the CI and the push of main. It does not cover the live copy, a release, or the removal of a branch or worktree.
+
+## Merge of origin/main `21be398e` (2026-12-30)
+
+- One conflict, in this file: both sides stay. `index.js` and `docs/features.json` merged without a conflict. `npm run build:client` and `npm run build:readme` changed no file.
+- The first `npm test` on the merged content: 239 of 240. `test/browser-inventory.test.mjs`, new on main, permits 475 fixed waits, and the case `cold` had added one (476).
+- Correction: the wait of 1.5 s in the case `cold` is removed, because the test already waits for the Damon row. The limit did not change. `test/browser-reply-open.mjs` passes again on dsh 0.2.2-rc.3, 0.3.0-rc.5 and 0.4.0-alpha.1.
+- `npm test` after the correction: 240 of 240.
 
 ## Checks (2026-12-30, on `e1db62c3`)
 
@@ -77,7 +84,136 @@ Median (range) in ms, 5 runs per side, order A, B, B, A, 0 failed runs. "Apart" 
 
 - A clear gain, a real first click in the owner's DSH, a slow network, and a measurement on another dsh version.
 - dsh 0.2.0-rc.2 and 0.2.1-rc.2 (`AGENTS.md`, rule 5): they are not installed on this Mac.
-- The merge with the newer main (`eb56512f`), and `npm test` on that content.
+- The merge with the owner's two commits `eb56512f` and `6fb57974`. They are only in the local main, not in origin/main, and this branch does not contain them.
+
+---
+
+# Goal check: a repeated refusal says so (branch feat/goal-check-repeat-refusal, base main 5a4d1873, 2026-12-30; not live)
+
+Goal: when Goal check refuses the completion of the same goal two or more times in a row, the refusal text gives the count and the open parts of the previous and the present check. Source: an X post that the owner sent, "If the same defect returns twice". The gain is small and not measured.
+
+## Finish condition
+
+- `node --test test/goal-check.test.mjs` exits 0 with the new cases: second refusal, reset after a pass, reset for a new goal, `error` result, Run now, two calls at the same time, a withdrawn answer, old and damaged saved data, a file that cannot be saved.
+- One review round is closed. Each job of `CI_JOBS` is green on the last commit of the branch, and on main.
+
+## Design
+
+- `goal-check.json` keeps `refused: {goalId, checks: [{n, step, open}]}` for each chat, with the newest two refusals. `last` does not change, because Run now writes it too.
+- Only the gate (`tools/pre-execute`) counts. A pass or another goal starts the count again. A check that ends in `error` and Run now do not change it.
+- A refusal that Turn rollback or dsh-rewind withdrew does not count. Limit: when both saved refusals are withdrawn, the count starts again, also when older ones stay in the chat.
+- `step` is the seq of the model's answer that asked for the completion. All tool calls of one answer have the same `step`, so they count once, also when the log moved between them. The seq of the last event is not used: a tool call or result changes it.
+- At most 10 parts of about 300 characters are saved for each check, with the number of the parts that are left out. A failed test is one part, with the end of its output.
+- The previous parts come before the present result: `goalTranscript` gives the next verifier only the last 2,000 characters of a tool result.
+- The text does not say that the two lists are equal, because the verifier can use other words. It asks for a different approach and keeps the existing sentence about `blocked`. dsh permits `blocked` only from the third goal round (`blockedAfterConsecutiveRounds`), so the text says "when the goal tool allows it".
+- There is no automatic block. When the count cannot be saved, the completion is still refused, without a count.
+- No new switch, setting, label or screenshot: this is a part of Goal check. Tether shows the text as the `update_goal` result, so it needs no change.
+
+## Review (one round, 2026-12-30)
+
+The round found P0: 0, P1: 0, P2: 0, P3: 2, P4: 4. Each finding is corrected. There is no second round.
+
+- P3: the previous parts came after the present result and could push it out of the next verifier's input. They come first now, with a test through `goalTranscript`.
+- P3: two failed tests with the same exit code looked equal. The saved part has the end of the output now, with a test.
+- P4: a damaged saved series could stop the gate with an exception. Each saved check is validated now, with test inputs.
+- P4: a rollback of the newest refusal deleted the whole series. Only the withdrawn refusal is left out now, with a test for both rollback kinds.
+- P4: the count helper of the test gave 1 for a text that is not a refusal. It gives 0 now.
+- P4: the Vietnamese sentence could mean "check again". It is corrected.
+
+## Checks after the review (2026-12-30, on this Mac, Node 26.15.1)
+
+- `node --test test/goal-check.test.mjs`: exit 0. The docs, routes, Tether parity and architecture tests: exit 0.
+- `test/browser-goal-check.mjs` passes on dsh 0.2.1-rc.2 and on 0.3.0-rc.5 (a throwaway dsh and a fake model): the second refusal has the count and the open part of the first one.
+- `npm test` runs in CI only.
+
+Not verified: the effect on real goals (fewer repeated attempts), and dsh 0.4.0.
+
+---
+
+# The review of the merge line is the work of a new subagent (branch feat/after-review-separate-reviewer, base main 5a4d1873, 2026-12-30; not live)
+
+Source: an X link of Furkan. His rule: examine the post, and build what helps our system. The idea that we use: a reviewer that has the chat of the writer also has the assumptions of the writer.
+
+Approval of Furkan (2026-12-30): the sentences in the `after_review` line, the test, `docs/features.json`, `llms.txt`, this plan, the commits, one review round, the push of the branch, green CI, then the merge and the push of main. It does not cover the live copy, a release, or the removal of a branch or folder.
+
+Second approval of Furkan (2026-12-30, after the review): the stop rule for a refusal by Auto review in the `after_review` line, and the exception for a self-review in the review rule of the assistant prompt.
+
+## Finish condition
+
+- `node --test test/assistant.test.mjs test/assistant-task-guards.test.mjs` exits 0 with the new case.
+- `node scripts/build-docs.mjs --check` exits 0.
+- One review round is closed, with each finding corrected and a test for each P0, P1 and P2.
+- Each job of `CI_JOBS` is green on the last commit of the branch, and on the merge commit of main. The full suite runs only in the CI.
+
+## Design
+
+- The line says who does the one review: a new subagent that did not write the change. It names the `subagent` tool and excludes `subagent_fork`, because a fork copies the chat of the writer.
+- The reviewer gets the goal, the folder, the diff range and the review-guard skill. It does not get the reasoning of the writer.
+- Fallback: when no subagent can start or it gives no result, the writer does that one review and says so in the report. This is the same round. The reason: this plan has several records of a reviewer that gave no result.
+- When Auto review refuses the subagent call, the chat stops and reports. The fallback does not cover this case.
+- The review rule of the assistant prompt names the same exception, so that both texts give one rule.
+- The start of the line and the one-round rule do not change. Thus `mergeKept` still recognizes the line, and a chat that has the old line keeps it.
+- The line has 2077 characters (1674 before). A task text keeps 3650 of the 8000 characters with the line and the fixed task lines.
+- Review lock does not change. When it is on, a self-review is not sufficient for the merge, because the lock needs the recorded run of a reviewer subagent (read in the code, not tested in the app).
+
+## Review (one round, separate read-only subagent, on `8e400854`: P0 0, P1 0, P2 0, P3 2, P4 1; all corrected; a second round is forbidden)
+
+1. P3: the fallback also covered a refusal of the subagent call by Auto review, against the fixed task line that stops a refused step. Fix: the line says stop and report. The test pins it.
+2. P3: the review rule of the assistant prompt always asked for another agent, but the line permits a self-review. Fix: the rule names the exception. The test pins it.
+3. P4: the number of self-reviews in this plan was wrong, here and in two code comments. Fix: the number is removed in the three places.
+
+## Checks after the review (2026-12-30, on this Mac)
+
+- `node --test test/assistant.test.mjs test/assistant-task-guards.test.mjs`: 2 of 2, exit 0. `node test/user-words.test.mjs`, `node test/review-lock.test.mjs` and `node scripts/build-docs.mjs --check`: exit 0.
+
+Not verified:
+
+- That a separate reviewer finds more defects in our system. No measurement exists.
+- The behavior of a model with the new line in a real dsh chat.
+- A risk that the reviewer named: when a branch chat ends its turn while its reviewer runs, the assistant can report the task as finished too early. This code is older than this branch, and it did not change here.
+
+---
+
+# Morning summary names a missing source, and a limit for fixed waits (branch feat/morning-source-gaps-wait-limit, base main 5a4d1873, 2026-12-30; not live)
+
+Source: two X links of Furkan. His rule: examine the post, and build a similar improvement when it helps our system.
+
+## Finish condition
+
+- `node test/assistant-morning.test.mjs` and `node test/browser-inventory.test.mjs` exit 0.
+- The count of the test equals the count of a separate search.
+- One review round is closed, with each finding corrected and a test for each P0, P1 and P2.
+- Each job of `CI_JOBS` is green on the last commit of the branch, and on the merge commit of main.
+
+Only these two test files run on this Mac, because a timing measurement runs here. The full suite runs in the CI.
+
+## Design
+
+- A: `MORNING_PROMPT` gets one sentence: a source that fails or gives no data is named in the summary, and memory does not fill the gap. An automation task keeps the prompt that it was made with. Thus a morning summary that is already on gets the sentence only when the user changes its time, or switches it off and on. This branch changes no task of the user.
+- B: `test/browser-inventory.test.mjs` counts the fixed waits of 500 ms or more in all browser tests and has one limit, 475. A line with the comment `fixed wait: <reason>` does not count. The old waits stay.
+- What counts: `await` of `pause`, `waitForTimeout` or a similar name with a number, and `await new Promise((r) => setTimeout(r, 1000))`. A comment, a string and a time limit in `Promise.race` do not count.
+
+## Count (2026-12-30, on 5a4d1873)
+
+- The earlier number (480) is the number of lines with such a call. These lines have 482 calls. 8 of them are time limits in `Promise.race`, so 474 are fixed waits. One more wait uses `setTimeout` directly. The sum is 475, in 98 files.
+- Two separate counts give 475: a plain `grep`, and the syntax tree of Node's own parser.
+
+## Review (one round, separate read-only agent, on `553b0262`: P0 0, P1 0, P2 0, P3 4, P4 4; all corrected; a second round is forbidden)
+
+1. P3: the prompt did not say where the note about a missing source goes, and an empty to-do list looked like one. Fix: the text of the first project, or the chat sentence without a project. An empty list is normal.
+2. P3: the count did not see `pause(1e3)`, `pages[0].waitForTimeout(500)`, `page?.waitForTimeout(500)` and a promise with two parameters. Fix: the pattern sees them. The comment names the forms that it does not see.
+3. P3: a comment inside the call hid the wait. Fix: a comment becomes a space.
+4. P3: some parts of the patterns had no test input. Fix: new inputs. Each of 21 changed copies of the patterns (in memory, not in the file) is red now.
+5. P4: a regular expression after `)` and a nested template string can be read wrong. Fix: the comment names both limits.
+6. P4: a reason in a block comment counted for each line of the comment. Fix: only a `//` comment counts.
+7. P4: the error message did not name the line for a call of more than one line. Fix: "at the end of the line where the wait starts".
+8. P4: the feature text did not have the new rule. Fix: `docs/features.json`, and `llms.txt` from `npm run build:readme`.
+
+## Checks after the review (2026-12-30, on this Mac)
+
+- `node test/assistant-morning.test.mjs` exits 0 on Node 26. `node test/browser-inventory.test.mjs` exits 0 on Node 26 and Node 22, with 475 of 475. The plain `grep` still gives 475.
+
+Not verified: how a model follows the new sentences in a real morning summary.
 
 ---
 
