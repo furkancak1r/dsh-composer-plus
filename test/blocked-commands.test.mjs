@@ -135,17 +135,20 @@ try {
   const file = join(home, 'storages/dsh-composer-plus/blocked-commands.json');
   const listeners = []; const routes = new Map();
   let policy; // the chat's effective approval policy (dsh-user-approval `effectivePolicy`: its override, else the default)
+  const desktopHeaders = { host: 'localhost', origin: 'http://localhost', 'sec-fetch-site': 'same-origin', 'content-type': 'application/json' };
   installBlockedCommands({
     on: (name, fn) => listeners.push([name, fn]),
     get: (name) => (name === 'approval' ? { effectivePolicy: () => policy ?? 'ask', overrideOf: () => undefined } : undefined),
-    connection: { fetch: { register: (r) => routes.set(r.path, r) } },
+    connection: { browserPeer: 'me', admit: () => ({ peer: 'me' }), fetch: { register: (r) => routes.set(r.path, r) } },
   }, home, file);
   const gate = listeners.find(([n]) => n === 'tools/pre-execute')[1];
   const run = (name, command, downstream = { kind: 'allow' }, raw = false) => gate({ name, arguments: raw ? { command } : JSON.stringify({ command }), agent: { session: {} } }, async () => downstream);
-  const call = async (method, body) => {
-    const r = await routes.get(BLOCKED_PATH).fetch(new Request(`http://h${BLOCKED_PATH}`, method === 'GET' ? {} : { method, body: typeof body === 'string' ? body : JSON.stringify(body) }));
+  const call = async (method, body, headers = desktopHeaders) => {
+    const r = await routes.get(BLOCKED_PATH).fetch(new Request(`http://localhost${BLOCKED_PATH}`, method === 'GET' ? { headers } : { method, headers, body: typeof body === 'string' ? body : JSON.stringify(body) }));
     return { status: r.status, data: await r.json() };
   };
+  assert.equal((await call('GET', undefined, {})).status, 403, 'unauthenticated GET refused');
+  assert.equal((await call('POST', { on: false }, { ...desktopHeaders, 'x-composer-plus-via': 'computer' })).status, 403, 'remote relay POST refused');
   let r = await call('GET');
   assert.deepEqual(r.data, { on: true, rules: [] }, 'on with no rules');
   assert.deepEqual(await run('bash', 'npm publish'), { kind: 'allow' }, 'no rules: nothing changes');
@@ -212,11 +215,11 @@ try {
   // A broken file reads as on with its good rules.
   await writeFile(file, '{"on": true, "rules": [{"rule": "", "mode": "block"}, {"rule": "rm -rf", "mode": "ask"}]}');
   const again = new Map();
-  installBlockedCommands({ on() {}, get() {}, connection: { fetch: { register: (x) => again.set(x.path, x) } } }, home, file);
-  assert.deepEqual(await (await again.get(BLOCKED_PATH).fetch(new Request(`http://h${BLOCKED_PATH}`))).json(), { on: true, rules: [{ rule: 'rm -rf', mode: 'ask' }] });
+  installBlockedCommands({ on() {}, get() {}, connection: { browserPeer: 'me', admit: () => ({ peer: 'me' }), fetch: { register: (x) => again.set(x.path, x) } } }, home, file);
+  assert.deepEqual(await (await again.get(BLOCKED_PATH).fetch(new Request(`http://localhost${BLOCKED_PATH}`, { headers: desktopHeaders }))).json(), { on: true, rules: [{ rule: 'rm -rf', mode: 'ask' }] });
   await writeFile(file, 'not json');
   const third = new Map();
-  installBlockedCommands({ on() {}, get() {}, connection: { fetch: { register: (x) => third.set(x.path, x) } } }, home, file);
-  assert.deepEqual(await (await third.get(BLOCKED_PATH).fetch(new Request(`http://h${BLOCKED_PATH}`))).json(), { on: true, rules: [] });
+  installBlockedCommands({ on() {}, get() {}, connection: { browserPeer: 'me', admit: () => ({ peer: 'me' }), fetch: { register: (x) => third.set(x.path, x) } } }, home, file);
+  assert.deepEqual(await (await third.get(BLOCKED_PATH).fetch(new Request(`http://localhost${BLOCKED_PATH}`, { headers: desktopHeaders }))).json(), { on: true, rules: [] });
 } finally { await rm(root, { recursive: true, force: true }); }
 console.log('blocked commands checks passed');

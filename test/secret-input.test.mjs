@@ -38,9 +38,10 @@ try {
   let disposed = 0;
   const chats = { S: join(root, 'project'), T: join(root, 'other') };
   await mkdir(chats.S, { recursive: true }); await mkdir(chats.T, { recursive: true });
+  const desktopHeaders = { host: 'localhost', origin: 'http://localhost', 'sec-fetch-site': 'same-origin', 'content-type': 'application/json' };
   const ctx = {
     effect: (fn) => effects.push(fn()),
-    connection: { fetch: { register: (r) => routes.set(r.path, r) } },
+    connection: { browserPeer: 'me', admit: () => ({ peer: 'me' }), fetch: { register: (r) => routes.set(r.path, r) } },
     on: (name, fn) => { hooks.set(name, fn); },
     get: (name) => (name === 'workingDirectory' ? { get: (session) => chats[session.id] } : undefined),
     inject: (deps, setup) => {
@@ -56,7 +57,13 @@ try {
     (agent) => (agent?.id === 'N' ? { name: 'quiet', secretScope: 'none' } : undefined));
   await host.ready;
   assert.deepEqual((await readdir(folder)).sort(), ['not-ours.txt'], 'start sweep: our leftovers go (also a FIFO), another name stays');
-  const req = async (path, body, query = '') => { const r = await routes.get(path).fetch(new Request(`http://h${path}${query}`, body === undefined ? undefined : { method: 'POST', body: JSON.stringify(body) })); return { status: r.status, body: await r.json() }; };
+  const req = async (path, body, query = '', headers = path === SECRETS_PATH ? desktopHeaders : undefined) => {
+    const init = body === undefined ? (headers ? { headers } : undefined) : { method: 'POST', ...(headers ? { headers } : {}), body: JSON.stringify(body) };
+    const r = await routes.get(path).fetch(new Request(`http://localhost${path}${query}`, init));
+    return { status: r.status, body: await r.json() };
+  };
+  assert.equal((await req(SECRETS_PATH, undefined, '', {})).status, 403, 'SECRETS_PATH requires desktop authentication');
+  assert.equal((await req(SECRETS_PATH, { on: false }, '', { ...desktopHeaders, 'x-composer-plus-via': 'computer' })).status, 403, 'SECRETS_PATH refuses remote relay');
   assert.deepEqual((await req(SECRETS_PATH)).body, { on: true }, 'on by default');
   assert.ok(live.tools.has(SECRET_TOOL) && live.on.has('tools/post-execute'));
   const tool = live.tools.get(SECRET_TOOL);

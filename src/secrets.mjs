@@ -5,6 +5,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { chmod, constants, lstat, mkdir, open, readdir, realpath, unlink } from 'node:fs/promises';
 import { isAbsolute, join, resolve } from 'node:path';
+import { desktopRequest } from './desktop-request.mjs';
 import { switchStore } from './pdos/store/switch-store.mjs';
 import { serviceGetter } from './host/services.mjs';
 import { ASSISTANT_NAME, PROTECT_READS, PROTECT_WRITES, argsOf, isRootChat, isText, json, plainObject, relativeInside, textOutput, toolFiles, toolTarget } from './host/tools.mjs';
@@ -164,6 +165,7 @@ export function installSecrets(ctx, home, dir = join(home, 'storages', 'dsh-comp
     path: SECRETS_PATH, methods: ['GET', 'POST'], requestBody: 'buffered',
     fetch: async (request) => {
       await ready;
+      if (!desktopRequest(ctx, request)) return json({ error: 'Desktop authentication required' }, 403);
       if (request.method === 'POST') {
         let body;
         try { body = await request.json(); } catch { return json({ error: 'bad request' }, 400); }

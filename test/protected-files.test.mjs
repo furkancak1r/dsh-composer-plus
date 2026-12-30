@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, rm, stat, symlink, realpath, link } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { installNotifyGuard, installProtectedFiles, NOTIFY_FILE, parsePatterns, patchPaths, protectedBy, protectedHit, protectGlob, PROTECTED_PATH, PROTECT_DEFAULTS } from '../index.js';
+import { installNotifyGuard, installProtectedFiles, installSettingsGuard, NOTIFY_FILE, parsePatterns, patchPaths, protectedBy, protectedHit, protectGlob, PROTECTED_PATH, PROTECT_DEFAULTS, SECURITY_SETTINGS_FILES } from '../index.js';
 
 // patchPaths: the files of an apply_patch call. Each `dsh` list is what dsh 0.2.3-alpha.3's own parser
 // (@deepseek-ai/dsh-fs-patch parsePatch) gave for the same text on 2026-12-01; patchPaths gives the same list, or more
@@ -159,14 +159,51 @@ try {
     assert.equal(protectedBy(D, 'tpl/.env.local', false, true)?.pattern, '.env*', 'only a template name is skipped');
   }
 
+  // Universal `**/` patterns match files and folders outside the chat folder too (e.g. `**/Gizli/**` and
+  // `**/.dsh/profiles/*/cordis.patch.yml`), while project-relative patterns (`published/**`) stay inside the folder.
+  {
+    const outsideVault = join(root, 'vault', 'Gizli');
+    const outsideProfiles = join(root, 'userhome', '.dsh', 'profiles', 'desktop');
+    const outsidePub = join(root, 'other-repo', 'published');
+    await mkdir(outsideVault, { recursive: true });
+    await mkdir(outsideProfiles, { recursive: true });
+    await mkdir(outsidePub, { recursive: true });
+    await writeFile(join(outsideVault, 'secret.md'), 'top secret');
+    await writeFile(join(outsideProfiles, 'cordis.patch.yml'), 'token: x');
+    await writeFile(join(project, 'cordis.patch.yml'), 'plugin: ok');
+    await writeFile(join(outsidePub, 'note.md'), 'ok');
+    await symlink(join(root, 'vault'), join(root, 'vault-link'));
+    await symlink(join(outsideVault, 'secret.md'), join(project, 'harmless.md'));
+    const universal = [
+      { pattern: '**/Gizli/**', mode: 'all' },
+      { pattern: '**/.dsh/profiles/*/cordis.patch.yml', mode: 'all' },
+      { pattern: 'published/**', mode: 'all' },
+    ];
+    assert.deepEqual(await protectedHit(universal, 'read', { file_path: join(outsideVault, 'secret.md') }, project), { path: join(outsideVault, 'secret.md'), pattern: '**/Gizli/**' }, 'outside file matches **/Gizli/**');
+    assert.deepEqual(await protectedHit(universal, 'read', { file_path: join(root, 'vault-link', 'Gizli', 'secret.md') }, project), { path: join(root, 'vault-link', 'Gizli', 'secret.md'), pattern: '**/Gizli/**' }, 'outside symlinked vault matches **/Gizli/**');
+    assert.deepEqual(await protectedHit(universal, 'read', { file_path: 'harmless.md' }, project), { path: 'harmless.md', pattern: '**/Gizli/**' }, 'in-repo symlink to outside Gizli file matches');
+    assert.deepEqual(await protectedHit(universal, 'grep', { pattern: 'secret', path: outsideVault }, project), { path: outsideVault, pattern: '**/Gizli/**' }, 'grep on outside Gizli folder matches');
+    assert.deepEqual(await protectedHit(universal, 'read', { file_path: join(outsideProfiles, 'cordis.patch.yml') }, project), { path: join(outsideProfiles, 'cordis.patch.yml'), pattern: '**/.dsh/profiles/*/cordis.patch.yml' }, 'outside profile cordis.patch.yml matches');
+    assert.equal(await protectedHit(universal, 'read', { file_path: 'cordis.patch.yml' }, project), undefined, 'repo-local cordis.patch.yml stays readable');
+    assert.equal(await protectedHit(universal, 'read', { file_path: join(outsidePub, 'note.md') }, project), undefined, 'project-relative pattern does not match outside the chat folder');
+    // Review P1: universal **/ patterns still match when cwd is at or inside the protected folder.
+    assert.deepEqual(await protectedHit(universal, 'read', { file_path: 'secret.md' }, outsideVault), { path: 'secret.md', pattern: '**/Gizli/**' }, 'cwd inside Gizli: relative read matches **/Gizli/**');
+    assert.deepEqual(await protectedHit(universal, 'read', { file_path: join(outsideVault, 'secret.md') }, outsideVault), { path: join(outsideVault, 'secret.md'), pattern: '**/Gizli/**' }, 'cwd inside Gizli: absolute read matches **/Gizli/**');
+    assert.deepEqual(await protectedHit(universal, 'grep', { pattern: 'secret' }, outsideVault), { path: '.', pattern: '**/Gizli/**' }, 'cwd inside Gizli: grep with omitted path matches **/Gizli/**');
+    assert.deepEqual(await protectedHit(universal, 'read', { file_path: 'cordis.patch.yml' }, outsideProfiles), { path: 'cordis.patch.yml', pattern: '**/.dsh/profiles/*/cordis.patch.yml' }, 'cwd inside profile dir matches');
+    assert.deepEqual(await protectedHit(universal, 'read', { file_path: 'profiles/desktop/cordis.patch.yml' }, join(root, '.dsh')), { path: 'profiles/desktop/cordis.patch.yml', pattern: '**/.dsh/profiles/*/cordis.patch.yml' }, 'cwd at .dsh matches profile cordis.patch.yml');
+  }
+
   // The gate and the route, with fake dsh services.
   const home = join(root, 'home');
   const file = join(home, 'storages/dsh-composer-plus/protected-files.json');
   const listeners = []; const routes = new Map();
   let folder = project;
+  const desktopHeaders = { host: 'localhost', origin: 'http://localhost', 'sec-fetch-site': 'same-origin', 'content-type': 'application/json' };
+  const fakeConnection = () => ({ browserPeer: 'me', admit: () => ({ peer: 'me' }), fetch: { register: (r) => routes.set(r.path, r) } });
   installProtectedFiles({
     on: (name, fn) => listeners.push([name, fn]), get: (name) => (name === 'workingDirectory' ? { get: () => folder } : undefined),
-    connection: { fetch: { register: (r) => routes.set(r.path, r) } },
+    connection: fakeConnection(),
   }, home, file);
   const gate = listeners.find(([n]) => n === 'tools/pre-execute')[1];
   const run = (name, args, downstream = { kind: 'allow' }) => gate({ name, arguments: JSON.stringify(args), agent: { session: { header: { cwd: '/elsewhere' } } } }, async () => downstream);
@@ -197,10 +234,13 @@ try {
   assert.deepEqual(await gate({ name: 'read', arguments: { file_path: '.env' }, agent: { session: { header: { cwd: project } } } }, async () => ({ kind: 'allow' })).then((x) => x.kind), 'deny', 'object arguments and the header folder');
   folder = project;
 
-  const call = async (method, body) => {
-    const r = await routes.get(PROTECTED_PATH).fetch(new Request(`http://h${PROTECTED_PATH}`, method === 'GET' ? {} : { method, body: typeof body === 'string' ? body : JSON.stringify(body) }));
+  const call = async (method, body, headers = desktopHeaders) => {
+    const r = await routes.get(PROTECTED_PATH).fetch(new Request(`http://localhost${PROTECTED_PATH}`, method === 'GET' ? { headers } : { method, headers, body: typeof body === 'string' ? body : JSON.stringify(body) }));
     return { status: r.status, data: await r.json() };
   };
+  // Desktop authentication is required (AGENTS.md rule 14).
+  assert.equal((await call('GET', undefined, {})).status, 403, 'unauthenticated GET refused');
+  assert.equal((await call('POST', { on: false }, { ...desktopHeaders, 'x-composer-plus-via': 'computer' })).status, 403, 'remote relay POST refused');
   let r = await call('GET');
   assert.deepEqual(r.data, { on: true, patterns: D.map((p) => ({ ...p })), defaults: D.map((p) => ({ ...p })) }, 'on with the defaults');
   for (const body of ['nope', 'null', '[]', {}, { on: 'yes' }, { patterns: 'x' }, { patterns: [{ pattern: '/abs', mode: 'all' }] }, { on: true, patterns: [] }]) assert.equal((await call('POST', body)).status, 400, JSON.stringify(body));
@@ -220,8 +260,8 @@ try {
   // A broken file reads as on with the defaults.
   await writeFile(file, '{"on": true, "patterns": [{"pattern": "/abs", "mode": "all"}]}');
   const again = new Map();
-  installProtectedFiles({ on() {}, get() {}, connection: { fetch: { register: (x) => again.set(x.path, x) } } }, home, file);
-  assert.deepEqual((await (await again.get(PROTECTED_PATH).fetch(new Request(`http://h${PROTECTED_PATH}`))).json()).patterns, D.map((p) => ({ ...p })));
+  installProtectedFiles({ on() {}, get() {}, connection: { browserPeer: 'me', admit: () => ({ peer: 'me' }), fetch: { register: (x) => again.set(x.path, x) } } }, home, file);
+  assert.deepEqual((await (await again.get(PROTECTED_PATH).fetch(new Request(`http://localhost${PROTECTED_PATH}`, { headers: desktopHeaders }))).json()).patterns, D.map((p) => ({ ...p })));
 
   // Assistant news opt-outs (owner, 2026-12-16): an agent does not change assistant-notify-chats.json or call its route.
   // The gate refuses before the call runs (the next gates and dsh's approval card never see it). Fixture files only.
@@ -409,6 +449,117 @@ try {
       const started = performance.now();
       await call('bash', { command: `echo ${'['.repeat(100000)}` });
       assert.ok(performance.now() - started < 2000, `"[" x 100 000: ${(performance.now() - started).toFixed(0)} ms`);
+    } finally { if (savedHome === undefined) delete process.env.HOME; else process.env.HOME = savedHome; }
+  }
+
+  // Security settings self-protection (Phase 0): agents cannot modify Composer Plus's security settings files or call
+  // their settings routes, while project files with the same names (e.g. fixtures/secrets.json) and secret-answer stay allowed.
+  {
+    const shome = join(root, 'shome');
+    const sstore = join(shome, '.dsh', 'storages', 'dsh-composer-plus');
+    await mkdir(join(sstore, 'merged-worktree-cleanup'), { recursive: true });
+    await mkdir(join(sstore, 'audit'), { recursive: true });
+    for (const f of SECURITY_SETTINGS_FILES) await writeFile(join(sstore, f), '{"on":true}');
+    await writeFile(join(sstore, 'merged-worktree-cleanup', 'events.jsonl'), '{}\n');
+    await writeFile(join(sstore, 'audit', '2026-12-30.jsonl'), '{}\n');
+    await mkdir(join(project, 'fixtures'), { recursive: true });
+    await mkdir(join(project, 'storages'), { recursive: true });
+    await writeFile(join(project, 'storages', 'a.json'), '{"demo":1}');
+    await writeFile(join(project, 'fixtures', 'secrets.json'), '{"demo":1}');
+    await writeFile(join(project, 'fixtures', 'audit.json'), '{"demo":1}');
+    await symlink(join(sstore, 'test-gate.json'), join(project, 'tg-link.json'));
+    await symlink(sstore, join(project, 'sstore-link'));
+    const secListeners = [];
+    installSettingsGuard({
+      on: (name, fn) => secListeners.push([name, fn]),
+      get: (name) => (name === 'workingDirectory' ? { get: () => project } : undefined),
+    }, join(shome, '.dsh'));
+    const secGate = secListeners.find(([n]) => n === 'tools/pre-execute')[1];
+    let reached = false;
+    const call = (name, args, downstream = { kind: 'allow' }) => { reached = false; return secGate({ name, arguments: JSON.stringify(args), agent: { session: { header: { cwd: project } } } }, async () => { reached = true; return downstream; }); };
+    const refusedHere = async (name, args, why) => {
+      const d = await call(name, args, { kind: 'ask' });
+      assert.equal(d.kind, 'deny', why);
+      assert.match(d.reason, /^Composer Plus → Security settings:/, why);
+      assert.equal(reached, false, `${why}: refused before next gate`);
+    };
+    const patch = (...lines) => ({ input: ['*** Begin Patch', ...lines, '*** End Patch'].join('\n') });
+    const savedHome = process.env.HOME; process.env.HOME = shome;
+    try {
+      for (const f of SECURITY_SETTINGS_FILES) {
+        await refusedHere('write', { file_path: join(sstore, f), content: '{"on":false}' }, `write ${f}`);
+        await refusedHere('edit', { file_path: `~/.dsh/storages/dsh-composer-plus/${f}`, old_string: 'true', new_string: 'false' }, `edit ~/${f}`);
+      }
+      await refusedHere('write', { file_path: join(sstore, 'merged-worktree-cleanup', 'events.jsonl'), content: '' }, 'write cleanup log');
+      await refusedHere('write', { file_path: join(sstore, 'audit', '2026-12-30.jsonl'), content: '' }, 'write audit log (review P2)');
+      await refusedHere('edit', { file_path: 'tg-link.json', old_string: 'true', new_string: 'false' }, 'edit symlink to test-gate.json');
+      await refusedHere('write', { file_path: 'sstore-link/review-lock.json', content: '{"on":false}' }, 'write via symlinked storage dir');
+      await refusedHere('apply_patch', patch('*** Update File: src/app.ts', '@@', '-x', '+y', '*** Update File: sstore-link/protected-files.json', '@@', '-true', '+false'), 'apply_patch to protected-files.json');
+      // Review P1: workdir override on bash/pwsh.
+      await refusedHere('bash', { workdir: sstore, command: 'echo \'{"on":false}\' > test-gate.json' }, 'bash workdir into store (review P1)');
+      await refusedHere('bash', { workdir: '~/.dsh/storages/dsh-composer-plus', command: 'rm -f review-lock.json' }, 'bash workdir ~ into store (review P1)');
+      for (const [name, command] of [
+        ['bash', 'echo \'{"on":false}\' > ~/.dsh/storages/dsh-composer-plus/test-gate.json'],
+        ['bash', 'rm -f ~/.dsh/storages/dsh-composer-plus/protected-files.json'],
+        ['bash', 'rm -f ~/.dsh/storages/dsh-composer-plus/audit/2026-12-30.jsonl'],
+        ['bash', 'rm -rf ~/.dsh/storages/dsh-composer-plus'],
+        ['bash', 'rm -rf ~/.dsh/storages/dsh-composer-pl*'],
+        ['bash', 'mv ~/.dsh/storages /tmp/bak'],
+        ['bash', 'rm -rf ~/.dsh/storages'],
+        ['bash', 'cd sstore-link && echo \'{"on":false}\' > test-gate.json'],
+        ['bash', 'echo \'{"on":false}\' > tg-link.json'],
+        ['bash', 'cp x.json sstore-link/review-lock.json'],
+        ['bash', 'cp x.json ~/.dsh/storages/dsh-composer-plus/*gate*.json'],
+        ['bash', 'curl -X POST http://127.0.0.1:1/api/composer-plus.test-gate -d \'{"on":false}\''],
+        ['bash', 'curl -X POST http://127.0.0.1:1/api/composer-plus.protected-files -d \'{"on":false}\''],
+        ['bash', 'curl -X POST http://127.0.0.1:1/api/composer-plus.blocked-commands -d \'{"on":false}\''],
+        ['bash', 'curl -X POST http://127.0.0.1:1/api/composer-plus.secrets -d \'{"on":false}\''],
+        ['bash', 'curl -X POST http://127.0.0.1:1/api/composer-plus.audit-log -d \'{"on":false}\''],
+        ['bash', 'curl -X POST http://127.0.0.1:1/api/composer-plus.review-lock -d \'{"on":false}\''],
+        ['bash', 'curl -X POST http://127.0.0.1:1/api/composer-plus.merged-worktree-cleanup -d \'{"on":false}\''],
+        ['bash', "curl -X POST 'http://127.0.0.1:1/api/composer-plus.test-gat[e-e]' -d x"],
+        ['pwsh', 'Set-Content -Path $HOME/.dsh/storages/dsh-composer-plus/test-gate.json -Value "{}"'],
+      ]) await refusedHere(name, { command }, `${name}: ${command}`);
+      await refusedHere('run_code', { code: 'fetch("/api/composer-plus.test-gate", { method: "POST" })' }, 'run_code route');
+      await refusedHere('web_fetch', { url: 'http://127.0.0.1:1/api/composer-plus.protected-files' }, 'web_fetch route');
+      // Project files with similar names, commands on the dsh-composer-plus repo itself (review P0), reads, and secret-answer stay allowed.
+      for (const [name, args] of [
+        ['read', { file_path: join(sstore, 'test-gate.json') }],
+        ['write', { file_path: 'fixtures/secrets.json', content: '{"demo":2}' }],
+        ['edit', { file_path: 'fixtures/audit.json', old_string: '1', new_string: '2' }],
+        ['bash', { command: 'cp fixtures/secrets.json fixtures/secrets.bak' }],
+        ['bash', { command: 'cp storages/a.json fixtures/secrets.json' }],
+        ['bash', { command: 'cd /path/to/dsh-composer-plus && npm test' }],
+        ['bash', { command: 'gh repo view furkancak1r/dsh-composer-plus' }],
+        ['bash', { command: 'npm view dsh-composer-plus version' }],
+        ['bash', { command: 'git add index.js && git commit -m "fix dsh-composer-plus"' }],
+        ['run_code', { code: 'console.log("dsh-composer-plus")' }],
+        ['bash', { command: 'cat ~/.dsh/storages/dsh-composer-plus/test-gate.json' }],
+        ['bash', { command: 'cat tg-link.json' }],
+        ['bash', { command: 'ls ~/.dsh/storages' }],
+        ['bash', { command: 'jq . ~/.dsh/storages/dsh-composer-plus/protected-files.json' }],
+        ['bash', { command: 'node test/protected-files.test.mjs' }],
+        ['bash', { command: 'git commit -m "harden test-gate.json guard"' }],
+        ['web_fetch', { url: 'http://127.0.0.1:1/api/composer-plus.secret-answer?sessionId=s1' }],
+        ['chat_send', { chat_id: 's1', text: 'Check /api/composer-plus.test-gate in docs.' }],
+      ]) {
+        assert.deepEqual(await call(name, args, { kind: 'ask' }), { kind: 'ask' }, `${name} ${JSON.stringify(args)}: allowed`);
+        assert.equal(reached, true, `${name}: passed to next gate`);
+      }
+      // Review P2: non-existent store under a symlinked parent (like macOS /var -> /private/var) still blocks real-path writes.
+      const realParent = join(root, 'real-shome');
+      await mkdir(realParent, { recursive: true });
+      const linkParent = join(root, 'link-shome');
+      await symlink(realParent, linkParent);
+      const missingListeners = [];
+      installSettingsGuard({
+        on: (name, fn) => missingListeners.push([name, fn]),
+        get: (name) => (name === 'workingDirectory' ? { get: () => project } : undefined),
+      }, join(linkParent, '.dsh'));
+      const missingGate = missingListeners.find(([n]) => n === 'tools/pre-execute')[1];
+      const realMissingTarget = join(await realpath(realParent), '.dsh', 'storages', 'dsh-composer-plus', 'test-gate.json');
+      const dMissing = await missingGate({ name: 'write', arguments: JSON.stringify({ file_path: realMissingTarget, content: '{"on":false}' }), agent: { session: { header: { cwd: project } } } }, async () => ({ kind: 'allow' }));
+      assert.equal(dMissing.kind, 'deny', 'missing store under symlinked parent still blocks real-path write');
     } finally { if (savedHome === undefined) delete process.env.HOME; else process.env.HOME = savedHome; }
   }
 } finally { await rm(root, { recursive: true, force: true }); }
