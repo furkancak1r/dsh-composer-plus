@@ -1,3 +1,45 @@
+# Goal check: a repeated refusal says so (branch feat/goal-check-repeat-refusal, base main 5a4d1873, 2026-12-30; not live)
+
+Goal: when Goal check refuses the completion of the same goal two or more times in a row, the refusal text gives the count and the open parts of the previous and the present check. Source: an X post that the owner sent, "If the same defect returns twice". The gain is small and not measured.
+
+## Finish condition
+
+- `node --test test/goal-check.test.mjs` exits 0 with the new cases: second refusal, reset after a pass, reset for a new goal, `error` result, Run now, two calls at the same time, a withdrawn answer, old and damaged saved data, a file that cannot be saved.
+- One review round is closed. Each job of `CI_JOBS` is green on the last commit of the branch, and on main.
+
+## Design
+
+- `goal-check.json` keeps `refused: {goalId, checks: [{n, step, open}]}` for each chat, with the newest two refusals. `last` does not change, because Run now writes it too.
+- Only the gate (`tools/pre-execute`) counts. A pass or another goal starts the count again. A check that ends in `error` and Run now do not change it.
+- A refusal that Turn rollback or dsh-rewind withdrew does not count. Limit: when both saved refusals are withdrawn, the count starts again, also when older ones stay in the chat.
+- `step` is the seq of the model's answer that asked for the completion. All tool calls of one answer have the same `step`, so they count once, also when the log moved between them. The seq of the last event is not used: a tool call or result changes it.
+- At most 10 parts of about 300 characters are saved for each check, with the number of the parts that are left out. A failed test is one part, with the end of its output.
+- The previous parts come before the present result: `goalTranscript` gives the next verifier only the last 2,000 characters of a tool result.
+- The text does not say that the two lists are equal, because the verifier can use other words. It asks for a different approach and keeps the existing sentence about `blocked`. dsh permits `blocked` only from the third goal round (`blockedAfterConsecutiveRounds`), so the text says "when the goal tool allows it".
+- There is no automatic block. When the count cannot be saved, the completion is still refused, without a count.
+- No new switch, setting, label or screenshot: this is a part of Goal check. Tether shows the text as the `update_goal` result, so it needs no change.
+
+## Review (one round, 2026-12-30)
+
+The round found P0: 0, P1: 0, P2: 0, P3: 2, P4: 4. Each finding is corrected. There is no second round.
+
+- P3: the previous parts came after the present result and could push it out of the next verifier's input. They come first now, with a test through `goalTranscript`.
+- P3: two failed tests with the same exit code looked equal. The saved part has the end of the output now, with a test.
+- P4: a damaged saved series could stop the gate with an exception. Each saved check is validated now, with test inputs.
+- P4: a rollback of the newest refusal deleted the whole series. Only the withdrawn refusal is left out now, with a test for both rollback kinds.
+- P4: the count helper of the test gave 1 for a text that is not a refusal. It gives 0 now.
+- P4: the Vietnamese sentence could mean "check again". It is corrected.
+
+## Checks after the review (2026-12-30, on this Mac, Node 26.15.1)
+
+- `node --test test/goal-check.test.mjs`: exit 0. The docs, routes, Tether parity and architecture tests: exit 0.
+- `test/browser-goal-check.mjs` passes on dsh 0.2.1-rc.2 and on 0.3.0-rc.5 (a throwaway dsh and a fake model): the second refusal has the count and the open part of the first one.
+- `npm test` runs in CI only.
+
+Not verified: the effect on real goals (fewer repeated attempts), and dsh 0.4.0.
+
+---
+
 # The review of the merge line is the work of a new subagent (branch feat/after-review-separate-reviewer, base main 5a4d1873, 2026-12-30; not live)
 
 Source: an X link of Furkan. His rule: examine the post, and build what helps our system. The idea that we use: a reviewer that has the chat of the writer also has the assumptions of the writer.
