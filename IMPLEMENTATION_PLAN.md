@@ -109,10 +109,32 @@ Changed expectations of old tests. Each one stated the old rule; no input change
 
 Not run: the CI and the review round. No real iPhone was used. Nothing is pushed or merged.
 
+### Review (one round, separate read-only agent, on `999924ac` against `7783e02a`, 2026-12-30: P0 0, P1 0, P2 2, P3 8, P4 3; a second round is forbidden)
+
+"Core.swift" in the column Place means that Tether has the same fault.
+
+| No. | Level | Place | Finding | State |
+| --- | --- | --- | --- | --- |
+| F1 | P2 | `30-core.js` (`readSaid`), Core.swift | The text of each `onay` block leaves the message before the withdrawal check, also of a block that never gets a button. A typed refusal that equals such a block withdraws nothing. | open |
+| F2 | P2 | `30-core.js` (key of a live line), Core.swift | A newer deploy block that is not the strict line does not replace the older strict line for the same product. The old SHA stays clickable. | open |
+| F3 | P3 | `30-core.js` (`FENCE_LINE` filter), Core.swift | A one-line code span with three backticks is dropped together with its words, so its withdrawal word is lost. | open |
+| F4 | P3 | `30-core.js` (token line), Core.swift | A token line is dropped with any words after it: `onay-jetonu: hepsini iptal et` withdraws nothing. | open |
+| F5 | P3 | `30-core.js` (`readSaid`), Core.swift | A message with an image and the sentence of another approval does not end the live line. | open |
+| F6 | P3 | `30-core.js` (place of the offer) | When the running turn writes the block, the button shows above that answer, and the sentence disappears from the answer. | open |
+| F7 | P3 | `30-core.js` (store) | The sent keys in memory overwrite the keys that another window saved for other chats. | open |
+| F8 | P3 | `30-core.js` (store) | The store reads the saved keys only at its start, so a second window can send the same approval again. | open |
+| F9 | P3 | `30-core.js` (`unticked`) | The ticks that the user removed come back after a page load. | open |
+| F10 | P3 | `30-core.js` (sent check), Core.swift | Two strict lines for one product in one answer: the other SHA stays clickable after a click. | open |
+| F11 | P4 | `30-core.js` (generated token) | The generated token contains the position in the waiting list, so it changes after another send. | open |
+| F12 | P4 | `index.js` (`long.delete`) | A newer good block for another approval removes the waiting note about an older block that is too long or refused. | open |
+| F13 | P4 | `10-core.js`, `index.js` | Two comments describe the old rule (only the newest block). | open |
+
+Suspicions of the reviewer, not verified: a stopped answer that repeats a waiting block; the speed of `chatApprovals` in Tether in a long chat; an approval in Tether with no assistant row at or after its answer.
+
 Next steps:
 
-1. One review round in a separate read-only agent on `7783e02a...HEAD`. Write each finding to this section and commit it.
-2. Correct all findings, add a test for each P0, P1 and P2, run `npm test`.
+1. Correct all findings, add a test for each P2, run `npm test`, the iOS unit tests and the two browser tests.
+2. Push the branch only when no finding is open.
 3. Push the branch. Read all CI jobs on the exact commit.
 4. Fetch main, merge it when it moved, test again. Merge into main, push main, read the CI of main.
 5. Delete the own cache folder `~/Library/Caches/fix-multiple-approval-buttons`.
