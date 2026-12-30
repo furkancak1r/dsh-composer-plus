@@ -296,10 +296,10 @@ const NO_MERGE_MAIN = [
 ];
 for (const text of MENTIONS_MERGE_MAIN) assert.equal(mentionsMergeMain(text), true, `mentions a merge into main: ${JSON.stringify(text)}`);
 for (const text of NO_MERGE_MAIN) assert.equal(mentionsMergeMain(text), false, `no merge into main: ${JSON.stringify(text)}`);
-// Linear time: an input of ASSISTANT_LIMITS.text (8000) characters, and about 0.8 MB of near matches, stays fast.
+// Linear time: an input of ASSISTANT_LIMITS.text (8500) characters, and about 0.8 MB of near matches, stays fast.
 // The budgets are CPU time in calibration units (test/perf.mjs): 500 ms of wall time failed at a load of 235 (2026-12-29).
 const slow = {
-  max: `${'merge a b c d e f into mai '.repeat(400)}`.slice(0, 8000),
+  max: `${'merge a b c d e f into mai '.repeat(400)}`.slice(0, 8500),
   near: `${"main'e birle ".repeat(20000)}${'merge into mai '.repeat(20000)}/merge-mai`.slice(0, 800000),
   mergeWords: 'merge a b c d e f g h '.repeat(38000), pushWords: 'push a b c d e f g h '.repeat(40000),
   mergeLong: ('merge ' + `${'x'.repeat(79)} `.repeat(7)).repeat(1450), pushColons: ('push ' + ':'.repeat(80) + ' ').repeat(9500),
@@ -552,7 +552,7 @@ for (const name of ASSISTANT_ASK) {
 }
 // The card shows the text that goes: with the fixed task lines (error review of 2026-11-30).
 assert.ok((await pre({ name: 'chat_send', agent: assistant, arguments: { chat_id: 's-web', text: 'hello' } }, async () => ({ kind: 'allow' }))).reason.endsWith(`send a message to "Login page": "hello\n\n${TASK_LINES.join('\n')}"`));
-// The card shows the whole message: the user approves what is sent (the tools refuse more than 8000 characters).
+// The card shows the whole message: the user approves what is sent (the tools refuse more than 8500 characters).
 const long = `${'Line one of the report. '.repeat(60)}\nLast line: (SapDiApi) <b>not HTML</b> END`;
 const fullCard = (await pre({ name: 'chat_send', agent: assistant, arguments: { chat_id: 's-web', text: long } }, async () => ({ kind: 'allow' }))).reason;
 assert.ok(fullCard.endsWith(`: "${withTaskLines(long)}"`), 'chat_send: the full text, not cut at 300 characters');
@@ -806,7 +806,7 @@ assert.match(await tool('chat_send').execute({ chat_id: 's-web', text: ' hello t
 assert.deepEqual(prompts.at(-1), { requestId: prompts.at(-1).requestId, sessionId: 's-web', mode: 'queue', content: [{ type: 'text', text: withTaskLines('hello there') }] });
 await assert.rejects(tool('chat_send').execute({ chat_id: 's-assistant-1', text: 'x' }, as), /assistant chat itself/);
 await assert.rejects(tool('chat_send').execute({ chat_id: 's-assistant-sub', text: 'x' }, as), /subagent chat/);
-await assert.rejects(tool('chat_send').execute({ chat_id: 's-web', text: '' }, as), /1 to 8000/);
+await assert.rejects(tool('chat_send').execute({ chat_id: 's-web', text: '' }, as), /1 to 8500/);
 archived.add('s-cli');
 await assert.rejects(tool('chat_send').execute({ chat_id: 's-cli', text: 'x' }, as), /archived/);
 archived.delete('s-cli');
@@ -858,15 +858,15 @@ await tool('chat_send').execute({ chat_id: 's-web', text: 'Fix the footer.', mer
 assert.equal(textOf(prompts.at(-1)), withTaskLines(`Fix the footer.\n\n${MERGE_MAIN_LINES.none}`));
 for (const text of NO_MERGE_MAIN.filter(Boolean)) { await tool('chat_send').execute({ chat_id: 's-web', text }, as); assert.equal(textOf(prompts.at(-1)), withTaskLines(text.trim()), `as typed: ${text}`); }
 // A text that would pass the limit with the line is refused.
-await assert.rejects(tool('chat_send').execute({ chat_id: 's-web', text: 'x'.repeat(7990), merge_main: 'none' }, as), /characters with merge_main/);
+await assert.rejects(tool('chat_send').execute({ chat_id: 's-web', text: 'x'.repeat(8490), merge_main: 'none' }, as), /characters with merge_main/);
 // 2026-11-28: two branch chats wrote merge scripts for the conflicts of a merge of origin/main, Auto review denied them,
 // and both left the merge unfinished. The after_review line says how to finish such a merge; its longer text still fits.
 for (const re of [/resolve each conflict by hand with the edit tool and combine the changes of both sides\./, /Regenerate generated files only with the repo's own build command\./, /Write no merge script\./,
   /Run each git commit as its own command\./, /When Auto review denies a step during a merge, stop and report: do not abort the merge\.$/]) assert.match(MERGE_MAIN_LINES.after_review, re);
 // The fixed task lines come after the merge line, and the refusal counts both (error review of 2026-11-30).
-const room = 8000 - MERGE_MAIN_LINES.after_review.length - 2 - TASK_LINES.join('\n').length - 2;
+const room = 8500 - MERGE_MAIN_LINES.after_review.length - 2 - TASK_LINES.join('\n').length - 2;
 await tool('chat_send').execute({ chat_id: 's-web', text: `merge ${'x'.repeat(room - 6)}`, merge_main: 'after_review' }, as);
-assert.equal(textOf(prompts.at(-1)).length, 8000, 'the longest text with the after_review line and the task lines');
+assert.equal(textOf(prompts.at(-1)).length, 8500, 'the longest text with the after_review line and the task lines');
 await assert.rejects(tool('chat_send').execute({ chat_id: 's-web', text: `merge ${'x'.repeat(room - 5)}`, merge_main: 'after_review' }, as), (e) => e.message === `text is 1 to ${room} characters with the fixed task lines and merge_main.`);
 // The approval card shows the line that goes with the text.
 const card = (await listeners.get('tools/pre-execute')[0]({ name: 'chat_send', agent: assistant, arguments: { chat_id: 's-web', text: merge, merge_main: 'after_review' } }, async () => ({ kind: 'allow' }))).reason;

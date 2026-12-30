@@ -1,3 +1,27 @@
+# Weekly error fixes: task lines, removal refusal, BOM, old approve button (branch fix/weekly-composer-error-fixes, base main 21be398e, 2026-12-30; not live)
+
+Goal: correct four causes from the error review of 2026-12-30. No live copy, tag, release, npm publish or DSH restart. The approval reader (a separate live-scope note at the end of a sentence) is out of scope.
+
+## Finish condition
+
+- Each of the four items is corrected and has a test that fails without the correction, or code evidence shows that the claim of the report is wrong.
+- `npm test` exits 0.
+- One review round by a new subagent is closed: each finding is corrected, and each P0/P1/P2 correction has a test.
+- Each job of `CI_JOBS` is green on the last commit of the branch, and on main. Main contains the change.
+- The branch and the worktree stay. The report names them.
+
+## Design
+
+1. Task lines (`TASK_LINES`): three more fixed lines. One plain shell command with literal paths for each call. Review findings are written to the plan and committed before the corrections start. A limit about live systems is copied word for word into the text of each subagent.
+   - The last line sets no limit itself: a fixed sentence such as "Do not update the live copy" would also set the limit in a task that is approved for the live copy. A test checks this.
+   - Composer Plus cannot add the sentence to a subagent call, because dsh does not let a gate change the input of a call. The refusal comes from a plugin of the owner, not from this repository.
+2. Removal refusal (`removalRefusal`): when a recent message of the user names the removal but has a word that stops the reading, the refusal names this word and shows a form that passes. For a command that the guard cannot read, the text asks for one plain command. Only the text changes: the decisions of the guard stay the same, and a test checks this.
+3. BOM: dsh's edit, patch, move and write tools drop the UTF-8 BOM of an existing file. The Host records before the change if the file starts with EF BB BF, and puts the three bytes back after the call when they are gone. The write is guarded with the file version. A file without a BOM gets none.
+4. Old approve button: the client reads only its own chat, so a chat that continued in a new chat keeps its button. The Host saves the time of a successful move for the old chat, and the answer of the rollback route gives it. The client ends the approvals of answers that are not newer than the move. A failed move saves nothing.
+   - Difference from the report: no record of a move exists in the code. This is the smallest record that makes the correction possible.
+
+---
+
 # First open of the Damon chat after a dsh start (branch fix/damon-first-open, base main 5a4d1873, 2026-12-30; not live)
 
 Goal: the reply cards of the Damon chat do not wait for the start of the chat's agent.

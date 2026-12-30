@@ -6,7 +6,7 @@
 // 2. After an Auto review denial of an edit or write in a delegated turn, a later edit or write of the same file in that
 //    turn is refused (a Composer Plus refusal, not an Auto review denial). Another file, a denial of another tool, a new
 //    turn and other chats pass.
-// 3. chat_send and chat_new append the fixed task lines once; the 8000-character limit holds, with a clear count.
+// 3. chat_send and chat_new append the fixed task lines once; the 8500-character limit holds, with a clear count.
 // 4. The after_review merge line asks for the branch's CI run before the merge, and the docs quote the whole line.
 // 7. A delegated turn runs no script from ~/Library/Caches, /tmp or /private/tmp. Repo scripts, npm test, cat, ls and
 //    other chats pass.
@@ -101,6 +101,11 @@ const LINES = ['When Auto review refuses a call, stop that step and do not try i
   'Stop a process only by the pid that you saved when you started it (kill <pid>). Never stop a process by its name or a pattern (pkill, killall).',
   'Never read, list, measure or count files under a sessions folder (~/.dsh/sessions, ~/.codex/sessions, or the .dsh/sessions folder of a test home).',
   'On a live database, run only a plain SELECT: no SELECT ... INTO, no temporary table, no write.',
+  // Error review of 2026-12-30: calls with a variable, a loop or $(...) were refused because a guard could not read them;
+  // review findings were lost when a chat ended before the corrections; subagent calls did not carry the live limit.
+  'Write each shell call as one plain command with literal paths: no variable, no loop, no $(...). Delete a temporary file in its own call.',
+  'After the review round of your change, write each finding (number, level, file and line, text) to IMPLEMENTATION_PLAN.md and commit it before the first correction.',
+  'Copy each limit of this task about live systems, word for word on its own line, into the text of each subagent.',
   'Before you start, write the finish condition of this task: one or more commands of the repository and the result that each one must give. When no command can check it, name the evidence that shows it. Do the work, run the check, repair each failure inside the approved scope, and run the check again until it passes. Stop and report when the same failure remains after three repairs, when Auto review refuses a call, or when the next step needs a new approval. Never give the user a check that you can run yourself. A repeated check is a test run, not a review round.'];
 const as = { agent: damon };
 
@@ -111,7 +116,12 @@ turn(web, prompts.at(-1).requestId);
 turn(other, 'typed-1');
 
 await check('item 3: chat_send and chat_new append the fixed task lines once', async () => {
-  assert.deepEqual(host.TASK_LINES, LINES, 'the twelve fixed lines, in this order (2026-12-02: one file change per step; 2026-12-01: safety gate, explicit file list; 2026-12-03: no live command only to test a refusal; 2026-12-07: vault, pid, sessions folder, plain SELECT; 2026-12-27: finish condition)');
+  assert.deepEqual(host.TASK_LINES, LINES, 'the fifteen fixed lines, in this order (2026-12-02: one file change per step; 2026-12-01: safety gate, explicit file list; 2026-12-03: no live command only to test a refusal; 2026-12-07: vault, pid, sessions folder, plain SELECT; 2026-12-30: plain shell call, saved review findings, live limit for subagents; 2026-12-27: finish condition)');
+  // The lines go with every task, also with one that the user approved for the live copy. So no line may set a live limit
+  // itself: a guard that looks for such a sentence (a copy of its patterns) would then refuse the approved live work.
+  const setsLimit = /(?:canlı(?:ya)? (?:değil|hiçbir şekilde dokunma|dokunma)|do not (?:deploy|update (?:the )?live copy|touch (?:the )?(?:live|production))|no (?:live[- ](?:copy|changes?|writes?|updates?)|deploy(?:ment)?s?))\b/iu;
+  assert.ok(setsLimit.test('Do not update the live copy.') && setsLimit.test('No live updates.'), 'the pattern finds a real limit');
+  for (const line of [...host.TASK_LINES, ...host.SUBAGENT_LINES]) assert.doesNotMatch(line, setsLimit, 'a fixed line sets no live limit');
   // The lines are in a public npm package: no name, folder or gate of one user.
   for (const word of ['~/Damon', '~/Assistant', 'Belgeler', 'Günlük', 'Hafıza', 'ZTEST', 'furkan', 'Furkan', 'Proso', 'Promes']) assert.ok(!LINES.join('\n').includes(word), `no ${word}`);
   assert.equal(prompts.at(-1).content[0].text, `Fix the footer.\n\n${LINES.join('\n')}`, 'chat_send: the fixed lines');
@@ -121,10 +131,10 @@ await check('item 3: chat_send and chat_new append the fixed task lines once', a
   assert.equal(prompts.at(-1).content[0].text, `Fix it.\n${LINES.join('\n')}`, 'a text with every line goes as typed');
   assert.match(await damon.registered.get('chat_new').execute({ project: 'acme-web', text: 'Start the report.' }, as), /Started a new chat \(s-new-1\)/);
   assert.equal(prompts.at(-1).content[0].text, `Start the report.\n\n${LINES.join('\n')}`, 'chat_new: the fixed lines');
-  // The limit: the text with the lines is at most 8000 characters; the refusal names the room.
-  const room = 8000 - LINES.join('\n').length - 2;
+  // The limit: the text with the lines is at most 8500 characters; the refusal names the room.
+  const room = 8500 - LINES.join('\n').length - 2;
   await damon.registered.get('chat_send').execute({ chat_id: 's-other', text: 'x'.repeat(room) }, as);
-  assert.equal(prompts.at(-1).content[0].text.length, 8000, 'the longest text with the lines');
+  assert.equal(prompts.at(-1).content[0].text.length, 8500, 'the longest text with the lines');
   const sent = prompts.length;
   await assert.rejects(damon.registered.get('chat_send').execute({ chat_id: 's-other', text: 'x'.repeat(room + 1) }, as),
     (e) => e.status === 409 && e.message === `text is 1 to ${room} characters with the fixed task lines.`, 'one character more: refused with the count');

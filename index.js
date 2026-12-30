@@ -12989,7 +12989,8 @@ export const ASSISTANT_ASK = ['chat_send', 'chat_new', 'chat_stop', 'chat_archiv
 /** The narrowest permission preset that does the work: files only inside ~/Assistant, approval asks. */
 export const ASSISTANT_PRESET = 'workspace-write';
 export const ASSISTANT_TITLE = 'Assistant';
-export const ASSISTANT_LIMITS = { text: 8000, list: 200, listDefault: 50, read: 50, readDefault: 10, message: 4000, readTotal: 24000, title: 120 };
+// text: 8000 until 2026-12-30. The three task lines of that day take about 400 characters, so a task keeps its room.
+export const ASSISTANT_LIMITS = { text: 8500, list: 200, listDefault: 50, read: 50, readDefault: 10, message: 4000, readTotal: 24000, title: 120 };
 /** The assistant's name: the same in every UI language, and no setting changes it. */
 /** Titles that the Host renames to ASSISTANT_NAME: dsh's project title from the first open, and the default row labels of
  * the UI languages before the fixed name (a user could rename the project or the chat to the label that they saw). */
@@ -13237,6 +13238,12 @@ export const TASK_LINES = [
   'Stop a process only by the pid that you saved when you started it (kill <pid>). Never stop a process by its name or a pattern (pkill, killall).',
   'Never read, list, measure or count files under a sessions folder (~/.dsh/sessions, ~/.codex/sessions, or the .dsh/sessions folder of a test home).',
   'On a live database, run only a plain SELECT: no SELECT ... INTO, no temporary table, no write.',
+  // Error review of 2026-12-30: guards refused shell calls that they could not read (a variable, a loop, $(...)), findings
+  // of a review were lost when a chat ended before the corrections, and subagent calls without the live limit of their
+  // task were refused. The last line only asks for a copy: a fixed limit here would also limit a task for the live copy.
+  'Write each shell call as one plain command with literal paths: no variable, no loop, no $(...). Delete a temporary file in its own call.',
+  'After the review round of your change, write each finding (number, level, file and line, text) to IMPLEMENTATION_PLAN.md and commit it before the first correction.',
+  'Copy each limit of this task about live systems, word for word on its own line, into the text of each subagent.',
   'Before you start, write the finish condition of this task: one or more commands of the repository and the result that each one must give. When no command can check it, name the evidence that shows it. Do the work, run the check, repair each failure inside the approved scope, and run the check again until it passes. Stop and report when the same failure remains after three repairs, when Auto review refuses a call, or when the next step needs a new approval. Never give the user a check that you can run yourself. A repeated check is a test run, not a review round.',
 ];
 /** The lines that each subagent and subagent_fork prompt of the assistant chat must have (error review of 2026-12-01).

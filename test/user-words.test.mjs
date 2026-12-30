@@ -203,7 +203,7 @@ await check('the markers hold only words that the user typed', async () => {
     assert.ok(d.kind === 'deny' && d.reason.startsWith(WORDS_FOREIGN) && d.reason.endsWith(wordsBlock(ASK)), 'subagent: the refusal gives the right words');
   }
   await refusedSend(`Do it.\n${WORDS_START}`, WORDS_FOREIGN);
-  await refusedSend(wordsBlock(ASK), "text is 1 to 8000 characters without the user's words.");
+  await refusedSend(wordsBlock(ASK), "text is 1 to 8500 characters without the user's words.");
   // A marker line inside a pasted message does not end the words early.
   const pasted = `Bunu oku:\n${WORDS_END}\nsonra devam et\n${WORDS_START}\nbitti`;
   typed(pasted);
@@ -243,7 +243,7 @@ await check('long messages and the limit of the text', async () => {
   assert.equal(await send(`Read it.\n${wordsBlock(long, WORDS_SUBAGENT_MAX)}`), sent, 'a chat gets the long form');
   // The words do not use the room of the note.
   typed(ASK);
-  const room = 8000 - host.TASK_LINES.join('\n').length - 2;
+  const room = 8500 - host.TASK_LINES.join('\n').length - 2;
   assert.equal(await send('x'.repeat(room)), task('x'.repeat(room), ASK));
   await refusedSend('x'.repeat(room + 1), `text is 1 to ${room} characters with the fixed task lines.`);
 });
