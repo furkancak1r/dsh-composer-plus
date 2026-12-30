@@ -44,8 +44,75 @@ Decision of the owner (2026-12-30): "bende açık olsun bu" (let this be on for 
 
 - `node test/test-gate.test.mjs`: 18 of 18 on Node 26. `node test/goal-check.test.mjs`: exit 0.
 - `test/browser-test-gate.mjs` passes on dsh 0.2.1-rc.2 and on 0.3.0-rc.5. It uses a throwaway dsh, a real repository and a mock model: off, on, a failed test stops the merge, an own command, merge and push, no command, "Merge without a test", off.
+- `npm test`: 239 of 239 on Node 26, before the merge of main `e5458622`.
 
 Not verified: the gate in the desktop app, the gate with the real test commands of ProsoLocal and Promes, and `pwsh` on Windows.
+
+---
+
+# Canvas: the text size and the fit to the window (branch fix/canvas-fit-text-size, base main d053ebba, 2026-12-30; not live)
+
+Goal, in the words of the owner: "tuvaldeki yazılar çok büyük composer plus sığsın adam akıllı" (the texts on the canvas are too big, make it fit properly).
+
+Approval of the owner: the change, the tests, one review round, the push of the branch, CI and the merge into main. It does not cover the live copy ("No live updates."), a release, an npm publish, or the removal of a branch or folder.
+
+## Finish condition
+
+- At opening and after "Damon'a dön", all islands and the hub are inside the canvas at 1100x700, 1292x811 and 1728x1000, with the sidebar open and closed.
+- No island overlaps another one or the hub. The gap is at least 12 px.
+- The body text is 12 to 13 px on the screen, no text is below 11 px, and a card title is at most 15 px.
+- The lower edge of an island cuts no line of text. The scroll in the island shows the rest.
+- Zoom, drag, keys, minimap, "Yalnız bana bekleyenler", the project filter and the saved view still work.
+
+## Cause
+
+1. The canvas opened with the view that localStorage had, also after an update. No code computes 113%, so that zoom came from a wheel or a pinch. This is an inference: nobody read the localStorage of the owner.
+2. The sizes were fixed (280 px wide, at most 180 px high, gap 10 px) and did not follow the window.
+
+## Decisions
+
+- `canvasCols`, `canvasFit` and `canvasLayout` compute the sizes and the places from the size of the canvas. Thus the zoom is 100% and a size in the layout is a size on the screen.
+- `canvasSnap` ends an island between two lines of text. `canvasLine` draws the lines in the free lanes beside the center column.
+- The saved view has the version 3 (`CANVAS_V`), so an old view cannot bring the large text back. The canvas saves a view only after the user moves or zooms it. "Damon'a dön" clears it.
+- Without a view of the user, the hub stays in the middle at 100% when the window or the sidebar changes its size.
+- A canvas smaller than 720x500 px keeps the layout of that size, and the user must move it. A smaller zoom would make the text smaller than 11 px. The Limits pages say this.
+- Tether has no canvas, so the phone does not change (`tether/FEATURES.md`).
+
+## Checks
+
+- `test/browser-canvas-fit.mjs` (new) measures the finish condition in a real dsh. On the old code it finds 9 to 30 faults in each measure.
+- `test/status-canvas.test.mjs` tests the layout with 400 random contents and window sizes.
+- After the review fixes and the merge of main 75a23a0b: `npm test` 238 of 238. `browser-canvas-fit` and `browser-status-canvas` pass on dsh 0.3.0-rc.5 and 0.2.1-rc.2. `browser-reply-look`, `browser-idle-cpu` and `browser-approval-card` pass on 0.3.0-rc.5.
+- Before the review fixes, both canvas checks also passed on dsh 0.3.0-rc.2. They did not run there again.
+
+## Review
+
+One round (subagent, read-only): P0 0, P1 0, P2 0, P3 4, P4 1. All five are fixed.
+
+1. P3: the move of the canvas for the keyboard focus was saved as the view of the user. Fix: this move does not change `mine`, and the hub goes back to the middle when the side panel closes. Check: `browser-canvas-fit` (the hub was 329 px from the middle before the fix).
+2. P3: the snapped lower edge of an island stayed the same when another "For you" card became active. Fix: the key of the kept edge has the active card and the text of the island. `browser-canvas-fit` has a step with six active cards, but that step was also green before the fix, so it does not prove the fault.
+3. P3: Updates did not get higher when a Details section opened. Fix: the canvas also listens for `toggle`. Check: `browser-status-canvas`, step 2c (27 px were hidden before the fix).
+4. P3: the "Full text" link of a Problem title was not measured again after a change of the island width. Fix: `onSize`. Check: `browser-canvas-fit` (two wrong links at 1728 px before the fix).
+5. P4: `docs/features.json`, `llms.txt` and `tether/FEATURES.md` still said "fixed places". Fix: the text names the functions that compute the places.
+
+---
+
+# A release tag does not start the tests again (branch chore/skip-tests-on-tag-push, base main 29f0e9fa, 2026-12-30; not live)
+
+Source: Furkan sent https://x.com/nachoiacovino/status/2137625620565631036 (2026-12-30), a post about faster CI.
+
+- Goal: a push of a release tag does not start `test.yml`, because main ran the same tests on the same commit. The release gate stays as strict as before.
+- Evidence: `gh run list --workflow test.yml --event push` shows one tag run for each release from v1.53.0 to v1.58.0. For each one, the main run on the same commit was green before the tag run started. The tag runs took 3 to 11 minutes.
+- Change: `test.yml` has `push: branches: ['**']` and `pull_request`. GitHub documentation (Workflow syntax, `on.push.<branches|tags|branches-ignore|tags-ignore>`): "If you define only tags/tags-ignore or only branches/branches-ignore, the workflow won't run for events affecting the undefined Git ref." The pattern `**` matches each branch name, also with a slash.
+- Gate (`scripts/release-gate.mjs`, only one comment changed): it searches push runs by commit and not by branch or tag. It then compares `head_sha` and `event` of each run again. Each run and each of its jobs must be `completed` with `success`, and each job of `CI_JOBS` must be there. A run that is not finished makes the gate wait, at most one hour. A commit without a run stops the publish after five minutes.
+- Difference for a release: a tag on a commit without a branch run now stops the release. Before, the tag push started the tests of that commit itself. GitHub starts one run for a branch push, on its last commit only. `AGENTS.md` (Release) and the comment of `release.yml` have the rule: the tagged commit must be the last commit of a branch push. `AGENTS.md` also has the recovery steps.
+- Tests (`test/release-gate.test.mjs`): the complete trigger text of `test.yml` (red with the old trigger), and the main run as the only run of the commit: green passes, seven other results stop the publish, five unfinished states wait and then stop it.
+- Finish condition: `node test/release-gate.test.mjs` and `npm test` end with exit code 0, one review round, and all 11 jobs are green on the branch and on main.
+- Review (the only round, 2026-12-30, separate read-only agent, diff 29f0e9fa..f9ce0535): two P3 findings, no P0, P1, P2 or P4. Both are corrected.
+  1. The rule "push the commit to main first" was not sufficient. Example: v1.33.0 is on `72b57ccd`, the second parent of the main merge `9e4bb6f0`. The main run 45995098061 tested only the merge commit, and `72b57ccd` has only the tag run 45996314274. The comments, `AGENTS.md` and this section now name the last commit of a branch push.
+  2. One older test of a cancelled run repeated an input of the new loop: it is removed. The loop checks the same case with the exact message.
+- Checks on this Mac (2026-12-30): `npm test` gave 238 of 238 before the review, and 238 of 238 on the tree with the review corrections and main `7d762f0e` merged in. Only this line changed after the second run. The CI results are on GitHub, for the last commit of the branch and for the merge commit of main.
+- Not verified: the next real release tag (no `test.yml` run for the tag, and a green gate that reads the main run). This task creates no tag and no release.
 
 ---
 
