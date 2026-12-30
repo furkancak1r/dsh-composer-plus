@@ -6,8 +6,9 @@ Source: Furkan sent https://x.com/bholmesdev/status/2138010573598032078 (2026-12
 - Rules: (1) an acyclic graph has no cycle, and an added loop gives a closed path of real edges. (2) Each task is one time in the waves, in the first wave after its dependencies. (3) `readyTasks` equals a simple reference, also with unknown dependencies. (4) The critical duration equals a brute-force result, and the path is a real chain whose durations add up to it. The test does not compare exact paths, because equal durations permit more than one path.
 - A failure shows the seed and the graph.
 - Result: the test found no defect in `src/pdos/domain/dag.mjs`.
-- `opencode/src/pdos` is a copy that a person makes, not a generated one. `test/opencode-pdos.test.mjs` fails when the two copies differ. Both `dag.mjs` files are equal and did not change.
+- `opencode/src/pdos` is a copy that a person makes, not a generated one. `test/opencode-pdos.test.mjs` fails when the two copies differ, except for the known goal and spec additions of the OpenCode copy. Both `dag.mjs` files are equal and did not change.
 - Proof (temporary copies, the product file did not change): the unchanged copy passes. Seven broken copies fail in the random part: three for rule 1 (wrong path, missed cycle, false cycle), one for rule 2, one for rule 3 and two for rule 4 (duration, path). The fixed examples accept all seven.
+- Review (the only round, 2026-12-30, separate read-only agent, diff c8bed06f..cacc1870): no defect in the test. One P4 finding about the sentence on the OpenCode copy is corrected here.
 - Finish condition: `node test/pdos-domain.test.mjs` and `npm test` end with exit code 0, one review round, CI of the branch and of main.
 
 # Several approval buttons at once: a click on one keeps the others (branch fix/multiple-approval-buttons, base main ca727d96, 2026-12-29; not live)
