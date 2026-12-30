@@ -182,26 +182,34 @@ for (const file of ['browser-reply-look.mjs', 'browser-dismiss-task.mjs', 'brows
   /chromiumSandbox: process\.env\.CP_CHROMIUM_SANDBOX !== '0'/, `${file} keeps the Chromium sandbox on by default`);
 // Fixed waits: `await` of a wait of 500 ms or more. The old ones stay, and a new one needs a reason. When you remove some,
 // lower the limit. A comment, a string and a time limit in Promise.race do not count.
-// ponytail: patterns, not a parser. They do not see a computed time (`pause(WAIT + 500)`) or a wait inside a template
-// string. If that hides real waits, use a parser (a new dev dependency).
+// ponytail: patterns, not a parser. If a limit below hides real waits, use a parser (a new dev dependency).
+// - Not counted: a computed time (`pause(WAIT + 500)`), a wait inside a template string, `Promise.all([pause(500)])` and
+//   `setTimeout(() => r(), 500)`.
+// - A template string inside a template string reads as code, so a wait in its text counts.
+// - A regular expression after `)`, `+` or a word other than `return` reads as code. A quote in it can hide the code after it.
 const MAX_FIXED_WAITS = 475;
 const NOT_CODE = /\/\/.*|\/\*[^]*?\*\/|'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\[^]|[^`\\])*`|(?<=(?:[(,=:[!&|?{};>]|\breturn)\s*)\/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n[])+\//g;
-const REASON = /^\/[/*].*\bfixed wait: *[^\s*]/;
-const WAIT = /\bawait\s+(?:(?:[\w$]+\.)*(?:pause|sleep|delay|wait|waitForTimeout|setTimeout)\(|new\s+Promise\(\(?(\w+)\)?\s*=>\s*\{?\s*setTimeout\(\s*\1\s*,)\s*([\d_]+)\s*[,)]/g;
-const fixedWaits = (source) => [...source.replace(NOT_CODE, (text) => text.replace(/.+/g, REASON.test(text) ? '\0' : '""')).replace(/.*\0.*/g, '').matchAll(WAIT)]
+const REASON = /^\/\/.*\bfixed wait: *\S/;
+const WAIT = /\bawait\s+(?:(?:[\w$]+(?:\[\d+\])?\??\.)*(?:pause|sleep|delay|wait|waitForTimeout|setTimeout)\(|new\s+Promise\(\(?(\w+)(?:\s*,\s*\w+)?\)?\s*=>\s*\{?\s*setTimeout\(\s*\1\s*,)\s*([\d_]+(?:e\d+)?)\s*[,)]/g;
+const fixedWaits = (source) => [...source.replace(NOT_CODE, (text) => text.replace(/.+/g, REASON.test(text) ? '\0' : /^\/[/*]/.test(text) ? ' ' : '""')).replace(/.*\0.*/g, '').matchAll(WAIT)]
   .filter((match) => Number(match[2].replaceAll('_', '')) >= 500).length;
 const checkWaits = (sources, limit) => {
   const count = sources.reduce((sum, source) => sum + fixedWaits(source), 0);
-  assert.ok(count <= limit, `${count} fixed waits of 500 ms or more in test/browser-*.mjs, the limit is ${limit}. Wait for a condition (for example locator.waitFor), or write "// fixed wait: <reason>" on the line`);
+  assert.ok(count <= limit, `${count} fixed waits of 500 ms or more in test/browser-*.mjs, the limit is ${limit}. Wait for a condition (for example locator.waitFor), or write "// fixed wait: <reason>" at the end of the line where the wait starts`);
   return count;
 };
 for (const [source, count] of [
   ['await pause(500);', 1], ['await pause(499);', 0], ['await page.waitForTimeout(1_500);', 1], ['await pause(600); await pause(300); await pause(700);', 2],
+  ['await sleep(500);', 1], ['await delay(500);', 1], ['await wait(500);', 1], ['await pause(1e3);', 1], ['await pages[0].waitForTimeout(500);', 1], ['await page?.waitForTimeout(500);', 1],
   ['await new Promise((r) => setTimeout(r, 1000));', 1], ['await new Promise((resolve) => { setTimeout(resolve, 3000); });', 1], ['await setTimeout(1000);', 1],
+  ['await new Promise((resolve, reject) => setTimeout(resolve, 1000));', 1], ['await new Promise((r) => setTimeout(other, 1000));', 0],
   ["await new Promise((r) => { child.once('exit', r); setTimeout(r, 5000); });", 0], ['await Promise.race([exited, pause(15000)]);', 0], ['const pause = (ms) => new Promise((r) => setTimeout(r, ms));', 0],
   ['// await pause(500);', 0], ['/* a\n * await pause(500);\n */', 0], ["say('await pause(500)');", 0], ['say("await pause(500)");', 0], ['say(`a\nawait pause(500)`);', 0],
-  ["go('https://example.com'); await pause(500);", 1], ['x.replace(/[/`\'"]/g, y); await pause(500); // `', 1],
-  ['await pause(500); // fixed wait: the timer of the page is 500 ms', 0], ['await pause(500); /* fixed wait: the timer */', 0], ['await pause(500); // fixed wait:', 1], ['await pause(500); /* fixed wait: */', 1],
+  ['/* a */ await pause(500); /* b */', 1], ['await pause(/* ms */ 500);', 1], ['await pause(\n  // the timer\n  500);', 1],
+  ["go('https://example.com'); await pause(500);", 1], ["say('it\\'s'); await pause(500); // '", 1],
+  ['x.replace(/[/`\'"]/g, y); await pause(500); // `', 1], ['x.replace(/[`\'"]/g, y); await pause(500); // `', 1], ['return /`/.test(x) || await pause(500); // `', 1],
+  ['await pause(500); // fixed wait: the timer of the page is 500 ms', 0], ['await pause(500); // the timer, fixed wait: 500 ms', 0], ['await pause(500); // fixed wait:', 1],
+  ['await pause(500); // unfixed wait: x', 1], ['await pause(500); /* fixed wait: the timer */', 1], ['/* fixed wait: x\n */ await pause(500);', 1],
   ['await pause(500); // wait', 1], ["await pause(500); say('// fixed wait: no comment');", 1], ['// fixed wait: only for its own line\nawait pause(500);', 1],
 ]) assert.equal(fixedWaits(source), count, source);
 const sources = onDisk.map((file) => readFileSync(new URL(file, import.meta.url), 'utf8'));
