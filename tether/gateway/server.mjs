@@ -19,6 +19,8 @@ const MAX_BODY = 96 << 20
 /** Access log: at most this many entries on disk; the same attempt again within LOG_MERGE_MS counts up one entry. */
 export const LOG_MAX = 200
 const LOG_MERGE_MS = 60e3
+/** Push history: at most this many attempts for each iPhone, on disk and on the Mac page. */
+export const PUSH_LOG_MAX = 50
 /** A JSON file written owner-only and replaced atomically (a crash never leaves half a file). */
 const saveJson = (file, data) => { const tmp = file + '.' + process.pid + '.tmp'; writeFileSync(tmp, JSON.stringify(data), { mode: 0o600 }); renameSync(tmp, file) }
 const readJson = (file, fallback) => { try { return JSON.parse(readFileSync(file, 'utf8')) ?? fallback } catch { return fallback } }
@@ -510,10 +512,23 @@ export function pushText(text, approval = 'Approval waits') {
 export const PUSH_WORDS = {
   tr: { 'Turn finished': 'Tur tamamlandı', 'Approval needed': 'Onay gerekli', 'DSH has a question': 'DSH’nin bir sorusu var', 'DSH error': 'DSH hatası', 'Approval waits': 'Onay bekliyor', Reminder: 'Hatırlatma' },
 }
+const PUSH_KINDS = ['Turn finished', 'Approval needed', 'DSH has a question', 'DSH error', 'Reminder', 'Watcher']
+/** One record of the push history (pushes.json and the Mac page), made only from checked values: no chat text, device
+ * token or key can enter. `result`: accepted (APNs answered 200; no proof that the iPhone showed it), failed (another
+ * status) or unknown (no answer). `reason` is one word of APNs' own table; 40 letters are fewer than a device token has.
+ * undefined: not a record. */
+export function pushRecord(v) {
+  const at = typeof v?.at === 'string' ? Date.parse(v.at) : NaN
+  if (Number.isNaN(at) || !['accepted', 'failed', 'unknown'].includes(v.result)) return undefined
+  const e = { at: new Date(at).toISOString(), kind: PUSH_KINDS.includes(v.kind) ? v.kind : 'Other', result: v.result }
+  if (v.result !== 'failed') return e
+  if (!Number.isInteger(v.status) || v.status < 100 || v.status > 599) return undefined
+  return { ...e, status: v.status, ...(typeof v.reason === 'string' && /^[A-Za-z]{1,40}$/.test(v.reason) ? { reason: v.reason } : {}) }
+}
 /** Sends alerts to APNs over HTTP/2 with a provider token. `cfg`: `{ key, keyId, teamId, topic }` (`key` a private key
  * object). `send(token, sandbox, payload)` answers `{ status, reason }` (200: APNs took it). `origin` replaces Apple's
- * server (tests). */
-export function apnsSender(cfg, { origin } = {}) {
+ * server, `timeoutMs` the time limit for an answer (tests). */
+export function apnsSender(cfg, { origin, timeoutMs = 10e3 } = {}) {
   const sessions = new Map()
   let jwt, jwtAt = 0
   const session = (sandbox) => {
@@ -539,7 +554,8 @@ export function apnsSender(cfg, { origin } = {}) {
         'apns-expiration': String(Math.floor(now / 1000) + 3600), 'content-type': 'application/json' })
     } catch (e) { return done({ status: 0, reason: e.message }) }
     let status = 0, body = ''
-    const timer = setTimeout(() => req.close(), 10e3)
+    // destroy, not close: while the connection still starts (TLS), close() gives no `close` event and no answer comes.
+    const timer = setTimeout(() => req.destroy(), timeoutMs)
     timer.unref()
     req.setEncoding('utf8')
     req.on('response', (h) => { status = h[':status'] }).on('data', (d) => { if (body.length < 4096) body += d }).on('error', () => {})
@@ -678,9 +694,27 @@ export function createGateway(opts = {}) {
   // Push (APNs): Tether's notifications also while it is closed. Each phone sends its device token and the notification
   // settings of this Mac (`POST /push`); they stay in devices.json with the phone's pairing, so unpairing ends them.
   // A Remote computers front door has no phones.
-  const apns = computer ? {} : opts.apns ? { push: apnsSender(opts.apns, { origin: opts.apns.origin }) } : loadApns(join(dir, 'apns.json'))
+  const apns = computer ? {} : opts.apns ? { push: apnsSender(opts.apns, { origin: opts.apns.origin, timeoutMs: opts.apns.timeoutMs }) } : loadApns(join(dir, 'apns.json'))
   const pushTo = () => apns.push ? devices.filter(d => d.push?.on === true && typeof d.push.token === 'string') : []
-  const pushFails = new Map() // device id → { reason, at } of its last failed push (memory only)
+  // ---- Push history: the newest attempts to each phone with APNs' answer, oldest first (memory and pushes.json). ----
+  const pushFile = join(dir, 'pushes.json')
+  const pushes = new Map(), sending = new Set() // device id → its records; the records that still wait for the answer
+  let closed = false
+  const oldPushes = readJson(pushFile, {})
+  for (const d of devices) {
+    const list = [oldPushes[d.id] ?? []].flat().map(pushRecord).filter(Boolean).slice(-PUSH_LOG_MAX)
+    if (list.length > 0) pushes.set(d.id, list)
+  }
+  // ponytail: a failed write is dropped; the list in memory stays right and the next attempt writes it again. After
+  // close() nothing is written: a late answer must not replace the file of the next gateway in this folder.
+  const savePushes = () => { if (!closed) try { saveJson(pushFile, Object.fromEntries(pushes)) } catch {} }
+  /** For the Mac page: the attempts to this phone, newest first, and why the last answered one failed (`pushFail`; a phone
+   * that switched notifications off has none). An attempt that still waits for its answer does not count as the last. */
+  const pushInfo = d => {
+    const list = pushes.get(d.id) ?? [], last = d.push?.on === true ? list.findLast(e => !sending.has(e)) : undefined
+    return { pushes: list.toReversed(), ...(last && last.result !== 'accepted'
+      ? { pushFail: { reason: last.result === 'unknown' ? 'no answer' : last.reason ?? 'HTTP ' + last.status, at: last.at } } : {}) }
+  }
   /** One alert to each phone that wants this Mac's notifications now (switched on, inside its hours). The title is what
    * happened (the reply, tool, question or error as plain text, `pushText`); the event's own word is only the fallback
    * when the detail is empty. No Mac or project line: iOS shows the app's name itself (Furkan, 2026-12-07).
@@ -693,6 +727,7 @@ export function createGateway(opts = {}) {
    * category (its title stays on a Lock Screen that hides previews) and its own group. A phone with Reminders off gets the
    * usual alert. */
   function pushAll(title, detail, sessionId) {
+    if (closed) return // an approval whose grants were still being read at close(): it could not get a record any more
     let to = pushTo().filter(d => inHours(d.push.hours))
     if (to.length === 0) return
     let about = {}
@@ -710,14 +745,26 @@ export function createGateway(opts = {}) {
     const plain = { aps: { alert: { title: alertTitle }, sound: 'default' } }
     const reminder = title === 'Reminder' && { aps: { alert: { title: words.Reminder ?? 'Reminder', ...(text ? { body: alertTitle } : {}) },
       sound: 'reminder.caf', category: 'reminder', 'thread-id': 'reminder', 'relevance-score': 1 } }
-    for (const d of to) {
+    // Each attempt is on disk as `unknown` before it goes out, so a crash during the send leaves it in the history too.
+    const at = new Date().toISOString()
+    const attempts = to.map(d => {
+      const e = pushRecord({ at, kind: title, result: 'unknown' })
+      pushes.set(d.id, [...pushes.get(d.id) ?? [], e].slice(-PUSH_LOG_MAX))
+      sending.add(e)
+      return [d, e]
+    })
+    savePushes()
+    for (const [d, e] of attempts) {
       const token = d.push.token
-      apns.push.send(token, d.push.sandbox === true, reminder && d.push.reminders !== false ? reminder : plain).then(r => {
-        // The Mac page shows why the last push to this phone failed (no secret in it: APNs' reason or the HTTP status).
-        if (r.status === 200) pushFails.delete(d.id); else pushFails.set(d.id, { reason: String(r.reason || (r.status ? 'HTTP ' + r.status : 'no answer')).slice(0, 100), at: new Date().toISOString() })
+      apns.push.send(token, d.push.sandbox === true, reminder && d.push.reminders !== false ? reminder : plain).catch(() => ({ status: 0 })).then(r => {
+        sending.delete(e)
+        if (closed) return
+        // Status 0: no answer came (timeout, lost connection), so the result stays unknown. The record of a phone that was
+        // removed meanwhile is not in `pushes` any more: its answer changes nothing on disk.
+        if (r.status !== 0) { Object.assign(e, pushRecord({ ...e, result: r.status === 200 ? 'accepted' : 'failed', status: r.status, reason: r.reason })); savePushes() }
         // The app left the iPhone (or the token is not for this app): forget the token; the phone sends a new one.
         if ((r.status === 410 || r.reason === 'BadDeviceToken') && d.push?.token === token) { delete d.push.token; saveDevices() }
-      }, () => {})
+      }).catch(() => {})
     }
   }
   /** `POST /push` from a paired phone: `{ token, sandbox, on, hours: {from, to, tz} | null, damonOnly?, reminders?, mac? }`. `damonOnly`:
@@ -777,6 +824,7 @@ export function createGateway(opts = {}) {
   function revoke(id) {
     const before = devices.length
     devices = devices.filter(d => d.id !== id)
+    if (pushes.delete(id)) savePushes() // its push history goes with the pairing
     if (devices.length !== before) saveDevices()
     for (const s of devSockets.get(id) ?? []) s.destroy()
     devSockets.delete(id)
@@ -1175,8 +1223,8 @@ export function createGateway(opts = {}) {
     pending: [...pending.values()].map(({ id, name, ip, at }) => ({ id, name, ip, at, expiresAt: new Date(at + approveTtl).toISOString() })),
     last: last && Date.now() - last.at < 60e3 ? { ...last, at: new Date(last.at).toISOString() } : null,
     // The APNs device token stays here: the Mac page shows only whether the phone gets pushes.
-    // `pushKey`: this Mac has an APNs key (else no phone gets pushes). `pushFail`: why the last push to a phone failed.
-    devices: devices.map(({ tokenHash, push, ...d }) => ({ ...d, push: push?.on === true && typeof push.token === 'string', ...(pushFails.has(d.id) ? { pushFail: pushFails.get(d.id) } : {}), ...(push?.reason ? { pushReason: push.reason } : {}), connections: devSockets.get(d.id)?.size ?? 0 })),
+    // `pushKey`: this Mac has an APNs key (else no phone gets pushes). `pushes` and `pushFail`: see pushInfo.
+    devices: devices.map(({ tokenHash, push, ...d }) => ({ ...d, push: push?.on === true && typeof push.token === 'string', ...pushInfo({ id: d.id, push }), ...(push?.reason ? { pushReason: push.reason } : {}), connections: devSockets.get(d.id)?.size ?? 0 })),
     pushKey: apns.push !== undefined,
     ...(apns.error ? { pushError: apns.error } : {}),
   })
@@ -1219,6 +1267,7 @@ export function createGateway(opts = {}) {
     return new Promise((ok, bad) => { adminServer.once('error', bad); adminServer.listen(p, '127.0.0.1', () => ok(adminServer.address().port)) })
   }
   async function close() {
+    closed = true
     clearInterval(watch); await stop(); for (const p of pending.values()) p.res.destroy(); adminServer?.close(); adminServer?.closeAllConnections(); apns.push?.close()
     if (logTimer) flushLog()
     if (seenDirty) try { saveDevices() } catch {}

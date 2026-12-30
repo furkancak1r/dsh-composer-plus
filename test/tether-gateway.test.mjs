@@ -8,7 +8,8 @@ import { connect } from 'node:tls'
 import { mkdtempSync, writeFileSync, readFileSync, statSync, rmSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createGateway, acceptWs, wsConnect, inSubnet, isTailnet, allowed, normFp, macName, tailscaleInfo, RPC, STREAMS, PLUS, LOG_MAX } from '../tether/gateway/server.mjs'
+import { runInNewContext } from 'node:vm'
+import { createGateway, acceptWs, wsConnect, inSubnet, isTailnet, allowed, normFp, macName, tailscaleInfo, RPC, STREAMS, PLUS, LOG_MAX, PUSH_LOG_MAX } from '../tether/gateway/server.mjs'
 
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 async function waitFor(fn, ms = 3000) {
@@ -1195,6 +1196,8 @@ test('push: a closed Tether gets approval, question, error and turn alerts throu
     await setPush({ on: true, token: dev, sandbox: true, hours: null })
     t.gw.push('Turn finished', 'back')
     await waitFor(() => t.gw.state().devices[0].pushFail === undefined)
+    await waitFor(() => t.gw.state().devices[0].pushes[0].result === 'accepted')
+    assert.deepEqual(t.gw.state().devices[0].pushes.slice(0, 2).map(e => e.reason), [undefined, 'Unregistered'], 'the history keeps the failure')
   } finally {
     await t.done(); apnsServer.close()
     if (prevTls === undefined) delete process.env.NODE_TLS_REJECT_UNAUTHORIZED; else process.env.NODE_TLS_REJECT_UNAUTHORIZED = prevTls
@@ -1302,4 +1305,218 @@ test('push: no APNs key means no push and asks go back to dsh at once, as before
     assert.deepEqual(t.dsh.results[0].outcome, { kind: 'next' }, 'without a key nothing waits for a phone')
     assert.equal(t.gw.state().pushKey, false, 'the Mac page knows that this Mac has no key')
   } finally { await t.done() }
+})
+
+/** A fake APNs (HTTP/2 with TLS). `answer(res)` answers each request, or keeps it. `opts`: the gateway's `apns` option. */
+async function fakeApns(answer) {
+  const { createSecureServer } = await import('node:http2')
+  const { generateKeyPairSync } = await import('node:crypto')
+  const { execFileSync } = await import('node:child_process')
+  const tlsDir = mkdtempSync(join(tmpdir(), 'apns-')), sessions = new Set()
+  execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', join(tlsDir, 'k.pem'), '-out', join(tlsDir, 'c.pem'), '-days', '1', '-subj', '/CN=localhost'], { stdio: 'ignore' })
+  const server = createSecureServer({ key: readFileSync(join(tlsDir, 'k.pem')), cert: readFileSync(join(tlsDir, 'c.pem')) }, (req, res) => { req.on('end', () => answer(res)).resume() })
+  server.on('session', s => { sessions.add(s); s.on('error', () => {}).on('close', () => sessions.delete(s)) })
+  await new Promise(r => server.listen(0, '127.0.0.1', r))
+  const prevTls = process.env.NODE_TLS_REJECT_UNAUTHORIZED
+  process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0' // the fake APNs only
+  return {
+    opts: { key: generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey, keyId: 'KEY1234567', teamId: '9LYL5R6LS4', topic: 'com.furkancakir.dshmobile', origin: 'https://127.0.0.1:' + server.address().port },
+    close() {
+      for (const s of sessions) s.destroy()
+      server.close(); rmSync(tlsDir, { recursive: true })
+      if (prevTls === undefined) delete process.env.NODE_TLS_REJECT_UNAUTHORIZED; else process.env.NODE_TLS_REJECT_UNAUTHORIZED = prevTls
+    },
+  }
+}
+const respond = (res, status, reason) => { res.writeHead(status); res.end(reason ? JSON.stringify({ reason }) : '') }
+const pushOn = (gw, phone, token) => call(gw, 'POST', '/push', { on: true, token, sandbox: true, hours: null }, { authorization: 'Bearer ' + phone.token })
+const noTime = list => list.map(({ at, ...e }) => { assert.ok(Date.parse(at) > 0); return e })
+
+test('push history: accepted, failed and unknown attempts stay after a later success and a restart, without any text or token', async () => {
+  let mode = [200]
+  const held = []
+  const apple = await fakeApns(res => mode === 'hold' ? held.push(res) : respond(res, ...mode))
+  const token = 'ab'.repeat(32), secret = 'Gizli yanit 4711'
+  let t = await setup({ apns: apple.opts })
+  const file = join(t.dir, 'pushes.json'), saved = () => JSON.parse(readFileSync(file, 'utf8'))
+  const phone = () => t.gw.state().devices[0], newest = () => phone().pushes[0]
+  try {
+    const a = await pairDevice(t.gw, 'iPhone A')
+    await pushOn(t.gw, a, token)
+    assert.deepEqual(phone().pushes, [], 'no attempt yet')
+    t.gw.push('Turn finished', secret, 'chat-4711')
+    await waitFor(() => newest()?.result === 'accepted')
+    mode = [410, 'Unregistered']
+    t.gw.push('Approval needed', secret)
+    await waitFor(() => newest().result === 'failed')
+    assert.deepEqual(phone().pushFail, { reason: 'Unregistered', at: newest().at })
+    // A later success clears the "last push failed" line, not the history.
+    await pushOn(t.gw, a, token); mode = [200]
+    t.gw.push('Reminder', secret)
+    await waitFor(() => newest().kind === 'Reminder' && newest().result === 'accepted')
+    assert.equal(phone().pushFail, undefined)
+    assert.deepEqual(noTime(phone().pushes), [{ kind: 'Reminder', result: 'accepted' }, { kind: 'Approval needed', result: 'failed', status: 410, reason: 'Unregistered' }, { kind: 'Turn finished', result: 'accepted' }], 'newest first')
+    // A title that is not in the list and an answer that repeats the device token: neither gets in.
+    mode = [400, token]
+    t.gw.push('Title ' + secret, secret)
+    await waitFor(() => newest().result === 'failed')
+    assert.deepEqual(noTime([newest()]), [{ kind: 'Other', result: 'failed', status: 400 }])
+    assert.equal(phone().pushFail.reason, 'HTTP 400')
+    // On disk as unknown before the answer comes. A lost connection leaves it unknown.
+    mode = 'hold'
+    t.gw.push('DSH error', secret)
+    await waitFor(() => held.length === 1)
+    assert.deepEqual(noTime(saved()[phone().id].slice(-1)), [{ kind: 'DSH error', result: 'unknown' }])
+    assert.equal(phone().pushFail.reason, 'HTTP 400', 'an attempt that still waits is not the last result')
+    held.pop().stream.session.destroy()
+    await waitFor(() => phone().pushFail?.reason === 'no answer')
+    assert.deepEqual(noTime([newest()]), [{ kind: 'DSH error', result: 'unknown' }])
+
+    assert.equal(statSync(file).mode & 0o777, 0o600, 'owner-only')
+    for (const s of [token, a.token, secret, 'chat-4711', 'KEY1234567', 'PRIVATE KEY'])
+      for (const [where, text] of [['file', readFileSync(file, 'utf8')], ['page', JSON.stringify(t.gw.state())]]) assert.equal(text.includes(s), false, where + ': ' + s)
+
+    // The gateway closes during a send. The next one reads the history, with this attempt as unknown.
+    const before = phone().pushes
+    t.gw.push('Watcher', secret)
+    await waitFor(() => held.length === 1)
+    await t.done()
+    t = await setup({ dir: t.dir, apns: apple.opts })
+    assert.deepEqual(noTime([newest()]), [{ kind: 'Watcher', result: 'unknown' }])
+    assert.deepEqual(phone().pushes.slice(1), before)
+    assert.equal(phone().pushFail.reason, 'no answer', 'the reason line survives the restart too')
+    // The late answer reaches only the closed gateway: it must not bring back the phone that the new gateway removed.
+    t.gw.revoke(phone().id)
+    assert.deepEqual(saved(), {}, 'the history goes with the pairing')
+    respond(held.pop(), 410, 'Unregistered')
+    await sleep(200)
+    assert.deepEqual(saved(), {})
+    assert.deepEqual(JSON.parse(readFileSync(join(t.dir, 'devices.json'), 'utf8')), [])
+  } finally { await t.done(); apple.close() }
+})
+
+test('push history: a removed phone stays removed, the list has a limit, and a bad file or a failed write stops nothing', async () => {
+  let hold = true
+  const held = []
+  const apple = await fakeApns(res => hold ? held.push(res) : respond(res, 200))
+  let t = await setup({ apns: apple.opts })
+  const file = join(t.dir, 'pushes.json'), saved = () => JSON.parse(readFileSync(file, 'utf8'))
+  const phone = () => t.gw.state().devices[0]
+  try {
+    const a = await pairDevice(t.gw, 'iPhone A'), b = await pairDevice(t.gw, 'iPhone B')
+    await pushOn(t.gw, a, 'aa'.repeat(32)); await pushOn(t.gw, b, 'bb'.repeat(32))
+    t.gw.push('Turn finished', 'x')
+    await waitFor(() => held.length === 2)
+    assert.deepEqual(Object.keys(saved()), [a.deviceId, b.deviceId], 'each phone has its own list')
+    t.gw.revoke(a.deviceId)
+    for (const res of held.splice(0)) respond(res, 200)
+    await waitFor(() => phone().pushes[0].result === 'accepted')
+    await sleep(100)
+    assert.deepEqual(Object.keys(saved()), [b.deviceId], 'the late answer brings nothing back')
+    assert.equal(saved()[b.deviceId][0].result, 'accepted')
+    await t.done()
+
+    // A longer list, an extra field and a phone that is not paired: cut, dropped, dropped.
+    const old = Array.from({ length: PUSH_LOG_MAX + 10 }, (_, i) => ({ at: new Date(Date.now() - 1e9 + i * 1000).toISOString(), kind: 'Watcher', result: 'accepted', title: 'chat text' }))
+    writeFileSync(file, JSON.stringify({ [b.deviceId]: old, gone: old }))
+    hold = false
+    t = await setup({ dir: t.dir, apns: apple.opts })
+    assert.equal(phone().pushes.length, PUSH_LOG_MAX)
+    assert.deepEqual(phone().pushes[0], { at: old.at(-1).at, kind: 'Watcher', result: 'accepted' })
+    t.gw.push('Turn finished', 'x')
+    await waitFor(() => phone().pushes[0].kind === 'Turn finished' && phone().pushes[0].result === 'accepted')
+    assert.equal(phone().pushes.length, PUSH_LOG_MAX, 'the oldest goes when a new one comes')
+    assert.deepEqual(Object.keys(saved()), [b.deviceId]); assert.equal(saved()[b.deviceId].length, PUSH_LOG_MAX)
+    assert.equal(readFileSync(file, 'utf8').includes('chat text'), false)
+    await t.done()
+
+    const at = new Date().toISOString()
+    for (const bad of ['{broken', '', '5', '[]', 'null', JSON.stringify({ [b.deviceId]: 'x' }), JSON.stringify({ [b.deviceId]: [null, 7, { at: 'x', result: 'accepted' }, { at, result: 'maybe' }, { at, result: 'failed', status: '410' }] })]) {
+      writeFileSync(file, bad)
+      const g = quietGateway(t.dir)
+      try { assert.deepEqual(g.state().devices[0].pushes, [], bad) } finally { await g.close() }
+    }
+    // A folder in the place of the file: each write fails, and the push still goes out.
+    rmSync(file); mkdirSync(file)
+    t = await setup({ dir: t.dir, apns: apple.opts })
+    t.gw.push('Turn finished', 'x')
+    await waitFor(() => phone().pushes[0]?.result === 'accepted')
+    assert.ok(statSync(file).isDirectory())
+  } finally { await t.done(); apple.close() }
+})
+
+test('push history on the Mac page: time, kind and result; an open list stays open; an older gateway shows none', () => {
+  // (The two tests after this one are the findings of the review of 2026-12-30.)
+  // The page's own script with a small DOM. `innerHTML` reads back with <tbody>, as a browser gives it for a table.
+  const els = new Map(), writes = {}
+  let details = []
+  const el = id => {
+    let html = ''
+    return { dataset: {}, get innerHTML() { return '<tbody>' + html + '</tbody>' }, set innerHTML(v) {
+      html = v; writes[id] = (writes[id] ?? 0) + 1
+      if (id === 'devices') details = [...v.matchAll(/<details data-push="([^"]*)"/g)].map(m => ({ dataset: { push: m[1] }, open: false, lastElementChild: { scrollTop: 0 } }))
+    } }
+  }
+  const page = { location: { search: '' }, navigator: {}, setInterval() {}, setTimeout() {}, fetch: () => new Promise(() => {}), document: {
+    documentElement: { classList: { contains: () => false } }, visibilityState: 'hidden', addEventListener() {},
+    getElementById: id => els.get(id) ?? els.set(id, el(id)).get(id), querySelectorAll: q => q.endsWith('[open]') ? details.filter(d => d.open) : details } }
+  runInNewContext(/<script>\n([\s\S]*)<\/script>/.exec(readFileSync(new URL('../tether/gateway/admin.html', import.meta.url), 'utf8'))[1], page)
+  const at = new Date().toISOString()
+  const show = (device, pushKey = true) => {
+    page.render({ mac: 'Studio Mac', running: true, address: '192.168.1.2', port: 1, upstream: 'connected', tailscale: {}, tailnetOnly: false, log: [], code: null, pending: [], last: null, pushKey, devices: [{ id: 'p1', name: 'iPhone', push: true, connections: 0, ...device }] })
+    return els.get('devices').innerHTML.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ')
+  }
+  const pushes = [{ at, kind: 'DSH error', result: 'unknown' }, { at, kind: 'Approval needed', result: 'failed', status: 410, reason: 'Unregistered' }, { at, kind: 'Turn finished', result: 'accepted' }]
+  const text = show({ pushes, pushFail: { reason: 'no answer', at } })
+  for (const part of ['Last push: no answer from Apple', 'Push history', 'does not prove that the iPhone showed', 'DSH error · Unknown: no answer from Apple', 'Approval needed · Failed: 410 Unregistered', 'Turn finished · Accepted by Apple']) assert.ok(text.includes(part), part + ' in ' + text)
+  assert.equal(details[0].open, false, 'closed at first')
+  // The same state each second writes nothing; a new attempt writes the table and keeps the open list at its place.
+  show({ pushes, pushFail: { reason: 'no answer', at } })
+  assert.equal(writes.devices, 1)
+  details[0].open = true; details[0].lastElementChild.scrollTop = 40
+  show({ pushes: [{ at, kind: 'Watcher', result: 'accepted' }, ...pushes] })
+  assert.equal(writes.devices, 2); assert.equal(details[0].open, true); assert.equal(details[0].lastElementChild.scrollTop, 40)
+  assert.match(show({ pushes: [] }), /Push history No push attempts yet\./)
+  assert.doesNotMatch(show({ pushes: [] }, false), /Push history/, 'no key and no attempts: nothing to show')
+  assert.match(show({ pushFail: { reason: 'Unregistered', at } }), /Last push failed: Unregistered/)
+  assert.doesNotMatch(show({ pushFail: { reason: 'Unregistered', at } }), /Push history/, 'a gateway from before a dsh restart')
+  show({ name: '<img src=x>', pushes: [{ at, kind: '<img src=y>', result: 'failed', status: '<img src=z>' }] })
+  assert.equal(els.get('devices').innerHTML.includes('<img'), false, 'every value is escaped')
+})
+
+test('push history: a connection that stops during its TLS start ends as no answer after the time limit', async () => {
+  const { createServer: createTcp } = await import('node:net')
+  const sockets = []
+  const silent = createTcp(s => { sockets.push(s.on('error', () => {})) }) // accepts, then never answers the TLS hello
+  await new Promise(r => silent.listen(0, '127.0.0.1', r))
+  const apple = await fakeApns(res => respond(res, 200))
+  const t = await setup({ apns: { ...apple.opts, origin: 'https://127.0.0.1:' + silent.address().port, timeoutMs: 200 } })
+  try {
+    await pushOn(t.gw, await pairDevice(t.gw), 'ab'.repeat(32))
+    t.gw.push('Turn finished', 'x')
+    await waitFor(() => t.gw.state().devices[0].pushFail?.reason === 'no answer')
+    assert.equal(sockets.length, 1, 'the connection was open')
+    assert.deepEqual(noTime(t.gw.state().devices[0].pushes), [{ kind: 'Turn finished', result: 'unknown' }])
+  } finally { await t.done(); for (const s of sockets) s.destroy(); silent.close(); apple.close() }
+})
+
+test('push history: a gateway that closes while it reads the grants of an approval sends no push', async () => {
+  let sent = 0
+  const apple = await fakeApns(res => { sent++; respond(res, 200) })
+  const t = await setup({ apns: apple.opts, waterfallTimeoutMs: 100 })
+  try {
+    await waitFor(() => t.gw.state().upstream === 'connected')
+    await pushOn(t.gw, await pairDevice(t.gw), 'ab'.repeat(32))
+    t.gw.push('Turn finished', 'x')
+    await waitFor(() => t.gw.state().devices[0].pushes[0].result === 'accepted')
+    t.dsh.hang = 'grants'
+    t.dsh.push({ type: 'waterfall', event: 'approval/request', eventId: 'late', agentId: 'a', request: { toolName: 'bash' } })
+    await waitFor(() => t.dsh.hungRes)
+    await t.gw.close()
+    respond(t.dsh.hungRes, 200)
+    // No event marks "no push": the closed gateway drops the approval without an answer. A push needs a few ms here.
+    await sleep(300)
+    assert.equal(sent, 1, 'only the push from before the close')
+    assert.equal(JSON.parse(readFileSync(join(t.dir, 'pushes.json'), 'utf8'))[t.gw.state().devices[0].id].length, 1)
+  } finally { await t.done(); apple.close() }
 })
