@@ -415,7 +415,9 @@ await check('items 4 and 10: the after_review merge line', async () => {
   // Error review of 2026-12-02: a Promes branch chat ran review rounds 5 to 9 for P4 plan text items only. Furkan's
   // one-round rule (2026-12-17): exactly one round, all findings fixed, a test for each P0/P1/P2 fix, no second round.
   // review-guard also gives P0 (review finding of 2026-12-17, P2): the line names P0 to P4.
-  assert.ok(line.startsWith(`${host.MERGE_KEEP_START} exactly once (one review round). Fix all its findings (P0 to P4), add a test for each P0/P1/P2 fix, and run the tests. Then do the merge steps below without another review round. A second or later review round is forbidden, also when the round had a P0, P1 or P2 finding. In IMPLEMENTATION_PLAN.md, do not cite line numbers of the plan file itself. Push the branch only`), 'one review round, then the merge steps');
+  // 2026-12-30: the reviewer sentences come between the one-round rule and the plan sentence.
+  assert.ok(line.startsWith(`${host.MERGE_KEEP_START} exactly once (one review round). Fix all its findings (P0 to P4), add a test for each P0/P1/P2 fix, and run the tests. Then do the merge steps below without another review round. A second or later review round is forbidden, also when the round had a P0, P1 or P2 finding. The reviewer is a new subagent`), 'one review round, then the reviewer');
+  assert.ok(line.includes('say so in the report. In IMPLEMENTATION_PLAN.md, do not cite line numbers of the plan file itself. Push the branch only'), 'the reviewer, the plan sentence, then the merge steps');
   for (const old of [/review-guard again/i, /newest (?:review )?round/i, /run review-guard[^.]*\bagain\b/i, /When the round had a P0, P1 or P2 finding/, /\(P1 to P4\)/, /(?<!P0\/)P1\/P2/, /(?<!P0, )P1 or P2/]) {
     assert.doesNotMatch(line, old, `no second review round, and P0 in each severity: ${old}`);
   }
@@ -430,6 +432,20 @@ await check('items 4 and 10: the after_review merge line', async () => {
   assert.ok(docs.includes(line), 'docs/features.json quotes the whole line');
   assert.ok(readFileSync(new URL('../llms.txt', import.meta.url), 'utf8').includes(line), 'llms.txt too (npm run build:readme)');
   for (const task of LINES) assert.ok(docs.includes(JSON.stringify(task).slice(1, -1)), `docs/features.json quotes the task line: ${task}`);
+});
+
+// 2026-12-30: a reviewer that has the chat of the writer also has its assumptions. The line asked for one review but named
+// no reviewer, and the plan has four self-reviews, each after a reviewer that gave no result. subagent_fork copies the chat.
+await check('the one review of the after_review line is the work of a new subagent', async () => {
+  const line = host.MERGE_MAIN_LINES.after_review;
+  assert.match(line, /The reviewer is a new subagent that did not write the change \(the subagent tool, not subagent_fork, which copies this chat\)\./, 'a new subagent, not a fork');
+  assert.match(line, /Give it the goal, the folder, the diff range and the review-guard skill, not your reasoning\./, 'what the reviewer gets');
+  assert.match(line, /When no subagent can start or it gives no result, do that one review yourself and say so in the report\./, 'the fallback is the same round, and the report names it');
+  assert.equal(line.match(/subagent_fork/g).length, 1, 'subagent_fork only as the excluded tool');
+  assert.ok(line.indexOf('A second or later review round is forbidden') < line.indexOf('The reviewer is a new subagent'), 'the one-round rule stays, before the reviewer');
+  // The line uses the space of the task text (test/assistant.test.mjs sends the longest text with it): a task keeps 3500.
+  const room = host.ASSISTANT_LIMITS.text - line.length - 2 - LINES.join('\n').length - 2;
+  assert.ok(room >= 3500, `the task text keeps ${room} characters`);
 });
 
 // Error review of 2026-12-02 (2026-12-01 17:50 and 20:09): an agent sent three edit calls in one step; Auto review denied
