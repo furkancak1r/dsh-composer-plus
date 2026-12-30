@@ -70,7 +70,7 @@ No other user-visible text changes. When one must change, the work stops and the
 - Whether the base version drew the button in the case of F6.
 - The cause of the one failure of `testFollowingChatStaysResponsive` (see "Evidence of the corrections"). The test passed on the same code at a lower load, so load is probable, but no measurement proves it.
 
-## State (2026-12-30; the 13 review findings are corrected, main `b35398a1` is merged in and all local tests are green; open: push, CI, merge into main)
+## State (2026-12-30; the 13 review findings are corrected, main `d053ebba` (release 1.58.0) is merged in and all local tests are green; open: push, CI, merge into main)
 
 Phase 1, Composer Plus: closed. The code is written, `client.js` is built, and `npm test` ends with 237 of 237 (exit code 0).
 
@@ -106,6 +106,8 @@ The five lines above are for the code before the review corrections.
 
 - `npm test`: 238 of 238, exit code 0.
 - `npm test` again on the tree with main `b35398a1` merged in (09:45): 238 of 238. Main changed only the memory log, its tests and this file, so the iOS tests and the browser tests did not run again after this merge.
+- CI of the branch on `676e72ad` (the merge of main `b35398a1`), run 52697587828: all 11 jobs green. Main then moved to `d053ebba`, so the branch needs a new CI run.
+- `npm test` again on the tree with main `d053ebba` merged in (09:55): 238 of 238, exit code 0. This merge changed only the READMEs, `package.json`, `release-notes.json`, `test/release-notes.test.mjs` and this file. No client, Host or Tether code changed, so the iOS tests and the browser tests did not run again. This fix is not in release 1.58.0.
 - `test/pending-approvals.test.mjs`: 42 table cases, green. On the client code before the corrections (`b3462500`), 6 of the 7 new cases are red. The seventh case (a block that is not live keeps the live line) is a guard: it is green on both.
 - `test/approve-button.test.mjs` and `test/tether-approve.test.mjs` (204 shared cases): green.
 - iOS unit tests (`iPhone 17 Pro`, iOS 26.5 simulator, 09:38, load 13.22 before the run) on `c3658f19`: 146 tests, 0 failures, 3 skipped, exit code 0. `testFollowingChatStaysResponsive` passed in 9.1 s.
@@ -164,6 +166,41 @@ Next steps:
 1. Push the branch. Read all 11 CI jobs on the exact commit. This file does not record their result, because each new commit needs a new CI run: read it on GitHub for the last commit of the branch.
 2. Fetch main again and merge it when it moved. Merge into main, push main, read the CI of main.
 3. Delete the own cache folder `~/Library/Caches/fix-multiple-approval-buttons`.
+
+---
+
+# Release 1.58.0 (branch chore/release-composer-plus-1-58-0, base main b35398a1, 2026-12-30)
+
+Goal: publish the changes since v1.57.0 on GitHub and npm.
+
+Approval of the owner (typed in the chat of this work, 2026-12-30): "Onaylıyorum: Composer Plus 1.58.0 hazırlansın, main'e alınsın, GitHub release ve npm yayını yapılsın." It does not cover the live copy, a public PR, or the removal of a branch or folder.
+
+## Decisions
+
+- Minor bump, because there are new features: the typed words of the user in the tasks that Damon gives from a typed message and in a handover, the removal check of the Approve button, and the text size in the memory log.
+- The notes say the known limits: the typed words go as text only and have a size limit, the removal check is a word check that reads an approval only in Turkish, and the text size is not a measurement and does not correct the heap stop.
+- The notes do not have the changes that only CI, the tests and the measurement scripts use.
+- `test/release-notes.test.mjs`: the checks of the English text and the list of the bullet names are for 1.58.0. The check of the line for a task without an answer is gone, because the new notes do not have this line. A new check compares the feature name in the third bullet with the label of the app.
+- Changed files: `package.json`, the two version notes in each of the 13 READMEs, `release-notes.json`, `test/release-notes.test.mjs` and this file. No product code.
+
+## Review (one round, separate read-only agent, on `b47bad24`: P0 0, P1 0, P2 0, P3 2, P4 7; all corrected; a second round is forbidden)
+
+1. P3: the notes did not say that `mkdir -p` does not count for the agent's own temporary folder. They say it now, and the test checks it.
+2. P3: the notes did not say that agents now write a removal approval in Turkish in a chat in any language. They say it now, and the test checks it.
+3. P4: the refusal of a subagent text applies only in a turn with a typed message, a click on the Approve button or on a suggestion card counts as typed, and Damon must say for each task whether it merges. The three limits are in the notes now.
+4. P4: some words of the translations, an unclear subject in five languages, and the first decision of this section are corrected.
+
+Not verified: a check of the translations by a native speaker, and the behavior in a running dsh. The review also says that a workflow agent of Damon probably gets no typed words when **Assistant always free** is off. Nobody tested this.
+
+## Open steps
+
+1. Done: the full tests on `b47bad24` (237 of 237 on Node 26 and on Node 22), `npm pack --dry-run` (205 files) and the one review round. After the corrections, the full tests run again on both Node versions.
+2. Push the branch, get each job of `CI_JOBS` green, merge into main, push main, and get each job green on the merge commit.
+3. GitHub release `v1.58.0` with `active.txt` and `installed.txt`. `release.yml` publishes to npm.
+4. Check the GitHub `releases/latest` tag and `https://registry.npmjs.org/dsh-composer-plus/1.58.0`.
+5. The awesome-dsh-plugin line needs no change, because this release changes no feature name in it. Thus there is no PR.
+
+The final report gives the results of steps 2 to 4, because the branch gets no commit after the merge into main.
 
 ---
 
