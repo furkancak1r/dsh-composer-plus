@@ -1,11 +1,14 @@
 // Tether's Approve button and assistant name, the same as the Mac (CI has no Swift: this checks the shared table and the
-// contract in the source; the behavior has XCTests in tether/ios/Tests, testApprovalBlocksMatchTheMac and testApproveClient).
+// contract in the source; the behavior has XCTests in tether/ios/Tests, testApprovalBlocksMatchTheMac,
+// testPendingApprovalsMatchTheMac and testApproveClient).
 // - test/fixtures/approval-blocks.json is client.js parseApprovals: one table for both apps.
+// - test/fixtures/pending-approvals.json is client.js chatOffer: which approvals still wait, one table for both apps.
 // - Tether's expressions are client.js APPROVAL_CHARS, APPROVAL_HOLD, APPROVAL_STOP, APPROVAL_SCOPE_OFF,
 //   APPROVAL_LIVE_WORD, DEPLOY_ASK and DEPLOY_LINE (JS `[^]` written as `[\s\S]`), and approvalMax is APPROVAL_MAX.
 //   The narrower lists of 2026-11-16/19 are gone from both (APPROVAL_STOP has their words). passesGate reads
 //   APPROVAL_STOP on the same flat text (NFC, trimmed, white space as one space).
-// - A tap asks once and sends the exact sentence through the composer's send (session/prompt, your message).
+// - A tap asks once and sends the exact sentence through the composer's send (session/prompt, your message). It ends only
+//   that approval; the others keep their buttons (owner, 2026-12-29).
 // - The assistant is Damon on the phone too (one name: index.js and client.js ASSISTANT_NAME).
 // - The gateway's /me gives the Composer Plus language that the Host knows (`lang`), so the phone's words follow it.
 import assert from 'node:assert/strict'; import { readFileSync } from 'node:fs';
@@ -16,7 +19,7 @@ const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 const src = read('client.js'), core = read('tether/ios/Sources/Core.swift'), ui = read('tether/ios/Sources/UI.swift');
 let mod; globalThis.window = { __ModuleLoader__: { load: (m) => { mod = m; } } };
 const ANCHOR = '/** Feature switches, in Settings order.';
-eval(src.replace(ANCHOR, `globalThis.__ta = { parseApprovals, APPROVAL_MAX, APPROVAL_CHARS, APPROVAL_HOLD, APPROVAL_STOP, APPROVAL_SCOPE_OFF, APPROVAL_LIVE_WORD, DEPLOY_ASK, DEPLOY_LINE };\n    ${ANCHOR}`));
+eval(src.replace(ANCHOR, `globalThis.__ta = { parseApprovals, APPROVAL_MAX, APPROVAL_CHARS, APPROVAL_HOLD, APPROVAL_STOP, APPROVAL_SCOPE_OFF, APPROVAL_LIVE_WORD, DEPLOY_ASK, DEPLOY_LINE, FENCE_LINE, FENCE_ONLY, APPROVAL_TTL_MS };\n    ${ANCHOR}`));
 mod.factory((n) => (n === 'react' ? { createElement: () => null } : {}));
 const js = globalThis.__ta;
 
@@ -34,6 +37,21 @@ for (const [name, sw] of [['APPROVAL_CHARS', 'approvalChars'], ['APPROVAL_HOLD',
   assert.equal(swiftRe(sw), js[name].source.replaceAll('[^]', '[\\s\\S]'), `Tether's ${sw} = client.js ${name}`);
 }
 const host = read('index.js');
+// Several approvals at once: the same fence rule, the same end after one day and the same rule for a message that takes
+// an approval back (src/approval-kinds.mjs).
+assert.equal(swiftRe('approvalFence'), `(?m)${js.FENCE_LINE.source}`, "Tether's approvalFence = client.js FENCE_LINE"); assert.equal(js.FENCE_LINE.flags, 'mu');
+assert.equal(swiftRe('approvalFenceOnly'), `(?i)${js.FENCE_ONLY.source}`, "Tether's approvalFenceOnly = client.js FENCE_ONLY"); assert.equal(js.FENCE_ONLY.flags, 'iu');
+assert.equal(js.APPROVAL_TTL_MS, 24 * 3_600_000); assert.ok(core.includes('let approvalTTL: TimeInterval = 24 * 3600 '), 'an approval waits for the same time');
+const revokeSrc = read('src/approval-kinds.mjs');
+const fromSrc = (re, name) => { const m = revokeSrc.match(re); assert.ok(m, `approval-kinds.mjs has ${name}`); return m[1]; };
+assert.equal(swiftRe('revokePhrase'), fromSrc(/^const REVOKE_PHRASE = \/(.*)\/u;/m, 'REVOKE_PHRASE'), "Tether's revokePhrase = REVOKE_PHRASE");
+assert.equal(swiftRe('deployName'), fromSrc(/^const DEPLOY_NAME = \/(.*)\/gu;/m, 'DEPLOY_NAME'), "Tether's deployName = DEPLOY_NAME");
+assert.ok(core.includes(`let revokeShortMax = ${fromSrc(/REVOKE_SHORT_MAX = (\d+);/, 'REVOKE_SHORT_MAX')}, revokeWordMin = ${fromSrc(/REVOKE_WORD_MIN = (\d+);/, 'REVOKE_WORD_MIN')}\n`), 'the same limits of a withdraw message');
+assert.deepEqual(JSON.parse(core.match(/let revokeFrame: Set<String> = (\[[^\]]*\])/)[1]), JSON.parse(fromSrc(/REVOKE_FRAME = new Set\((\[[^\]]*\])\)/, 'REVOKE_FRAME').replaceAll("'", '"')), 'the same frame words');
+const xctests = read('tether/ios/Tests/Tests.swift');
+for (const [name, file] of [['testApprovalBlocksMatchTheMac', 'approval-blocks.json'], ['testPendingApprovalsMatchTheMac', 'pending-approvals.json']]) {
+  const at = xctests.indexOf(`func ${name}()`); assert.ok(at > 0 && xctests.slice(at, at + 400).includes(`test/fixtures/${file}`), `${name} reads ${file}`);
+}
 for (const gone of ['approvalDur', 'approvalRevoke', 'approvalRevokeLive', 'APPROVAL_DUR', 'APPROVAL_REVOKE']) assert.ok(!core.includes(gone) && !src.includes(gone) && !host.includes(gone), `no ${gone} left`);
 // passesGate: the STOP list, then the HOLD list only in a live block, then the deploy line (the same order as the Mac).
 assert.ok(core.includes('if hits(approvalLiveWord, scope) && held(approvalHold) { return false }\n    return !hits(deployAsk, scope) || wholeMatch(deployLine, folded) != nil'), 'Tether: the live HOLD check and the deploy line');
@@ -44,9 +62,9 @@ assert.ok(core.includes('let flat = text.precomposedStringWithCanonicalMapping.t
 assert.ok(core.includes(`let approvalMax = ${js.APPROVAL_MAX}\n`), 'the same length limit');
 
 // The send payload: the exact sentence, as your message (the composer's prompt), behind the option guard; a tap asks first.
-const approve = core.slice(core.indexOf('func approve(_ sid: String, _ offer: ApprovalOffer, _ sentence: String)'), core.indexOf('/// The Composer Plus language of the Mac'));
-assert.match(approve, /guard current == sid, let now = approvalOffer, now == offer, offer\.sentences\.contains\(sentence\), optionsOpen\(sid, offer\.picks\) else \{ return \}/, 'only a sentence of the chat\'s offer now, once');
-assert.match(approve, /try await prompt\(sentence, images: \[\]\)/, 'the exact sentence, nothing added');
+const approve = core.slice(core.indexOf('func approve(_ sid: String, _ approval: Approval)'), core.indexOf('/// The Composer Plus language of the Mac'));
+assert.match(approve, /guard current == sid, !optionBusy\.contains\(sid\), approvalOffer\?\.items\.contains\(approval\) == true else \{ return \}/, 'only an approval that waits in this chat now, one send at a time');
+assert.match(approve, /try await prompt\(approval\.sentence, images: \[\]\)\n\s*noteApproved\(sid, approval\)/, 'the exact sentence, nothing added; only a send that worked ends that approval');
 assert.match(core.slice(core.indexOf('private func deliver(')), /rpc\("session\/prompt", \["request": \["requestId": rid, "sessionId": sid, "mode": steer \? "steer" : "queue", "content": content\]\]\)/, 'sent as a user prompt');
 const buttons = ui.slice(ui.indexOf('struct ApproveButtons: View'), ui.indexOf('struct LineView: View'));
 // The look (Furkan, 2026-11-18: "Bu ne kadar çirkin bir onay butonu"): the Mac's outlined card, the sentence as plain gray
@@ -56,10 +74,12 @@ assert.match(buttons, /Text\(verbatim: w\.button\)\.font\(\.subheadline\.weight\
 assert.match(buttons, /\.buttonStyle\(\.borderedProminent\)/);
 assert.doesNotMatch(buttons, /\.buttonStyle\(\.bordered\)\.tint/, 'not the old pill with the sentence inside');
 assert.match(buttons, /\.strokeBorder\(Color\.accentColor/, 'the Mac\'s accent border');
-assert.match(buttons, /\.confirmationDialog\(Text\(verbatim: w\.confirm\)[\s\S]*c\.approve\(a\.sid, o, a\.sentence\)[\s\S]*message: \{ a in Text\(verbatim: a\.sentence\) \}/, 'one confirmation with the full sentence, then the send');
+assert.match(buttons, /\.confirmationDialog\(Text\(verbatim: w\.confirm\)[\s\S]*c\.approve\(a\.sid, a\.approval\)[\s\S]*message: \{ a in Text\(verbatim: a\.approval\.sentence\) \}/, 'one confirmation with the full sentence, then the send');
 assert.match(ui, /let approval = !\(text\.isEmpty && images\.isEmpty && files\.isEmpty\) \? nil : c\.approvalOffer/, 'only with an empty composer');
 // A Damon reply split into topic cards (replySections): the buttons go under the topic that holds the `onay` block.
-assert.match(ui, /if let o = approval, l\.kind == \.assistant, l\.seq == o\.at, part\.map\(\{ p in onay\.isEmpty \? last : !onay\.isDisjoint\(with: onayBlocks\(p\)\) \}\) \?\? true \{ ApproveButtons\(offer: o\.offer\) \}/, 'under the answer');
+// Each approval has its own place: under its answer, else (that answer is not on screen) under the next one.
+assert.match(ui, /return Dictionary\(grouping: o\.items\) \{ a in seqs\.first \{ \$0 >= a\.from \} \?\? -1 \}/, 'each approval under its own answer');
+assert.match(ui, /let here = part\.map \{ p in let own = Set\(onayBlocks\(p\)\); return waiting\.filter \{ \$0\.from == l\.seq \? own\.contains\(\$0\.sentence\) : last \} \} \?\? waiting\n\s*if !here\.isEmpty \{ ApproveButtons\(items: here\) \}/, 'under the answer, in its topic');
 // The words: Turkish when the Mac's Composer Plus language is Turkish, else English; the Mac's own words.
 const tr = JSON.parse(read('locales/tr.json'))['dsh-composer-plus'];
 for (const [key, word] of [['approve.button', 'Onayla'], ['approve.group', 'Bu yanıtın onay cümleleri']]) assert.equal(tr[key], word, `tr ${key}`);

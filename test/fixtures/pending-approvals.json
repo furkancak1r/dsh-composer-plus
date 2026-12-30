@@ -1,0 +1,216 @@
+{
+ "about": "The approvals that a chat offers now: one table for client.js chatOffer (test/pending-approvals.test.mjs) and Tether's chatApprovals (testPendingApprovalsMatchTheMac). `log`: the chat, oldest first. `user`: your message; `image` true: it has an image too. `answer`: a finished turn with this text; `end` running or stopped: that turn runs now or you stopped it. `age`: hours before now (1 when it is not there). `rollback` n: a rollback withdrew the entries from index n up to here. `fork` n: the entries before index n are the parent's. `pending`: the block bodies that keep a button, the newest answer first.",
+ "cases": [
+  {
+   "name": "three approvals at once: all three",
+   "log": [{ "user": "Ne var?" }, { "answer": "Hazır.\n\n```onay\nOnaylıyorum: A dalını push et.\n```\n\n```onay\nOnaylıyorum: testleri çalıştır.\n```\n\n```onay\nOnaylıyorum: canlı sunucuya deploy et.\n```" }],
+   "pending": ["Onaylıyorum: A dalını push et.", "Onaylıyorum: testleri çalıştır.", "Onaylıyorum: canlı sunucuya deploy et."]
+  },
+  {
+   "name": "one sent: the other two stay",
+   "log": [{ "user": "Ne var?" }, { "answer": "```onay\nOnaylıyorum: A dalını push et.\n```\n\n```onay\nOnaylıyorum: testleri çalıştır.\n```\n\n```onay\nOnaylıyorum: canlı sunucuya deploy et.\n```" }, { "user": "Onaylıyorum: testleri çalıştır." }],
+   "pending": ["Onaylıyorum: A dalını push et.", "Onaylıyorum: canlı sunucuya deploy et."]
+  },
+  {
+   "name": "one sent with its token line: the other two stay",
+   "log": [{ "answer": "```onay\nOnaylıyorum: A dalını push et.\nonay-jetonu: 2026-12-29-a-1\n```\n\n```onay\nOnaylıyorum: testleri çalıştır.\nonay-jetonu: 2026-12-29-b-1\n```\n\n```onay\nOnaylıyorum: README dosyasını güncelle.\nonay-jetonu: 2026-12-29-c-1\n```" }, { "user": "Onaylıyorum: A dalını push et.\nonay-jetonu: 2026-12-29-a-1" }],
+   "pending": ["Onaylıyorum: testleri çalıştır.\nonay-jetonu: 2026-12-29-b-1", "Onaylıyorum: README dosyasını güncelle.\nonay-jetonu: 2026-12-29-c-1"]
+  },
+  {
+   "name": "two ticked sentences in one message: the unticked one stays",
+   "log": [{ "answer": "```onay\nOnaylıyorum: A dalını push et.\n```\n```onay\nOnaylıyorum: testleri çalıştır.\n```\n```onay\nOnaylıyorum: README dosyasını güncelle.\n```" }, { "user": "Onaylıyorum: A dalını push et.\nonay-jetonu: 2026-12-29-cp-0011223344556677-1\nOnaylıyorum: README dosyasını güncelle.\nonay-jetonu: 2026-12-29-cp-8899aabbccddeeff-3" }],
+   "pending": ["Onaylıyorum: testleri çalıştır."]
+  },
+  {
+   "name": "a reply without a block after the send: the rest stays",
+   "log": [{ "answer": "```onay\nOnaylıyorum: A dalını push et.\n```\n```onay\nOnaylıyorum: testleri çalıştır.\n```" }, { "user": "Onaylıyorum: A dalını push et." }, { "answer": "Push bitti." }],
+   "pending": ["Onaylıyorum: testleri çalıştır."]
+  },
+  {
+   "name": "another message of yours ends nothing",
+   "log": [{ "answer": "```onay\nOnaylıyorum: A dalını push et.\n```\n```onay\nOnaylıyorum: testleri çalıştır.\n```" }, { "user": "Rapor nerede?" }, { "answer": "Rapor klasörde." }],
+   "pending": ["Onaylıyorum: A dalını push et.", "Onaylıyorum: testleri çalıştır."]
+  },
+  {
+   "name": "while the next turn runs: the rest stays",
+   "log": [{ "answer": "```onay\nOnaylıyorum: A dalını push et.\n```\n```onay\nOnaylıyorum: testleri çalıştır.\n```" }, { "user": "Onaylıyorum: A dalını push et." }, { "answer": "Bakıyorum.", "end": "running" }],
+   "pending": ["Onaylıyorum: testleri çalıştır."]
+  },
+  {
+   "name": "a stopped turn gives no approval of its own and keeps the older one",
+   "log": [{ "answer": "```onay\nOnaylıyorum: A dalını push et.\n```" }, { "user": "Rapor nerede?" }, { "answer": "```onay\nOnaylıyorum: testleri çalıştır.\n```", "end": "stopped" }],
+   "pending": ["Onaylıyorum: A dalını push et."]
+  },
+  {
+   "name": "a newer answer with another block: both stay, the newest first",
+   "log": [{ "answer": "```onay\nOnaylıyorum: A dalını push et.\n```" }, { "answer": "```onay\nOnaylıyorum: testleri çalıştır.\n```" }],
+   "pending": ["Onaylıyorum: testleri çalıştır.", "Onaylıyorum: A dalını push et."]
+  },
+  {
+   "name": "a newer block with the same token replaces the older one",
+   "log": [{ "answer": "```onay\nOnaylıyorum: A dalını push et.\nonay-jetonu: 2026-12-29-a-1\n```" }, { "answer": "```onay\nOnaylıyorum: A ve B dallarını push et.\nonay-jetonu: 2026-12-29-a-1\n```" }],
+   "pending": ["Onaylıyorum: A ve B dallarını push et.\nonay-jetonu: 2026-12-29-a-1"]
+  },
+  {
+   "name": "a replaced approval does not come back after a rollback of the newer block",
+   "log": [{ "answer": "```onay\nOnaylıyorum: A dalını push et.\nonay-jetonu: 2026-12-29-a-1\n```" }, { "answer": "```onay\nOnaylıyorum: A ve B dallarını push et.\nonay-jetonu: 2026-12-29-a-1\n```" }, { "rollback": 1 }],
+   "pending": []
+  },
+  {
+   "name": "a newer block with the same token and no button still replaces the older one",
+   "log": [{ "answer": "```onay\nOnaylıyorum: A dalını push et.\nonay-jetonu: 2026-12-29-a-1\n```" }, { "answer": "```onay\nOnaylıyorum: canlı görevi iptal et.\nonay-jetonu: 2026-12-29-a-1\n```" }],
+   "pending": []
+  },
+  {
+   "name": "the same sentence with a new token: one button, the newest",
+   "log": [{ "answer": "```onay\nOnaylıyorum: A dalını push et.\nonay-jetonu: 2026-12-29-a-1\n```" }, { "answer": "```onay\nOnaylıyorum: A dalını push et.\nonay-jetonu: 2026-12-29-a-2\n```" }],
+   "pending": ["Onaylıyorum: A dalını push et.\nonay-jetonu: 2026-12-29-a-2"]
+  },
+  {
+   "name": "one token on two different sentences of one answer: both stay",
+   "log": [{ "answer": "```onay\nOnaylıyorum: A dalını push et.\nonay-jetonu: 2026-12-29-a-1\n```\n```onay\nOnaylıyorum: testleri çalıştır.\nonay-jetonu: 2026-12-29-a-1\n```" }, { "user": "Onaylıyorum: A dalını push et.\nonay-jetonu: 2026-12-29-a-1" }],
+   "pending": ["Onaylıyorum: testleri çalıştır.\nonay-jetonu: 2026-12-29-a-1"]
+  },
+  {
+   "name": "asked again after the send: a new approval",
+   "log": [{ "answer": "```onay\nOnaylıyorum: A dalını push et.\n```" }, { "user": "Onaylıyorum: A dalını push et." }, { "answer": "Bitti. Yeni commit var.\n\n```onay\nOnaylıyorum: A dalını push et.\n```" }],
+   "pending": ["Onaylıyorum: A dalını push et."]
+  },
+  {
+   "name": "a short stop message withdraws all",
+   "log": [{ "answer": "```onay\nOnaylıyorum: A dalını push et.\n```\n```onay\nOnaylıyorum: testleri çalıştır.\n```" }, { "user": "Bekle." }, { "answer": "Tamam." }],
+   "pending": []
+  },
+  {
+   "name": "a withdrawn approval does not come back after a rollback of that message",
+   "log": [{ "answer": "```onay\nOnaylıyorum: A dalını push et.\n```" }, { "user": "Bekle." }, { "answer": "Tamam." }, { "rollback": 1 }],
+   "pending": []
+  },
+  {
+   "name": "a long message with a stop word withdraws only the approval that it names",
+   "log": [{ "answer": "```onay\nOnaylıyorum: raporları klasöre kaydet.\n```\n```onay\nOnaylıyorum: testleri çalıştır.\n```" }, { "user": "Müşteri bugün aradı, hafta sonuna kadar raporlar için bir işlem yapma lütfen." }],
+   "pending": ["Onaylıyorum: testleri çalıştır."]
+  },
+  {
+   "name": "a long message with a stop word that names no approval keeps them",
+   "log": [{ "answer": "```onay\nOnaylıyorum: testleri çalıştır.\n```" }, { "user": "Yeni özellik fikrim: listede boş satır olunca ekranda gri kutu çıksın, resim gerek yok." }],
+   "pending": ["Onaylıyorum: testleri çalıştır."]
+  },
+  {
+   "name": "no problem is no stop",
+   "log": [{ "answer": "```onay\nOnaylıyorum: testleri çalıştır.\n```" }, { "user": "Sorun yok, sağ ol." }],
+   "pending": ["Onaylıyorum: testleri çalıştır."]
+  },
+  {
+   "name": "a sent sentence that reads like a refusal withdraws no other approval",
+   "log": [{ "answer": "```onay\nOnaylıyorum: onaylama kartını güncelle.\n```\n```onay\nOnaylıyorum: testleri çalıştır.\n```" }, { "user": "Onaylıyorum: onaylama kartını güncelle." }],
+   "pending": ["Onaylıyorum: testleri çalıştır."]
+  },
+  {
+   "name": "older than 24 hours: expired",
+   "log": [{ "answer": "```onay\nOnaylıyorum: A dalını push et.\n```", "age": 25 }, { "answer": "```onay\nOnaylıyorum: testleri çalıştır.\n```", "age": 23 }],
+   "pending": ["Onaylıyorum: testleri çalıştır."]
+  },
+  {
+   "name": "a sent approval does not come back after a rollback of the send",
+   "log": [{ "answer": "```onay\nOnaylıyorum: A dalını push et.\n```\n```onay\nOnaylıyorum: testleri çalıştır.\n```" }, { "user": "Onaylıyorum: A dalını push et." }, { "answer": "Push bitti." }, { "rollback": 1 }],
+   "pending": ["Onaylıyorum: testleri çalıştır."]
+  },
+  {
+   "name": "an answer that a rollback withdrew gives none",
+   "log": [{ "answer": "```onay\nOnaylıyorum: A dalını push et.\n```" }, { "user": "Devam" }, { "answer": "```onay\nOnaylıyorum: testleri çalıştır.\n```" }, { "rollback": 1 }],
+   "pending": ["Onaylıyorum: A dalını push et."]
+  },
+  {
+   "name": "a fork does not offer the approvals of its parent",
+   "log": [{ "answer": "```onay\nOnaylıyorum: A dalını push et.\n```" }, { "user": "Devam" }, { "answer": "```onay\nOnaylıyorum: testleri çalıştır.\n```" }],
+   "fork": 1,
+   "pending": ["Onaylıyorum: testleri çalıştır."]
+  },
+  {
+   "name": "a block with a fence line in it gets no button",
+   "log": [{ "answer": "```onay\nOnaylıyorum: A dalını push et.\n```onay\nOnaylıyorum: testleri çalıştır.\n```" }],
+   "pending": []
+  },
+  {
+   "name": "copied source text with its fence lines counts as sent",
+   "log": [{ "answer": "```onay\nOnaylıyorum: A dalını push et.\n```\n\n```onay\nOnaylıyorum: testleri çalıştır.\n```\n\n```onay\nOnaylıyorum: README dosyasını güncelle.\n```" }, { "user": "Onaylıyorum: A dalını push et.\n```\n\n```onay\nOnaylıyorum: testleri çalıştır." }],
+   "pending": ["Onaylıyorum: README dosyasını güncelle."]
+  },
+  {
+   "name": "a quote of the sentence is no send",
+   "log": [{ "answer": "```onay\nOnaylıyorum: testleri çalıştır.\n```" }, { "user": "> Onaylıyorum: testleri çalıştır.\n\nBu ne kadar sürer?" }],
+   "pending": ["Onaylıyorum: testleri çalıştır."]
+  },
+  {
+   "name": "a live deploy line: a click on another approval keeps it",
+   "log": [{ "answer": "```onay\nCANLI DEPLOY DEMO 15c101d7 ŞİMDİ\n```\n\n```onay\nOnaylıyorum: testleri çalıştır.\n```\n\n```onay\nOnaylıyorum: README dosyasını güncelle.\n```" }, { "user": "Onaylıyorum: testleri çalıştır.\nonay-jetonu: 2026-12-29-cp-0011223344556677-2" }, { "answer": "Testler geçti." }],
+   "pending": ["CANLI DEPLOY DEMO 15c101d7 ŞİMDİ", "Onaylıyorum: README dosyasını güncelle."]
+  },
+  {
+   "name": "a live deploy line: a message that you type ends it, the others stay",
+   "log": [{ "answer": "```onay\nOnaylıyorum: CANLI DEPLOY DEMO 15c101d7 SAAT 21:10\n```\n\n```onay\nOnaylıyorum: testleri çalıştır.\n```" }, { "user": "Rapor nerede?" }],
+   "pending": ["Onaylıyorum: testleri çalıştır."]
+  },
+  {
+   "name": "a live deploy line: words beside a sent sentence end it",
+   "log": [{ "answer": "```onay\nCANLI DEPLOY DEMO 15c101d7 ŞİMDİ\n```\n\n```onay\nOnaylıyorum: testleri çalıştır.\n```" }, { "user": "Onaylıyorum: testleri çalıştır.\nSonra raporu göster." }],
+   "pending": []
+  },
+  {
+   "name": "a live deploy line: a message without text (an image) ends it",
+   "log": [{ "answer": "```onay\nCANLI DEPLOY DEMO 15c101d7 ŞİMDİ\n```\n\n```onay\nOnaylıyorum: testleri çalıştır.\n```" }, { "user": "" }],
+   "pending": ["Onaylıyorum: testleri çalıştır."]
+  },
+  {
+   "name": "a live deploy line: no problem is a typed message too",
+   "log": [{ "answer": "```onay\nCANLI DEPLOY DEMO 15c101d7 ŞİMDİ\n```" }, { "user": "Sorun yok" }],
+   "pending": []
+  },
+  {
+   "name": "a live deploy line: a rollback of the typed message does not bring it back",
+   "log": [{ "answer": "```onay\nCANLI DEPLOY DEMO 15c101d7 ŞİMDİ\n```" }, { "user": "Rapor nerede?" }, { "answer": "Rapor klasörde." }, { "rollback": 1 }],
+   "pending": []
+  },
+  {
+   "name": "a newer live deploy line for the same product replaces the older one, another product stays",
+   "log": [{ "answer": "```onay\nCANLI DEPLOY DEMO 15c101d7 ŞİMDİ\n```\n\n```onay\nCANLI DEPLOY SHOP 15c101d7 ŞİMDİ\n```" }, { "answer": "```onay\nCANLI DEPLOY DEMO 54e0a07e ŞİMDİ\n```" }],
+   "pending": ["CANLI DEPLOY DEMO 54e0a07e ŞİMDİ", "CANLI DEPLOY SHOP 15c101d7 ŞİMDİ"]
+  },
+  {
+   "name": "a refusal that is the text of a block without a button is no click: it withdraws all",
+   "log": [{ "answer": "```onay\nCANLI DEPLOY DEMO 15c101d7 ŞİMDİ\n```\n\n```onay\nOnaylıyorum: testleri çalıştır.\n```\n\n```onay\nOnaylamıyorum, deploy iptal.\n```" }, { "user": "Onaylamıyorum, deploy iptal." }],
+   "pending": []
+  },
+  {
+   "name": "a newer live deploy block that is not the strict line ends the older line for that product",
+   "log": [{ "answer": "```onay\nCANLI DEPLOY DEMO 15c101d7 ŞİMDİ\n```\n\n```onay\nCANLI DEPLOY SHOP 15c101d7 ŞİMDİ\n```" }, { "answer": "```onay\nCANLI DEPLOY DEMO 54e0a07e ŞİMDİ: 2.19 sunucusuna\n```" }],
+   "pending": ["CANLI DEPLOY SHOP 15c101d7 ŞİMDİ"]
+  },
+  {
+   "name": "a newer block with the product name that is not live keeps the live deploy line",
+   "log": [{ "answer": "```onay\nCANLI DEPLOY DEMO 15c101d7 ŞİMDİ\n```" }, { "answer": "```onay\nOnaylıyorum (canlı değil): demo deploy betiğinin testini çalıştır.\n```" }],
+   "pending": ["Onaylıyorum (canlı değil): demo deploy betiğinin testini çalıştır.", "CANLI DEPLOY DEMO 15c101d7 ŞİMDİ"]
+  },
+  {
+   "name": "words on a fence line are your words: a stop there withdraws all",
+   "log": [{ "answer": "```onay\nOnaylıyorum: A dalını push et.\n```\n```onay\nOnaylıyorum: testleri çalıştır.\n```" }, { "user": "```deploy etme, bekle```" }],
+   "pending": []
+  },
+  {
+   "name": "words after a token name are your words: a stop there withdraws all",
+   "log": [{ "answer": "```onay\nOnaylıyorum: A dalını push et.\n```\n```onay\nOnaylıyorum: testleri çalıştır.\n```" }, { "user": "onay-jetonu: hepsini iptal et" }],
+   "pending": []
+  },
+  {
+   "name": "a live deploy line: an image beside a sent sentence ends it",
+   "log": [{ "answer": "```onay\nCANLI DEPLOY DEMO 15c101d7 ŞİMDİ\n```\n\n```onay\nOnaylıyorum: testleri çalıştır.\n```\n\n```onay\nOnaylıyorum: README dosyasını güncelle.\n```" }, { "user": "Onaylıyorum: testleri çalıştır.", "image": true }],
+   "pending": ["Onaylıyorum: README dosyasını güncelle."]
+  },
+  {
+   "name": "two live deploy lines for one product in one answer: a click on one ends the other, another product stays",
+   "log": [{ "answer": "```onay\nCANLI DEPLOY DEMO 15c101d7 ŞİMDİ\n```\n\n```onay\nCANLI DEPLOY DEMO 54e0a07e ŞİMDİ\n```\n\n```onay\nCANLI DEPLOY SHOP 15c101d7 ŞİMDİ\n```" }, { "user": "CANLI DEPLOY DEMO 15c101d7 ŞİMDİ" }],
+   "pending": ["CANLI DEPLOY SHOP 15c101d7 ŞİMDİ"]
+  }
+ ]
+}

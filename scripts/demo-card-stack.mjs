@@ -276,7 +276,7 @@ export async function fakeModel(calls = [], lang = 'tr', { onRequest } = {}) {
       if (fresh !== null) return step === 0 ? tools([['todo_list_add', { text: fresh[1], owner: 'user', critical: true, options: ['Evet (Önerilen)', 'Gelecek hafta'] }]]) : say('[quiet]');
       if (/^(Karar|Not tamam|Decision|Note done):/.test(newest.trim())) return say('[quiet]');
       // test/browser-panel-cap.mjs: "DEMO-MANY" starts 20 more tasks that end at once (dsh runs at most 8 at a time), two per
-      // step: a long dsh Session panel. Then it answers with the `onay` block again (Onayla comes back).
+      // step: a long dsh Session panel. Then it answers with the `onay` block again (one Onayla: the same sentence).
       if (damonStep && newest.trim() === 'DEMO-MANY') {
         if (step < 20) return tools([0, 1].map((k) => ['subagent', { description: `Ek iş ${step + k + 1}`, prompt: `DEMO-DONE second: task ${step + k + 1}.`, ...bg }]));
         return say(`${S.ready}\n\n\`\`\`onay\n${S.approval}\n\`\`\`\n`);
@@ -309,7 +309,7 @@ export async function fakeModel(calls = [], lang = 'tr', { onRequest } = {}) {
         : `**Güncelleme ${update[1]}: örnek iş bitti.** acme-web örneğinin ${update[1]}. adımı tamamlandı; gerçek bir iş yapılmadı.`);
       if (damonStep && newest.trim() === 'DEMO-AUTO-SETUP') {
         const at = new Date(Date.now() + 8000).toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
-        // The answer repeats the `onay` block: a block counts only after your newest message.
+        // The answer repeats the `onay` block: the newer block replaces the older one with the same sentence.
         return step === 0 ? tools([['schedule_create', { title: 'Demo automation', prompt: 'DEMO-AUTO run', target: 'new', rrule: `DTSTART:${at}\nRRULE:FREQ=DAILY;COUNT=1` }]]) : say(`${S.ready}\n\n\`\`\`onay\n${S.approval}\n\`\`\`\n`);
       }
       // test/browser-dismiss-task.mjs: "DEMO-FAILED-TASKS" starts two subagents that fail (HTTP 400). The failed card that the

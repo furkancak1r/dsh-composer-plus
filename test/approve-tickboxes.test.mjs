@@ -110,7 +110,8 @@ assert.equal(approvalJoin(nearGroup, [2], DAY).ok, true, 'the short sentence alo
 // --- Store: one send, busy guard, failure retry, direct pick of a grouped block refused ---
 const offerOf = (options, seq = 10, latest = 1) => ({ seq, latest, options: options.map((o) => ({ ...o, from: seq })) });
 const sent = []; let gate = null; let failNext = false;
-const picks = createOptionPicks(async (id, text) => { sent.push([id, text]); if (gate) await gate; if (failNext) { failNext = false; throw new Error('send failed'); } });
+// No pause after a send (0): these checks send again at once. test/pending-approvals.test.mjs checks the pause.
+const picks = createOptionPicks(async (id, text) => { sent.push([id, text]); if (gate) await gate; if (failNext) { failNext = false; throw new Error('send failed'); } }, 0);
 const multiOffer = offerOf(three);
 (async () => {
   assert.equal(await picks.approve('s', multiOffer, []), false, 'empty: nothing sent');
@@ -182,7 +183,11 @@ const multiOffer = offerOf(three);
   assert.equal(sent.length, beforeSend + 1);
   assert.equal(sent.at(-1)[1], approvalJoin(three, [1, 3], undefined).message, 'one message: only ticked sentences with their own tokens');
   assert.equal(sent.at(-1)[1].includes(B), false);
-  assert.equal(cell.render(), null, 'sent: the controls go');
+  // Until 2026-12-29 all controls of the answer went with the send. Now the unticked sentence still waits (Furkan: "sadece
+  // birine tıklayabiliyorum"), and one safe sentence has its own button.
+  tree = cell.render();
+  assert.equal(walk(tree, (n) => n.t === 'input' && n.p.type === 'checkbox').length, 0, 'sent: the tick boxes go');
+  assert.deepEqual(walk(tree, (n) => n.t === 'button').map((b) => [b.p.title, b.p.disabled]), [[B, false]], 'the unticked sentence stays, as a single button');
 
   // Empty selection: disabled and explained; no submit.
   view = chat(user(200), tail(2, 210, block(A) + block(B)));
