@@ -1,3 +1,35 @@
+# Proof that the test of a review fix can fail (branch fix/review-test-failure-proof-clean, base main be236208, 2026-12-30; not live)
+
+Goal: the `after_review` line asks for a test for each P0/P1/P2 fix. It must also ask the agent to show that this test fails without the fix. Scope of the approval: branch work, tests, one review round, the branch push and CI. The merge into main is not approved. The review lock (`src/review-lock.mjs`) is the work of another chat.
+
+Cause: the section "Review" of the three flaky tests (2026-12-17, "Perf, round 2") records a test for a P2 fix that also passed without the fix. Only a second review round found it, and a second round is now forbidden.
+
+## Finish condition
+
+- `node test/assistant.test.mjs` and `node test/assistant-task-guards.test.mjs` expect the new words. Both exit 1 with the old text and 0 with the new text.
+- A task with the `after_review` line keeps at least 3,500 characters for its own text (`test/assistant-task-guards.test.mjs`).
+- `docs/features.json` (`llms` and `how` in 13 languages), `llms.txt`, `docs/features/*.md` and `docs/limits/*.md` give the same instruction. `node scripts/build-docs.mjs --check` exits 0.
+- `npm test` exits 0.
+- One review round by a new subagent is closed: each finding is corrected, and each P0/P1/P2 correction has a test that fails without it.
+- Each job of `CI_JOBS` is green on the last commit of the branch.
+- `origin/main..HEAD` contains only the commits of this task: not `eb56512f` and not `6fb57974`.
+- A test copy shows if case 4 of `test/perf.test.mjs` can fail without the warmup. This is a report only: that test does not change here.
+
+## Change
+
+- `MERGE_MAIN_LINES.after_review` (index.js): "add a test for each P0/P1/P2 fix, show that the test fails without the fix (run it before the fix, or use a test copy), and run the tests". The two ways change no safety gate in its own code, so the line agrees with the safety gate line of `TASK_LINES`.
+- The line has 2,163 characters (it had 2,077). A task with it keeps 3,651 characters (it had 3,737; the test asks for at least 3,500). `ASSISTANT_LIMITS.text` stays 8500.
+- The same instruction in `docs/features.json` (`llms` and `how` in 13 languages) and in `docs/limits/*.md`. `npm run build:readme` wrote `docs/features/*.md` and `llms.txt`.
+- No change in Tether: `tether/` does not have this text.
+
+## Evidence (2026-12-30, on this Mac, Node 26.15.1)
+
+- Before the change of index.js, both tests exited 1: "the merge line of the one-round rule" (`test/assistant.test.mjs`) and "one review round, then the reviewer" (`test/assistant-task-guards.test.mjs`). After the change, both exit 0.
+- `npm test` before the review: 241 of 241, exit 0.
+- Case 4 of `test/perf.test.mjs` cannot fail without its fix. A test copy without the `warmUp()` call in `assertFast` passed all cases in 5 of 5 runs. The cause: cases 1 to 3 call `calibration` many times first, so V8 has optimized it before case 4.
+- The assertion itself can fail. A copy with only case 4 and no `assertFast` before it failed in 3 of 3 runs (the first two units took 494 to 537 ms, the others 11 to 14 ms). With one `assertFast` before it, the copy passed in 3 of 3 runs. So the assertion is correct, but its place in the file hides the fault.
+- Not deleted: the three test copies `test/tmp-proof-alone.mjs`, `test/tmp-proof-case-nowarm.mjs` and `test/tmp-proof-perf-nowarm.mjs`. The removal guard refused the `rm` command, because the command also had a pipe. The step stopped there. The files are not tracked and are in no commit.
+
 # Weekly error fixes: task lines, removal refusal, BOM, old approve button (branch fix/weekly-composer-error-fixes-clean, base main efc86a2b, 2026-12-30; not live)
 
 Goal: correct four causes from the error review of 2026-12-30. No live copy, tag, release, npm publish or DSH restart. The approval reader (a separate live-scope note at the end of a sentence) is out of scope.
