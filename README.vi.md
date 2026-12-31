@@ -298,7 +298,7 @@ Các giới hạn đã biết của từng tính năng nằm ở một trang ri�
 
 ### Vì sao worktree vẫn còn sau khi hợp nhất?
 
-**Dọn worktree đã hợp nhất** — Mặc định tắt. Chỉ tự động gỡ worktree sạch và nhánh cục bộ nếu Composer Plus tạo cả hai sau khi bật, nhánh có commit mới và sau đó commit cuối nằm trong lịch sử của main đang được chọn. Bản sao khôi phục vẫn còn trên máy. Gộp bằng squash có thể khiến commit cuối không nằm trong lịch sử main. Worktree đang dùng, có tệp cục bộ hoặc không rõ nguồn gốc cũng có thể bị bỏ qua. Không đổi nhánh từ xa hay quyền shell và không gọi mô hình.
+**Dọn worktree đã hợp nhất** — Mặc định tắt. Chỉ tự động gỡ worktree sạch và nhánh cục bộ nếu Composer Plus tạo cả hai sau khi bật, nhánh có commit mới và sau đó commit cuối nằm trong lịch sử của main đang được chọn. Bản sao khôi phục vẫn còn trên máy. Gộp bằng squash có thể khiến commit cuối không nằm trong lịch sử main. **Thay đổi** → **Cây** có thể cho biết bao nhiêu commit của một nhánh có commit tương ứng trong main, nhưng việc dọn dẹp không dùng con số đó. Worktree đang dùng, có tệp cục bộ hoặc không rõ nguồn gốc cũng có thể bị bỏ qua. Không đổi nhánh từ xa hay quyền shell và không gọi mô hình.
 
 ### Vì sao công việc bị chặn sau khi khởi động lại?
 

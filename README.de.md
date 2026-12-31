@@ -298,7 +298,7 @@ Die bekannten Grenzen jeder Funktion stehen auf einer eigenen Seite: [Grenzen](h
 
 ### Warum bleibt der Worktree nach dem Merge erhalten?
 
-**Zusammengeführte Worktrees aufräumen** — Standardmäßig aus. Entfernt einen sauberen Worktree und seinen lokalen Branch automatisch nur dann, wenn Composer Plus beide nach dem Einschalten erstellt hat, der Branch neue Commits erhielt und sein letzter Commit danach Teil der Historie des ausgecheckten main wurde. Eine lokale Sicherung bleibt erhalten. Bei einem Squash kann der letzte Commit in der Historie von main fehlen. Auch aktive Nutzung, lokale Dateien oder eine unklare Herkunft können das Aufräumen verhindern. Keine Änderungen an Remote-Branches oder Shell-Rechten und keine Modellaufrufe.
+**Zusammengeführte Worktrees aufräumen** — Standardmäßig aus. Entfernt einen sauberen Worktree und seinen lokalen Branch automatisch nur dann, wenn Composer Plus beide nach dem Einschalten erstellt hat, der Branch neue Commits erhielt und sein letzter Commit danach Teil der Historie des ausgecheckten main wurde. Eine lokale Sicherung bleibt erhalten. Bei einem Squash kann der letzte Commit in der Historie von main fehlen. **Änderungen** → **Baum** kann zeigen, wie viele Commits eines Branches eine Entsprechung in main haben, aber das Aufräumen nutzt diese Zahl nicht. Auch aktive Nutzung, lokale Dateien oder eine unklare Herkunft können das Aufräumen verhindern. Keine Änderungen an Remote-Branches oder Shell-Rechten und keine Modellaufrufe.
 
 ### Warum ist ein Auftrag nach dem Neustart blockiert?
 

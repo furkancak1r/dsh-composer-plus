@@ -2163,8 +2163,9 @@
     const WS_KEY = 'dsh-composer-plus.changes.hideWhitespace';
     const readWs = () => { try { return localStorage.getItem(WS_KEY) === '1'; } catch { return false; } };
     const saveWs = (on) => { try { if (on) localStorage.setItem(WS_KEY, '1'); else localStorage.removeItem(WS_KEY); } catch { /* this page only */ } };
-    /** The branch list of the chat's repository; with `ref`, that branch's commits. */
-    const graphUrl = (sessionId, ref) => `/api/composer-plus.graph?${new URLSearchParams({ sessionId, ...(ref ? { ref } : {}) })}`;
+    /** The branch list of the chat's repository; with `ref`, that branch's commits; with `match` too, only how many of them
+     * have a match in the main branch. */
+    const graphUrl = (sessionId, ref, match) => `/api/composer-plus.graph?${new URLSearchParams({ sessionId, ...(ref ? { ref } : {}), ...(match ? { match: '1' } : {}) })}`;
     /** Ref tags of the branch list and the commit rows: local branches, remote branches, tags, a detached HEAD. */
     const REF_STYLE = {
       local: { background: 'var(--dsw-alias-state-success-tertiary, rgba(46,160,67,.15))', color: 'var(--dsw-alias-state-success-primary, #1a7f37)' },
@@ -4969,6 +4970,24 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
         React.createElement('span', { style: { flex: 'none', opacity: 0.5, fontFamily: 'var(--ds-font-family-code)', fontSize: 11 } }, c.sha.slice(0, 7)));
       }));
     }
+    /** Above the commits of a branch that the main branch does not have: how many of them have a match there. It has its own
+     * request, so the commits show first. Without a count (an error, too many commits, an older Host) it shows nothing.
+     * Information only: it must never say that the branch can go. */
+    function BranchMatch({ sessionId, branch, t }) {
+      const [match, setMatch] = React.useState(null);
+      React.useEffect(() => {
+        const ac = new AbortController();
+        fetch(graphUrl(sessionId, branch, true), { signal: ac.signal }).then((r) => (r.ok ? r.json() : undefined))
+          .then((v) => { if (!ac.signal.aborted && v?.match) setMatch(v.match); }).catch(() => {});
+        return () => ac.abort();
+      }, [sessionId, branch]);
+      if (match === null) return null;
+      const { main, total, equal, changed } = match;
+      return React.createElement('div', { 'data-composer-plus-match': branch, role: 'note', style: { padding: '0 12px 10px', fontSize: 12, overflowWrap: 'anywhere' } },
+        React.createElement('div', { style: { fontWeight: 600 } }, t('changes.match.count', { count: String(equal + changed), total: String(total), main })),
+        React.createElement('div', { style: { marginTop: 2 } }, t('changes.match.kinds', { equal: String(equal), changed: String(changed) })),
+        React.createElement('div', { style: { marginTop: 2, color: 'var(--dsw-alias-label-secondary, inherit)' } }, t('changes.match.note', { main })));
+    }
     function ChangesTitle({ t }) { return t('changes.title'); }
     /** The page: a mode menu (Tree, working-tree modes, Last Turn), the branch chip (opens Tree) and ⟳. It opens on Tree,
      * the branch map; a branch shows its commits; a commit shows its files and diffs; Merged shows the merge commit's
@@ -4981,6 +5000,8 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
       const [menuOpen, setMenuOpen] = React.useState(false);
       const [state, setState] = React.useState({ status: 'loading' });
       const [tick, setTick] = React.useState(0);
+      // ⟳ also asks for the commit matches again; the refresh on a timer does not.
+      const [asks, setAsks] = React.useState(0);
       const [ws, setWs] = React.useState(readWs);
       const toggleWs = () => setWs((on) => { saveWs(!on); return !on; });
       // Tree mode: the open branch (its commits), the open commit (its files), and the row to mark and scroll to after ←
@@ -5083,7 +5104,7 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
         React.createElement('span', { style: { flex: 1 } }),
         level === 'list' || level === 'branch' ? null : React.createElement('button', { type: 'button', 'data-composer-plus-ws': '', 'aria-pressed': ws, title: t('changes.ws.hint'), 'aria-label': t('changes.ws'),
           style: { ...pill, padding: '0 8px', ...(ws ? { background: 'var(--dsw-alias-interactive-bg-hover, rgba(127,127,127,.15))', borderColor: 'var(--dsw-alias-state-business-primary, #3b82f6)' } : {}) }, onClick: toggleWs }, '␣'),
-        React.createElement('button', { type: 'button', style: { ...pill, padding: '0 8px' }, title: t('changes.refresh'), 'aria-label': t('changes.refresh'), onClick: () => setTick((n) => n + 1) }, '⟳'));
+        React.createElement('button', { type: 'button', style: { ...pill, padding: '0 8px' }, title: t('changes.refresh'), 'aria-label': t('changes.refresh'), onClick: () => { setTick((n) => n + 1); setAsks((n) => n + 1); } }, '⟳'));
       const note = (text) => React.createElement('div', { style: { padding: 16, opacity: 0.8 } }, text);
       let bar = null;
       let body;
@@ -5132,6 +5153,8 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
         else if (view === undefined) body = note(t(failed ? 'changes.failed' : 'changes.loading'));
         else if (!view.repo) body = note(t('changes.noRepo'));
         else body = React.createElement(React.Fragment, null,
+          branch.state === 'main' || branch.reached ? null
+            : React.createElement(BranchMatch, { key: `${sessionId}:${branch.ref}:${view.commits[0]?.sha}:${asks}`, sessionId, branch: branch.ref, t }),
           React.createElement(BranchCommits, { branch, value: view, focusKey, onOpen: (c) => setCommit(c) }),
           view.more ? React.createElement('div', { style: { padding: 12, opacity: 0.7, fontSize: 12 } }, t('changes.tree.more', { count: String(view.commits.length) })) : null);
       } else if (level === 'list') {

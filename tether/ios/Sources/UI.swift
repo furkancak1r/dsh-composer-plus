@@ -3828,7 +3828,8 @@ struct BranchRow: View {
 }
 
 /// One branch's commits, newest first (its first-parent line), with the tags and other branches on each; tap one for
-/// its files.
+/// its files. Above them, for a branch that the main branch does not have: how many commits have a match there (its own
+/// request after the commits, so the list never waits for it).
 struct BranchView: View {
     @EnvironmentObject var c: Client
     let sessionId: String, branch: GraphBranch
@@ -3837,16 +3838,33 @@ struct BranchView: View {
     @State private var more = false
     @State private var loaded = false
     @State private var failed: String?
+    @State private var match: BranchMatch?
+    @State private var asks = 0
     var body: some View {
         List {
             if let failed { Text(failed).foregroundStyle(.secondary) }
             else if !loaded { ProgressView().frame(maxWidth: .infinity) }
+            if failed == nil, let match {
+                let lines = match.lines()
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: lines[0]).font(.footnote.weight(.semibold))
+                    Text(verbatim: lines[1]).font(.footnote)
+                    Text(verbatim: lines[2]).font(.caption).foregroundStyle(.secondary)
+                }.accessibilityElement(children: .combine)
+            }
             ForEach(commits) { cm in NavigationLink { CommitView(sessionId: sessionId, commit: cm) } label: { row(cm) } }
             if more { Text("Only the newest \(commits.count) commits are shown.").font(.footnote).foregroundStyle(.secondary) }
         }
         .navigationTitle(branch.name).navigationBarTitleDisplayMode(.inline)
         .refreshable { await load() }
         .task { await load() }
+        .task(id: asks) { await loadMatch() }
+    }
+    /// Without a count (an error, too many commits, an older Mac) the note stays away.
+    private func loadMatch() async {
+        guard asks > 0, BranchMatch.asks(branch), c.plus.contains("graph") else { return }
+        let found = (try? await c.plusCall("graph", query: ["sessionId": sessionId, "ref": branch.ref, "match": "1"])).flatMap(BranchMatch.init)
+        if !Task.isCancelled { match = found }
     }
     private func load() async {
         do {
@@ -3854,6 +3872,7 @@ struct BranchView: View {
             if d["repo"] as? Bool == false { failed = String(localized: "This chat's folder is not a git repository."); return }
             commits = (d["commits"] as? [J] ?? []).compactMap(GraphCommit.init)
             head = d["head"] as? String; more = d["more"] as? Bool == true; failed = nil; loaded = true
+            asks += 1
         } catch is CancellationError {} catch { commits = []; failed = String(localized: "Could not read changes.") + " " + userText(error) }
     }
     private func row(_ cm: GraphCommit) -> some View {

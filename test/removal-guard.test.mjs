@@ -1551,6 +1551,14 @@ await check('the gate: verified merged remote delete with --force-with-lease', a
     g(clone, 'push', '-q', '-u', 'origin', 'feat/unmerged');
     const unmergedSha = g(clone, 'rev-parse', 'HEAD');
     g(clone, 'checkout', '-q', 'main');
+    // The same change is in main as another commit (cherry-pick), so Changes → Tree counts it as equal. That is no merge.
+    g(clone, 'checkout', '-q', '-b', 'feat/picked');
+    writeFileSync(join(clone, 'd.txt'), '4\n'); g(clone, 'add', '.'); g(clone, 'commit', '-qm', 'picked work');
+    g(clone, 'push', '-q', '-u', 'origin', 'feat/picked');
+    const pickedSha = g(clone, 'rev-parse', 'HEAD');
+    g(clone, 'checkout', '-q', 'main'); g(clone, 'commit', '-q', '--allow-empty', '-m', 'advance'); g(clone, 'cherry-pick', 'feat/picked');
+    g(clone, 'push', '-q', 'origin', 'main');
+    assert.equal(g(clone, 'cherry', 'origin/main', 'feat/picked'), `- ${pickedSha}`);
 
     const subprocess = {
       resolveExecutable: async () => execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim(),
@@ -1574,6 +1582,7 @@ await check('the gate: verified merged remote delete with --force-with-lease', a
     assert.equal((await runCmd(`git push --force-with-lease=feat/merged:${mergedSha} origin --delete feat/merged`)).kind, 'allow', 'verified merged remote delete allowed');
     assert.equal((await runCmd(`git push --force-with-lease=feat/merged:${mergedSha.slice(0, 10)} origin --delete feat/merged`)).kind, 'deny', 'short sha denied (prevents refname shadowing)');
     assert.equal((await runCmd(`git push --force-with-lease=feat/unmerged:${unmergedSha} origin --delete feat/unmerged`)).kind, 'deny', 'unmerged remote delete denied');
+    assert.equal((await runCmd(`git push --force-with-lease=feat/picked:${pickedSha} origin --delete feat/picked`)).kind, 'deny', 'remote delete of a branch with only an equal cherry-pick in main denied');
     assert.equal((await runCmd(`git push --force-with-lease=feat/merged:${'d'.repeat(40)} origin --delete feat/merged`)).kind, 'deny', 'wrong sha remote delete denied');
     assert.equal((await runCmd('git push origin --delete feat/merged')).kind, 'deny', 'plain delete without --force-with-lease denied');
     assert.equal((await runCmd(`git push --force-with-lease=main:${mergedSha} origin --delete main`)).kind, 'deny', 'main delete denied');

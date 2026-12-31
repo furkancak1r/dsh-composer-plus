@@ -240,6 +240,32 @@ try {
       await panel.getByText('This branch no longer exists.', { exact: true }).waitFor({ timeout: 8000 });
       await panel.locator('[data-composer-plus-tree-back]').click(); await map.waitFor({ timeout: 2000 });
       await box('gone-soon').waitFor({ state: 'detached', timeout: 8000 });
+      // 5b. An open branch says how many of its commits have a match in main: one equal, one similar, one only here. The
+      //     count comes only after the click on the branch. A merged branch and main have no such note.
+      const note = panel.locator('[data-composer-plus-match]');
+      const asked = []; page.on('request', (r) => { if (/composer-plus\.graph\?.*match=1/.test(r.url())) asked.push(r.url()); });
+      const side = join(home, 'matches'); git(project, 'worktree', 'add', '-q', '-b', 'topic/matches', side, 'v1.0.0');
+      const add = async (file, text, msg) => { await mkdir(join(side, 'src'), { recursive: true }); await writeFile(join(side, file), text); git(side, 'add', file); git(side, 'commit', '-q', '-m', msg); };
+      await add('src/payment.ts', 'export const retry = 3;\n', 'Retry a failed payment, second try');
+      // One line more than main's commit: git range-diff pairs only commits whose difference is small for their size.
+      await add('src/login.ts', "export function login(user) {\n  if (!user.email) return 'Enter your email';\n  return 'ok';\n}\nexport const tries = 5;\n", 'Add the login screen');
+      await add('src/search.ts', 'export const search = (items, text) => items.filter((item) => item.name.includes(text));\n', 'Add the search');
+      git(project, 'worktree', 'remove', side);
+      await panel.getByRole('button', { name: 'Refresh' }).click(); await box('topic/matches').waitFor({ timeout: 8000 });
+      assert.deepEqual(asked, [], 'the map asks for no match');
+      await box('topic/matches').click(); await note.waitFor({ timeout: 8000 });
+      assert.deepEqual((await note.innerText()).split('\n').map((line) => line.trim()).filter(Boolean), ['Commits with a match in main: 2 of 3', 'Same change (spaces ignored): 1 · Similar change: 1', 'For information only. A similar change does not prove that main has the work, and squashed commits can show no match.']);
+      assert.equal(asked.length, 1, 'one request for the open branch');
+      if (process.env.MATCH_PNG) await panel.screenshot({ path: process.env.MATCH_PNG });
+      await panel.locator('[data-composer-plus-tree-back]').click(); await map.waitFor({ timeout: 2000 });
+      for (const name of ['feature/login', 'main']) {
+        await box(name).click(); await panel.locator(`[data-composer-plus-commits="refs/heads/${name}"]`).waitFor({ timeout: 8000 });
+        assert.equal(await note.count(), 0, `no note on ${name}`);
+        await panel.locator('[data-composer-plus-tree-back]').click(); await map.waitFor({ timeout: 2000 });
+      }
+      assert.equal(asked.length, 1, 'no request for a merged branch or main');
+      git(project, 'branch', '-D', 'topic/matches');
+      await panel.getByRole('button', { name: 'Refresh' }).click(); await box('topic/matches').waitFor({ state: 'detached', timeout: 8000 });
       // 6. The mode menu: Tree first; Uncommitted leaves it; the branch chip goes back to the map.
       await panel.getByRole('button', { name: /^Tree/ }).first().click();
       const items = await page.locator('[role^="menuitem"]').allInnerTexts();

@@ -298,7 +298,7 @@ Os limites conhecidos de cada recurso ficam em uma página separada: [Limites](h
 
 ### Por que a árvore continua lá após a mesclagem?
 
-**Limpar árvores de trabalho mescladas** — Desativado por padrão. Remove automaticamente uma árvore limpa e sua branch local apenas se o Composer Plus as criou após a ativação, a branch recebeu commits e depois a main ativa incluiu o último commit no histórico. Mantém uma cópia local para recuperação. Uma mesclagem squash pode deixar o último commit fora do histórico da main. Uso ativo, arquivos locais ou origem incerta também podem impedir a limpeza. Não altera branches remotas nem permissões do shell e não chama o modelo.
+**Limpar árvores de trabalho mescladas** — Desativado por padrão. Remove automaticamente uma árvore limpa e sua branch local apenas se o Composer Plus as criou após a ativação, a branch recebeu commits e depois a main ativa incluiu o último commit no histórico. Mantém uma cópia local para recuperação. Uma mesclagem squash pode deixar o último commit fora do histórico da main. **Alterações** → **Árvore** pode mostrar quantos commits de uma branch têm um correspondente na main, mas a limpeza não usa esse número. Uso ativo, arquivos locais ou origem incerta também podem impedir a limpeza. Não altera branches remotas nem permissões do shell e não chama o modelo.
 
 ### Por que o trabalho foi bloqueado após a reinicialização?
 

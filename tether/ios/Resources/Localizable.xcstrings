@@ -13096,6 +13096,57 @@
         }
       }
     },
+    "changes.match.count": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Commits with a match in %1$@: %2$lld of %3$lld"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ dalında karşılığı olan commit: %2$lld / %3$lld"
+          }
+        }
+      }
+    },
+    "changes.match.kinds": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Same change (spaces ignored): %1$lld · Similar change: %2$lld"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aynı değişiklik (boşluklar sayılmaz): %1$lld · Benzer değişiklik: %2$lld"
+          }
+        }
+      }
+    },
+    "changes.match.note": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "For information only. A similar change does not prove that %@ has the work, and squashed commits can show no match."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yalnızca bilgi içindir. Benzer değişiklik, işin %@ dalında olduğunu kanıtlamaz. Squash ile birleştirilen commit’lerin karşılığı görünmeyebilir."
+          }
+        }
+      }
+    },
     "cards.count.onay": {
       "extractionState": "manual",
       "localizations": {

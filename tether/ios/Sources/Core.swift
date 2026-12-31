@@ -2019,6 +2019,25 @@ struct GraphCommit: Identifiable {
                   time: j["time"] as? Int ?? 0, subject: j["subject"] as? String ?? "")
     }
 }
+/// How many commits of an open branch have a match in the main branch, from `/plus/graph?ref=…&match=1`: `equal` have the same
+/// change there, `changed` a similar one. nil without a count (too many commits, an error, a Mac from before the count).
+/// Information only: it must never say that the branch can go.
+struct BranchMatch: Equatable {
+    let main: String, total: Int, equal: Int, changed: Int
+    init?(_ j: J) {
+        guard let m = j["match"] as? J, let main = m["main"] as? String, let total = m["total"] as? Int,
+              let equal = m["equal"] as? Int, let changed = m["changed"] as? Int else { return nil }
+        self.main = main; self.total = total; self.equal = equal; self.changed = changed
+    }
+    /// Only for a branch that the main branch does not have, as on the Mac.
+    static func asks(_ b: GraphBranch) -> Bool { !b.state.isEmpty && b.state != "main" && !b.reached }
+    /// The Mac's three lines: the count, the two kinds, and that it is no proof.
+    func lines(bundle: Bundle = uiStrings) -> [String] {
+        [String(localized: "changes.match.count", defaultValue: "Commits with a match in \(main): \(equal + changed) of \(total)", bundle: bundle),
+         String(localized: "changes.match.kinds", defaultValue: "Same change (spaces ignored): \(equal) · Similar change: \(changed)", bundle: bundle),
+         String(localized: "changes.match.note", defaultValue: "For information only. A similar change does not prove that \(main) has the work, and squashed commits can show no match.", bundle: bundle)]
+    }
+}
 /// The tags on a commit row of an open branch: not that branch itself; the current branch first, then local branches,
 /// a detached HEAD, remote branches and tags (the same order as on the Mac).
 func commitTags(_ c: GraphCommit, of b: GraphBranch) -> [GraphRef] {

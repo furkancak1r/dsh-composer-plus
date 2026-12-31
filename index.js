@@ -406,6 +406,69 @@ export async function branchCommits(subprocess, cwd, ref, signal, limit = GRAPH_
   return { ...facts, ref, commits: commits.slice(0, limit), more: commits.length > limit || log.truncated };
 }
 
+/** The commit matches of a branch: at most this many commits on each side and this long in total (git range-diff needs
+ * much more time and memory for more commits). The Host keeps the results of the last MATCH_KEPT pairs of tips. */
+export const MATCH_COMMITS = 100;
+const MATCH_MS = 4000;
+const MATCH_KEPT = 50;
+/** How many commits of a branch have a match in the main branch, for a branch that the main branch does not have:
+ * `{ main, total, equal, changed }` (merge commits are not counted). Undefined when there is no count: the main branch, a
+ * merged or deleted branch, too many commits, an error or the time limit.
+ * - equal: git cherry finds the same change (it does not compare spaces or the message).
+ * - changed: git range-diff pairs the commit with a similar one, which is no proof that the main branch has the work.
+ * range-diff pairs one commit with one commit, so squashed commits can have no match. Commits of the main branch that the
+ * branch took in by a merge are not compared: the count can be too low.
+ * This is information for the user only: no guard and no cleanup may use it to decide about a removal.
+ * `cache` (a Map) keeps the counts of two tips. An error or the time limit is not kept: the next call tries again. */
+export async function branchMatches(subprocess, cwd, ref, signal, { limit = MATCH_COMMITS, timeoutMs = MATCH_MS, cache = new Map() } = {}) {
+  if (!isBranchRef(ref)) throw new Error('not a branch');
+  const late = AbortSignal.timeout(timeoutMs);
+  const stop = signal === undefined ? late : AbortSignal.any([signal, late]);
+  try {
+    const list = await branchList(subprocess, cwd, stop);
+    const branch = list.branches?.find((b) => b.ref === ref);
+    if (branch === undefined) return undefined;
+    const main = await mainBranch(subprocess, list.root, list.branches, stop);
+    if (stop.aborted) return undefined;
+    // Only full commit ids from here on: a branch that moves during the work changes nothing.
+    const key = `${list.root}\0${main.sha}\0${branch.sha}`;
+    const found = cache.get(key) ?? await countMatches(subprocess, list.root, main.sha, branch.sha, stop, limit);
+    if (found === undefined) return undefined;
+    if (!cache.has(key)) {
+      cache.set(key, found);
+      if (cache.size > MATCH_KEPT) cache.delete(cache.keys().next().value);
+    }
+    return { main: main.name, ...found };
+  } catch (error) {
+    if (stop.aborted) return undefined;
+    throw error;
+  }
+}
+/** The counts of `branchMatches` for two commit ids; undefined when git did not give a whole answer. */
+async function countMatches(subprocess, root, main, tip, stop, limit) {
+  // A partial clone must not load its missing files from the network for a label: then there is no count.
+  const git = async (...args) => {
+    const r = await runGit(subprocess, root, args, stop, { env: { GIT_NO_LAZY_FETCH: '1' } });
+    return r.code === 0 && !r.truncated && !stop.aborted ? r.stdout : undefined;
+  };
+  const sides = `${main}...${tip}`;
+  const counts = /^(\d+)\t(\d+)\n$/.exec(await git('rev-list', '--left-right', '--count', '--no-merges', sides) ?? '');
+  if (counts === null) return undefined;
+  const [there, total] = [Number(counts[1]), Number(counts[2])];
+  if (total === 0 || total > limit || there > limit) return undefined;
+  if (there === 0) return { total, equal: 0, changed: 0 };
+  const cherry = await git('cherry', main, tip);
+  if (cherry === undefined) return undefined;
+  const equal = new Set(cherry.split('\n').filter((line) => line.startsWith('- ')).map((line) => line.slice(2)));
+  if (equal.size === total) return { total, equal: total, changed: 0 };
+  const pairs = await git('range-diff', '--no-color', '-s', '--no-notes', '--no-abbrev', sides);
+  if (pairs === undefined) return undefined;
+  // ` 9:  <id in main> !  1:  <id in the branch> <subject>`; `<` and `>` are commits without a pair. An equal change with
+  // another message is `!` here too, so git cherry decides what is equal.
+  const paired = pairs.split('\n').map((line) => /^\s*\d+:\s+[0-9a-f]+ [=!]\s+\d+:\s+([0-9a-f]+)/.exec(line)?.[1]);
+  return { total, equal: equal.size, changed: paired.filter((id) => id !== undefined && !equal.has(id)).length };
+}
+
 /** Parse `--numstat -z` (renames carry an empty path then old\0new). */
 export function parseNumstat(text) {
   const files = [];
@@ -2424,15 +2487,18 @@ export function apply(ctx, config) {
     },
   });
   // The branches of the chat's repository, or one branch's commits with `ref` (read-only git), plus Last Turn like the
-  // changes route.
+  // changes route. `ref` with `match=1`: only how many of the branch's commits have a match in the main branch
+  // (`{ match }`, or `{}` without a count). The page asks for it after the commits, so the list never waits for it.
+  const matches = new Map();
   ctx.connection.fetch.register({
     path: GRAPH_PATH, methods: ['GET'], requestBody: 'buffered',
     fetch: async (request) => {
       const q = new URL(request.url).searchParams;
-      const sessionId = q.get('sessionId'); const ref = q.get('ref');
-      if (!isText(sessionId) || (ref !== null && !isBranchRef(ref))) return json({ error: 'bad request' }, 400);
+      const sessionId = q.get('sessionId'); const ref = q.get('ref'); const match = q.get('match');
+      if (!isText(sessionId) || (ref !== null && !isBranchRef(ref)) || (match !== null && (match !== '1' || ref === null))) return json({ error: 'bad request' }, 400);
       try {
         const { cwd, lastTurn } = await sessionFacts(sessionId, request.signal);
+        if (match !== null) return json(cwd === undefined ? {} : { match: await branchMatches(ctx.subprocess, cwd, ref, request.signal, { cache: matches }) });
         const extra = lastTurn === undefined ? {} : { lastTurn };
         if (cwd === undefined) return json({ repo: false, ...extra });
         if (ref === null) return json({ ...(await branchMapOf(ctx.subprocess, cwd, request.signal)), ...extra });

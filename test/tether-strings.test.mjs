@@ -61,6 +61,10 @@ const mac = (k) => trMac[k].replace(/\{\w+\}/g, '%@');
 for (const [key, macKey] of Object.entries(same)) assert.equal(value(table.strings[key], 'tr'), mac(macKey), `${key} = the web UI's ${macKey}`);
 assert.equal(value(table.strings['status.outageRow'], 'tr'), trMac['status.outageRow'].replace('{time}', '%@'), 'Kesintiden sonra devam etti');
 assert.equal(value(table.strings['todos.groupAgent'], 'tr'), trMac['todos.groupAgent'].replace('{name}', '%@'));
+// The note on a branch's commit matches, in the web UI's order of the values (main, count, total; equal, changed).
+for (const [key, names] of [['changes.match.count', ['main', 'count', 'total']], ['changes.match.kinds', ['equal', 'changed']], ['changes.match.note', ['main']]]) {
+  assert.equal(value(table.strings[key], 'tr').replace(/%(?:(\d)\$)?(?:@|lld)/g, (_, n) => `{${names[(n ?? 1) - 1]}}`), trMac[key], `${key} = the web UI's`);
+}
 // The Mac's feature names, where Tether names the same feature.
 for (const [en, macKey] of [['Task board', 'feature.taskBoard'], ['Project memory', 'feature.projectMemory'], ['Feature ideas', 'feature.featureIdeas'], ['Side chat', 'feature.sideChat']]) {
   if (table.strings[en] !== undefined && trMac[macKey] !== undefined) assert.equal(value(table.strings[en], 'tr'), trMac[macKey], `${en} = the web UI's ${macKey}`);

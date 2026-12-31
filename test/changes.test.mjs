@@ -4,7 +4,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { mkdtempSync, writeFileSync, mkdirSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { changes, fileDiff, parseNumstat, parseRefs, branchList, branchCommits, branchMap, branchMapOf, isBranchRef, runGit, grantsStore, apply, MAP_BRANCHES, CHANGES_PATH, DIFF_PATH, GRAPH_PATH, GRANTS_PATH } from '../index.js';
+import { changes, fileDiff, parseNumstat, parseRefs, branchList, branchCommits, branchMatches, branchMap, branchMapOf, isBranchRef, runGit, grantsStore, apply, MAP_BRANCHES, CHANGES_PATH, DIFF_PATH, GRAPH_PATH, GRANTS_PATH } from '../index.js';
 
 const subprocess = {
   resolveExecutable: async () => execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim(),
@@ -268,6 +268,83 @@ try {
     const old = branchMap(list.slice(-2), recs, 'refs/heads/main', true).branches.find((b) => b.name === 'old');
     assert.deepEqual([old.state, old.target, old.reached, old.level], ['waiting', undefined, false, 1]);
   }
+  // Commit matches: a branch with an equal cherry-pick (another message on main), a changed cherry-pick, three commits
+  // that main has as one squash, a commit that differs only in spaces, an empty commit, open work and a changed picture.
+  {
+    const dir = join(root, 'match'); mkdirSync(dir);
+    const mg = (...a) => execFileSync('git', a, { cwd: dir, encoding: 'utf8', env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } });
+    const save = (files, msg) => { for (const [file, text] of Object.entries(files)) writeFileSync(join(dir, file), text); mg('add', '.'); mg('commit', '-q', '-m', msg); };
+    const rows = (n, word) => Array.from({ length: n }, (_, i) => `${word} ${i}\n`).join('');
+    mg('init', '-q', '-b', 'main'); save({ 'base.txt': rows(5, 'base') }, 'init');
+    mg('checkout', '-q', '-b', 'work');
+    save({ 'equal.txt': rows(10, 'equal') }, 'Equal change');
+    save({ 'changed.txt': rows(20, 'changed') }, 'Changed change');
+    save({ 's1.txt': rows(10, 'one') }, 'Squash one'); save({ 's2.txt': rows(10, 'two') }, 'Squash two'); save({ 's3.txt': rows(10, 'three') }, 'Squash three');
+    save({ 'space.py': 'if a:\n  b()\n  c()\n' }, 'Spaces');
+    mg('commit', '-q', '--allow-empty', '-m', 'Empty on the branch');
+    save({ 'open.txt': rows(10, 'open') }, 'Open work');
+    save({ 'pic.bin': Buffer.from([0, 1, 2, 3]) }, 'Picture');
+    mg('checkout', '-q', 'main'); save({ 'main.txt': 'main\n' }, 'Main work');
+    save({ 'equal.txt': rows(10, 'equal') }, 'Another message for the equal change');
+    save({ 'changed.txt': `${rows(19, 'changed')}other end\n` }, 'Changed change');
+    save({ 's1.txt': rows(10, 'one'), 's2.txt': rows(10, 'two'), 's3.txt': rows(10, 'three') }, 'Squash of three');
+    save({ 'space.py': 'if a:\n  b()\nc()\n' }, 'Spaces');
+    mg('commit', '-q', '--allow-empty', '-m', 'Empty on main');
+    save({ 'pic.bin': Buffer.from([0, 9, 9, 9]) }, 'Picture');
+    const work = 'refs/heads/work';
+    // Equal: the cherry-pick, the spaces and the empty commit. Changed: the changed cherry-pick and the picture. No match:
+    // the three squashed commits and the open work.
+    const all = { main: 'main', total: 9, equal: 3, changed: 2 };
+    assert.deepEqual(await branchMatches(subprocess, dir, work), all);
+    // A shim that counts the git commands and can change one of them. It stops a command when the signal says so.
+    const shim = (change = {}) => { const ran = []; return { ran, resolveExecutable: subprocess.resolveExecutable, spawn: (spec) => {
+      const name = spec.argv[1]; ran.push(name);
+      if (change[name] === 'slow') { const child = spawn('sleep', ['30']); spec.signal.addEventListener('abort', () => child.kill());
+        return { done: new Promise((resolve) => child.on('close', (code) => resolve({ exitCode: code, signal: 'SIGTERM' }))), collected: {} }; }
+      const h = subprocess.spawn(spec);
+      if (change[name] === 'fail') return { done: h.done.then(() => ({ exitCode: 128, signal: null })), collected: h.collected };
+      if (change[name] === 'cut') return { done: h.done, collected: { ...h.collected, stdout: { readFrom: () => ({ ...h.collected.stdout.readFrom(0), lossy: true }) } } };
+      return h;
+    } }; };
+    // The same two tips: git does not compare the commits again. A failed comparison is not kept.
+    const cache = new Map(); assert.equal(await branchMatches(shim({ 'range-diff': 'fail' }), dir, work, undefined, { cache }), undefined);
+    let s2 = shim(); for (let k = 0; k < 2; k++) assert.deepEqual(await branchMatches(s2, dir, work, undefined, { cache }), all);
+    assert.deepEqual(['cherry', 'range-diff'].map((x) => s2.ran.filter((y) => y === x).length), [1, 1], 'one comparison for two calls');
+    // An error, cut-off output, the time limit or too many commits on one of the two sides: no count, and no wrong count.
+    for (const name of ['rev-list', 'cherry', 'range-diff']) for (const how of ['fail', 'cut']) assert.equal(await branchMatches(shim({ [name]: how }), dir, work), undefined, `${name}: ${how}`);
+    s2 = shim({ 'range-diff': 'slow' }); const from = Date.now();
+    assert.equal(await branchMatches(s2, dir, work, undefined, { timeoutMs: 3000 }), undefined, 'the time limit');
+    assert.ok(s2.ran.includes('range-diff') && Date.now() - from < 20000, 'the slow command started and was stopped');
+    assert.deepEqual(await branchMatches(shim(), dir, work, undefined, { limit: 9 }), all, '9 commits and 7 on main');
+    s2 = shim(); assert.equal(await branchMatches(s2, dir, work, undefined, { limit: 8 }), undefined, 'too many commits on the branch');
+    assert.ok(!s2.ran.includes('cherry') && !s2.ran.includes('range-diff'), 'too many commits: no comparison starts');
+    mg('checkout', '-q', '-b', 'early', 'main~7'); save({ 'early.txt': 'early\n' }, 'Early work');
+    assert.equal(await branchMatches(shim(), dir, 'refs/heads/early', undefined, { limit: 6 }), undefined, 'too many commits on main');
+    assert.deepEqual(await branchMatches(subprocess, dir, 'refs/heads/early'), { main: 'main', total: 1, equal: 0, changed: 0 }, 'no match is a count too');
+    // A squash of a big and a small commit: git pairs one commit with one commit, so only one of the two can have a match.
+    mg('checkout', '-q', '-b', 'sizes', 'main'); save({ 'big.txt': rows(60, 'big') }, 'Big'); save({ 'small.txt': 'small\n' }, 'Small');
+    mg('checkout', '-q', 'main'); save({ 'big.txt': rows(60, 'big'), 'small.txt': 'small\n' }, 'Squash of two');
+    assert.deepEqual(await branchMatches(subprocess, dir, 'refs/heads/sizes'), { main: 'main', total: 2, equal: 0, changed: 1 });
+    // A merge commit is not counted, the commits that it brought in are.
+    mg('checkout', '-q', '-b', 'part', 'sizes~1'); save({ 'part.txt': 'part\n' }, 'Part'); mg('checkout', '-q', 'sizes'); mg('merge', '-q', '--no-ff', 'part', '-m', 'Merge part');
+    assert.deepEqual(await branchMatches(subprocess, dir, 'refs/heads/sizes'), { main: 'main', total: 3, equal: 0, changed: 1 });
+    // The branch took main in: the commits of main that the branch has now are not compared, so the count can be too low
+    // (never too high). A match that comes to main later counts again.
+    mg('merge', '-q', '--no-ff', 'main', '-m', 'Merge main');
+    assert.deepEqual(await branchMatches(subprocess, dir, 'refs/heads/sizes'), { main: 'main', total: 3, equal: 0, changed: 0 }, 'main merged into the branch');
+    save({ 'later.txt': rows(10, 'later') }, 'Later'); mg('checkout', '-q', 'main'); mg('cherry-pick', 'sizes');
+    assert.deepEqual(await branchMatches(subprocess, dir, 'refs/heads/sizes'), { main: 'main', total: 4, equal: 1, changed: 0 }, 'a later cherry-pick');
+    // No count: the main branch, a branch that main has, a branch that is gone, no repository.
+    mg('branch', 'old', 'main~2');
+    for (const name of ['main', 'old', 'gone']) assert.equal(await branchMatches(subprocess, dir, `refs/heads/${name}`), undefined, name);
+    assert.equal(await branchMatches(subprocess, plain, 'HEAD'), undefined);
+    await assert.rejects(branchMatches(subprocess, dir, '--output=/tmp/x'), /not a branch/);
+    // The main branch is the one of the map: the default branch of origin, also when it is not `main`.
+    mg('checkout', '-q', '--detach', 'work'); assert.deepEqual(await branchMatches(subprocess, dir, 'HEAD'), all, 'a detached HEAD');
+    mg('update-ref', 'refs/remotes/origin/trunk', 'work~8'); mg('symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/trunk');
+    assert.deepEqual(await branchMatches(subprocess, dir, work), { main: 'origin/trunk', total: 8, equal: 0, changed: 0 });
+    mg('symbolic-ref', '--delete', 'refs/remotes/origin/HEAD'); mg('update-ref', '-d', 'refs/remotes/origin/trunk'); mg('checkout', '-q', '-f', 'main');
+  }
   // Renames in numstat -z.
   assert.deepEqual(parseNumstat('1\t2\tx\0' + '0\t0\t\0old\0new\0' + '-\t-\tbin\0'), [
     { path: 'x', added: 1, deleted: 2, binary: false }, { path: 'new', from: 'old', added: 0, deleted: 0, binary: false }, { path: 'bin', added: 0, deleted: 0, binary: true }]);
@@ -282,7 +359,7 @@ try {
   const routes = new Map();
   process.env.DSH_HOME = join(root, 'home');
   apply({on:()=>{},connection: { fetch: { register: (r) => routes.set(r.path, r) } }, subprocess,
-    sessionQuery: { observeSession: async (id) => ({ header: { cwd: id === 'S' ? repo : id === 'T' ? tree : undefined }, events: id === 'S' ? [{ type: 'workspace/changes', seq: 7, data: { turn: 2 } }, { type: 'turn/end', seq: 9, data: {} }] : [], [Symbol.dispose]() {} }) } });
+    sessionQuery: { observeSession: async (id) => ({ header: { cwd: id === 'S' ? repo : id === 'T' ? tree : id === 'M' ? join(root, 'match') : undefined }, events: id === 'S' ? [{ type: 'workspace/changes', seq: 7, data: { turn: 2 } }, { type: 'turn/end', seq: 9, data: {} }] : [], [Symbol.dispose]() {} }) } });
   const call = async (path, query, init) => routes.get(path).fetch(new Request(`http://h${path}?${query}`, init));
   let r = await call(CHANGES_PATH, 'sessionId=S&mode=uncommitted'); assert.equal(r.status, 200); { const v = await r.json(); assert.equal(v.total, 3); assert.deepEqual(v.lastTurn, { seq: 7, turn: 2 }); }
   r = await call(CHANGES_PATH, 'sessionId=S&mode=evil'); assert.equal(r.status, 400);
@@ -299,6 +376,15 @@ try {
   for (const bad of ['main', '--output%3D%2Ftmp%2Fx', 'refs%2Ftags%2Fv1', '']) { r = await call(GRAPH_PATH, `sessionId=T&ref=${bad}`); assert.equal(r.status, 400, `ref "${bad}"`); }
   r = await call(GRAPH_PATH, 'sessionId=X'); assert.deepEqual(await r.json(), { repo: false });
   r = await call(GRAPH_PATH, 'sessionId=X&ref=HEAD'); assert.deepEqual(await r.json(), { repo: false });
+  // `match=1`: only the count of matches; no count is an answer without `match`, not an error. The map and the commits
+  // of a branch have no count.
+  r = await call(GRAPH_PATH, 'sessionId=M&ref=refs%2Fheads%2Fwork&match=1'); assert.equal(r.status, 200);
+  assert.deepEqual(await r.json(), { match: { main: 'main', total: 9, equal: 3, changed: 2 } });
+  for (const query of ['sessionId=M&ref=refs%2Fheads%2Fmain&match=1', 'sessionId=M&ref=refs%2Fheads%2Fgone&match=1', 'sessionId=X&ref=HEAD&match=1']) {
+    r = await call(GRAPH_PATH, query); assert.equal(r.status, 200, query); assert.deepEqual(await r.json(), {}, query);
+  }
+  for (const query of ['sessionId=M', 'sessionId=M&ref=refs%2Fheads%2Fwork']) { r = await call(GRAPH_PATH, query); assert.equal('match' in await r.json(), false, query); }
+  for (const bad of ['match=1', 'ref=refs%2Fheads%2Fwork&match=2', 'ref=refs%2Fheads%2Fwork&match=', 'ref=main&match=1']) { r = await call(GRAPH_PATH, `sessionId=M&${bad}`); assert.equal(r.status, 400, `refuses ${bad}`); }
   r = await call(GRAPH_PATH, ''); assert.equal(r.status, 400);
   const tip = sha('HEAD');
   r = await call(CHANGES_PATH, `sessionId=T&mode=commit&commit=${tip}`); assert.deepEqual((await r.json()).files.map((f) => f.path), ['c.txt']);

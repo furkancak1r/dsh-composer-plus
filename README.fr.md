@@ -298,7 +298,7 @@ Les limites connues de chaque fonctionnalité sont sur une page à part : [Limit
 
 ### Pourquoi l’arbre est-il toujours là après la fusion ?
 
-**Nettoyer les arbres de travail fusionnés** — Désactivé par défaut. Retire automatiquement un arbre propre et sa branche locale uniquement si Composer Plus les a créés après activation, que la branche a reçu des commits et que la branche active main a ensuite intégré le dernier commit à son historique. Garde une copie locale de récupération. Une fusion squash peut laisser le dernier commit hors de l’historique de main. Une utilisation en cours, des fichiers locaux ou une origine incertaine peuvent aussi bloquer le nettoyage. Aucune modification des branches distantes ni des droits du shell, aucun appel au modèle.
+**Nettoyer les arbres de travail fusionnés** — Désactivé par défaut. Retire automatiquement un arbre propre et sa branche locale uniquement si Composer Plus les a créés après activation, que la branche a reçu des commits et que la branche active main a ensuite intégré le dernier commit à son historique. Garde une copie locale de récupération. Une fusion squash peut laisser le dernier commit hors de l’historique de main. **Modifications** → **Arbre** peut indiquer combien de commits d’une branche ont une correspondance dans main, mais le nettoyage n’utilise pas ce nombre. Une utilisation en cours, des fichiers locaux ou une origine incertaine peuvent aussi bloquer le nettoyage. Aucune modification des branches distantes ni des droits du shell, aucun appel au modèle.
 
 ### Pourquoi un travail est-il bloqué après un redémarrage ?
 

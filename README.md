@@ -296,7 +296,7 @@ The known limits of each feature are on a separate page: [Limits](https://github
 
 ### Why is a merged worktree still there?
 
-**Clean up merged worktrees** — Off by default. Automatically retire a clean worktree and its local branch only if Composer Plus created them after you enabled this setting, the branch gained commits and the checked-out main later included its tip. A local recovery copy remains. A squash can leave the branch tip outside main’s history. Active use, local files or uncertain ownership can also block cleanup. No remote branch changes, model calls or shell permission changes.
+**Clean up merged worktrees** — Off by default. Automatically retire a clean worktree and its local branch only if Composer Plus created them after you enabled this setting, the branch gained commits and the checked-out main later included its tip. A local recovery copy remains. A squash can leave the branch tip outside main’s history. **Changes** → **Tree** can show how many commits of a branch have a match in main, but cleanup does not use that count. Active use, local files or uncertain ownership can also block cleanup. No remote branch changes, model calls or shell permission changes.
 
 ### Why is a job blocked after a restart?
 

@@ -1668,6 +1668,21 @@ final class BranchTreeTests: XCTestCase {
         XCTAssertEqual(parsed?.author, "Demo"); XCTAssertEqual(parsed?.time, 5)
         XCTAssertNil(GraphCommit(["subject": "no id"]))
     }
+    /// How many commits have a match in the main branch: only for a branch that the main branch does not have; no note
+    /// without a count (`{}`) or from an older Mac, which ignores `match=1` and sends the commits.
+    func testBranchMatch() throws {
+        let m = try XCTUnwrap(BranchMatch(["match": ["main": "main", "total": 9, "equal": 3, "changed": 4]]))
+        XCTAssertEqual(m.lines(bundle: uiBundle("en")), ["Commits with a match in main: 7 of 9", "Same change (spaces ignored): 3 · Similar change: 4",
+            "For information only. A similar change does not prove that main has the work, and squashed commits can show no match."])
+        XCTAssertEqual(m.lines(bundle: uiBundle("tr")).first, "main dalında karşılığı olan commit: 7 / 9")
+        XCTAssertNil(BranchMatch([:])); XCTAssertNil(BranchMatch(["repo": true, "commits": [J]()])); XCTAssertNil(BranchMatch(["match": ["main": "main", "total": 9]]))
+        func asks(_ state: String?, _ reached: Bool) -> Bool {
+            var j: J = ["ref": "refs/heads/x", "name": "x", "kind": "local", "sha": "x", "reached": reached]; j["state"] = state
+            return GraphBranch(j).map(BranchMatch.asks) ?? false
+        }
+        XCTAssertTrue(asks("waiting", false)); XCTAssertTrue(asks("merged", false), "merged into a branch that main does not have")
+        XCTAssertFalse(asks("merged", true)); XCTAssertFalse(asks("main", true)); XCTAssertFalse(asks(nil, false), "a Mac from before the map")
+    }
     func testCommitTags() {
         let side = GraphBranch(["ref": "refs/heads/side", "name": "side", "kind": "local", "sha": "s"])!
         let c = GraphCommit(sha: "s", refs: [GraphRef(name: "v1", kind: "tag"), GraphRef(name: "origin/side", kind: "remote"), GraphRef(name: "side", kind: "local"),

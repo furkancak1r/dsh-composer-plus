@@ -298,7 +298,7 @@ Batasan yang diketahui dari setiap fitur ada di halaman terpisah: [Batasan](http
 
 ### Mengapa worktree masih ada setelah digabung?
 
-**Bersihkan worktree yang sudah digabung** — Nonaktif secara default. Otomatis menyingkirkan worktree bersih dan cabang lokalnya hanya jika Composer Plus membuat keduanya setelah fitur diaktifkan, cabang mendapat commit baru dan commit terakhir kemudian masuk riwayat main yang aktif. Salinan pemulihan lokal tetap ada. Squash dapat membuat commit terakhir tidak tercatat dalam riwayat main. Penggunaan aktif, berkas lokal atau asal yang tidak jelas juga dapat menghalangi pembersihan. Cabang jarak jauh dan izin shell tidak berubah. Model tidak dipanggil.
+**Bersihkan worktree yang sudah digabung** — Nonaktif secara default. Otomatis menyingkirkan worktree bersih dan cabang lokalnya hanya jika Composer Plus membuat keduanya setelah fitur diaktifkan, cabang mendapat commit baru dan commit terakhir kemudian masuk riwayat main yang aktif. Salinan pemulihan lokal tetap ada. Squash dapat membuat commit terakhir tidak tercatat dalam riwayat main. **Perubahan** → **Pohon** dapat menunjukkan berapa commit sebuah cabang yang punya padanan di main, tetapi pembersihan tidak memakai angka itu. Penggunaan aktif, berkas lokal atau asal yang tidak jelas juga dapat menghalangi pembersihan. Cabang jarak jauh dan izin shell tidak berubah. Model tidak dipanggil.
 
 ### Mengapa pekerjaan diblokir setelah mulai ulang?
 

@@ -10,7 +10,7 @@ globalThis.document = { visibilityState: 'visible', addEventListener() {}, remov
 const storage = new Map(); globalThis.localStorage = { getItem: (k) => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, String(v)), removeItem: (k) => storage.delete(k) };
 const hook = 'const CHANGES_KIND = ';
 assert.ok(src.includes(hook));
-eval(src.replace(hook, 'globalThis.__ct = () => ({ ChangesTab, BranchMap, BranchCommits, FileList, mapRows, mapColor, MAP_COLORS });\n    ' + hook));
+eval(src.replace(hook, 'globalThis.__ct = () => ({ ChangesTab, BranchMap, BranchCommits, BranchMatch, FileList, mapRows, mapColor, MAP_COLORS });\n    ' + hook));
 
 // A small hook runtime: one component, state slots by call order, effects after the render when their deps change.
 let slots = []; let at = 0; let effects = [];
@@ -24,7 +24,7 @@ const React = {
   useEffect: (f, deps) => { const k = at++; const old = slots[k]; if (old && same(old.deps, deps)) return; effects.push(() => { slots[k]?.cleanup?.(); slots[k] = { deps, cleanup: f() }; }); },
 };
 mod.factory((n) => (n === 'react' ? React : n === '@deepseek-ai/dsh-client-ui-primitives' ? { Menu: 'Menu' } : {}));
-const { ChangesTab, BranchMap: BranchList, BranchCommits, FileList, mapRows, mapColor, MAP_COLORS } = globalThis.__ct();
+const { ChangesTab, BranchMap: BranchList, BranchCommits, BranchMatch, FileList, mapRows, mapColor, MAP_COLORS } = globalThis.__ct();
 
 const H = 'a'.repeat(40); const S = 'b'.repeat(40); const I = 'c'.repeat(40);
 const c = (sha, refs, subject, time = 1700000000) => ({ sha, refs, author: 'Demo', time, subject });
@@ -38,6 +38,7 @@ const MAIN = { repo: true, root: '/demo', branch: 'main', head: H, ref: 'refs/he
   c(I, [{ name: 'origin/main', kind: 'remote' }], 'Init', 1690000000)] };
 const SIDE = { repo: true, root: '/demo', branch: 'main', head: H, ref: 'refs/heads/side', more: false, commits: [
   c(S, [{ name: 'side', kind: 'local' }], 'Side work', 1699000000), c(I, [{ name: 'origin/main', kind: 'remote' }], 'Init', 1690000000)] };
+const OPEN = { repo: true, root: '/demo', branch: 'main', head: H, ref: 'refs/heads/open', more: false, commits: [c(S, [{ name: 'open', kind: 'local' }], 'Open')] };
 const FILES = { repo: true, root: '/demo', branch: 'main', mode: 'commit', commit: S, files: [{ path: 'side.txt', added: 2, deleted: 0, binary: false }], total: 1, added: 2, deleted: 0 };
 const PENDING = { repo: true, root: '/demo', branch: 'main', mode: 'pending', files: [{ path: 'spike.txt', added: 3, deleted: 1, binary: false }], total: 1, added: 3, deleted: 1 };
 const UNCOMMITTED = { repo: true, root: '/demo', branch: 'main', upstream: 'origin/main', mode: 'uncommitted', files: [], total: 0, added: 0, deleted: 0 };
@@ -45,10 +46,10 @@ const urls = []; let gone = false;
 globalThis.fetch = async (url) => {
   urls.push(url); const q = new URL(url, 'http://h').searchParams;
   if (gone && ((url.includes('.graph') && q.get('ref')) || q.get('mode') === 'pending')) return { ok: false, status: 404, json: async () => ({ error: 'no such branch' }) };
-  const body = url.includes('.graph') ? ({ null: LIST, 'refs/heads/main': MAIN, 'refs/heads/side': SIDE }[q.get('ref')]) : q.get('mode') === 'commit' ? FILES : q.get('mode') === 'pending' ? PENDING : UNCOMMITTED;
+  const body = url.includes('.graph') ? ({ null: LIST, 'refs/heads/main': MAIN, 'refs/heads/side': SIDE, 'refs/heads/open': OPEN }[q.get('ref')]) : q.get('mode') === 'commit' ? FILES : q.get('mode') === 'pending' ? PENDING : UNCOMMITTED;
   return { ok: true, json: async () => structuredClone(body) }; // each answer is a new object, as from the network
 };
-const timers = []; globalThis.setInterval = (fn, ms) => { timers.push(ms); return timers.length; }; globalThis.clearInterval = () => {};
+const timers = []; let timerRun; globalThis.setInterval = (fn, ms) => { timers.push(ms); timerRun = fn; return timers.length; }; globalThis.clearInterval = () => {};
 // The scroll box: rows are 40 px high, in the order of the rendered list.
 let rowOrder = [];
 const box = { scrollTop: 0, clientHeight: 100, querySelectorAll: () => rowOrder.map((k, i) => ({ offsetTop: i * 40, offsetHeight: 40, getAttribute: () => k })) };
@@ -283,4 +284,45 @@ assert.equal(chatList.p.mode, 'chat'); assert.equal(chatList.p.ws, true);
 find(out, (e) => 'data-composer-plus-ws' in e.p).p.onClick(); await render();
 assert.equal(urls.at(-1), '/api/composer-plus.changes?sessionId=chat-1&mode=chat');
 assert.equal(storage.has('dsh-composer-plus.changes.hideWhitespace'), false);
-console.log('changes Tree checks passed (opens on the branch map; cards filter; box → commits → files; Merged → merge commit; Waiting → pending files; back, marks, gone branch, per chat)');
+// 7. Commit matches: a part of its own with its own request, only for a branch that the main branch does not have. The map
+// and the commit list never wait for it.
+const label = () => find(out, (e) => e.t === BranchMatch);
+const refresh = async () => { find(out, (e) => e.p?.['aria-label'] === 'changes.refresh').p.onClick(); await render(); };
+find(out, (e) => e.t === 'Menu').p.onSelect('tree'); await render();
+assert.ok(sub(BranchList)); assert.equal(label(), undefined, 'no label on the map');
+for (const [ref, shows] of [['refs/heads/main', false], ['refs/heads/side', false], ['refs/heads/open', true]]) {
+  if (shows) { LIST.branches.push({ ref, name: 'open', kind: 'local', sha: S, time: 1, author: 'Demo', subject: 'Open', state: 'waiting', reached: false, target: 'refs/heads/main', level: 1 }); await refresh(); }
+  rows().find((r) => r.p['data-composer-plus-branch'] === ref).p.onClick();
+  if (shows) { at = 0; effects = []; out = ChangesTab({ sessionId: 'chat-1', t, openLastTurn: () => {} }); assert.equal(label(), undefined, 'the commits come first'); }
+  await render();
+  assert.ok(sub(BranchCommits)); assert.equal(label() !== undefined, shows, `${ref}: ${shows ? 'a label' : 'no label'}`);
+  if (!shows) { back().p.onClick(); await render(); }
+}
+assert.ok(!urls.some((u) => u.includes('match=')), 'the page itself never asks for the matches');
+// A new commit on the branch, or ⟳, asks again (another key); the 15 s refresh alone does not.
+const keyOf = () => label().p.key; const firstKey = keyOf(); const asked = urls.length; timerRun(); await render();
+assert.equal(urls.length, asked + 1, 'the timer reads the commits again'); assert.equal(keyOf(), firstKey, 'and does not start the comparison again');
+await refresh(); const secondKey = keyOf(); assert.notEqual(secondKey, firstKey, '⟳ asks again');
+OPEN.commits.unshift(c(M, [], 'New work')); await refresh(); assert.notEqual(keyOf(), secondKey, 'a new tip');
+// The part itself: one request, then the text; nothing before the answer, without a count and after an error.
+const part = async (answer, unmount = false) => {
+  const keep = slots; slots = []; const asked = []; const old = globalThis.fetch;
+  globalThis.fetch = async (url, init) => { asked.push(url); part.signal = init.signal; return answer(); };
+  const show = () => { at = 0; effects = []; const v = BranchMatch(label().p); for (const f of effects) f(); return v; };
+  try {
+    assert.equal(show(), null, 'nothing before the answer');
+    if (unmount) for (const s of slots) s?.cleanup?.();
+    await new Promise((r) => setTimeout(r, 0)); const v = show(); assert.equal(asked.length, 1, 'one request');
+    assert.equal(asked[0], '/api/composer-plus.graph?sessionId=chat-1&ref=refs%2Fheads%2Fopen&match=1'); return v;
+  } finally { globalThis.fetch = old; slots = keep; }
+};
+const answer = (body, ok = true) => () => ({ ok, status: ok ? 200 : 500, json: async () => body });
+const shown = text(await part(answer({ match: { main: 'main', total: 9, equal: 3, changed: 4 } })));
+assert.ok(shown.includes('changes.match.count:{"count":"7","total":"9","main":"main"}'), shown);
+assert.ok(shown.includes('changes.match.kinds:{"equal":"3","changed":"4"}'), shown);
+assert.ok(shown.includes('changes.match.note:{"main":"main"}'), shown);
+assert.ok(text(await part(answer({ match: { main: 'main', total: 2, equal: 0, changed: 0 } }))).includes('"count":"0","total":"2"'), 'no match is an answer too');
+// No count, an older Host (it sends the commits), an error, no network: no text.
+for (const [name, how] of [['no count', answer({})], ['older Host', answer(OPEN)], ['error', answer({ error: 'x' }, false)], ['no network', () => { throw new Error('offline'); }]]) assert.equal(await part(how), null, name);
+assert.equal(await part(answer({ match: { main: 'main', total: 9, equal: 3, changed: 4 } }), true), null, 'an answer after the page is gone changes nothing'); assert.equal(part.signal.aborted, true);
+console.log('changes Tree checks passed (opens on the branch map; cards filter; box → commits → files; Merged → merge commit; Waiting → pending files; back, marks, gone branch, per chat; commit matches)');

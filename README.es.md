@@ -298,7 +298,7 @@ Los límites conocidos de cada función están en una página aparte: [Límites]
 
 ### ¿Por qué sigue ahí el árbol después de la fusión?
 
-**Limpiar árboles de trabajo fusionados** — Desactivado por defecto. Retira automáticamente un árbol limpio y su rama local solo si Composer Plus los creó tras activar la opción, la rama recibió commits y después main, la rama activa, incorporó el último commit a su historial. Conserva una copia local recuperable. Una fusión squash puede dejar el último commit fuera del historial de main. El uso activo, archivos locales o un origen incierto también pueden impedir la limpieza. No cambia ramas remotas ni permisos de shell ni llama al modelo.
+**Limpiar árboles de trabajo fusionados** — Desactivado por defecto. Retira automáticamente un árbol limpio y su rama local solo si Composer Plus los creó tras activar la opción, la rama recibió commits y después main, la rama activa, incorporó el último commit a su historial. Conserva una copia local recuperable. Una fusión squash puede dejar el último commit fuera del historial de main. **Cambios** → **Árbol** puede mostrar cuántos commits de una rama tienen una coincidencia en main, pero la limpieza no usa ese número. El uso activo, archivos locales o un origen incierto también pueden impedir la limpieza. No cambia ramas remotas ni permisos de shell ni llama al modelo.
 
 ### ¿Por qué se bloqueó un trabajo tras reiniciar?
 

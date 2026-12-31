@@ -1,3 +1,49 @@
+# Commit match label in Changes → Tree (branch feat/branch-commit-match-label, base main d1919c27, 2026-12-31; not live)
+
+Goal: an open branch that is not in the main branch shows how many of its commits have a match there, for example "7 of 9 commits have a match in main". Words of the owner: "1-2 yap" ("do 1 and 2"). This branch is item 2. The label is information only. It never permits a removal.
+
+Limits: no live update, no release, no removal of a branch or a folder. The merge into main is not a part of this task.
+
+## Finish condition
+
+- `node test/changes.test.mjs`: a test repository has an equal cherry-pick, a changed cherry-pick, a squash of three commits and open work, and the counts are correct. An error, the time limit or too many commits gives no count.
+- `node test/changes-tree.test.mjs`: the label comes from its own request after the branch opens. The map sends no such request. Without a count, the view is the same as before.
+- `node test/merged-worktree-cleanup.test.mjs` and `node test/removal-guard.test.mjs`: a branch whose commit has an equal cherry-pick in main is still not merged for the two guards.
+- `npm test` exits 0, and `test/browser-changes-tree.mjs` (headless) shows the label.
+- One review round by a new subagent is closed: each finding is corrected, and each P0/P1/P2 correction has a test that fails without it.
+- Each job of `CI_JOBS` is green on the last commit of the branch.
+
+## Evidence for the design (git 2.54.0, a probe in `test/changes.test.mjs`, 2026-12-31)
+
+- `git cherry` finds an equal change also when the message is different. It does not compare spaces: a commit with another indentation is "equal". The label says this.
+- `git range-diff` shows `!` for an equal change with another message, and `=` for a picture with other bytes. So only `git cherry` decides "equal". Each other pair of `range-diff` is "changed".
+- A squash of three commits of the same size gave no match for the three commits. `range-diff` makes pairs one to one, so a squash can match one of its commits at most. The label says that squashed commits can have no match.
+- An empty commit is equal to an empty commit in main.
+- Cost of `range-diff` here (commits of main x commits of the branch): 68 x 11 took 1.15 s, 148 x 12 took 4.17 s and 384 MB, 230 x 12 took 5.54 s and 1.06 GB. So the time and the number of commits need a limit.
+
+## Change
+
+- `branchMatches` (index.js): both tips from `branchList`, the main branch from `mainBranch`, the count of both sides (no merge commits), then `git cherry`, then `git range-diff` for the rest. At most 100 commits on each side and 4 seconds in total. The Host keeps the last results by the ids of both tips.
+- `GET composer-plus.graph?sessionId&ref&match=1` gives `{ match: { main, total, equal, changed } }`, or no `match`. An older Host ignores `match=1` and sends the commits, so the client shows no label.
+- `BranchMatch` (src/client/30-core.js): its own component and request, only for a branch that the main branch does not have. The commit list does not wait for it.
+- Texts in 13 languages, the feature page, `llms.txt`, the limits pages and the FAQ about squash.
+- It is a part of `changesPanel`: no new switch and no new screenshot. The guards do not use `branchMatches`.
+- Only a full count is kept. An error or the time limit is not kept, so the next open or ⟳ tries again. The 15 s timer does not ask again.
+- Tether: the same note in `BranchView` (`BranchMatch` in Core.swift), with the words of the web UI. An older Mac sends no count, so there is no note. It is not installed on the iPhone.
+
+## Known limits
+
+- When the branch took the main branch in by a merge, the count can be too low. It is never too high for this reason.
+- A `textconv` of the user's own git settings runs in `git range-diff`, and `--no-textconv` does not stop it.
+
+## Checks (2026-12-31)
+
+- `test/browser-changes-tree.mjs`: PASS on dsh 0.2.1-rc.2 and 0.3.0-rc.5 (headless, temporary DSH_HOME). The new step 5b reads "2 of 3" with 1 equal and 1 similar commit, and sees one request. Its first run was red: the test's similar commit was too different for `range-diff`. The test data changed, not the code.
+- `test/merged-worktree-cleanup.test.mjs` (the new test and two others) and `test/removal-guard.test.mjs`: pass. An equal cherry-pick in main opens neither guard.
+- iOS `BranchTreeTests` on the simulator iPhone 17 Pro (iOS 26.5): 7 of 7 pass. The other iOS tests did not run.
+- `npm test`: 241/241, exit 0, 160 s (4 jobs), before the review.
+- Real branches of this repository through `branchMatches`: 7 of 9 (3 equal, 4 similar), 2 of 2 (1 and 1), 0 of 11. The slowest took 1.25 s.
+
 # Proof that the test of a review fix can fail (branch fix/review-test-failure-proof-clean, base main be236208, 2026-12-30; not live)
 
 Goal: the `after_review` line asks for a test for each P0/P1/P2 fix. It must also ask the agent to show that this test fails without the fix. Scope of the approval: branch work, tests, one review round, the branch push and CI. The merge into main is not approved. The review lock (`src/review-lock.mjs`) is the work of another chat.

@@ -133,6 +133,23 @@ for (const [name, mutate] of Object.entries({
   assert.ok(!existsSync(join(f.dir,f.id)));
 });
 
+// The commit match of Changes → Tree is information only: cleanup still wants the tip in main's history.
+test('an equal cherry-pick in main does not retire the worktree, a merge does', async t => {
+  const f = await fixture(t);
+  writeFileSync(join(f.tree,'a'),'more');
+  f.git('-C',f.tree,'commit','-am','more');
+  f.git('commit','--allow-empty','-m','advance'); // the picked commit gets another parent, so another id
+  f.git('cherry-pick','topic');
+  assert.equal(f.git('cherry','main','topic'),'- '+f.git('rev-parse','topic'));
+  await f.tick();
+  assert.ok(existsSync(f.tree));
+  assert.ok(existsSync(join(f.common,'refs/heads/topic')));
+  assert.ok(!existsSync(join(f.dir,f.id)));
+  f.git('merge','-m','merge','topic');
+  await f.tick();
+  assert.equal(f.events().at(-1).receipt.state,'retired');
+});
+
 function hide(f, flag) {
   f.git('-C',f.tree,'update-index',flag,'a');
   writeFileSync(join(f.tree,'a'),'private');

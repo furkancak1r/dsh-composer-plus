@@ -298,7 +298,7 @@ Her özelliğin bilinen sınırları ayrı bir sayfadadır: [Sınırlar](https:/
 
 ### Birleşen dalın çalışma ağacı neden hâlâ duruyor?
 
-**Birleştirilen çalışma ağaçlarını temizle** — Varsayılan olarak kapalıdır. Yalnızca açtıktan sonra Composer Plus’ın oluşturduğu temiz çalışma ağacını ve yerel dalını otomatik kaldırır. Dala yeni commit gelmeli ve ardından dalın son commit’i etkin main dalının geçmişine girmelidir. Yerel kurtarma kopyası kalır. Squash işleminde dalın son commit’i main geçmişine girmeyebilir. Etkin kullanım, yerel dosyalar veya belirsiz sahiplik de temizliği engelleyebilir. Uzak dallar ve kabuk izinleri değişmez, model çağrılmaz.
+**Birleştirilen çalışma ağaçlarını temizle** — Varsayılan olarak kapalıdır. Yalnızca açtıktan sonra Composer Plus’ın oluşturduğu temiz çalışma ağacını ve yerel dalını otomatik kaldırır. Dala yeni commit gelmeli ve ardından dalın son commit’i etkin main dalının geçmişine girmelidir. Yerel kurtarma kopyası kalır. Squash işleminde dalın son commit’i main geçmişine girmeyebilir. **Değişiklikler** → **Ağaç**, bir dalın kaç commit’inin main’de karşılığı olduğunu gösterebilir, ama temizlik bu sayıyı kullanmaz. Etkin kullanım, yerel dosyalar veya belirsiz sahiplik de temizliği engelleyebilir. Uzak dallar ve kabuk izinleri değişmez, model çağrılmaz.
 
 ### Yeniden başlatınca iş neden engellendi?
 
