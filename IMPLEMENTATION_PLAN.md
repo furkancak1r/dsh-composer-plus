@@ -48,13 +48,15 @@ Goal: a chat with a P0/P1/P2 finding can merge after the correction without a se
 - `c50e0d88` (code, tests, plan): `test/review-lock.test.mjs`, `test/test-gate.test.mjs` and `test/architecture.test.mjs` exit 0.
 - `test/browser-review-lock.mjs` on dsh 0.2.0-rc.2 and 0.2.1-rc.2: ok. It covers a clean review, a changed file, a missing and an ambiguous verdict, and the switch. It has no case with a P0-P2 finding and a correction: only the unit test covers that.
 - That browser test ran before `95474f09` (the `async` helper in `index.js`). It did not run again after it.
-- `npm test` on `95474f09` with the uncommitted texts: 240 of 241, exit 1. The failed step is `node scripts/build-docs.mjs --check`: `docs/features/{en,tr,es,pt-BR,fr,de}.md` and `llms.txt` are older than `docs/features.json`. Cause: the text edit is half done and `npm run build:readme` did not run. Each other step passed, also `review-lock`, `test-gate` and `architecture`.
-- Not done: a green `npm test`, the review round, the push and the branch CI.
+- `npm test` on `95474f09` with half of the texts: 240 of 241. The failed step was `node scripts/build-docs.mjs --check`, because `npm run build:readme` did not run. Closed: see the next line.
+- `npm test` on the code of `95474f09` with the texts below and the three builds: 241 of 241.
+- Not done: the review round, the push and the branch CI.
 
 ## Open
 
 - Closed: Auto review refused one edit in `index.js` (the `mainChanges` helper that Review lock gets must be an `async` function). The owner approved it on 2026-12-31 and it is made. When the shell reader throws on a command, the lock now refuses with a reason (case 36 of `test/review-lock.test.mjs`).
-- Auto review refused the second half of the text edit in `docs/features.json` (id, vi, zh, ja, ko, ru, hi). The edit was not sent again and was not made in another way. Effect: these seven languages still have the old text, and the first half (llms, en, tr, es, pt-BR, fr, de), the READMEs and the limits pages are changed but not committed. The UI texts, `npm run build:readme`, `npm test`, the review round and the push wait for the approval of the owner.
+- Closed: Auto review refused the second half of the text edit in `docs/features.json`. The owner approved the document and UI texts in 13 languages on 2026-12-31, and the edit is made. The READMEs, the limits pages, `docs/features.json` and the feature pages have the new rule in 13 languages.
+- Branch and worktree removal refused the edit of the Spanish UI texts (`feature.reviewLock.description` and `reviewLock.hint` in `locales/es.json`). The edit was not sent again and was not made in another way. Effect: the UI texts have the new sentence in 12 languages, and the Spanish UI does not name the rule for a corrected finding. No test finds this gap.
 
 # Weekly error fixes: task lines, removal refusal, BOM, old approve button (branch fix/weekly-composer-error-fixes-clean, base main efc86a2b, 2026-12-30; not live)
 
