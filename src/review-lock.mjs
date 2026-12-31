@@ -9,11 +9,14 @@
 // One round (owner, 2026-12-31): a review with an open P0-P2 finding needs no second review. The merge is free when a commit
 // changed a file after the review (review-fix.mjs) and Test gate is on for the project, so the final files are tested. A
 // later clean review does not clear the finding. The other failures of a review stay final.
+// Each repository has its own result: that of the folder in which the reviewer ran. While a finding is open, a merge that
+// GitHub makes (`gh pr merge`) stays refused, and a push is free when it brings main no commit and takes none out of it.
+// shortcut: a chat whose reviews all passed is free in each repository, because a reviewer can read another one than its own.
 // shortcut: the results stay in memory, so a restart of dsh loses them and the merge is denied. The reason says it.
 import { mkdir, readFile, realpath, rename, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { changedAfter, projectOf, reviewedState } from './review-fix.mjs';
+import { changedAfter, projectOf, repoAt, reviewedState } from './review-fix.mjs';
 
 export const REVIEW_LOCK_PATH = '/api/composer-plus.review-lock';
 export const REVIEW_CLEAN = 'İncelenen kapsamda doğrulanmış bulgu yok.';
@@ -21,19 +24,31 @@ const REVIEW_CLEAN_EN = 'No verified findings in the reviewed scope.';
 const INCOMPLETE = /İnceleme tamamlanamadı\s*:|İnceleme tamamlanamadı\b/;
 // review-guard: one finding per line: [P-Level] File:Line - `Snippet` - explanation.
 const FINDING_LINE = /^\[P[0-4]\]\s+\S.*?\s+-\s+`[^`]+`\s+-\s+\S/;
-// Loose blocking detector: a line that starts with [P0], [P1] or [P2] after any marks of a list, a number, a heading, a quote,
-// a table or bold text, so a blocking finding never slips through because of its format.
-const BLOCKING_FINDING_LOOSE = /^(?:[-*•>#|_`\s]|\d{1,3}[.)])*\[P[0-2]\]/i;
-const REVIEWER_ROLE_RE = /\breview|inceleme|denetim/i;
+/** A role is a reviewer when it ends with the word (`review-lock-reviewer`, `reviewer-2`), not when it only has it (`review-lock-docs`). */
+const REVIEWER_ROLE_RE = /(?<!\p{L})(?:review(?:er|[-_ ]?guard)?|inceleme(?:ci)?|denetim(?:ci|i)?|denetçi)(?:[\s_-]+(?:sub)?agent)?(?:[\s_#-]*\d+|[\s_-]+[a-z])?\s*$/iu;
 const NON_REVIEWER_ROLE_RE = /\b(?:worker|coder|builder|research|explorer|planner|browser|fixer|implementer)\b/i;
-const REVIEWER_TASK_RE = /\breview-guard\b|\bcode review\b|\breview (?:the )?(?:final )?diff\b|\bdiff(?:'i|'ini)?\s+incele|\binceleme(?:ci|yi)?\s+(?:yap|çalıştır)\b/i;
-// A sentence can also only speak about a review. Before the name of the review: a correction ("Fix the review-guard …"),
-// its findings, the line of a chat that starts its own reviewer, a "do not", or another agent that will do it.
-const ABOUT_BEFORE = [/^\W*(?:\d+\W+)?(?:(?:please|now|then|first|next|you must|you should)\s+)*(?:fix|correct|repair|resolve|address|implement)\b/i,
-  /\bfindings?\s+(?:of|from|by|in)\s+(?:the\s+)?$/i, /\bbefore any merge\b/i, /\b(?:do not|don't|never|no|without)\s+(?:[\w-]+\s+){0,3}$/i, /(?<!\byou )\bwill\s+(?:[\w-]+\s+){0,4}$/i];
-// After it: what the review gives or gave ("review-guard reported …").
-const ABOUT_AFTER = /^\W{0,3}\s*(?:findings?|bulgu\S*|comments?|results?|reports?|reported|gives?|gave|finds?|found|says?|said|runs|ran|passe[sd]|is|was|has|had)\b/i;
+/** The names of a review in a task. A file (`test/review-guard.test.mjs`) and a longer name (`review-guard-docs`) are none. */
+const REVIEW_NAME = /(?<![\w-])(?:review-guard(?!\.\w|-\w)|code review(?!\p{L})|review (?:the )?(?:final )?diff(?!\p{L}))|(?<!\p{L})(?:diff(?:['’](?:i|ini))?\s+incele(?!me(?!si))|inceleme(?:ci|yi)?\s+(?:yap|çalıştır)(?!\p{L}))/giu;
+// A sentence can also only speak about a review. Only the clause of the name counts: "Edit no file and review the diff." asks
+// for one. A comma does not end the clause of a list with "or" ("Do not commit, push or run a code review.").
+const CLAUSE = /^.*(?:\b(?:and|while|then|but|when|so|because|before|after|until|unless)\b|[:;(]|,(?!.*\bor\b))/is;
+const NAME_SPAN = 300; // characters before and after the name that can belong to its clause
+const ARTICLES = '(?:(?:the|this|that|an?|your|each|its|one|first|last|final|previous|earlier|rounds?|of)\\s+)*$';
+/** Before the name: the time after or before a review, something that it gave, or the merge line of a chat that starts its own
+ * reviewer ("Before any merge …: run review-guard", "Give it the goal, … and the review-guard skill"). */
+const ABOUT_BEFORE = new RegExp(String.raw`\bbefore any merge\b|\b(?:give|tell|ask)\s+(?:it|him|her|them|the\s+(?:reviewer|(?:sub)?agent))\b|\b(?:(?:after|until|before|since|during)|(?:findings?|bugs?|results?|reports?|comments?|output|came|comes?|found|reported|given|gave|raised)\s+(?:of|from|by|in))\s+${ARTICLES}`, 'i');
+/** In the clause before the name: a correction, a "do not", or another agent that does it. */
+const ABOUT_CLAUSE = [/^\W*(?:\d+\W+)?(?:(?:please|now|first|next|also|you must|you should)\s+)*(?:fix|correct|repair|resolve|address|implement|update|rename|document)\b/i,
+  /\b(?:not|never|don['’]t|cannot|can['’]t)\s+(?!forget\b)(?:[\w,'’/-]+\s+){0,8}$/i, /\bno need to\s+(?:[\w-]+\s+){0,4}$/i,
+  /\b(?:no|without)\s+(?:(?:an?|any|the|another|second|third|new|further|more|extra|other|later|separate)\s+)*$/i,
+  /(?<!\b(?:you|this|it|task|goal|job)\s)\b(?:will|must|should|shall|can|may|runs|ran|did|does|started|has|had)\s+(?!you\b)(?:[\w-]+\s+){0,4}$/i];
+/** After the name: what the review gives or gave ("review-guard reported …", "The review-guard round is closed"). */
+const ABOUT_AFTER = /^["'`*)]{0,4}(?:['’]\p{L}+)?\s*(?:(?:round|run|reviewer|tur\p{L}*|pass|skill|(?:sub)?agent)\s+(?:#?\d+\s+)?)?(?:P[0-4]\s+)?(?:findings?|bulgu\S*|comments?|results?|reports?|reported|gives?|gave|finds?|found|says?|said|runs|ran|passe[sd]|ends?|ended|is|was|has|had|came)(?!\p{L})/iu;
+/** Turkish has the "do not", the past and the "after" behind the name (çalıştırma, çalıştırıldı, turundan sonra). */
+const ABOUT_AFTER_TR = /(?<!\p{L})(?:çalıştır|yap|başlat|uygula|kullan)(?:m[ae](?!l)|[ıi]l(?!s|m[ae]l)|[dt][ıi]|m[ıi]ş|[ae]cak)|^['’\p{L}]*\s*(?:tur\p{L}*\s+)?(?:bittikten\s+)?(?:sonra|bitti|bitince|kapandı|tamamlandı)/iu;
 const HARNESS_USER_PREFIX = /^(?:<|Current runtime context|Time sampled|Task discipline:|Composer Plus:|\[Composer Plus)/;
+const FINDING = 'blocking-findings'; // the status of a review with an open P0-P2 finding
+const errorText = (error) => String(error?.message ?? error).slice(0, 200);
 // Tools that dispatch or talk to other agents; their own calls are observed on the child agents instead.
 const ORCHESTRATION = new Set(['subagent', 'subagent_fork', 'workflow', 'send_message', 'list_agents', 'interrupt_agent', 'chat_send', 'chat_new', 'chat_stop', 'chat_archive', 'list_subagent_models', 'wait_agent', 'wait_agents', 'wait_threads']);
 
@@ -44,6 +59,64 @@ export function blocksText(blocks) {
   return blocks.filter((b) => b && b.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n');
 }
 
+const LEVEL = String.raw`[\[(]?P[0-4][\])]?`;
+const LEVELS = new RegExp(String.raw`${LEVEL}(?:\s*(?:[-–/,&+]|and|or|to|ve|veya|ile)\s*${LEVEL})*(?![\p{L}\d])`, 'iuy');
+/** What can stand before the level in a line: marks, a number, a name (F1, Finding 1, Severity) or the file. */
+const BEFORE_LEVEL = /[-•+>#~()[\]\s:–—.,]+|\d{1,3}(?=[\s.):-])|(?:finding|bulgu|issue|item|severity|level|priority|seviye|öncelik)(?!\p{L})|[a-z]{1,2}-?\d{1,3}(?=[\s.):\]-])|[\w@./\\~-]+\.\w{1,8}(?::\d+(?:[-:]\d+)?)?(?=[\s:])/iuy;
+const COUNT = /P([0-4])[\])]?\s{0,9}[:=×x]?\s{0,9}(\d{1,3})(?![\w.:/])|(?<![\w.:/])(\d{1,3})\s{0,9}[×x]?\s{0,9}[[(]?P([0-4])(?!\w)[\])]?/gi;
+const NOTHING = /^[^\p{L}\p{N}]*(?:none|no|yok|nil|zero|sıfır|hiç|temiz|clean|n\/?a|0+|(?:no|0|zero)\s+(?:(?:open|new|blocking|verified|confirmed|other|P[0-4](?:[-/]P[0-4])*)\s+)*(?:findings?|issues?|bugs?|problems?)(?:\s+(?:found|reported))?(?:\s+in\s+(?:the|this)\s+(?:reviewed\s+)?(?:scope|range|diff|branch|change))?|(?:hiç\s+)?bulgu\s+(?:yok|bulunmadı))[^\p{L}\p{N}]*$/iu;
+const FINDINGS_WORD = /^[^\p{L}\p{N}]*(?:(?:findings?|issues?|bulgu(?:lar|su)?)(?!\p{L}))?[^\p{L}\p{N}]*/iu;
+/** A sentence about a level without brackets ("P2 fixes need a test.") is no finding, unless it names a line of a file. */
+const ABOUT_LEVEL = /^\s+(?:(?:fix(?:es)?|corrections?|tests?|levels?|rules?|düzeltme\p{L}*|is|are|means?|blocks?|needs?|must)(?!\p{L})|(?:findings?|issues?|bulgu\p{L}*)\s+\p{L})(?!.*\.\w+:\d)/iu;
+const levelsOf = (text) => [...text.matchAll(/P([0-4])/gi)].map((m) => Number(m[1]));
+const blocks = (levels) => levels.some((level) => level <= 2);
+const isClean = (line) => line === REVIEW_CLEAN || line === REVIEW_CLEAN.replace(/\.$/, '') || line === REVIEW_CLEAN_EN || line === REVIEW_CLEAN_EN.replace(/\.$/, '') || /^Verdict:\s*ready\.?$/i.test(line);
+
+/** The level at the start of a line and the text after it, or undefined. */
+function levelAt(line) {
+  for (let at = 0; ;) {
+    LEVELS.lastIndex = at;
+    const level = LEVELS.exec(line);
+    if (level !== null) return { levels: levelsOf(level[0]), marked: /[\[(]/.test(level[0]), rest: line.slice(LEVELS.lastIndex) };
+    BEFORE_LEVEL.lastIndex = at;
+    if (BEFORE_LEVEL.exec(line) === null) return undefined;
+    at = BEFORE_LEVEL.lastIndex;
+  }
+}
+/** The counts of a line that has only levels and counts (`P0: 0, P1: 2`, `Summary: 0 P0, 2 P1`), or undefined. */
+function countsOf(line) {
+  const counts = [...line.matchAll(COUNT)].map((m) => [Number(m[1] ?? m[4]), Number(m[2] ?? m[3])]);
+  return counts.length === 0 || /\p{L}/u.test(line.replace(COUNT, '').replace(/^[^\p{L}]*[\p{L}\s]{1,30}:/u, '').replace(/(?<!\p{L})(?:and|ve|open|findings?|issues?|bulgu(?:lar|su)?)(?!\p{L})/giu, '')) ? undefined : counts;
+}
+/** How many lines report an open P0-P2 finding, in each form that a reviewer uses. An empty heading (`### [P1]`), "None" and a
+ * zero report none. A heading counts when a text without a level of its own follows it. */
+function blockingLines(lines) {
+  let count = 0; let heading = false; let columns;
+  for (const raw of lines) {
+    const line = raw.replace(/[*_`]/g, '');
+    if (!/[\p{L}\p{N}]/u.test(line)) continue; // the line below a table head
+    if (line.startsWith('|')) {
+      const cells = line.replace(/^\||\|\s*$/g, '').split('|').map((cell) => cell.trim());
+      const at = cells.flatMap((cell, i) => (new RegExp(`^${LEVEL}$`, 'i').test(cell) ? [i] : []));
+      if (at.length > 1) { columns = cells.map((cell, i) => at.includes(i) && blocks(levelsOf(cell))); heading = false; continue; }
+      if (at.length === 0 && columns !== undefined) { if (cells.some((cell, i) => columns[i] && cell !== '' && !NOTHING.test(cell))) count += 1; continue; }
+      if (at.length === 1) {
+        const after = cells.slice(at[0] + 1).filter(Boolean); const text = after.length > 0 ? after : cells.slice(0, at[0]).filter(Boolean);
+        if (blocks(levelsOf(cells[at[0]])) && text.some((cell) => /[\p{L}\p{N}]/u.test(cell) && !NOTHING.test(cell))) count += 1;
+        heading = false; continue;
+      }
+    } else columns = undefined;
+    const counts = countsOf(line);
+    if (counts !== undefined) { if (counts.some(([level, n]) => level <= 2 && n > 0)) count += 1; heading = false; continue; }
+    const found = levelAt(line);
+    if (found === undefined) { if (heading && !line.startsWith('#') && !NOTHING.test(line) && !isClean(raw)) count += 1; heading = false; continue; }
+    const text = found.rest.replace(FINDINGS_WORD, '');
+    heading = text === '' && blocks(found.levels);
+    if (text !== '' && blocks(found.levels) && !NOTHING.test(text) && (found.marked || !ABOUT_LEVEL.test(found.rest))) count += 1;
+  }
+  return count;
+}
+
 /** 'clean' (review-guard no-findings sentence), 'findings' (minor P3/P4 findings), 'blocking-findings' (open P0-P2
  * findings that block merge into main), 'no-verdict' or 'ambiguous'. */
 export function classifyVerdict(value) {
@@ -51,9 +124,9 @@ export function classifyVerdict(value) {
   if (text === '') return { kind: 'no-verdict', reason: 'empty' };
   if (INCOMPLETE.test(text)) return { kind: 'no-verdict', reason: 'incomplete' };
   const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
-  const clean = lines.filter((l) => l === REVIEW_CLEAN || l === REVIEW_CLEAN.replace(/\.$/, '') || l === REVIEW_CLEAN_EN || l === REVIEW_CLEAN_EN.replace(/\.$/, '') || /^Verdict:\s*ready\.?$/i.test(l)).length;
+  const clean = lines.filter(isClean).length;
   const findings = lines.filter((l) => FINDING_LINE.test(l)).length;
-  const blocking = lines.filter((l) => BLOCKING_FINDING_LOOSE.test(l)).length;
+  const blocking = blockingLines(lines);
   if (clean > 0 && (findings > 0 || blocking > 0)) return { kind: 'ambiguous', reason: 'conflicting' };
   if (clean === 1) return { kind: 'clean' };
   if (clean > 1) return { kind: 'ambiguous', reason: 'repeated' };
@@ -82,12 +155,14 @@ export function reviewOutcome({ before, after, verdict, contaminated = false } =
 
 const texts = (...values) => values.filter((v) => typeof v === 'string' && v.trim() !== '');
 /** True when a task text asks for a review. "Auto review" is another gate. A sentence that only speaks about one does not count. */
-export const reviewTask = (text) => text.replace(/\bauto[\s-]+review\b/gi, ' ').split(/(?<=[.!?;])\s+|\n+/).some((sentence) => {
-  const name = REVIEWER_TASK_RE.exec(sentence);
-  if (name === null) return false;
-  const before = sentence.slice(0, name.index);
-  return !ABOUT_BEFORE.some((re) => re.test(before)) && !ABOUT_AFTER.test(sentence.slice(name.index + name[0].length));
-});
+export const reviewTask = (text) => text.replace(/\bauto[\s-]+review\b/gi, ' ').replaceAll('İ', 'i').split(/(?<=[.!?;])\s+|\n+/).some((sentence) => [...sentence.matchAll(REVIEW_NAME)].some((name) => {
+  const end = name.index + name[0].length;
+  const before = sentence.slice(Math.max(0, name.index - NAME_SPAN), name.index);
+  const after = sentence.slice(end, end + NAME_SPAN);
+  const clause = before.replace(CLAUSE, '');
+  return !ABOUT_BEFORE.test(before) && !ABOUT_CLAUSE.some((re) => re.test(clause)) && !ABOUT_AFTER.test(after)
+    && !ABOUT_AFTER_TR.test(after.split(/[,;:]|\sve\s/)[0]); // "review-guard turu yap, dosya değiştirme" is a review
+}));
 /** The task text in an event of a subagent's log, or undefined. dsh 0.2.3 and later send it as a message of the parent agent. */
 export function taskOf(event) {
   if (event?.type !== 'user/message') return undefined;
@@ -102,7 +177,7 @@ export function isReviewerRun({ info, header, calls = [], task }) {
   const call = task === undefined ? (calls.length === 1 ? calls[0] : undefined) : calls.find((a) => texts(a.prompt, a.task).some((t) => task.includes(t.trim())));
   for (const roles of [texts(info?.preset, info?.agentPreset, info?.agent_preset, info?.role, info?.name, header?.preset, header?.agentPreset, header?.role, header?.title),
     texts(call?.agent_preset, call?.preset, call?.role, call?.name)]) {
-    if (roles.some((r) => REVIEWER_ROLE_RE.test(r) && !/\bfix|\bcorrect|düzelt/i.test(r))) return true; // "review-fixes" is no role: the task decides
+    if (roles.some((r) => REVIEWER_ROLE_RE.test(r) && !/\bfix|\bcorrect|düzelt/i.test(r))) return true; // "fix-review" is no role: the task decides
     if (roles.some((r) => NON_REVIEWER_ROLE_RE.test(r))) return false;
   }
   const tasks = texts(info?.description, info?.prompt, info?.task, header?.description, call?.description, call?.prompt, call?.task, task);
@@ -134,8 +209,6 @@ export function gitSubcommand(words) {
 }
 
 const isMain = (name) => name === 'main' || name === 'master';
-/** `git push origin :main` deletes main. Test gate's reader takes it for a push of the current branch. */
-const DELETES_MAIN = /(?:^|\s)['"]?\+?:(?:(?:refs\/)?heads\/)?(?:main|master)(?![\w./-])/;
 const PUSH_VALUE = new Set(['--repo', '-o', '--push-option', '--receive-pack', '--exec']);
 const MERGE_COMMANDS = new Set(['--abort', '--continue', '--quit', '--edit', '-e', '--no-edit', '--no-stat', '-n', '--stat', '--squash', '--no-squash', '--commit', '--no-commit', '--signoff', '--no-signoff', '--no-verify', '--verify', '--verbose', '-v', '--quiet', '-q', '--progress', '--no-progress', '--allow-unrelated-histories', '--autostash', '--no-autostash', '--cleanup', '--strategy', '-s', '-X', '--strategy-option', '-m', '--message', '-F', '--file', '--log', '--into-name']);
 
@@ -163,10 +236,31 @@ export function mergeCall(call) {
 /** Ref destination of one push argument: main/master, HEAD (current branch) or another name. */
 export function pushDestination(word, branch) {
   let w = String(word).replace(/^\+/, '');
-  if (w.startsWith('refs/heads/')) w = w.slice('refs/heads/'.length);
-  if (w.includes(':')) w = w.slice(w.lastIndexOf(':') + 1).replace(/^refs\/heads\//, '');
-  if (w === 'HEAD') return branch;
+  if (w.includes(':')) w = w.slice(w.lastIndexOf(':') + 1);
+  w = w.replace(/^(?:refs\/)?heads\//, '');
+  if (w === 'HEAD' || w === '@') return branch;
   return w;
+}
+
+/** Programs that take the words after them as data: `echo git push origin :main` pushes nothing. */
+const DATA = new Set(['echo', 'printf', 'grep', 'rg', 'ssh', 'gh']);
+/** The git command of a simple command, also behind another program (`timeout 9 git push`, `A=1 git push`). */
+const wrappedGit = (words) => { const k = words.findIndex((w) => baseName(w) === 'git'); return k < 0 || DATA.has(baseName(words[0])) ? undefined : gitSubcommand(words.slice(k)); };
+/** What a push does to main besides new commits: true when it deletes main (`:main`, `--delete main`, `--mirror`), else the
+ * forced pushes to main as [commit, main on the remote]. Such a push can take commits out. git itself refuses it without force. */
+export function pushLoss(call, branch) {
+  const has = (long, short) => call.args.some((w) => w === long || w.startsWith(`${long}=`) || (short !== undefined && new RegExp(`^-[a-np-z]*${short}`).test(w)));
+  if ((call.sub !== 'push' && call.sub !== 'send-pack') || (has('--dry-run', 'n') && !has('--no-dry-run'))) return [];
+  if (has('--mirror')) return true;
+  const [remote = 'origin', ...refs] = pushArgs(call.args);
+  const drops = has('--delete', 'd');
+  const toMain = refs.filter((w) => isMain(pushDestination(w, branch)));
+  if (toMain.some((w) => drops || /^\+?:./.test(w))) return true;
+  const forced = has('--force', 'f') || has('--force-with-lease');
+  const out = toMain.filter((w) => forced || w.startsWith('+')).map((w) => [w.replace(/^\+/, '').split(':')[0], `refs/remotes/${remote}/${pushDestination(w, branch)}`]);
+  if (forced && (has('--all') || has('--branches') || refs.includes(':'))) out.push(['refs/heads/main', `refs/remotes/${remote}/main`]);
+  if (forced && refs.length === 0 && isMain(branch) && !has('--tags')) out.push(['HEAD', `refs/remotes/${remote}/${branch}`]);
+  return out;
 }
 
 /** True when a parsed git subcommand targets main/master. `branch` is the current branch of its folder (or undefined). */
@@ -222,7 +316,9 @@ export function installReviewLock(ctx, home, { snapshots, get, mergeKept, quietT
   const agents = () => { try { return get?.('agents'); } catch { return undefined; } };
   const parents = new Map(); // child id -> direct parent id (from subagent/start; covers a child whose header lacks it)
   const runs = new Map(); // runId -> run of a reviewer subagent, from its start until its result is recorded
-  const reviews = new Map(); // root chat id -> result of its ended runs: a failure stays, else the newest pass
+  // root chat id -> git folder of the repository -> result of its ended runs there: a failure stays, else the newest pass.
+  // The key '' is a run whose repository is not known: its failure counts for each repository.
+  const reviews = new Map();
   /** Waits for the results of the runs that ended (of one chat, or of all chats). A run that did not end is not awaited. */
   const settle = async (rootId) => { await Promise.allSettled([...runs.values()].filter((run) => rootId === undefined || run.rootId === rootId).map((run) => run.finish)); };
 
@@ -264,13 +360,14 @@ export function installReviewLock(ctx, home, { snapshots, get, mergeKept, quietT
     const review = isReviewerRun({ info, header });
     if (review === false) return;
     const cwd = folderOf(child?.session) ?? folderOf(parent?.session);
-    const run = { runId: info.runId, childId: info.id, rootId, cwd, info, header, review, realFolder: undefined, before: undefined, startError: undefined, contaminated: false, skip: false, finish: undefined };
+    const run = { runId: info.runId, childId: info.id, rootId, cwd, info, header, review, repo: '', realFolder: undefined, before: undefined, startError: undefined, contaminated: false, skip: false, finish: undefined };
     runs.set(info.runId, run);
     run.ready = saved.then(async () => {
       if (!on || !lockOf(rootId)) { run.skip = true; return; }
       try {
         if (!cwd) throw new Error('the reviewer folder is unknown');
         run.realFolder = await realpath(cwd).catch(() => undefined);
+        run.repo = await repoAt(runGit, cwd).catch(() => '');
         const before = await snapshots.snapshot(run.childId, cwd, 0);
         if (typeof before !== 'string' || before === '') throw new Error('the folder is not a git repository');
         run.before = before;
@@ -333,18 +430,20 @@ export function installReviewLock(ctx, home, { snapshots, get, mergeKept, quietT
             outcome = { pass: false, status: 'reviewer-failed', reason: 'the reviewer run did not complete' };
           } else {
             outcome = reviewOutcome({ before: run.before, after, verdict, contaminated: run.contaminated });
-            if (outcome.status === 'blocking-findings') outcome.state = await state;
+            // Without the state, the finding stays open: openFinding reads the state again.
+            if (outcome.status === FINDING) await state.then((value) => { outcome.state = value; }, (error) => { outcome.unread = errorText(error); });
           }
         } catch (error) {
           outcome = { pass: false, status: 'snapshot-error', reason: `the folder snapshot failed: ${String(error?.message ?? error)}` };
         }
-        let result = { ...outcome, runId: run.runId, childId: run.childId };
+        let result = { ...outcome, runId: run.runId, childId: run.childId, repo: run.repo, cwd: run.cwd };
         // Read at the end, not at the start: a parallel run that failed meanwhile must block too.
         // A failure stays, and a clean run does not clear an open P0-P2 finding: only a file change after it does (check).
         // A new failure or a new finding takes the place of an open finding, so the newest finding needs a change after it.
-        const earlier = reviews.get(run.rootId);
-        if (earlier?.pass === false && (earlier.state === undefined || result.pass)) result = { ...earlier, blockedBy: 'an earlier review run of this chat' };
-        reviews.set(run.rootId, result);
+        const results = reviews.get(run.rootId) ?? new Map();
+        const earlier = results.get(run.repo);
+        if (earlier?.pass === false && (earlier.status !== FINDING || result.pass)) result = { ...earlier, blockedBy: 'an earlier review run of this chat' };
+        reviews.set(run.rootId, results.set(run.repo, result));
         log(`review lock ${run.rootId}: ${result.status}`);
       } finally { runs.delete(info.runId); }
     })();
@@ -362,9 +461,9 @@ export function installReviewLock(ctx, home, { snapshots, get, mergeKept, quietT
    * be parsed cleanly. */
   const mergeTargetsMain = async (text, pwsh, cwd, signal) => {
     const cache = new Map(); const found = [];
-    let dir = cwd; let overridden; let commands;
+    let dir = cwd; let overridden; let commands; let moved = false; // an earlier command took main to another commit
     const seen = {};
-    try { commands = host.shellCommands(text, pwsh, 0, false, seen); } catch { return [{ sub: 'unreadable', dir }]; }
+    try { commands = host.shellCommands(text, pwsh, 0, false, seen); } catch { return [{ sub: 'unreadable', lost: true }]; }
     for (const words of commands) {
       const prog = baseName(words[0] ?? '');
       if (['cd', 'pushd', 'chdir', 'set-location', 'sl'].includes(prog)) {
@@ -373,12 +472,13 @@ export function installReviewLock(ctx, home, { snapshots, get, mergeKept, quietT
         continue;
       }
       if (prog === 'gh' && words[1] === 'pr' && words[2] === 'merge') { found.push({ sub: 'gh-pr-merge', dir }); continue; }
-      const call = gitSubcommand(words);
+      const own = gitSubcommand(words); const call = own ?? wrappedGit(words);
       if (!call) continue;
       const at = call.dir ? resolve(dir, call.dir) : dir;
+      if (call.sub === 'reset') { moved = true; continue; }
       if (call.sub === 'checkout' || call.sub === 'switch') {
         const bi = call.args.findIndex((w) => ['-b', '-B', '-c', '-C', '--create', '--force-create'].includes(w));
-        if (bi >= 0 && call.args[bi + 1]) overridden = call.args[bi + 1];
+        if (bi >= 0 && call.args[bi + 1]) { overridden = call.args[bi + 1]; moved ||= isMain(overridden); }
         else if (call.args.some((w) => isMain(w))) overridden = 'main';
         dir = at;
         continue;
@@ -386,12 +486,13 @@ export function installReviewLock(ctx, home, { snapshots, get, mergeKept, quietT
       if ((call.sub === 'merge' && mergeCall(call)) || call.sub === 'push' || call.sub === 'send-pack') {
         const branch = overridden ?? await branchAt(at, signal, cache);
         const intoMain = call.sub !== 'merge' && call.args.some((w) => isMain(pushDestination(w, branch)));
-        if (targetsMain(call, branch) || intoMain) found.push({ sub: call.sub === 'merge' ? 'merge' : 'push', dir: at });
+        const loss = pushLoss(call, branch); const loses = loss === true || loss.length > 0;
+        if (loses || (own !== undefined && (targetsMain(call, branch) || intoMain))) found.push({ sub: call.sub === 'merge' ? 'merge' : 'push', dir: at, loss: loses && moved ? true : loss });
       }
     }
     if (found.length === 0 && (seen.odd === true || seen.over === true)) {
       const dynamicGit = seen.text === true || commands.some((ws) => ws.some((w) => baseName(w) === 'git' || baseName(w) === 'gh') && ws.some((w) => /\$|\u0000/.test(w)));
-      if (dynamicGit) return [{ sub: 'unreadable', dir }];
+      if (dynamicGit) return [{ sub: 'unreadable', lost: true }];
     }
     return found;
   };
@@ -399,25 +500,40 @@ export function installReviewLock(ctx, home, { snapshots, get, mergeKept, quietT
   // The deny reason must reach the model. Cancelling the agent here aborts the turn before dsh sends the tool result,
   // so the model never reads the reason. The model receives the deny, tells the user the reason and ends its turn.
   const stop = (reason) => ({ kind: 'deny', reason });
-  const errorText = (error) => String(error?.message ?? error).slice(0, 200);
   const END = 'Tell the user this reason and end the turn.';
 
-  /** Why a command must not run while a P0-P2 finding of the review `rec` is open, or undefined. `targets` and `changes` are
-   * the two readings of the command: each new state of main must have a file change from after the review. */
-  const openFinding = async (rec, text, targets, changes, signal) => {
-    const pushes = (list, name) => list.filter((t) => t[name] === 'push').length;
-    const unread = changes.find((c) => c.refuse !== undefined)?.refuse ?? (targets.some((t) => t.sub === 'unreadable') ? 'It cannot read this command. Write one plain merge or push in each call.' : undefined);
-    if (unread !== undefined) return `${rec.reason}. ${unread}`;
-    // A merge that brings nothing new for main (an update from origin/main) is free. A push without a new commit can delete main.
-    if (DELETES_MAIN.test(text) || pushes(targets, 'sub') > pushes(changes, 'what')) return `${rec.reason}. This push has no new commit for main. ${END}`;
+  /** True when a push deletes main or can take commits out of it. A main on the remote that git does not know counts too. */
+  const losesMain = async ({ loss = [], dir }, signal) => {
+    if (loss === true) return true;
+    for (const [commit, remote] of loss) if ((await runGit(dir, ['merge-base', '--is-ancestor', remote, commit], signal)).code !== 0) return true;
+    return false;
+  };
+  /** Why a command must not run in the repository `repo` while a P0-P2 finding of the review `rec` is open, or undefined.
+   * `targets` and `changes` are the two readings of the command there: each new state of main must have a file change from
+   * after the review. `rec` undefined: this repository has no review, and `other` is the open one of another repository. */
+  const openFinding = async (rec, other, repo, { targets, changes }, signal) => {
+    const { reason } = rec ?? other;
+    const unread = changes.find((c) => c.refuse !== undefined)?.refuse ?? (targets.some((t) => t.sub === 'unreadable' || t.sub === 'gh-pr-merge') ? 'It cannot read what this command puts on main. Write one plain git merge or git push in each call.' : undefined);
+    if (unread !== undefined) return `${reason}. ${unread}`;
+    for (const target of targets) if (await losesMain(target, signal)) return `${reason}. This push deletes main or takes commits out of it. ${END}`;
+    if (changes.length === 0) return undefined; // nothing new for main: an update from origin/main, tags, a push that is up to date
+    if (rec !== undefined && rec.state === undefined) {
+      try {
+        const state = await reviewedState({ runGit, worktrees, cwd: rec.repo === '' ? rec.cwd : changes[0].dir, signal }); // the folder of the reviewer can be gone
+        rec.state ??= state;
+      } catch { return `${reason}. The lock could not read the repository at the end of that review (${rec.unread}). Run this command again. ${END}`; }
+    }
+    if (rec?.state.repo !== repo) return `${reason}. That review was in another repository, so it does not count for this one. ${END}`;
     for (const change of changes) {
       let changed;
-      try { changed = await changedAfter({ runGit, state: rec.state, change, signal }); } catch (error) { return `${rec.reason}. The lock could not read what changed after that review (${errorText(error)}). ${END}`; }
-      if (changed === undefined) return `${rec.reason}. That review was in another repository, so it does not count for this one. ${END}`;
-      if (!changed) return `${rec.reason}, and no commit in this command changes a file after that review. Correct the findings, commit the corrections, then run this command again. A merge of main into the branch, a rebase, a commit of the reviewed files and a change of only IMPLEMENTATION_PLAN.md do not count. A second review is not necessary.`;
+      try { changed = await changedAfter({ runGit, state: rec.state, change, signal }); } catch (error) { return `${reason}. The lock could not read what changed after that review (${errorText(error)}). ${END}`; }
+      if (!changed) {
+        const late = rec.unread === undefined ? '' : ' The lock could read the repository only now, so only a commit from after the first of these refusals counts.';
+        return `${reason}, and no commit in this command changes a file after that review.${late} Correct the findings, commit the corrections, then run this command again. A merge of main into the branch, a rebase, a commit of the reviewed files and a change of only IMPLEMENTATION_PLAN.md do not count. A correction that only takes a commit out (amend, reset) needs one more commit that changes a file. A second review is not necessary.`;
+      }
       let gate;
-      try { gate = await testGate(projectOf(rec.state.repo)); } catch (error) { gate = `not readable (${errorText(error)})`; }
-      if (gate !== 'on') return `${rec.reason}. Files changed after that review, but Test gate is ${gate === 'skipped' ? 'set to "Merge without a test" for this project' : gate}, so no test runs on the final files. A second review does not help. The user switches the test on in Settings → Composer Plus → Test gate. Only the user can change this setting. ${END}`;
+      try { gate = await testGate(projectOf(repo)); } catch (error) { gate = `not readable (${errorText(error)})`; }
+      if (gate !== 'on') return `${reason}. Files changed after that review, but Test gate is ${gate === 'skipped' ? 'set to "Merge without a test" for this project' : gate}, so no test runs on the final files. A second review does not help. The user switches the test on in Settings → Composer Plus → Test gate. Only the user can change this setting. ${END}`;
     }
     return undefined;
   };
@@ -443,28 +559,42 @@ export function installReviewLock(ctx, home, { snapshots, get, mergeKept, quietT
     if (typeof args.workdir === 'string' && args.workdir !== '') cwd = resolve(cwd, args.workdir.replace(/^~(?=\/|$)/, homedir()));
     await settle(rootId);
     const running = [...runs.values()].some((run) => run.rootId === rootId && !run.skip);
-    const rec = reviews.get(rootId);
-    if (!running && rec?.pass === true) return undefined;
+    const results = reviews.get(rootId);
+    const open = [...results?.values() ?? []].filter((r) => !r.pass);
+    if (!running && results !== undefined && open.length === 0) return undefined;
     const pwsh = exec.name === 'pwsh';
     const targets = await mergeTargetsMain(text, pwsh, cwd, exec.signal);
     // Test gate's reader also sees a command behind `perl -e 'alarm 9; exec @ARGV'`, `timeout` or `env`. A command of an
     // unknown repository that it cannot read (`lost`) counts only while a finding is open.
     const changes = (await mainChanges({ text, pwsh, cwd, signal: exec.signal }).catch((error) => [{ refuse: `The lock could not read this command (${errorText(error)}).`, lost: true }]))
-      .filter((c) => !c.lost || rec?.state !== undefined);
+      .filter((c) => !c.lost || open.some((r) => r.status === FINDING));
     const first = targets[0]?.sub ?? (changes[0]?.refuse === undefined ? changes[0]?.what : 'unreadable');
     if (first === undefined) return undefined;
     const what = first === 'unreadable' ? 'unreadable git/gh merge or push command' : first === 'push' ? 'push into main' : 'merge into main';
     const head = `Composer Plus review lock: the ${what} was stopped before it ran. `;
     const tail = ` The lock does not start a second review round. ${END}`;
     if (running) return stop(`${head}The reviewer subagent is still running or its result is not recorded yet.${tail}`);
-    if (rec?.state !== undefined) {
-      const reason = await openFinding(rec, text, targets, changes, exec.signal);
-      return reason === undefined ? undefined : stop(head + reason[0].toUpperCase() + reason.slice(1));
+    if (!results && targets.length === 0 && changes.every((c) => c.refuse !== undefined)) return stop(head + changes[0].refuse);
+    if (!results) return stop(`${head}No reviewer subagent run is recorded for this chat. The lock keeps the results in memory only: a restart of dsh loses them, and a review before the lock was on has none.${tail}`);
+    // Each repository of the command needs its own result. A command whose repository is not known meets each open result.
+    const groups = new Map(); // git folder, or '' → what the command does there
+    const add = async (name, item) => {
+      const repo = item.lost ? '' : await repoAt(runGit, item.dir, exec.signal).catch(() => '');
+      if (!groups.has(repo)) groups.set(repo, { targets: [], changes: [] });
+      groups.get(repo)[name].push(item);
+    };
+    for (const target of targets) await add('targets', target);
+    for (const change of changes) await add('changes', change);
+    for (const [repo, group] of groups) {
+      const own = repo === '' ? open : [...results].filter(([key, r]) => key === repo || (key === '' && !r.pass)).map(([, r]) => r);
+      for (const rec of own.length > 0 ? own : [undefined]) {
+        if (rec?.pass) continue;
+        if (rec !== undefined && rec.status !== FINDING) return stop(`${head}${rec.reason ?? rec.status}${rec.blockedBy ? ` (${rec.blockedBy})` : ''}.${tail}`);
+        const reason = await openFinding(rec, open[0], repo, group, exec.signal);
+        if (reason !== undefined) return stop(head + reason[0].toUpperCase() + reason.slice(1));
+      }
     }
-    if (!rec && targets.length === 0 && changes.every((c) => c.refuse !== undefined)) return stop(head + changes[0].refuse);
-    if (!rec) return stop(`${head}No reviewer subagent run is recorded for this chat. The lock keeps the results in memory only: a restart of dsh loses them, and a review before the lock was on has none.${tail}`);
-    const earlier = rec.blockedBy ? ` (${rec.blockedBy})` : '';
-    return stop(`${head}${rec.reason ?? rec.status}${earlier}.${tail}`);
+    return undefined;
   };
   ctx.on?.('tools/pre-execute', async (exec, next) => {
     const decision = await next();
