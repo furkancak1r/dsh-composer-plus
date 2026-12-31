@@ -1,3 +1,52 @@
+# Review lock: one review round (branch fix/review-lock-one-round-clean, base main aec1234e, 2026-12-31; not live)
+
+Goal: a chat with a P0/P1/P2 finding can merge after the correction without a second review, but only with proof that a file changed after the review and that the tests pass. This changes the behavior of `26920b56`, which is in main. The owner decides about main after the report: no merge, no push into main, no live copy in this task.
+
+## Finish condition
+
+- `node test/review-lock.test.mjs` exits 0 and has at least one case for each of the seven points below.
+- `npm test` exits 0.
+- One review round by a new subagent is closed: each finding is corrected, and each P0/P1/P2 correction has a test.
+- Each job of `CI_JOBS` is green on the last commit of the branch. Then stop and report.
+
+## The seven points
+
+1. Open P0/P1/P2 finding, no file change after the review: refuse.
+2. Files changed, and Test gate is on for the project: allow. Test gate then tests the final files.
+3. The same with Test gate off or skipped: refuse, and name what is missing.
+4. A merge of main into the branch alone is not a correction.
+5. The reviewer changed files or did not finish: refuse, as before.
+6. Only a real review counts, not each subagent.
+7. Results are lost after a restart: no storage. The refusal says it.
+
+## Design
+
+- Record: a review with an open P0-P2 finding keeps the state of the repository at its end (`src/review-fix.mjs`): the tip of each branch, tag and working tree, and the content ids of the files that no commit had. Another failure of a review (changed files, not complete, no verdict) stays final.
+- Proof, both parts are necessary: the commit that goes to main does not have the files of a recorded state, and it has a new commit that changes a file. A merge commit, the same patch again (rebase), a commit of main, a commit of the reviewed files, and a change of only `IMPLEMENTATION_PLAN.md` do not count.
+- The proof uses commits, not the folder of the reviewer. The reviewer often runs in the main folder and reads a branch of another working tree, so its folder does not change with the correction.
+- Test gate stays as it is. The lock asks for its state (`on`, `off`, `skipped`), because the lock answers before the test runs.
+- The commits come from `mainChanges`, the reader of Test gate. So the lock now also sees a command behind a wrapper (`perl -e 'alarm 300; exec @ARGV' git merge x`, `timeout 9 git push`), and the `workdir` of a call.
+- Real review: dsh sends the task to the subagent after its start event. The lock follows each direct subagent from its start and decides by its task when the task is there. Before, two subagent calls in one chat made each of them a reviewer.
+
+| Case | `26920b56` | This branch |
+|---|---|---|
+| Finding, corrected, Test gate on, no second review | refuse | allow |
+| Finding, a clean second review, no file change | allow | refuse |
+| Finding, corrected, a clean second review, Test gate off | allow | refuse, names Test gate |
+| Coding subagent next to another subagent call | counts as a review | does not count |
+| Merge or push behind `perl -e`, `timeout`, `env` or with `workdir` | not seen | seen |
+
+## Limits
+
+- The lock does not check that the change corrects the finding. A new commit of another chat on the same branch counts too.
+- A squash of the reviewed commits together with a newer main counts as a change when no file was corrected.
+- A correction that is only in a merge commit does not count.
+- A merge into main that brings no new commit is free, also while a finding is open: it does not change main.
+
+## Open
+
+- Auto review refused one edit in `index.js`: the `mainChanges` helper that Review lock gets must be an `async` function. The edit was not sent again and was not made in another way. Effect: when the shell reader throws on a command, the check of the lock fails with an error, not with a refusal that has a reason. How dsh handles that error: not verified. This edit needs the approval of the owner.
+
 # Weekly error fixes: task lines, removal refusal, BOM, old approve button (branch fix/weekly-composer-error-fixes-clean, base main efc86a2b, 2026-12-30; not live)
 
 Goal: correct four causes from the error review of 2026-12-30. No live copy, tag, release, npm publish or DSH restart. The approval reader (a separate live-scope note at the end of a sentence) is out of scope.
