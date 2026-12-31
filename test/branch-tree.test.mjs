@@ -167,7 +167,7 @@ try {
   const realSetInterval = globalThis.setInterval; const realClearInterval = globalThis.clearInterval; const timers = new Set();
   globalThis.setInterval = (fn, ms, ...rest) => { const t = realSetInterval(fn, ms, ...rest); if (ms === BRANCH_TREE_SYNC_MS) timers.add(t); return t; };
   globalThis.clearInterval = (t) => { timers.delete(t); return realClearInterval(t); };
-  installBranchTree(ctx, home);
+  const tree = installBranchTree(ctx, home);
   const route = routes.get(BRANCH_TREE_PATH);
   const call = async (method, body, query = '') => {
     const res = await route.fetch(new Request(`http://h${BRANCH_TREE_PATH}${query}`, method === 'GET' ? {} : { method, body: typeof body === 'string' ? body : JSON.stringify(body) }));
@@ -191,6 +191,7 @@ try {
   // A tool call that changes nothing: no move. Then the agent makes and checks out a branch.
   await turnStart(chat);
   assert.deepEqual(await tool(chat), { kind: 'accept' });
+  assert.equal(tree?.moving('chat-1'), false, 'no move yet');
   git(D, 'switch', '-qc', 'feat/login-form');
   assert.deepEqual(await tool(chat), { kind: 'accept' }, 'the tool result is not changed');
   assert.equal(branchOf(D), 'main', 'the main folder is back on main');
@@ -199,6 +200,8 @@ try {
   assert.equal((await chain('tools/pre-execute', [{ agent: chat }], async () => ({ kind: 'allow' }))).kind, 'deny');
   const steering = { id: 'm1', role: 'user', content: [{ type: 'text', text: 'also add a test' }], source: { kind: 'user' } };
   assert.deepEqual(await chain('agent/pre-step', [{ agent: chat, messages: [steering, { id: 'x', source: { kind: 'working-directory' } }] }], async () => ({ kind: 'enter' })), { kind: 'reject' });
+  // Its turn ends as blocked now: Assistant news asks this, so that the move gives no alarm.
+  assert.equal(tree?.moving('chat-1'), true); assert.equal(tree?.moving('chat-2'), false);
   // Idle: the copy opens in the branch's project, the old chat is archived, the copy gets the note and the steering.
   await emit('agent/status', { agent: chat, status: 'idle' });
   await new Promise((resolve) => setTimeout(resolve, 50));

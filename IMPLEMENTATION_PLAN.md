@@ -1,3 +1,45 @@
+# A blocked turn is a problem with its cause (branch fix/blocked-turn-error-reason, base main d1919c27, 2026-12-31; not live)
+
+Goal: when dsh ends a turn as `blocked`, Composer Plus shows a problem and its cause. Before this change, the status panel showed such a subagent as done, and a blocked automation gave no news. Scope: branch work, tests, one review round, the branch push and CI. The merge into main is not approved.
+
+Cause: dsh ends a turn as `blocked` when an `agent/pre-step` listener returns `reject` (dsh-agent-loop `agent.ts`, 0.4.0-alpha.1, lines 340 to 344). The `turn/end` event has no cause. `statusTasks` knew only `error`, and the news code knew only `error`, `completed` and `max-tokens`.
+
+## Finish condition
+
+- `node test/assistant-status.test.mjs`, `node test/assistant-bot.test.mjs` and `node test/assistant.test.mjs` exit 0. The new assertions exit 1 with the old code.
+- A test shows the news of a blocked automation, and that its open question stays in that news.
+- Tests show that a branch move and Damon's queue give no alarm.
+- When the cause is not known, the text says only that the turn was blocked.
+- No timer, no automatic resume, no change of an approval, removal or deploy guard.
+- `npm test` exits 0. One review round is closed. Each job of `CI_JOBS` is green on the last commit of the branch.
+
+## Design
+
+1. One text for a blocked turn (`blockedText`), for the panel, the news of an automation and the news of a delegated chat. The cause is one of these, else only "The turn was blocked.":
+   - the turn has a tool result with the code `TASK_STOPPED`, or a refusal with `taskStopped: true` (the rule that delegated chats have already);
+   - the progress guard blocked this turn. It keeps the turn number and the cause in memory (`assistant.blockedTurns`). After a dsh restart, the cause is not known.
+2. `statusTasks`: `blocked` is `failed`, with this text as `result`. The Mac panel and Tether show `failed` as a problem already, so there is no new label.
+3. News: a blocked turn of an automation is a `failed` item. A difference from the proposal: the waiting item does not stay as its own item. `pending` holds one item per chat, and `flush` removes a waiting item after its turn ended. So the new item takes the question that is still open (`askNow`). An answered question is not in it.
+4. Only an automation gives this news. The turns that Damon's queue and the watchers reject have a message with the source `user`. A blocked turn of an ordinary chat gives no news, also with the scope "all".
+5. A chat that moves to its branch gives no news: `installBranchTree` returns `moving(id)`, and the bot reads it.
+6. `chats_list`: an idle chat that dsh has in memory gets `lastTurn` (the `turn/end` kind) and, when it is known, `lastTurnReason`. `snapshotEvents` reads only memory (dsh-session-data `data-array.ts`, 0.4.0-alpha.1, lines 80 to 89). A chat without a live agent does not get the fields, because that needs a log read.
+7. The status row of a delegated chat whose task is kept (dsh's quit, an AIProxy outage) is `failed` when its last turn was blocked. Before, it was `stopped`.
+
+Not changed: a delegated chat that moves to its branch gives "failed" news, as before. Its task does not go to the copy, so silence would hide the work. This is a separate problem.
+
+## Evidence
+
+Each new assertion ran on the old code first (exit 1), then on the new code (exit 0):
+
+- `test/assistant-status.test.mjs`: "a blocked turn is a problem, not a done task", `'done' !== 'failed'`. The kept row: "its last turn was blocked: failed, not stopped", `'stopped'` in place of `'failed'` (red before design item 7 was in the code).
+- `test/assistant-bot.test.mjs`: "timed out: a blocked automation is news". The checks after this line (open question, branch move, queue, cause of a delegated task) did not run on the old code, because the test stops at its first failure.
+- `test/assistant.test.mjs`: `lastTurn` was `undefined`, expected `'blocked'`.
+- `test/branch-tree.test.mjs`: `installBranchTree` returned nothing, so `moving` was `undefined`, expected `false`.
+- `test/assistant-progress.test.mjs`: no kept cause, `undefined !== 7`.
+- `test/assistant-branch-chat.test.mjs` and `test/assistant-queue-start.test.mjs` have no change and exit 0 with the new code.
+
+First `npm test` (before the commit): 240 of 241. The red check is in `test/test-gate.test.mjs`: "a stopped chat stops the test, and another chat that waits for the same test runs its own", `'deny' !== 'cancel'`. The same file passed alone (27 of 27). `src/test-gate.mjs` and its test are the same as on main. Inference from the code: the test stops the chat after 400 ms. Under load, this moment comes while the gate still reads git, and the gate then denies the merge in place of a cancel. The merge does not run in either case. This change does not touch it. It is a separate problem.
+
 # Proof that the test of a review fix can fail (branch fix/review-test-failure-proof-clean, base main be236208, 2026-12-30; not live)
 
 Goal: the `after_review` line asks for a test for each P0/P1/P2 fix. It must also ask the agent to show that this test fails without the fix. Scope of the approval: branch work, tests, one review round, the branch push and CI. The merge into main is not approved. The review lock (`src/review-lock.mjs`) is the work of another chat.

@@ -2672,7 +2672,7 @@ export function apply(ctx, config) {
     },
   });
   installWorktrees(ctx, home, cleanup);
-  installBranchTree(ctx, home, cleanup);
+  const branchTree = installBranchTree(ctx, home, cleanup);
   installDefaultWorkspace(ctx, home);
   // True while the chat's turn runs a task that the assistant gave it (chat_new, chat_send). `assistant` is set below:
   // the features call this only from dsh events, after apply() has returned.
@@ -2738,7 +2738,7 @@ export function apply(ctx, config) {
   const assistant = installAssistant(ctx, home, { cleanup, memory, moved });
   // The news note follows the status panel's switch (its cards show the news while it is on).
   let todos;
-  installAssistantBot(ctx, home, assistant, { outage, run: (id) => ended.get(id), panel: () => todos?.isOn?.() !== false });
+  installAssistantBot(ctx, home, assistant, { outage, run: (id) => ended.get(id), panel: () => todos?.isOn?.() !== false, moving: branchTree.moving });
   installReplyImage(ctx);
   todos = installAssistantTodos(ctx, home, assistant, { outage, moved, onTodoChange: (event) => syncDamonTodoToPdos(pdosHandle, event, ctx.logger) });
   const corvidMemory = installCorvidMemory(ctx, home, assistant);
@@ -9079,7 +9079,7 @@ export async function copyChatTo({ sessionController, agents, workingDirectory }
 }
 
 /** Branches in the workspace tree (Host half): the switch (`branch-tree.json`, off by default), the sync, the branch
- * watch of chats in a main folder, and the move. */
+ * watch of chats in a main folder, and the move. `moving(id)`: true while the chat moves to its branch. */
 export function installBranchTree(ctx, home, cleanup) {
   const get = serviceGetter(ctx);
   const log = (text) => ctx.logger?.warn?.(`dsh-composer-plus: ${text}`);
@@ -9213,6 +9213,7 @@ export function installBranchTree(ctx, home, cleanup) {
       return json({ on, ...(await sync()) });
     },
   });
+  return { moving: (id) => watch.get(id)?.move !== undefined };
 }
 
 /* Project memory. The design follows DS Bot's memory (github.com/Fei2411/DS-Bot, Apache-2.0): Markdown entries in the
@@ -14285,6 +14286,9 @@ export function installAssistant(ctx, home, { cleanup, memory, moved, dir = join
   // fills it when it ends a task; the panel shows today's rows and takes out the older ones).
   // ponytail: in memory only, so a dsh restart loses today's ended rows; upgrade: keep them in assistant-tasks.json.
   const endedTasks = new Map();
+  // Why a guard of Composer Plus refused the newest blocked turn of a chat: chat id → {turn, reason}. dsh logs no cause.
+  // ponytail: in memory only, so after a dsh restart the text is only "The turn was blocked.".
+  const blockedTurns = new Map();
   // Branch per chat (Worktree chats) keeps its switch in worktrees.json, on by default.
   const worktreesOn = () => mobileSwitch(join(dir, 'worktrees.json'), true).read();
   // The model of the chats that chat_new starts (Settings → Assistant → Model and Reasoning): `{model?, effort?}`. No model:
@@ -14448,11 +14452,23 @@ export function installAssistant(ctx, home, { cleanup, memory, moved, dir = join
   // ponytail: a card is held only when it opens while Assistant is on, so a card that opened while it was off still waits
   // for the user (chat_send queues behind it, as before). Upgrade: answer such a card through dsh's own question state.
   const cards = answerableCards(ctx, (agent) => on && isText(chatOf(agent)) && !isAssistant(agent), 'chat_send');
+  /** How the newest turn of an idle chat ended, for chats_list: `{lastTurn, lastTurnReason?}`, or {} when no turn ended. Only
+   * the events that dsh has in memory (a live agent), never a saved log. A fork's copy of its parent does not count. */
+  const lastTurnOf = (agent) => {
+    let events = []; try { events = agent?.session?.snapshotEvents?.() ?? []; } catch { /* no log */ }
+    const from = Number.isSafeInteger(agent?.session?.inheritedEventCount) && agent.session.inheritedEventCount > 0 ? agent.session.inheritedEventCount : 0;
+    const turn = newestTurn(events.slice(from));
+    const end = turn.findLast((e) => e?.type === 'turn/end')?.data;
+    const kind = end?.reason?.kind;
+    if (!isText(kind, 40)) return {};
+    const why = kind === 'blocked' ? blockedText(turn, blockedCause(blockedTurns, agent.id, end.turn)) : kind === 'error' ? headLine(end.reason.error?.message, STATUS_LIMITS.result) : '';
+    return { lastTurn: kind, ...(why === '' ? {} : { lastTurnReason: why }) };
+  };
   // `hide` (only for an automation chat, see readTools): hiddenFor's check.
   const raw = [
     {
       name: 'chats_list',
-      description: 'List the user\'s dsh chats (root chats; archived, blank and subagent chats are left out), newest first: id, title, project, projectId (when registered), status (running, waiting_for_user, idle) and last update. Filter by project and status.',
+      description: 'List the user\'s dsh chats (root chats; archived, blank and subagent chats are left out), newest first: id, title, project, projectId (when registered), status (running, waiting_for_user, idle) and last update. An idle chat that dsh has open also has lastTurn: how its newest turn ended (for example completed, aborted, error or blocked), with lastTurnReason for error and blocked. Filter by project and status.',
       parameters: { type: 'object', properties: {
         project: { type: 'string', description: 'Only the chats of the projects whose name contains this text' },
         status: { type: 'string', enum: ['running', 'waiting_for_user', 'idle'], description: 'Only the chats in this status' },
@@ -14483,7 +14499,7 @@ export function installAssistant(ctx, home, { cleanup, memory, moved, dir = join
           if (running) { status = 'running'; try { if (waitingOf(live?.session?.snapshotEvents?.() ?? [])) status = 'waiting_for_user'; } catch { /* no log: running */ } }
           if (args?.status !== undefined && args.status !== status) continue;
           if (hit !== undefined && !named) { leftOut += 1; continue; }
-          rows.push({ id: s.sessionId, title: s.projections?.values?.title ?? '(untitled)', project: project ?? '(no project)', projectId: sessionProject(list, s.sessionId), status, updated: new Date(s.updatedAt).toISOString(), ...(hit === undefined ? {} : { excluded: true }) });
+          rows.push({ id: s.sessionId, title: s.projections?.values?.title ?? '(untitled)', project: project ?? '(no project)', projectId: sessionProject(list, s.sessionId), status, ...(status === 'idle' && rows.length < limit ? lastTurnOf(live) : {}), updated: new Date(s.updatedAt).toISOString(), ...(hit === undefined ? {} : { excluded: true }) });
         }
         return JSON.stringify({ chats: rows.slice(0, limit), total: rows.length, ...(leftOut === 0 ? {} : { excluded: leftOut, note: EXCLUDED_LIST_NOTE }) });
       },
@@ -15045,7 +15061,7 @@ export function installAssistant(ctx, home, { cleanup, memory, moved, dir = join
     extra.add(more); remount();
     return { remount, off: () => { extra.delete(more); remount(); } };
   };
-  return { ready, tools, ensure, create, use, moveTasks, whileRenewing, panelId: () => record.owner, panelSessions: () => panelSessions, isOn: () => on, id: () => assistantId, isAssistant, tasks, endedTasks, addTools, folder, rootOf, newChatModel, excluded, onSwitch: (fn) => { switched.add(fn); } };
+  return { ready, tools, ensure, create, use, moveTasks, whileRenewing, panelId: () => record.owner, panelSessions: () => panelSessions, isOn: () => on, id: () => assistantId, isAssistant, tasks, endedTasks, blockedTurns, addTools, folder, rootOf, newChatModel, excluded, onSwitch: (fn) => { switched.add(fn); } };
 }
 
 /* Memory import (part of Assistant onboarding): with or without Obsidian, the onboarding shows a ready prompt that the user can
@@ -15821,6 +15837,17 @@ export function quietTurn(events, reply) {
 /** A reply that is only `[quiet]` (spaces trimmed, any case): the rule of every view that hides it (client.js quietText,
  * Tether's quietReply; one table: test/fixtures/quiet-replies.json). An empty reply is not one: views show no empty row. */
 export const quietReply = (text) => /^\[quiet\]$/i.test(String(text ?? '').trim());
+const TASK_STOPPED_TEXT = 'Stopped after a rejected action. Do not resume automatically.';
+/** The events of the newest turn, from its turn/start ([] without one). */
+const newestTurn = (events) => { const start = events.findLastIndex((e) => e?.type === 'turn/start'); return start < 0 ? [] : events.slice(start); };
+/** True when a refused action stopped the task in these events of one turn. */
+const taskStopped = (turn) => turn.some((e) => e?.type === 'tool/result' && e.data?.message?.isError
+  && (e.data.error?.code === 'TASK_STOPPED' || (e.data.error?.code === 'AUTO_REVIEW_DENIED' && e.data.error.taskStopped === true)));
+/** Why a turn ended as `blocked`: dsh logs only the kind. `turn`: the events of that turn. `cause`: what a guard of
+ * Composer Plus kept for it (blockedCause). Without a known cause, the text tells only that the turn was blocked. */
+const blockedText = (turn, cause) => (taskStopped(turn) ? TASK_STOPPED_TEXT : `The turn was blocked.${isText(cause, 300) ? ` ${cause}` : ''}`);
+/** The cause that a guard kept for exactly this turn of the chat (`blockedTurns` of installAssistant), or undefined. */
+const blockedCause = (kept, id, turn) => (Number.isSafeInteger(turn) && kept?.get(id)?.turn === turn ? kept.get(id).reason : undefined);
 /** The texts of a run (its events from index `from`: running → idle, one or more turns), oldest first, trimmed, not empty.
  * Every text counts, also one sent with a tool call: dsh's default (foldedReplies: all) shows it in the chat (measured on
  * dsh 0.2.2-rc.5). A text that a rollback withdrew does not count.
@@ -15946,8 +15973,8 @@ export const reminderRun = (events, from = 0) => events.slice(from).some((e) => 
   && e.data?.source?.kind === 'schedule' && reminderDelivery(textBlocks(e.data.content)));
 
 /** Host half of Assistant apart from chats, Assistant always free and Assistant news from chats. `assistant` is the handle of
- * installAssistant (ready, isOn, id, isAssistant). */
-export function installAssistantBot(ctx, home, assistant, { dir = join(home, 'storages', 'dsh-composer-plus'), timing = ASSISTANT_NEWS, now = Date.now, outage, run, panel = () => true, zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' } = {}) {
+ * installAssistant (ready, isOn, id, isAssistant). `moving(id)`: true while the chat moves to its branch (installBranchTree). */
+export function installAssistantBot(ctx, home, assistant, { dir = join(home, 'storages', 'dsh-composer-plus'), timing = ASSISTANT_NEWS, now = Date.now, outage, run, panel = () => true, moving = () => false, zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' } = {}) {
   const get = serviceGetter(ctx);
   const log = (text) => ctx.logger?.warn?.(`dsh-composer-plus: assistant: ${text}`);
   const live = (id) => get('agents')?.get?.(id);
@@ -16364,14 +16391,11 @@ export function installAssistantBot(ctx, home, assistant, { dir = join(home, 'st
         }
         // A blocked turn can have no reply. Never credit it with an older turn's answer.
         const own = eventsOf(agent).slice(inherited);
-        const startIndex = own.findLastIndex((e) => e.type === 'turn/start');
-        const taskStopped = startIndex >= 0 && own.slice(startIndex).some((e) => e.type === 'tool/result' &&
-          e.data?.message?.isError && (e.data.error?.code === 'TASK_STOPPED' ||
-            (e.data.error?.code === 'AUTO_REVIEW_DENIED' && e.data.error.taskStopped === true)));
+        const turn = newestTurn(own);
         const failure = reason?.kind === 'error' ? String(reason.error?.message ?? '').trim()
           : reason?.kind === 'aborted' ? undefined
-          : taskStopped ? 'Stopped after a rejected action. Do not resume automatically.'
-          : reason?.kind === 'blocked' ? 'The turn was blocked.'
+          : reason?.kind === 'blocked' ? blockedText(turn, blockedCause(assistant.blockedTurns, session.id, event.data?.turn))
+          : taskStopped(turn) ? TASK_STOPPED_TEXT
           : reason?.kind === 'max-tokens' ? 'Output limit reached. Completion is unverified.' : undefined;
         if (left.length > 0) assistant.tasks.add(session.id, withRpc(task, left));
         else {
@@ -16399,6 +16423,12 @@ export function installAssistantBot(ctx, home, assistant, { dir = join(home, 'st
       const info = auto ? { automation: true } : {};
       if (notifyScope !== 'all' && !auto) return;
       if (reason?.kind === 'error') add(session, { kind: 'failed', reply: cutEnd(String(reason.error?.message ?? '').trim(), timing.reply), ...info });
+      // A guard refused the turn of an automation: a problem, with what the chat still asks. A chat that moves to its branch
+      // goes on there, and a refused queue or watcher message (its source is `user`) is no automation: no alarm.
+      else if (reason?.kind === 'blocked' && auto && !moving(session.id)) {
+        const cause = blockedCause(assistant.blockedTurns, session.id, event.data?.turn);
+        add(session, { kind: 'failed', reply: blockedText(newestTurn(eventsOf(agent).slice(inherited)), cause), ...askNow(agent, inherited), ...info });
+      }
       else if ((reason?.kind === 'completed' || reason?.kind === 'max-tokens') && (auto || (start !== undefined && at - start >= timing.turn))) {
         const full = lastReply(eventsOf(agent).slice(inherited));
         const reply = cutEnd(full, timing.reply);
@@ -17627,6 +17657,12 @@ export function installAssistantProgressGuard(ctx, assistant) {
     const state = stateOf(agent);
     if (state.denied >= 3) {
       ctx.logger?.warn?.('Composer Plus: blocked an unchanged-result tool loop after ignored corrective feedback.');
+      // dsh logs no cause for a blocked turn: keep it for the status panel, the news and chats_list (blockedCause).
+      const causes = assistant.blockedTurns;
+      if (causes !== undefined) {
+        causes.delete(agent.id); causes.set(agent.id, { turn: payload.turn, reason: 'The same tool call repeated without a new result, also after 3 refusals.' });
+        if (causes.size > 200) causes.delete(causes.keys().next().value);
+      }
       return { kind: 'reject' }; // dsh records blocked and reports a subagent's stop to its parent
     }
     if (state.instructed) return decision;
@@ -18606,7 +18642,8 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
     const today = new Date(now()); today.setHours(0, 0, 0, 0);
     let events = []; try { events = agent.session?.snapshotEvents?.() ?? []; } catch { /* no log */ }
     const tasks = await statusTasks(events, agent.session?.inheritedEventCount, (id) => get('agents')?.get?.(id),
-      { logOf: (id) => savedEvents(ctx.sessionQuery, id, signal).catch(() => []), since: today.getTime(), now: now(), ended, scan, works: (id) => chatWorks(get, id) });
+      { logOf: (id) => savedEvents(ctx.sessionQuery, id, signal).catch(() => []), since: today.getTime(), now: now(), ended, scan, works: (id) => chatWorks(get, id),
+        blockedReason: (id, turn) => blockedCause(assistant.blockedTurns, id, turn) });
     if (fresh || projectsCache === undefined || now() - projectsCache.at >= STATUS_LIMITS.cacheMs || projectsCache.sessionId !== sessionId) {
       let items = []; try {
         const listed = (await ctx.sessionController.list({}, signal)).items;
@@ -18669,11 +18706,11 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
       if (busy !== undefined) { tasks.unshift({ ...row, started: turnOf(log, row.started), state: busy }); continue; }
       // Issue #5: the bot keeps a task whose turn dsh's quit or an AIProxy outage stopped (and one whose chat is gone), so
       // the chat's next turn end is still news. The chat does not run: failed when its last turn ended with an error (an
-      // AIProxy outage, 429, 500, 503, 504 or 409), else stopped, with the time of its last turn (its live log; else its saved
+      // AIProxy outage, 429, 500, 503, 504 or 409) or was blocked, else stopped, with the time of its last turn (its live log; else its saved
       // log, read once until its next turn; else dsh's list time, its last prompt), and gone the next day.
       const item = listed.find((s) => s?.sessionId === id);
       const timesOf = (events) => ({ last: events.at(-1)?.time, turn: events.findLast((e) => e?.type === 'turn/start')?.time,
-        failed: events.findLast((e) => e?.type === 'turn/end')?.data?.reason?.kind === 'error' });
+        failed: ['error', 'blocked'].includes(events.findLast((e) => e?.type === 'turn/end')?.data?.reason?.kind) });
       let times = timesOf(log);
       if (live === undefined && log.length === 0 && Number.isFinite(item?.updatedAt) && item.updatedAt >= today.getTime()) {
         // Only the two times and the failed mark are kept. A log that could not be read is tried again at the next read.
@@ -20679,8 +20716,9 @@ export function parseStatusLines(answer, count) {
  * scanned event at its place reads only the new events (the panel reads a long assistant chat every 5 s while it runs).
  * Another log (another chat, or dsh loaded the chat again) is read again from its start. A task that ended without an
  * answer (no text, and no send_message or structured_output call that succeeded) is failed with `noReply: true`, or
- * running while `works(id)` says that its background work goes on. */
-export async function statusTasks(events, inherited, agentOf, { logOf = async () => [], since = 0, now = Date.now(), max = STATUS_LIMITS.tasks, ended: done = new Map(), scan = {}, works = () => false } = {}) {
+ * running while `works(id)` says that its background work goes on. A blocked turn is failed too: its `result` is the cause
+ * (blockedText), with the one that `blockedReason(id, turn)` knows. */
+export async function statusTasks(events, inherited, agentOf, { logOf = async () => [], since = 0, now = Date.now(), max = STATUS_LIMITS.tasks, ended: done = new Map(), scan = {}, works = () => false, blockedReason = () => undefined } = {}) {
   const from = Number.isSafeInteger(inherited) && inherited > 0 ? inherited : 0;
   if (scan.from !== from || !(scan.length <= events.length) || (scan.length > 0 && events[scan.length - 1] !== scan.last)) {
     Object.assign(scan, { from, length: 0, last: undefined, seen: new Set(), found: [] });
@@ -20711,7 +20749,7 @@ export async function statusTasks(events, inherited, agentOf, { logOf = async ()
     // No live agent: the child is gone and does not run. An open turn or no saved end: dsh crashed or quit during its turn
     // (dsh closes such a turn as `interrupted` when it opens the child again), or its log could not be read.
     const settled = running ? (waitingOf(log) ? 'waiting' : 'running') : open || reason === 'aborted' || reason === 'interrupted' ? 'stopped'
-      : reason === 'error' ? 'failed' : end === undefined ? (child === undefined ? 'stopped' : 'running') : 'done';
+      : reason === 'error' || reason === 'blocked' ? 'failed' : end === undefined ? (child === undefined ? 'stopped' : 'running') : 'done';
     const reply = lastReply(log);
     // ponytail: each send_message that succeeded counts as an answer, also one to another agent. Upgrade: compare its
     // target with the parent.
@@ -20724,7 +20762,8 @@ export async function statusTasks(events, inherited, agentOf, { logOf = async ()
     const started = Number.isFinite(d.childCreatedAt) ? d.childCreatedAt : Number.isFinite(e.time) ? e.time : now;
     const last = open ? log.at(-1) : end; // a gone child's open turn ended at its last saved event
     const ended = state === 'running' || state === 'waiting' ? undefined : Number.isFinite(last?.time) ? last.time : undefined;
-    const result = settled === 'failed' ? headLine(end?.data?.reason?.error?.message, STATUS_LIMITS.result) : headLine(quietReply(reply) ? '' : reply, STATUS_LIMITS.result);
+    const result = headLine(settled !== 'failed' ? (quietReply(reply) ? '' : reply)
+      : reason === 'blocked' ? blockedText(turn, blockedReason(d.childId, end.data.turn)) : end?.data?.reason?.error?.message, STATUS_LIMITS.result);
     const task = { id: d.childId, title: cutEnd(String(d.label ?? '').trim() || d.childId, 120), state, started, ...(ended === undefined ? {} : { ended }), ...(result === '' ? {} : { result }), ...(noReply ? { noReply: true } : {}) };
     if (child === undefined && state !== 'running' && state !== 'waiting' && log.length > 0) done.set(d.childId, task);
     if ((ended ?? (state === 'running' || state === 'waiting' ? now : started)) < since) continue;

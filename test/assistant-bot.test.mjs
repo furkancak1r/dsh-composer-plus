@@ -100,7 +100,8 @@ const ctx = {
   sessionController: { resolveAgent: async (id) => (agents.has(id) ? { agent: agents.get(id) } : { error: { code: 'session/not-found' } }) },
 };
 const timing = { turn: 60000, wait: 40, batch: 30, gap: 120000, max: 10, reply: 300 };
-const bot = installAssistantBot(ctx, home, assistant, { timing, now: () => clock });
+const movingChats = new Set(); // chats that Branch tree moves to a branch now
+const bot = installAssistantBot(ctx, home, assistant, { timing, now: () => clock, moving: (id) => movingChats.has(id) });
 await bot.ready;
 const call = async (path, method = 'GET', body) => {
   const res = await routes.get(path).fetch(new Request(`http://x${path}`, { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }));
@@ -436,6 +437,60 @@ typed.events.push({ seq: 22, type: 'turn/end' }, { seq: 23, type: 'turn/start' }
 turn(typed, 'error', 1000, { error: { message: 'rate limit' } });
 await drain(); await bot.flush();
 assert.equal(steers.length, before + 3, 'a typed prompt whose first step failed is no automation'); assert.deepEqual(bot.pending(), []);
+// A guard refused the turn: dsh ends it as `blocked` and gives no cause. A blocked automation is a problem that Damon must
+// know. A turn that Composer Plus refuses on purpose (a move to a branch, a queue or watcher message, Damon's own queue)
+// gives no alarm.
+{
+  const woke = steers.length;
+  const noteText = async () => (await listeners.get('agent/pre-step')[0]({ agent: assistantAgent }, async () => ({ kind: 'enter', messages: [assistantAgent.queued, steers.at(-1)[1]] }))).messages[0].content[0].text;
+  // The refused step was the first one: dsh logs no prompt, only the queued delivery that it took.
+  const first = [{ seq: 0, type: 'turn/start' }, sched(1, '[SCHEDULE REMINDER] audit'), am(2, 'Audit: 0 findings.'), { seq: 3, type: 'turn/end' }];
+  const halted = newAgent('s-halted', { cwd: '/home/demo/Assistant' }, [...first, queued(4, 'schedule', 'h1'), { seq: 5, type: 'turn/start' }, taken(6)]);
+  clock += 200000;
+  turn(halted, 'blocked', 1000);
+  await until(() => steers.length === woke + 1, 'a blocked automation is news');
+  const blockedNote = await noteText();
+  assert.match(blockedNote, /chat s-halted, an automation\): failed\. Error: "The turn was blocked\."/, 'no known cause: only that the turn was blocked');
+  assert.doesNotMatch(blockedNote, /0 findings/, 'the answer of an earlier turn is not its result');
+  // A question that stays open after its timeout: the news of the blocked turn still tells what the chat waits for.
+  clock += 200000;
+  halted.events = [{ seq: 0, type: 'turn/start' }, { seq: 1, type: 'request/header', data: { header: { tools: [{ name: 'ask_user_question', parameters: { properties: { timeout: {} } } }] } } }, sched(2, '[SCHEDULE REMINDER] audit'),
+    { seq: 3, type: 'tool/call', data: { name: 'ask_user_question', callId: 'q9', arguments: JSON.stringify({ questions: [{ id: 'r', question: 'Which region do I audit?' }] }) } },
+    { seq: 4, type: 'tool/result', data: { message: { toolCallId: 'q9', content: [{ type: 'text', text: '{"pending":true}' }] } } }];
+  emit('session/event', halted.session, { type: 'turn/start', time: clock });
+  halted.events.push({ seq: 5, type: 'turn/end', data: { reason: { kind: 'blocked' } } });
+  emit('session/event', halted.session, { type: 'turn/end', time: clock + 1000, data: { reason: { kind: 'blocked' } } });
+  await until(() => steers.length === woke + 2, 'a blocked automation with an open question');
+  const askNote = await noteText();
+  assert.match(askNote, /chat s-halted, an automation\): failed\. Error: "The turn was blocked\."/);
+  assert.match(askNote, /Open for the user: ".*Which region do I audit\?/, 'the open question stays in the news');
+  // No alarm: a move to a branch ends the turn as blocked, and the work goes on in the branch.
+  clock += 200000; movingChats.add('s-halted');
+  halted.events = [...first, queued(4, 'schedule', 'h2'), { seq: 5, type: 'turn/start' }, taken(6)];
+  turn(halted, 'blocked', 1000); movingChats.clear();
+  // No alarm: a queue or watcher message (source `user`) that the Host refuses, in an automation chat and in a long turn
+  // of an ordinary chat, and Damon's own queue.
+  halted.events = [...first, queued(4, 'user', 'h3'), { seq: 5, type: 'turn/start' }, taken(6)];
+  turn(halted, 'blocked', 1000);
+  assert.deepEqual((await call(ASSISTANT_NOTIFY_PATH, 'POST', { scope: 'all' })).body, { on: true, scope: 'all' });
+  turn(halted, 'blocked', 90000); turn(web, 'blocked', 90000); turn(assistantAgent, 'blocked', 90000);
+  assert.deepEqual((await call(ASSISTANT_NOTIFY_PATH, 'POST', { scope: 'automations' })).body, { on: true, scope: 'automations' });
+  await drain(); await bot.flush();
+  assert.deepEqual([bot.pending(), steers.length], [[], woke + 2], 'a refusal on purpose gives no alarm');
+  // A delegated task: the cause that the tool loop guard kept for exactly this turn; a cause of another turn does not count.
+  const work = new Map(); const row = { title: 'Fix the login', project: 'acme-web' };
+  assistant.tasks = { get: (id) => work.get(id), has: (id) => work.has(id), add: (id, t) => work.set(id, t), drop: (id) => work.delete(id) };
+  assistant.blockedTurns = new Map([['s-loop', { turn: 4, reason: 'The same tool call ran 3 times.' }]]);
+  const loop = newAgent('s-loop', { cwd: '/demo/acme-web' }, [{ seq: 0, type: 'turn/start' }, am(1, 'Half of the work.')]);
+  for (const [number, want] of [[4, 'The turn was blocked. The same tool call ran 3 times.'], [5, 'The turn was blocked.']]) {
+    clock += 200000; work.set('s-loop', row); const at = steers.length;
+    emit('session/event', loop.session, { type: 'turn/start', time: clock, data: { turn: number } });
+    emit('session/event', loop.session, { type: 'turn/end', time: clock + 1000, data: { turn: number, reason: { kind: 'blocked' } } });
+    await until(() => steers.length === at + 1, `the blocked task, turn ${number}`);
+    assert.ok((await noteText()).includes(`chat s-loop, your delegated task): failed. Error: "${want}"`), want);
+  }
+  delete assistant.tasks; delete assistant.blockedTurns;
+}
 // Per-chat / per-project opt-outs: a switched-off chat (or every chat of its folder) sends no news to Damon;
 // switching back on reports again.
 {

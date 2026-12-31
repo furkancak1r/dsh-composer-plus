@@ -88,6 +88,31 @@ assert.equal(byId['c-done'].result.length <= STATUS_LIMITS.result + 1, true);
   assert.deepEqual((await fresh(tomorrow.getTime(), tomorrow.getTime() + 3600000)).map((t) => t.id), [], 'the next day: left out');
 }
 
+// A guard refused the turn (dsh ends it as `blocked` and gives no cause): the task failed. Its result is the cause that
+// Composer Plus knows, or only that the turn was blocked. An answer of an earlier turn is not its result.
+{
+  const first = [ev(0, 'turn/start', { turn: 0 }), reply(1, 'Earlier answer'), ev(2, 'turn/end', { turn: 0, reason: { kind: 'completed' } }, NOW - 9000), ev(3, 'turn/start', { turn: 1 })];
+  const end = (seq) => ev(seq, 'turn/end', { turn: 1, reason: { kind: 'blocked' } }, NOW - 2000);
+  const denied = ev(4, 'tool/result', { message: { isError: true, toolCallId: 't1', content: [{ type: 'text', text: 'Refused' }] }, error: { code: 'TASK_STOPPED' } });
+  const logs = { 'c-block': [...first, end(4)], 'c-loop': [...first, end(4)], 'c-denied': [...first, denied, end(5)] };
+  const asked = [];
+  const read = async (live) => Object.fromEntries((await statusTasks([cat(0, 'c-block', 'Blocked'), cat(1, 'c-loop', 'Loop'), cat(2, 'c-denied', 'Denied')], 0,
+    (id) => (live ? { status: 'idle', session: { snapshotEvents: () => logs[id] } } : undefined),
+    { logOf: async (id) => logs[id], since: today.getTime(), now: NOW, blockedReason: (id, turn) => { asked.push([id, turn]); return id === 'c-loop' ? 'The same tool call ran 3 times.' : undefined; } })).map((t) => [t.id, t]));
+  for (const live of [true, false]) {
+    const rows = await read(live);
+    assert.equal(rows['c-block']?.state, 'failed', 'a blocked turn is a problem, not a done task');
+    assert.equal(rows['c-block'].result, 'The turn was blocked.', 'no known cause: only that the turn was blocked');
+    assert.equal(rows['c-block'].ended, NOW - 2000);
+    assert.equal(rows['c-block'].noReply, undefined);
+    assert.equal(rows['c-loop'].state, 'failed');
+    assert.equal(rows['c-loop'].result, 'The turn was blocked. The same tool call ran 3 times.', 'the cause that Composer Plus knows');
+    assert.equal(rows['c-denied'].state, 'failed');
+    assert.equal(rows['c-denied'].result, 'Stopped after a rejected action. Do not resume automatically.', 'a refused action is the cause');
+  }
+  assert.ok(asked.some(([id, turn]) => id === 'c-loop' && turn === 1), 'the cause is asked for the turn that ended');
+}
+
 // Projects.
 const ws = [{ id: 'w-web', title: 'acme-web', path: '/demo/acme-web', sessionIds: ['s-web', 's-web2', 's-old'] }, { id: 'w-cli', title: 'weather-cli', path: '/demo/weather-cli', sessionIds: ['s-cli', 's-arch'] },
   { id: 'w-as', title: 'Assistant', path: '/demo/Assistant', sessionIds: ['s-a'] }];
@@ -194,6 +219,17 @@ try {
   const [o1, l1] = [observed, listed];
   r = await call('?sessionId=s-a'); assert.equal(r.body.tasks.find((t) => t.id === 'c-done').result, 'Flights found: 3 options');
   assert.equal(observed, o1, 'an ended task is not read again (a log that could not be read is tried again)'); assert.equal(listed, l1, 'the chat list is not read again within 30 s');
+  // The panel gives the cause that the tool loop guard kept for exactly this turn (blockedTurns of the real assistant).
+  {
+    const log = assistantAgent.session.snapshotEvents(); log.push(cat(20, 'c-loop', 'Loop'));
+    const loop = newAgent('c-loop', { cwd: home, origin: 'subagent', parentSession: 's-a' }, [ev(0, 'turn/start', { turn: 3 }), ev(1, 'turn/end', { turn: 3, reason: { kind: 'blocked' } })]);
+    const row = async () => { const t = (await call('?sessionId=s-a')).body.tasks.find((x) => x.id === 'c-loop'); return [t?.state, t?.result]; };
+    assistant.blockedTurns.set(loop.id, { turn: 3, reason: 'The same tool call ran 3 times.' });
+    assert.deepEqual(await row(), ['failed', 'The turn was blocked. The same tool call ran 3 times.']);
+    assistant.blockedTurns.set(loop.id, { turn: 2, reason: 'The same tool call ran 3 times.' });
+    assert.deepEqual(await row(), ['failed', 'The turn was blocked.'], 'the cause of another turn does not count');
+    log.pop(); agents.delete('c-loop'); assistant.blockedTurns.clear();
+  }
   r = await call('?sessionId=s-a&refresh=1'); assert.equal(listed, l1 + 1, 'Refresh reads the chat list again');
   // A root chat's turn edge drops the cache (a new chat shows at once); a subagent's does not.
   const onEvent = listeners.get('session/event');
@@ -500,6 +536,9 @@ try {
     for (const fn of listeners.get('session/event')) fn({ id: 's-stale' }, { type: 'turn/start' }); // its next turn: read again
     children['s-stale'].log = [...log, ev(2, 'turn/start', {}, clock - 3000), ev(3, 'turn/end', { reason: { kind: 'error', error: { message: 'aiproxy API error (429)' } } }, clock - 500)];
     assert.deepEqual((await rowsOf('s-stale')).map((t) => [t.state, t.ended]), [['failed', clock - 500]], 'its last turn failed: failed');
+    for (const fn of listeners.get('session/event')) fn({ id: 's-stale' }, { type: 'turn/start' });
+    children['s-stale'].log = [...log, ev(2, 'turn/start', {}, clock - 3000), ev(3, 'turn/end', { reason: { kind: 'blocked' } }, clock - 500)];
+    assert.deepEqual((await rowsOf('s-stale')).map((t) => [t.state, t.ended]), [['failed', clock - 500]], 'its last turn was blocked: failed, not stopped');
     delete children['s-stale']; items.pop();
     // It runs again (Resume after restart): running, and its time starts at the new turn, not yesterday.
     const again = newAgent('s-stale', { cwd: '/demo/acme-web' }, [...log, ev(2, 'turn/start', {}, clock - 2000)]); again.status = 'running';
