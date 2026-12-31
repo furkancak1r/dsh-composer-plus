@@ -27,6 +27,11 @@ Goal: a chat with a P0/P1/P2 finding can merge after the correction without a se
 - Test gate stays as it is. The lock asks for its state (`on`, `off`, `skipped`), because the lock answers before the test runs.
 - The commits come from `mainChanges`, the reader of Test gate. So the lock now also sees a command behind a wrapper (`perl -e 'alarm 300; exec @ARGV' git merge x`, `timeout 9 git push`), and the `workdir` of a call.
 - Real review: dsh sends the task to the subagent after its start event. The lock follows each direct subagent from its start and decides by its task when the task is there. Before, two subagent calls in one chat made each of them a reviewer.
+- A task text counts only when it asks for a review. A sentence that only names one ("The review-guard round reported …", "Do not run a code review") does not count.
+- A finding counts in each form that a reviewer uses: `F1 [P2] …`, `P2: …`, `**P1** …`, a table row, `1 P2 finding`. An empty heading, "None" and a zero count do not.
+- One result for each repository: the git folder of the folder in which the reviewer ran. A run whose repository is not known counts for each repository when it fails.
+- An error in one working tree or in one open file does not make the other states unusable. When the state could not be read at the end of the review, the lock reads it at the next merge call. Then only a commit from after that moment counts.
+- While a finding is open, a push that brings main no commit is free (`--tags`, up to date, `--dry-run`). A push that deletes main or takes commits out of it is refused.
 
 | Case | `26920b56` | This branch |
 |---|---|---|
@@ -35,22 +40,28 @@ Goal: a chat with a P0/P1/P2 finding can merge after the correction without a se
 | Finding, corrected, a clean second review, Test gate off | allow | refuse, names Test gate |
 | Coding subagent next to another subagent call | counts as a review | does not count |
 | Merge or push behind `perl -e`, `timeout`, `env` or with `workdir` | not seen | seen |
+| Finding, then a push that brings main nothing new | refuse | allow |
+| Passed review in repository B, then a finding in repository A, merge in B | refuse | allow |
+| Finding in repository A, then a passed review in repository B, merge in A | allow | refuse |
 
 ## Limits
 
-- The lock does not check that the change corrects the finding. A new commit of another chat on the same branch counts too.
-- A squash of the reviewed commits together with a newer main counts as a change when no file was corrected.
-- A correction that is only in a merge commit does not count.
+- The lock does not check that the change corrects the finding. A new commit of another chat or of another merged branch counts too (finding 13).
+- A clean rebase or squash does not count. One with a conflict that someone solved by hand can count as a change when no file was corrected. With git before 2.43, each one over a change of main in the same file counts.
+- A correction that is only in a merge commit, or that only takes a commit out (amend, reset), needs one more commit (finding 9).
+- `gh pr merge` stays refused after a P0-P2 finding, because GitHub makes that merge and the lock cannot read its commits (finding 11).
 - A merge into main that brings no new commit is free, also while a finding is open: it does not change main.
+- A chat whose reviews all passed is free in each repository, because a reviewer can read another repository than that of its folder.
 
 ## Checks (2026-12-31)
 
 - `c50e0d88` (code, tests, plan): `test/review-lock.test.mjs`, `test/test-gate.test.mjs` and `test/architecture.test.mjs` exit 0.
 - `test/browser-review-lock.mjs` on dsh 0.2.0-rc.2 and 0.2.1-rc.2: ok. It covers a clean review, a changed file, a missing and an ambiguous verdict, and the switch. It has no case with a P0-P2 finding and a correction: only the unit test covers that.
-- That browser test ran before `95474f09` (the `async` helper in `index.js`). It did not run again after it.
+- That browser test ran again on the corrected code of the review, on both dsh versions: ok. It still has no case with a P0-P2 finding and a correction.
 - `npm test` on `95474f09` with half of the texts: 240 of 241. The failed step was `node scripts/build-docs.mjs --check`, because `npm run build:readme` did not run. Closed: see the next line.
 - `npm test` on the code of `95474f09` with the texts below and the three builds: 241 of 241.
-- Not done: the corrections of the review, the push and the branch CI.
+- After the corrections of the review: `test/review-lock.test.mjs` and `test/review-lock-host.test.mjs` exit 0, and `npm test` is 242 of 242 (the new Host test is one more step). One earlier `npm test` run was interrupted and gave no result.
+- The push and the branch CI come after this commit. Their results are in the final report.
 
 ## Review (2026-12-31, one round, `aec1234e..b39bce45`): 7 P2, 7 P3, 1 P4
 
@@ -69,6 +80,14 @@ Goal: a chat with a P0/P1/P2 finding can merge after the correction without a se
 13. P3 a new commit of another branch that is merged into the branch counts, and no text says it.
 14. P3 no unit test covers the connection in `index.js`.
 15. P4 `llms`: the new sentences stand between the pass condition and "Otherwise".
+
+State of the 15 findings (2026-12-31, a second round is forbidden):
+
+- Corrected in the code, each with a new test in `test/review-lock.test.mjs`: 1 to 8, 10 and 12.
+- Now in the limits pages in 13 languages: 9, 11 and 13. The refusal text of the lock also names 9. For 11, the refusal says that it cannot read the command and asks for one plain `git merge` or `git push`.
+- 14: `test/review-lock-host.test.mjs` covers the connection in `index.js`. It passes on the old code too, because the finding was a gap in the tests, not an error.
+- 15: the sentences in `docs/features.json` stand in the correct order, and `llms.txt` is built again.
+- Red evidence: a temporary copy of the test with the modules of `10f8ca6a` showed the new tests for 1 to 8, 10 and 12 red. They are green with the new code. The code of the lock was not weakened for this, and the copy is deleted.
 
 ## Open
 
