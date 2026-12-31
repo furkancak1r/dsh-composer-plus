@@ -41,7 +41,8 @@ import { installProfileSchedules } from './src/profile-schedules.mjs';
 import { installDiagnostics } from './src/diagnostics.mjs';
 import { installInstructionCheck, INSTRUCTION_CHECK_PATH, LOST_RULE_PATH } from './src/instruction-check.mjs';
 import { installReviewLock, provideReviewLockHost, REVIEW_LOCK_PATH } from './src/review-lock.mjs';
-import { installTestGate } from './src/test-gate.mjs';
+import { mainChanges } from './src/main-changes.mjs';
+import { installTestGate, testGateSettings } from './src/test-gate.mjs';
 import { installKeepBom } from './src/keep-bom.mjs';
 import { goalEvidence } from './src/goal-evidence.mjs';
 import { desktopRequest, installDesktopRequest } from './src/desktop-request.mjs';
@@ -2757,17 +2758,26 @@ export function apply(ctx, config) {
   const cwdOf = (session) => { try { return serviceGetter(ctx)('workingDirectory')?.get?.(session) ?? session?.header?.cwd; } catch { return session?.header?.cwd; } };
   // Before Review lock: its watcher of write-capable calls then sees that this gate denied a call, so the call did not run.
   let lock;
+  const worktrees = (cwd, signal) => worktreeEntries(ctx.subprocess, cwd, signal, Infinity);
   installTestGate(ctx, home, {
     settingsStore, shellCommands, dataPrograms: DATA_PROGRAMS, detect: detectTestCommand, cwdOf,
-    worktrees: (cwd, signal) => worktreeEntries(ctx.subprocess, cwd, signal, Infinity),
+    worktrees,
     runGit: (cwd, args, signal) => runGit(ctx.subprocess, cwd, args, signal),
     runTest: (session, dir, command, signal, ms) => runGoalTest({ subprocess: ctx.subprocess, sandbox: serviceGetter(ctx)('sandbox'), sandboxPolicy: serviceGetter(ctx)('sandboxPolicy') }, session, dir, command, signal, ms),
     recheck: (exec) => lock.check(exec),
   });
   provideReviewLockHost({ shellCommands, argsOf, desktopRequest, json });
+  // Review lock only reads the settings of Test gate: after a P0-P2 finding, the final files need a test.
+  const testGateStore = settingsStore(join(home, 'storages', 'dsh-composer-plus', 'test-gate.json'), testGateSettings, true);
+  const gitOf = (cwd, args, signal, options) => runGit(ctx.subprocess, cwd, args, signal, options);
   lock = installReviewLock(ctx, home, {
-    snapshots, get: serviceGetter(ctx), mergeKept, quietTools: QUIET_TOOLS, cwdOf,
-    runGit: (cwd, args, signal) => runGit(ctx.subprocess, cwd, args, signal),
+    snapshots, get: serviceGetter(ctx), mergeKept, quietTools: QUIET_TOOLS, cwdOf, worktrees, runGit: gitOf,
+    mainChanges: async ({ text, pwsh, cwd, signal }) => {
+      const seen = {};
+      const commands = shellCommands(text, pwsh, 0, false, seen);
+      return mainChanges({ text, commands, over: seen.over === true, cwd, dataPrograms: DATA_PROGRAMS, runGit: gitOf, signal });
+    },
+    testGate: async (project) => { const s = await testGateStore.read(); return !s.on ? 'off' : s.projects[project]?.skip ? 'skipped' : 'on'; },
   });
   // Installed last so its tools/pre-execute wrapper is outermost and sees every
   // built-in gate's final decision (protected files, blocked commands, native).
