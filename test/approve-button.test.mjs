@@ -540,6 +540,28 @@ assert.deepEqual(Object.keys((await import('../index.js')).OUTAGE_NOTES), (await
 // A hold word still wins: its note comes first.
 assert.match(approveRuleNote('Onaylıyorum: Composer Plus canlı kopyası güncellensin, SQL ile kayıt iptal edilsin.'), /has "iptal/, 'the hold word note first');
 
+// --- onay-jetonu format advice (2026-12-31): Auto review rejects malformed ids (e.g. MMDD without 4-digit year) as BAD FORMAT ---
+assert.match(APPROVE_SECTION, /YYYY-MM-DD-<lowercase-words>.*4-digit year/, 'prompt rule specifies the YYYY-MM-DD-<lowercase-words> token format');
+for (const good of [
+  'Onaylıyorum: demo işi yapılsın.\nonay-jetonu: 2026-12-31-task-1',
+  'Onaylıyorum: demo işi yapılsın.\nonay-jetonu: 2026-12-31-a.',
+  `Onaylıyorum: demo işi yapılsın.\nonay-jetonu: 2026-12-31-${'a'.repeat(53)}`,
+]) assert.equal(approveRuleNote(good), undefined, `valid onay-jetonu gets no note: ${good}`);
+for (const bad of [
+  'Onaylıyorum: demo işi yapılsın.\nonay-jetonu: 1231-demo-219-4',
+  'Onaylıyorum: demo işi yapılsın.\nonay-jetonu: 2026-12-31-Demo-1',
+  'Onaylıyorum: demo işi yapılsın.\nonay-jetonu: bilinmeyen-1',
+  'Onaylıyorum: demo işi yapılsın.\nonay-jetonu: 2026-12-31-',
+  `Onaylıyorum: demo işi yapılsın.\nonay-jetonu: 2026-12-31-${'a'.repeat(54)}`,
+  'Onaylıyorum: demo işi yapılsın. onay-jetonu: 2026-12-31-task-1',
+  'onay-jetonu: 2026-12-31-task-1',
+]) {
+  const note = approveRuleNote(bad);
+  assert.match(note ?? '', /invalid `onay-jetonu` line.*YYYY-MM-DD-<lowercase-words>/, `invalid onay-jetonu gets advice: ${bad}`);
+  assert.doesNotMatch(note ?? '', /Furkan|\/Users\/|aiproxy|review-guard|Promes|Proso/i, 'token note stays public-safe');
+}
+assert.match(approveRuleNote('Onaylıyorum: demo işi yapılsın.\nonay-jetonu: 2026-12-31-a-1\nonay-jetonu: 2026-12-31-b-2') ?? '', /more than one `onay-jetonu` line/, 'duplicate onay-jetonu gets advice');
+
 // --- deployProducts (2026-11-18: a strict line with a product that the gate does not know got a button twice; the gate
 // knows only its own products). Empty: any product word. Set: only those names, in the note and in the prompt rule. Made-up names only. ---
 assert.deepEqual(deployProductsOf(undefined), []); assert.deepEqual(deployProductsOf({ deployProducts: 'shop' }), [], 'not a list: empty');
