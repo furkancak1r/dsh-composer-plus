@@ -648,7 +648,8 @@ try {
   }
   // Findings 1 and 2 of the review: a text that only names a review asks for none, and a negation counts only for the review.
   const mergeLine = MERGE_MAIN_LINES.after_review;
-  const nextMergeLine = mergeLine.replace('fix, and run', 'fix, show that the test fails without the fix (run it before the fix, or use a test copy), and run');
+  // Older chats have the line without the proof that the test can fail.
+  const formerMergeLine = mergeLine.replace('fix, show that the test fails without the fix (run it before the fix, or use a test copy), and run', 'fix, and run');
   const wrong = [
     ...['Edit no file and review the diff.', 'Without edits run review-guard on the branch.', 'Make no change and run review-guard.', 'This will be a code review of the branch.', 'You will run review-guard on the branch.',
       'Do not edit files while you run review-guard.', 'Run exactly one review-guard round on aec1234e..b39bce45.', 'Read ~/.dsh/skills/review-guard/SKILL.md first.', 'Check the final diff with the skill `review-guard`.',
@@ -656,9 +657,9 @@ try {
     ...['The review-guard round reported [P2] src/a.js:3. Correct it and commit.', 'The review-guard reviewer found a P2 in src/a.js. Correct it.', 'These findings came from review-guard round 1. Correct them.',
       'review-guard turunun P2 bulgusunu düzelt.', 'The review-guard round is closed. Write the documents.', 'review-guard P2 finding: change src/a.js.', 'Correct what the code review found.', 'Do not commit, push or run a code review.',
       'You do not need to run review-guard.', 'The lead must run review-guard later.', 'After the code review, write the documents.', 'There is no code review after this.', 'review-guard çalıştırma.', 'review-guard çalıştırıldı, 2 bulgu var.',
-      'Run node test/review-guard.test.mjs.', mergeLine, nextMergeLine, withTaskLines(`Write the login page.\n\n${mergeLine}`)].map((text) => [text, false]),
+      'Run node test/review-guard.test.mjs.', mergeLine, formerMergeLine, withTaskLines(`Write the login page.\n\n${mergeLine}`)].map((text) => [text, false]),
   ].filter(([text, yes]) => reviewTask(text) !== yes);
-  assert.notEqual(nextMergeLine, mergeLine);
+  assert.notEqual(formerMergeLine, mergeLine);
   assert.deepEqual(wrong.map(([text, yes]) => `${yes ? 'is a review' : 'is no review'}: ${text.slice(0, 80)}`), []);
   for (const name of ['reviewer', 'review-guard', 'damon-reviewer', 'review-lock-reviewer', 'reviewer-2', 'code-review', 'review-1', 'inceleme']) assert.equal(isReviewerRun({ info: { name }, task: 'Read the branch.' }), true, `the role ${name}`);
   for (const name of ['review-lock-docs', 'review-lock-code', 'review-lock', 'review-fixes', 'reviewer-fixes']) assert.equal(isReviewerRun({ info: { name }, task: 'Update the documents.' }), false, `the name ${name}`);

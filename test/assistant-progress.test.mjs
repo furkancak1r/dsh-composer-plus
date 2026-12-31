@@ -5,7 +5,7 @@ import { ASSISTANT_SECTION, assistantReadObservation, installAssistantProgressGu
 
 const hooks = new Map(); const agents = new Map(); const tasks = new Map(); const warnings = [];
 let on = true; let serial = 0;
-const assistant = { isOn: () => on, id: () => 'damon', tasks };
+const assistant = { isOn: () => on, id: () => 'damon', tasks, blockedTurns: new Map() };
 const ctx = { on(name, fn) { if (!hooks.has(name)) hooks.set(name, []); hooks.get(name).push(fn); },
   get: (key) => key === 'agents' ? agents : undefined, logger: { warn: (text) => warnings.push(text) } };
 installAssistantProgressGuard(ctx, assistant);
@@ -16,7 +16,7 @@ const root = make('damon'); const child = make('worker', { origin: 'subagent', p
 const nested = make('nested', { origin: 'subagent', parentSession: child.id });
 const fork = make('fork', { origin: 'branch', parentSession: root.id });
 const other = make('other');
-const step = (agent, messages = [], kind = 'enter') => hooks.get('agent/pre-step')[0]({ agent }, async () => ({ kind, messages }));
+const step = (agent, messages = [], kind = 'enter', turn = 0) => hooks.get('agent/pre-step')[0]({ agent, turn }, async () => ({ kind, messages }));
 const exec = (agent, name = 'read', args = { path: 'README.md' }) => ({ agent, name, arguments: args, callId: `call-${++serial}` });
 const pre = (call, decision = { kind: 'allow' }) => hooks.get('tools/pre-execute')[0](call, async () => decision);
 const post = (call, text = 'unchanged', isError = false, decision = { kind: 'accept' }) =>
@@ -40,7 +40,11 @@ for (const agent of [root, child, nested]) {
   assert.match(denied.reason, /approved scope/);
   assert.equal((await step(agent)).kind, 'enter', 'the model can change approach or report');
   await call(agent); await call(agent);
-  assert.equal((await step(agent)).kind, 'reject', 'ignored refusals cannot make an infinite denial loop');
+  assert.equal(assistant.blockedTurns.has(agent.id), false, 'no cause before the refusal');
+  assert.equal((await step(agent, [], 'enter', 7)).kind, 'reject', 'ignored refusals cannot make an infinite denial loop');
+  // dsh keeps no cause for a blocked turn: the guard keeps it with the number of that turn, for the status and the news.
+  assert.equal(assistant.blockedTurns.get(agent.id)?.turn, 7);
+  assert.match(assistant.blockedTurns.get(agent.id).reason, /same tool call/i);
   assert.equal((await reset(agent)).kind, 'enter');
   assert.equal((await call(agent)).kind, 'allow', 'human steering allows another attempt');
 }
