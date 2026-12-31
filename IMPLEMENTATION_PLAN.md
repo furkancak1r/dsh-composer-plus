@@ -43,6 +43,25 @@ Limits: no live update, no release, no removal of a branch or a folder. The merg
 - iOS `BranchTreeTests` on the simulator iPhone 17 Pro (iOS 26.5): 7 of 7 pass. The other iOS tests did not run.
 - `npm test`: 241/241, exit 0, 160 s (4 jobs), before the review.
 - Real branches of this repository through `branchMatches`: 7 of 9 (3 equal, 4 similar), 2 of 2 (1 and 1), 0 of 11. The slowest took 1.25 s.
+- All iOS tests on the same simulator, on `cb478554`: 144 pass, 3 skipped, 0 fail.
+
+## Review (one round, 2026-12-31, separate read-only agent, on `cb478554`: P0 0, P1 0, P2 3, P3 5, P4 5; a second round is forbidden)
+
+The reviewer found no data-loss path: no guard and no cleanup uses the count.
+
+- P2-1, note text: it says only that a similar change is no proof. An equal commit that main reverted later also counts as equal, but main does not have the work.
+- P2-2, `countMatches`: a shallow repository gives a count that is too high (`changed: 1` in place of 0), because `range-diff` compares the cut-off first commits.
+- P2-3, `--no-merges`: a merge commit with its own content is not counted, and the user is not told. "1 of 1" can hide a file that main does not have.
+- P3-4, `range-diff`: with `log.showSignature=true`, git starts gpg for each signed commit.
+- P3-5, Tether: the phone stops after 5 s, before the Host (4 s and the time before and after it). Then it sends a second request.
+- P3-6, the note moves the commit list: when it appears, on ⟳ and on the return from a commit. A new tip on ⟳ starts the comparison two times.
+- P3-7, no test fails without: the request signal, the cache of the route, `MATCH_KEPT`, `GIT_NO_LAZY_FETCH`, the default limits, the root in the cache key, `--no-notes`, the tip in the React key.
+- P3-8, translations: es and fr use a stronger word than "match". The docs and the UI use different words in es, fr, pt-BR, vi and de.
+- P4-9, Tether: the return from a commit sends two match requests.
+- P4-10, web: when only main moves, the old note stays until ⟳ or ←.
+- P4-11, `docs/ROUTES.md` and the comment say that a git error gives no count. A failed `git for-each-ref` answers 500.
+- P4-12, `MATCH_PNG` in `test/browser-changes-tree.mjs` is an undocumented hook.
+- P4-13, not run by the reviewer: older git ignores `GIT_NO_LAZY_FETCH`. The 4 s do not include the session read. A few very large commits have no memory limit.
 
 # Proof that the test of a review fix can fail (branch fix/review-test-failure-proof-clean, base main be236208, 2026-12-30; not live)
 
