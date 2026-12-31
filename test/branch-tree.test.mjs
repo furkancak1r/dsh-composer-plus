@@ -191,7 +191,7 @@ try {
   // A tool call that changes nothing: no move. Then the agent makes and checks out a branch.
   await turnStart(chat);
   assert.deepEqual(await tool(chat), { kind: 'accept' });
-  assert.equal(tree?.moving('chat-1'), false, 'no move yet');
+  assert.equal(tree?.moving('chat-1'), undefined, 'no move yet');
   git(D, 'switch', '-qc', 'feat/login-form');
   assert.deepEqual(await tool(chat), { kind: 'accept' }, 'the tool result is not changed');
   assert.equal(branchOf(D), 'main', 'the main folder is back on main');
@@ -200,11 +200,13 @@ try {
   assert.equal((await chain('tools/pre-execute', [{ agent: chat }], async () => ({ kind: 'allow' }))).kind, 'deny');
   const steering = { id: 'm1', role: 'user', content: [{ type: 'text', text: 'also add a test' }], source: { kind: 'user' } };
   assert.deepEqual(await chain('agent/pre-step', [{ agent: chat, messages: [steering, { id: 'x', source: { kind: 'working-directory' } }] }], async () => ({ kind: 'enter' })), { kind: 'reject' });
-  // Its turn ends as blocked now: Assistant news asks this, so that the move gives no alarm.
-  assert.equal(tree?.moving('chat-1'), true); assert.equal(tree?.moving('chat-2'), false);
+  // Its turn ends as blocked: Assistant news asks after that event how the move ends, so that a move gives no alarm.
+  await emit('session/event', chat.session, { type: 'turn/end', seq: 9, data: { reason: { kind: 'blocked' } } });
+  const moveEnd = tree?.moving('chat-1'); assert.equal(typeof moveEnd?.then, 'function', 'the chat moves'); assert.equal(tree?.moving('chat-2'), undefined);
   // Idle: the copy opens in the branch's project, the old chat is archived, the copy gets the note and the steering.
   await emit('agent/status', { agent: chat, status: 'idle' });
   await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(await moveEnd, undefined, 'the chat moved: nothing to tell'); assert.equal(tree?.moving('chat-1'), undefined);
   const wt = realpathSync(join(D, '.worktrees', 'feat-login-form'));
   const project = registry.list().find((w) => w.path === wt);
   assert.equal(project?.title, 'feat/login-form', 'the branch is a project');
@@ -226,6 +228,15 @@ try {
   await tool(chat2);
   assert.equal(branchOf(D), 'feat/dirty'); assert.equal((await chain('agent/pre-step', [{ agent: chat2, messages: [] }], async () => ({ kind: 'enter' }))).kind, 'enter', 'not clean: no stop');
   rmSync(join(D, 'wip.txt')); git(D, 'switch', '-q', 'main');
+  // The copy fails (here: no workspace registry): the chat stays stopped, and the news can tell why.
+  const chat4 = fakeAgent('chat-4', D);
+  await turnStart(chat4);
+  git(D, 'switch', '-qc', 'feat/no-copy'); await tool(chat4);
+  const failedMove = tree?.moving('chat-4');
+  services.workspaceRegistry = undefined;
+  await emit('agent/status', { agent: chat4, status: 'idle' });
+  assert.equal(await failedMove, 'This chat did not move to the branch feat/no-copy.');
+  services.workspaceRegistry = registry;
   // A subagent and a chat in a subfolder are never watched.
   const subChat = fakeAgent('chat-3', join(D, 'sub')); mkdirSync(join(D, 'sub'));
   await turnStart(subChat);

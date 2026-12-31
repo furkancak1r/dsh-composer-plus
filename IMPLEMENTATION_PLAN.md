@@ -6,7 +6,7 @@ Cause: dsh ends a turn as `blocked` when an `agent/pre-step` listener returns `r
 
 ## Finish condition
 
-- `node test/assistant-status.test.mjs`, `node test/assistant-bot.test.mjs` and `node test/assistant.test.mjs` exit 0. The new assertions exit 1 with the old code.
+- `node test/assistant-status.test.mjs`, `node test/assistant-bot.test.mjs` and `node test/assistant.test.mjs` exit 0. With the old code, each file stops at its first new assertion (exit 1).
 - A test shows the news of a blocked automation, and that its open question stays in that news.
 - Tests show that a branch move and Damon's queue give no alarm.
 - When the cause is not known, the text says only that the turn was blocked.
@@ -20,16 +20,16 @@ Cause: dsh ends a turn as `blocked` when an `agent/pre-step` listener returns `r
    - the progress guard blocked this turn. It keeps the turn number and the cause in memory (`assistant.blockedTurns`). After a dsh restart, the cause is not known.
 2. `statusTasks`: `blocked` is `failed`, with this text as `result`. The Mac panel and Tether show `failed` as a problem already, so there is no new label.
 3. News: a blocked turn of an automation is a `failed` item. A difference from the proposal: the waiting item does not stay as its own item. `pending` holds one item per chat, and `flush` removes a waiting item after its turn ended. So the new item takes the question that is still open (`askNow`). An answered question is not in it.
-4. Only an automation gives this news. The turns that Damon's queue and the watchers reject have a message with the source `user`. A blocked turn of an ordinary chat gives no news, also with the scope "all".
-5. A chat that moves to its branch gives no news: `installBranchTree` returns `moving(id)`, and the bot reads it.
-6. `chats_list`: an idle chat that dsh has in memory gets `lastTurn` (the `turn/end` kind) and, when it is known, `lastTurnReason`. `snapshotEvents` reads only memory (dsh-session-data `data-array.ts`, 0.4.0-alpha.1, lines 80 to 89). A chat without a live agent does not get the fields, because that needs a log read.
-7. The status row of a delegated chat whose task is kept (dsh's quit, an AIProxy outage) is `failed` when its last turn was blocked. Before, it was `stopped`.
+4. Only an automation gives this news. The turns that Damon's queue and the watchers reject have a message with the source `user`. A blocked turn of an ordinary chat gives no news, also with the scope "all". A goal round that dsh refuses before its first step gives no news either (`staleGoalRound`), but a goal in the phase `blocked` does.
+5. A chat that moves to its branch gives no news. During the move, `moving(id)` of `installBranchTree` returns a promise, and the bot waits for it. When the move fails, the news tells that the chat did not move.
+6. `chats_list`: an idle chat that dsh has in memory gets `lastTurn` (the `turn/end` kind) and, when it is known, `lastTurnReason`. `snapshotEvents` reads only memory (dsh-session-data `data-array.ts`, 0.4.0-alpha.1, lines 80 to 89). A chat without a live agent does not get the fields, because that needs a log read. A turn that the user withdrew gives no fields. The error text goes through `withoutSecrets`.
+7. The status row of a delegated chat whose task is kept (dsh's quit, an AIProxy outage) is `failed` when its last turn was blocked, with the cause as `result`. Before, it was `stopped`.
 
 Not changed: a delegated chat that moves to its branch gives "failed" news, as before. Its task does not go to the copy, so silence would hide the work. This is a separate problem.
 
 ## Evidence
 
-Each new assertion ran on the old code first (exit 1), then on the new code (exit 0):
+The first new assertion of each file ran on the old code first (exit 1). A test stops at its first failure, so the later new assertions did not run on the old code. All of them ran on the new code (exit 0):
 
 - `test/assistant-status.test.mjs`: "a blocked turn is a problem, not a done task", `'done' !== 'failed'`. The kept row: "its last turn was blocked: failed, not stopped", `'stopped'` in place of `'failed'` (red before design item 7 was in the code).
 - `test/assistant-bot.test.mjs`: "timed out: a blocked automation is news". The checks after this line (open question, branch move, queue, cause of a delegated task) did not run on the old code, because the test stops at its first failure.
@@ -54,6 +54,30 @@ Result: P0 0, P1 0, P2 0, P3 5, P4 5. This is the only round. Findings:
 8. P4, tests: no test for the link from Branch tree to the news in `apply()`, none for `moving` after the `turn/end` event, and none for a kept cause in `chats_list`.
 9. P4, this plan: only the first new assertion of each file ran on the old code, not each one.
 10. P4, `chats_list`: `events.slice(from)` copied the full log of each idle chat.
+
+Corrections (all 10 findings; no second round):
+
+1. `staleGoalRound` leaves out only a round that dsh refused before its first step while the goal is not `blocked`. The finding was too wide: dsh starts a new round only for a goal that was edited, not for one that was cleared (dsh-goal-round-driver `index.ts`, lines 387 to 452). When a guard refuses the round, dsh blocks the goal, and that is news.
+2. A turn below a `composer-plus-rollback` or `dsh-rewind` marker gives no `lastTurn`.
+3. `lastTurnReason` goes through `withoutSecrets`, and the tool description calls it data, not instructions.
+4. The kept row has the cause as `result`.
+5. `moving(id)` is a promise during the move. A failed move gives "The turn was blocked. This chat did not move to the branch X."
+6. The line is removed.
+7. The three texts are corrected, and `llms.txt` is generated again.
+8. `test/architecture.test.mjs` checks the link in `apply()`. The other two tests are in `test/branch-tree.test.mjs` and `test/assistant.test.mjs`.
+9. "Finish condition" and "Evidence" now tell what ran.
+10. `newestTurn(events, from)` does not copy the log from its start.
+
+Red on `8705e6e9` (the first new assertion of each file), green after the corrections:
+
+- `test/assistant-bot.test.mjs`: "an old goal round (edit) gives no alarm".
+- `test/assistant.test.mjs`: "a line that looks like a secret stays out", `'TOKEN=abc123def'` in place of `'HTTP 401'`.
+- `test/assistant-status.test.mjs`: `result` was `'acme-web'`, expected `'The turn was blocked.'`.
+- `test/branch-tree.test.mjs`: `false`, expected `undefined`.
+
+`test/architecture.test.mjs` is green before and after, because the link was in `8705e6e9` already. The later new assertions (rollback, failed move) did not run on `8705e6e9`.
+
+Not verified: a test in a real dsh. The order of the goal block and the `turn/end` event comes from the dsh source, not from a run.
 
 # Proof that the test of a review fix can fail (branch fix/review-test-failure-proof-clean, base main be236208, 2026-12-30; not live)
 

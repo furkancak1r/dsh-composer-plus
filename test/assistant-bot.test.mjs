@@ -100,8 +100,8 @@ const ctx = {
   sessionController: { resolveAgent: async (id) => (agents.has(id) ? { agent: agents.get(id) } : { error: { code: 'session/not-found' } }) },
 };
 const timing = { turn: 60000, wait: 40, batch: 30, gap: 120000, max: 10, reply: 300 };
-const movingChats = new Set(); // chats that Branch tree moves to a branch now
-const bot = installAssistantBot(ctx, home, assistant, { timing, now: () => clock, moving: (id) => movingChats.has(id) });
+const movingChats = new Map(); // chat id → how its move to a branch ends (undefined: it moved, a text: why it did not)
+const bot = installAssistantBot(ctx, home, assistant, { timing, now: () => clock, moving: (id) => movingChats.get(id) });
 await bot.ready;
 const call = async (path, method = 'GET', body) => {
   const res = await routes.get(path).fetch(new Request(`http://x${path}`, { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }));
@@ -465,7 +465,7 @@ assert.equal(steers.length, before + 3, 'a typed prompt whose first step failed 
   assert.match(askNote, /chat s-halted, an automation\): failed\. Error: "The turn was blocked\."/);
   assert.match(askNote, /Open for the user: ".*Which region do I audit\?/, 'the open question stays in the news');
   // No alarm: a move to a branch ends the turn as blocked, and the work goes on in the branch.
-  clock += 200000; movingChats.add('s-halted');
+  clock += 200000; movingChats.set('s-halted', Promise.resolve());
   halted.events = [...first, queued(4, 'schedule', 'h2'), { seq: 5, type: 'turn/start' }, taken(6)];
   turn(halted, 'blocked', 1000); movingChats.clear();
   // No alarm: a queue or watcher message (source `user`) that the Host refuses, in an automation chat and in a long turn
@@ -477,6 +477,30 @@ assert.equal(steers.length, before + 3, 'a typed prompt whose first step failed 
   assert.deepEqual((await call(ASSISTANT_NOTIFY_PATH, 'POST', { scope: 'automations' })).body, { on: true, scope: 'automations' });
   await drain(); await bot.flush();
   assert.deepEqual([bot.pending(), steers.length], [[], woke + 2], 'a refusal on purpose gives no alarm');
+  // No alarm: dsh refuses a goal round before its first step when you edited or cleared the goal, and starts a new round
+  // itself when the goal still needs one. A round that a guard refused blocks the goal, and a later step of a round that
+  // a guard refused is no old round: both are news.
+  const goal = (seq, operation, phase) => ({ seq, type: 'goal/change', data: { operation, ...(phase === undefined ? {} : { goal: { id: 'g1', phase } }) } });
+  const round = (...more) => [...first, goal(4, 'create', 'active'), queued(5, 'goal', 'g2'), ...more];
+  for (const change of [goal(6, 'edit', 'active'), goal(6, 'clear')]) {
+    halted.events = round(change, { seq: 7, type: 'turn/start' }, taken(8));
+    turn(halted, 'blocked', 1000); await drain();
+    assert.deepEqual(bot.pending(), [], `an old goal round (${change.data.operation}) gives no alarm`);
+  }
+  let told = woke + 2;
+  for (const [what, ...more] of [['a refused goal round', goal(8, 'block', 'blocked')], ['a refused later step', { seq: 8, type: 'step/start' }, { seq: 9, type: 'step/end' }]]) {
+    clock += 200000;
+    halted.events = round({ seq: 6, type: 'turn/start' }, taken(7), ...more);
+    turn(halted, 'blocked', 1000); told += 1;
+    await until(() => steers.length === told, what);
+    assert.match(await noteText(), /chat s-halted, an automation\): failed\. Error: "The turn was blocked\."/, what);
+  }
+  // The move to the branch failed: the automation stays stopped, so Damon must know.
+  clock += 200000; movingChats.set('s-halted', Promise.resolve('This chat did not move to the branch feat/audit.'));
+  halted.events = [...first, queued(4, 'schedule', 'h4'), { seq: 5, type: 'turn/start' }, taken(6)];
+  turn(halted, 'blocked', 1000); movingChats.clear();
+  await until(() => steers.length === told + 1, 'a failed move is news');
+  assert.match(await noteText(), /failed\. Error: "The turn was blocked\. This chat did not move to the branch feat\/audit\."/);
   // A delegated task: the cause that the tool loop guard kept for exactly this turn; a cause of another turn does not count.
   const work = new Map(); const row = { title: 'Fix the login', project: 'acme-web' };
   assistant.tasks = { get: (id) => work.get(id), has: (id) => work.has(id), add: (id, t) => work.set(id, t), drop: (id) => work.delete(id) };

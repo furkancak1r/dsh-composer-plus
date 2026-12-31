@@ -104,5 +104,7 @@ for (const gate of ['installProtectedFiles', 'installBlockedCommands', 'installS
 }
 const othersAfterAudit = [...new Set(calls.filter(([n, i]) => i > lastOf('installAuditPolicy') && n !== 'installDiagnostics').map(([n]) => n))];
 assert.deepEqual(othersAfterAudit, [], 'only installDiagnostics comes after installAuditPolicy');
+// Without this link, the news has a default that knows no move, and each move to a branch gives a false alarm.
+assert.match(applyBody, /const branchTree = installBranchTree\([\s\S]*installAssistantBot\([^\n]*moving: branchTree\.moving/, 'the news knows the moves of Branch tree');
 assert.match(read('src/audit-policy.mjs'), /ctx\.on\?\.\('tools\/pre-execute'[\s\S]*?\}\s*,\s*\{\s*prepend:\s*true\s*\}\s*\);/, 'audit tools/pre-execute listener is prepended (outermost)');
 console.log('architecture checks passed');

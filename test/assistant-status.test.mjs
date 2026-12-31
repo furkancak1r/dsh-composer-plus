@@ -537,8 +537,13 @@ try {
     children['s-stale'].log = [...log, ev(2, 'turn/start', {}, clock - 3000), ev(3, 'turn/end', { reason: { kind: 'error', error: { message: 'aiproxy API error (429)' } } }, clock - 500)];
     assert.deepEqual((await rowsOf('s-stale')).map((t) => [t.state, t.ended]), [['failed', clock - 500]], 'its last turn failed: failed');
     for (const fn of listeners.get('session/event')) fn({ id: 's-stale' }, { type: 'turn/start' });
-    children['s-stale'].log = [...log, ev(2, 'turn/start', {}, clock - 3000), ev(3, 'turn/end', { reason: { kind: 'blocked' } }, clock - 500)];
-    assert.deepEqual((await rowsOf('s-stale')).map((t) => [t.state, t.ended]), [['failed', clock - 500]], 'its last turn was blocked: failed, not stopped');
+    const halted = [...log, ev(2, 'turn/start', { turn: 1 }, clock - 3000), ev(3, 'turn/end', { turn: 1, reason: { kind: 'blocked' } }, clock - 500)];
+    children['s-stale'].log = halted;
+    assert.deepEqual((await rowsOf('s-stale')).map((t) => [t.state, t.ended, t.result]), [['failed', clock - 500, 'The turn was blocked.']], 'its last turn was blocked: failed with its cause, not stopped');
+    // The same chat live: also the cause that a guard kept for this turn.
+    newAgent('s-stale', { cwd: '/demo/acme-web' }, halted); assistant.blockedTurns.set('s-stale', { turn: 1, reason: 'The same tool call ran 3 times.' });
+    assert.deepEqual((await rowsOf('s-stale')).map((t) => [t.state, t.result]), [['failed', 'The turn was blocked. The same tool call ran 3 times.']]);
+    agents.delete('s-stale'); assistant.blockedTurns.delete('s-stale');
     delete children['s-stale']; items.pop();
     // It runs again (Resume after restart): running, and its time starts at the new turn, not yesterday.
     const again = newAgent('s-stale', { cwd: '/demo/acme-web' }, [...log, ev(2, 'turn/start', {}, clock - 2000)]); again.status = 'running';
