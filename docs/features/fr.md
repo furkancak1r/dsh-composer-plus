@@ -1397,17 +1397,4 @@
 </td>
 <td align="center" valign="top"><a href="../../assets/features/reviewLock.webp"><img src="../../assets/features/reviewLock.webp" width="160" alt="Capture d’écran : Verrou de revue"></a></td>
 </tr>
-<tr>
-<td align="center" valign="top">
-
-**Barrière de tests**
-
-</td>
-<td valign="top">
-
-<a id="feature-testgate"></a>Désactivé par défaut. Dans Paramètres → Composer Plus → Barrière de tests, activez-la. Ensuite, dans chaque discussion et sous-agent, une fusion ou un push vers main attend que le test du projet réussisse sur exactement les mêmes fichiers. L’hôte lance la commande de test dans un arbre de travail propre qui contient ces fichiers, et la discussion affiche la commande et le code de sortie. Si le test échoue ou dure trop longtemps, l’appel est refusé avant de s’exécuter et l’agent lit la raison. Chaque projet a une ligne avec sa propre commande de test (par exemple `RUN_SCRIPT_TESTS=1 npm test`) et sa limite de temps. Un projet sans commande de test ne peut pas fusionner dans main tant que vous n’en écrivez pas une ou que vous ne choisissez pas **Fusionner sans test**. Lorsqu’un projet n’a pas de commande de test locale mais définit des workflows GitHub Actions, une exécution GitHub CI verte sur un commit ayant exactement le même arbre git compte aussi comme preuve.
-
-</td>
-<td align="center" valign="top"><a href="../../assets/features/testGate.webp"><img src="../../assets/features/testGate.webp" width="160" alt="Capture d’écran : Barrière de tests"></a></td>
-</tr>
 </table>

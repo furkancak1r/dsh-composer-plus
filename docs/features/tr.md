@@ -1397,17 +1397,4 @@
 </td>
 <td align="center" valign="top"><a href="../../assets/features/reviewLock.webp"><img src="../../assets/features/reviewLock.webp" width="160" alt="Ekran görüntüsü: İnceleme kilidi"></a></td>
 </tr>
-<tr>
-<td align="center" valign="top">
-
-**Test kapısı**
-
-</td>
-<td valign="top">
-
-<a id="feature-testgate"></a>Varsayılan olarak kapalıdır. Ayarlar → Composer Plus → Test kapısı bölümünde açın. Bundan sonra her sohbette ve alt ajanda main'e birleştirme ya da push, projenin testi tam olarak aynı dosyalarda geçene kadar bekler. Host test komutunu bu dosyaları taşıyan temiz bir çalışma ağacında çalıştırır; sohbet komutu ve çıkış kodunu gösterir. Test başarısız olur ya da çok uzun sürerse çağrı çalışmadan önce reddedilir ve ajan nedenini okur. Her projenin kendi test komutu (örneğin `RUN_SCRIPT_TESTS=1 npm test`) ve süre sınırı olan bir satırı vardır. Test komutu olmayan bir proje, siz bir komut yazana ya da **Test olmadan birleştir** seçeneğini işaretleyene kadar main'e birleştiremez. Yerel test komutu olmayan ama GitHub Actions iş akışı bulunan bir projede, birebir aynı git ağacına sahip bir commit üzerindeki yeşil GitHub CI koşusu da geçerli kanıt sayılır.
-
-</td>
-<td align="center" valign="top"><a href="../../assets/features/testGate.webp"><img src="../../assets/features/testGate.webp" width="160" alt="Ekran görüntüsü: Test kapısı"></a></td>
-</tr>
 </table>

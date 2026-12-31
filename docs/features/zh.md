@@ -1397,17 +1397,4 @@
 </td>
 <td align="center" valign="top"><a href="../../assets/features/reviewLock.webp"><img src="../../assets/features/reviewLock.webp" width="160" alt="截图：审查锁"></a></td>
 </tr>
-<tr>
-<td align="center" valign="top">
-
-**测试门禁**
-
-</td>
-<td valign="top">
-
-<a id="feature-testgate"></a>默认关闭。在 设置 → Composer Plus → 测试门禁 中开启。之后，在每个对话和子代理中，合并或推送到 main 都要等项目的测试在完全相同的文件上通过。Host 在包含这些文件的干净工作树中运行测试命令，对话会显示命令和退出码。测试失败或超时时，该调用会在运行前被拒绝，智能体会看到原因。每个项目有一行，可设置自己的测试命令（例如 `RUN_SCRIPT_TESTS=1 npm test`）和时间上限。没有测试命令的项目不能合并到 main，直到你填写命令或选择 **不测试直接合并**。 如果项目没有本地测试命令但定义了 GitHub Actions 工作流，则在完全相同的 git 树提交上全部通过的 GitHub CI 运行也会放行。
-
-</td>
-<td align="center" valign="top"><a href="../../assets/features/testGate.webp"><img src="../../assets/features/testGate.webp" width="160" alt="截图：测试门禁"></a></td>
-</tr>
 </table>

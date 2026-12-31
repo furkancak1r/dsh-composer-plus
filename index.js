@@ -42,7 +42,7 @@ import { installDiagnostics } from './src/diagnostics.mjs';
 import { installInstructionCheck, INSTRUCTION_CHECK_PATH, LOST_RULE_PATH } from './src/instruction-check.mjs';
 import { installReviewLock, provideReviewLockHost, REVIEW_LOCK_PATH } from './src/review-lock.mjs';
 import { mainChanges } from './src/main-changes.mjs';
-import { evaluateGithubRuns, installTestGate, parseGithubRepo, testGateSettings } from './src/test-gate.mjs';
+import { evaluateGithubRuns, installTestGate, parseGithubRepo } from './src/test-gate.mjs';
 import { installKeepBom } from './src/keep-bom.mjs';
 import { goalEvidence } from './src/goal-evidence.mjs';
 import { desktopRequest, installDesktopRequest } from './src/desktop-request.mjs';
@@ -122,7 +122,7 @@ export { INSTRUCTION_CHECK_PATH, LOST_RULE_PATH } from './src/instruction-check.
 export { REVIEW_LOCK_PATH } from './src/review-lock.mjs';
 export const SHOTS = ['auditLog', 'agentProfiles', 'diagnostics', 'turnDuration', 'mergedWorktreeCleanup', 'durableJobs', 'loginRunner', 'watchers', 'codexTheme', 'lightSpinners', 'uiMotion', 'changesPanel', 'featureIdeas', 'projectStatus', 'recentProjects', 'collapseProjects', 'statusOrder', 'notifications', 'idleSwitch', 'nextWaiting', 'optionPicks', 'approveButton', 'allowForChat', 'rejectNote', 'secretInput', 'quoteReply', 'previewQuote', 'sideChat', 'diffComments', 'continueButton', 'resumeAfterRestart', 'outageResume', 'inputHistory', 'planToggle', 'keepFocus', 'longPaste', 'questionFit', 'headerFit', 'subagentRunning', 'windowSize',
   'queueReorder', 'mobileConnect', 'remoteComputers', 'copyDeeplink', 'copyProjectPath', 'projectPin', 'projectPicker', 'nextPrediction', 'typingCompletion', 'promptImprove', 'exportMarkdown', 'language', 'autoUpdate', 'featureFilter', 'categoryFilter', 'contentSearch', 'turnRollback', 'deleteChat', 'projectName', 'markProjectRead', 'queueEdit', 'copyMessageLink', 'findInChat', 'sessionBranch', 'worktreeChats', 'branchTree', 'defaultWorkspace', 'goalCheck', 'goalContinue', 'projectMemory',
-  'backup', 'autoBackup', 'sessionDoctor', 'rescueConsole', 'stopSendFirst', 'protectedFiles', 'blockedCommands', 'handoffChat', 'contextBreakdown', 'taskBoard', 'pdos', 'assistant', 'assistantApart', 'assistantChatView', 'assistantCallouts', 'assistantFree', 'assistantNotify', 'assistantTodos', 'assistantReplyCards', 'plannedSteps', 'advisor', 'turkishSkill', 'untangleCodebase', 'memoryHistory', 'memoryExport', 'memorySource', 'memoryCopy', 'memoryStale', 'memoryPerChat', 'memorySuggest', 'issueReport', 'virtualMemory', 'instructionCheck', 'lostRuleWarning', 'reviewLock', 'testGate'];
+  'backup', 'autoBackup', 'sessionDoctor', 'rescueConsole', 'stopSendFirst', 'protectedFiles', 'blockedCommands', 'handoffChat', 'contextBreakdown', 'taskBoard', 'pdos', 'assistant', 'assistantApart', 'assistantChatView', 'assistantCallouts', 'assistantFree', 'assistantNotify', 'assistantTodos', 'assistantReplyCards', 'plannedSteps', 'advisor', 'turkishSkill', 'untangleCodebase', 'memoryHistory', 'memoryExport', 'memorySource', 'memoryCopy', 'memoryStale', 'memoryPerChat', 'memorySuggest', 'issueReport', 'virtualMemory', 'instructionCheck', 'lostRuleWarning', 'reviewLock'];
 const PACKAGE = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
 const NPM_NAME = 'dsh-composer-plus';
 const RELEASES_URL = 'https://api.github.com/repos/furkancak1r/dsh-composer-plus/releases/latest';
@@ -2792,7 +2792,7 @@ export function apply(ctx, config) {
   let lock;
   const worktrees = (cwd, signal) => worktreeEntries(ctx.subprocess, cwd, signal, Infinity);
   installTestGate(ctx, home, {
-    settingsStore, shellCommands, dataPrograms: DATA_PROGRAMS, detect: detectTestCommand, cwdOf,
+    shellCommands, dataPrograms: DATA_PROGRAMS, detect: detectTestCommand, cwdOf,
     worktrees,
     runGit: (cwd, args, signal) => runGit(ctx.subprocess, cwd, args, signal),
     runTest: (session, dir, command, signal, ms) => runGoalTest({ subprocess: ctx.subprocess, sandbox: serviceGetter(ctx)('sandbox'), sandboxPolicy: serviceGetter(ctx)('sandboxPolicy') }, session, dir, command, signal, ms),
@@ -2800,8 +2800,7 @@ export function apply(ctx, config) {
     recheck: (exec) => lock.check(exec),
   });
   provideReviewLockHost({ shellCommands, argsOf, desktopRequest, json });
-  // Review lock only reads the settings of Test gate: after a P0-P2 finding, the final files need a test.
-  const testGateStore = settingsStore(join(home, 'storages', 'dsh-composer-plus', 'test-gate.json'), testGateSettings, true);
+  // Test gate is a mandatory always-on built-in guard (no Settings toggle or skip bypass).
   const gitOf = (cwd, args, signal, options) => runGit(ctx.subprocess, cwd, args, signal, options);
   lock = installReviewLock(ctx, home, {
     snapshots, get: serviceGetter(ctx), mergeKept, quietTools: QUIET_TOOLS, cwdOf, worktrees, runGit: gitOf,
@@ -2810,7 +2809,20 @@ export function apply(ctx, config) {
       const commands = shellCommands(text, pwsh, 0, false, seen);
       return mainChanges({ text, commands, over: seen.over === true, cwd, dataPrograms: DATA_PROGRAMS, runGit: gitOf, signal });
     },
-    testGate: async (project) => { const s = await testGateStore.read(); return !s.on ? 'off' : s.projects[project]?.skip ? 'skipped' : 'on'; },
+    testGate: async (project, change) => {
+      if ((await detectTestCommand(project)) !== undefined) return 'on';
+      const dir = change?.dir ?? project;
+      const rev = change?.tree ?? 'HEAD';
+      if (change?.tree) {
+        for (const e of await worktrees(dir)) {
+          const t = await gitOf(e.path, ['rev-parse', '--verify', '--quiet', 'HEAD^{tree}']);
+          if (t.code === 0 && t.stdout.trim() === change.tree && (await detectTestCommand(e.path)) !== undefined) return 'on';
+        }
+      }
+      const wf = await gitOf(dir, ['ls-tree', '-r', '-z', '--name-only', rev, '--', '.github/workflows']);
+      if (wf.code === 0 && !wf.truncated && wf.stdout.split('\0').some((n) => n.startsWith('.github/workflows/') && /\.ya?ml$/i.test(n))) return 'on';
+      return 'no-tests';
+    },
   });
   // Installed last so its tools/pre-execute wrapper is outermost and sees every
   // built-in gate's final decision (protected files, blocked commands, native).

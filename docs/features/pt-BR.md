@@ -1397,17 +1397,4 @@
 </td>
 <td align="center" valign="top"><a href="../../assets/features/reviewLock.webp"><img src="../../assets/features/reviewLock.webp" width="160" alt="Captura de tela: Trava de revisão"></a></td>
 </tr>
-<tr>
-<td align="center" valign="top">
-
-**Barreira de testes**
-
-</td>
-<td valign="top">
-
-<a id="feature-testgate"></a>Desativado por padrão. Em Configurações → Composer Plus → Barreira de testes, ative. A partir daí, em cada chat e subagente, um merge ou push para o main espera até que o teste do projeto passe exatamente nos mesmos arquivos. O Host executa o comando de teste em uma árvore de trabalho limpa que tem esses arquivos, e o chat mostra o comando e o código de saída. Quando o teste falha ou demora demais, a chamada é negada antes de rodar e o agente lê o motivo. Cada projeto tem uma linha com o próprio comando de teste (por exemplo `RUN_SCRIPT_TESTS=1 npm test`) e limite de tempo. Um projeto sem comando de teste não pode fazer merge no main até você escrever um ou escolher **Fazer merge sem teste**. Quando um projeto não tem comando de teste local mas define fluxos do GitHub Actions, uma execução verde do GitHub CI em um commit com exatamente a mesma árvore git também vale como prova.
-
-</td>
-<td align="center" valign="top"><a href="../../assets/features/testGate.webp"><img src="../../assets/features/testGate.webp" width="160" alt="Captura de tela: Barreira de testes"></a></td>
-</tr>
 </table>

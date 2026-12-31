@@ -1397,17 +1397,4 @@
 </td>
 <td align="center" valign="top"><a href="../../assets/features/reviewLock.webp"><img src="../../assets/features/reviewLock.webp" width="160" alt="Captura: Bloqueo de revisión"></a></td>
 </tr>
-<tr>
-<td align="center" valign="top">
-
-**Barrera de pruebas**
-
-</td>
-<td valign="top">
-
-<a id="feature-testgate"></a>Desactivado por defecto. En Configuración → Composer Plus → Barrera de pruebas, actívala. Desde entonces, en cada chat y subagente, una fusión o un push a main espera hasta que la prueba del proyecto pase con exactamente los mismos archivos. El Host ejecuta el comando de prueba en un árbol de trabajo limpio que tiene esos archivos, y el chat muestra el comando y el código de salida. Si la prueba falla o tarda demasiado, la llamada se deniega antes de ejecutarse y el agente lee el motivo. Cada proyecto tiene una fila con su propio comando de prueba (por ejemplo `RUN_SCRIPT_TESTS=1 npm test`) y su límite de tiempo. Un proyecto sin comando de prueba no puede fusionar en main hasta que escribas uno o elijas **Fusionar sin prueba**. Cuando un proyecto no tiene comando de prueba local pero define flujos de GitHub Actions, una ejecución verde de GitHub CI en un commit con exactamente el mismo árbol de git también cuenta como prueba.
-
-</td>
-<td align="center" valign="top"><a href="../../assets/features/testGate.webp"><img src="../../assets/features/testGate.webp" width="160" alt="Captura: Barrera de pruebas"></a></td>
-</tr>
 </table>

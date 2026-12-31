@@ -1397,17 +1397,4 @@
 </td>
 <td align="center" valign="top"><a href="../../assets/features/reviewLock.webp"><img src="../../assets/features/reviewLock.webp" width="160" alt="Tangkapan layar: Kunci tinjauan"></a></td>
 </tr>
-<tr>
-<td align="center" valign="top">
-
-**Gerbang pengujian**
-
-</td>
-<td valign="top">
-
-<a id="feature-testgate"></a>Nonaktif secara bawaan. Di Pengaturan → Composer Plus → Gerbang pengujian, aktifkan. Setelah itu, di setiap obrolan dan subagen, merge atau push ke main menunggu sampai pengujian proyek lulus pada berkas yang persis sama. Host menjalankan perintah pengujian di pohon kerja bersih yang memiliki berkas itu, dan obrolan menampilkan perintah serta kode keluarnya. Bila pengujian gagal atau terlalu lama, panggilan ditolak sebelum berjalan dan agen membaca alasannya. Setiap proyek punya baris dengan perintah pengujian sendiri (misalnya `RUN_SCRIPT_TESTS=1 npm test`) dan batas waktu. Proyek tanpa perintah pengujian tidak dapat merge ke main sampai Anda menulisnya atau memilih **Merge tanpa pengujian**. Bila proyek tidak punya perintah pengujian lokal tetapi memiliki alur kerja GitHub Actions, proses GitHub CI yang hijau pada komit dengan pohon git yang persis sama juga dihitung lulus.
-
-</td>
-<td align="center" valign="top"><a href="../../assets/features/testGate.webp"><img src="../../assets/features/testGate.webp" width="160" alt="Tangkapan layar: Gerbang pengujian"></a></td>
-</tr>
 </table>

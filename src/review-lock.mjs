@@ -532,7 +532,8 @@ export function installReviewLock(ctx, home, { snapshots, get, mergeKept, quietT
         return `${reason}, and no commit in this command changes a file after that review.${late} Correct the findings, commit the corrections, then run this command again. A merge of main into the branch, a rebase, a commit of the reviewed files and a change of only IMPLEMENTATION_PLAN.md do not count. A correction that only takes a commit out (amend, reset) needs one more commit that changes a file. A second review is not necessary.`;
       }
       let gate;
-      try { gate = await testGate(projectOf(repo)); } catch (error) { gate = `not readable (${errorText(error)})`; }
+      try { gate = await testGate(projectOf(repo), change); } catch (error) { gate = `not readable (${errorText(error)})`; }
+      if (gate === 'no-tests') return `${reason}. Files changed after that review, but this project has no local test command or GitHub Actions workflow, so no automated test runs on the final files. ${END}`;
       if (gate !== 'on') return `${reason}. Files changed after that review, but Test gate is ${gate === 'skipped' ? 'set to "Merge without a test" for this project' : gate}, so no test runs on the final files. A second review does not help. The user switches the test on in Settings → Composer Plus → Test gate. Only the user can change this setting. ${END}`;
     }
     return undefined;

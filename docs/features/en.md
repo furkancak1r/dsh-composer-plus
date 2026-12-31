@@ -1397,17 +1397,4 @@
 </td>
 <td align="center" valign="top"><a href="../../assets/features/reviewLock.webp"><img src="../../assets/features/reviewLock.webp" width="160" alt="Screenshot: Review lock"></a></td>
 </tr>
-<tr>
-<td align="center" valign="top">
-
-**Test gate**
-
-</td>
-<td valign="top">
-
-<a id="feature-testgate"></a>Off by default. In Settings → Composer Plus → Test gate, turn it on. Then a merge or a push into main waits until the project's test passed on exactly the same files, in each chat and subagent. The Host runs the test command in a clean working tree that has these files, and the chat shows the command and the exit code. When the test fails or takes too long, the call is denied before it runs, and the agent reads why. Each project has a row with its own test command (for example `RUN_SCRIPT_TESTS=1 npm test`) and time limit. A project without a test command cannot merge into main until you write one or choose **Merge without a test**. When a project has no local test command but defines GitHub Actions workflows, a green GitHub CI run on a commit with the exact same git tree also passes.
-
-</td>
-<td align="center" valign="top"><a href="../../assets/features/testGate.webp"><img src="../../assets/features/testGate.webp" width="160" alt="Screenshot: Test gate"></a></td>
-</tr>
 </table>

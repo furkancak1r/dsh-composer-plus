@@ -1397,17 +1397,4 @@
 </td>
 <td align="center" valign="top"><a href="../../assets/features/reviewLock.webp"><img src="../../assets/features/reviewLock.webp" width="160" alt="Ảnh chụp màn hình: Khóa rà soát"></a></td>
 </tr>
-<tr>
-<td align="center" valign="top">
-
-**Cổng kiểm thử**
-
-</td>
-<td valign="top">
-
-<a id="feature-testgate"></a>Mặc định tắt. Trong Cài đặt → Composer Plus → Cổng kiểm thử, bật lên. Từ đó, trong mọi cuộc trò chuyện và subagent, việc hợp nhất hoặc push vào main phải chờ đến khi bài kiểm thử của dự án đạt trên đúng các tệp đó. Host chạy lệnh kiểm thử trong một cây làm việc sạch có các tệp này, và cuộc trò chuyện hiển thị lệnh cùng mã thoát. Khi bài kiểm thử không đạt hoặc chạy quá lâu, lệnh gọi bị từ chối trước khi chạy và tác tử đọc lý do. Mỗi dự án có một dòng với lệnh kiểm thử riêng (ví dụ `RUN_SCRIPT_TESTS=1 npm test`) và giới hạn thời gian. Dự án không có lệnh kiểm thử không thể hợp nhất vào main cho đến khi bạn viết một lệnh hoặc chọn **Hợp nhất không cần kiểm thử**. Khi dự án không có lệnh kiểm thử cục bộ nhưng có quy trình GitHub Actions, lần chạy GitHub CI đạt trên commit có đúng cùng một cây git cũng được tính là hợp lệ.
-
-</td>
-<td align="center" valign="top"><a href="../../assets/features/testGate.webp"><img src="../../assets/features/testGate.webp" width="160" alt="Ảnh chụp màn hình: Cổng kiểm thử"></a></td>
-</tr>
 </table>

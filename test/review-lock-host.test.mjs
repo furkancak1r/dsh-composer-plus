@@ -21,7 +21,7 @@ writeFileSync(join(tree, 'open.txt'), 'the reviewer reads this\n');
 
 const store = join(process.env.DSH_HOME, 'storages', 'dsh-composer-plus'); mkdirSync(store, { recursive: true });
 const settings = (name, value) => writeFileSync(join(store, name), JSON.stringify(value));
-settings('review-lock.json', { on: true }); settings('test-gate.json', { on: false });
+settings('review-lock.json', { on: true });
 
 const subprocess = {
   resolveExecutable: async (name) => execFileSync('sh', ['-c', 'command -v "$0"', name], { encoding: 'utf8' }).trim(),
@@ -71,13 +71,11 @@ try {
   git(tree, 'add', 'open.txt'); git(tree, 'commit', '-qm', 'open file');
   await denied(/no commit in this command changes a file/, 'a commit of a file that the reviewer read');
   save(tree, 'file.txt', 'corrected\n');
-  await denied(/Test gate is off, so no test runs/, 'Test gate off');
-  settings('test-gate.json', { on: true, projects: { [repo]: { skip: true } } });
-  await denied(/Test gate is set to "Merge without a test" for this project/, 'Test gate skipped');
-  settings('test-gate.json', { on: true, projects: { [repo]: { command: 'test "$(cat file.txt)" = corrected' } } });
+  await denied(/no local test command or GitHub Actions workflow/, 'no tests or CI on final files after P0/P1/P2 finding');
+  save(tree, 'package.json', JSON.stringify({ scripts: { test: 'test "$(cat file.txt)" = corrected' } }));
   const answer = await bash(merge);
-  assert.equal(answer.kind, 'allow', `corrected, and the test passed: ${answer.reason}`);
-  settings('test-gate.json', { on: true, projects: { [repo]: { command: 'exit 3' } } });
+  assert.equal(answer.kind, 'allow', `corrected, and the mandatory built-in test gate passed: ${answer.reason}`);
+  save(tree, 'package.json', JSON.stringify({ scripts: { test: 'exit 3' } }));
   await denied(/failed \(exit code 3/, 'the lock is open, and Test gate still stops a failed test');
   console.log('review lock host checks passed');
 } finally {

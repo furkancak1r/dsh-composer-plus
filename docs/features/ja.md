@@ -1397,17 +1397,4 @@
 </td>
 <td align="center" valign="top"><a href="../../assets/features/reviewLock.webp"><img src="../../assets/features/reviewLock.webp" width="160" alt="スクリーンショット: レビューロック"></a></td>
 </tr>
-<tr>
-<td align="center" valign="top">
-
-**テストゲート**
-
-</td>
-<td valign="top">
-
-<a id="feature-testgate"></a>既定ではオフ。設定 → Composer Plus → テストゲートでオンにします。オンにすると、どのチャットとサブエージェントでも、main へのマージや push は、まったく同じファイルでプロジェクトのテストが成功するまで待ちます。Host はそのファイルを持つクリーンな作業ツリーでテストコマンドを実行し、チャットにコマンドと終了コードが表示されます。テストが失敗したり時間がかかりすぎたりすると、呼び出しは実行前に拒否され、エージェントが理由を読みます。プロジェクトごとに、独自のテストコマンド（例: `RUN_SCRIPT_TESTS=1 npm test`）と時間制限を設定できる行があります。テストコマンドのないプロジェクトは、コマンドを入力するか **テストなしでマージ** を選ぶまで main にマージできません。 ローカルのテストコマンドがなくても GitHub Actions ワークフローを持つプロジェクトでは、まったく同じ git ツリーのコミットに対する成功した GitHub CI 実行も通過の根拠になります。
-
-</td>
-<td align="center" valign="top"><a href="../../assets/features/testGate.webp"><img src="../../assets/features/testGate.webp" width="160" alt="スクリーンショット: テストゲート"></a></td>
-</tr>
 </table>
