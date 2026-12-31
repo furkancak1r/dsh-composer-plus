@@ -47,7 +47,9 @@ Goal: a chat with a P0/P1/P2 finding can merge after the correction without a se
 
 - `c50e0d88` (code, tests, plan): `test/review-lock.test.mjs`, `test/test-gate.test.mjs` and `test/architecture.test.mjs` exit 0.
 - `test/browser-review-lock.mjs` on dsh 0.2.0-rc.2 and 0.2.1-rc.2: ok. It covers a clean review, a changed file, a missing and an ambiguous verdict, and the switch. It has no case with a P0-P2 finding and a correction: only the unit test covers that.
-- Not done: `npm test`, the review round, the push and the branch CI.
+- That browser test ran before `95474f09` (the `async` helper in `index.js`). It did not run again after it.
+- `npm test` on `95474f09` with the uncommitted texts: 240 of 241, exit 1. The failed step is `node scripts/build-docs.mjs --check`: `docs/features/{en,tr,es,pt-BR,fr,de}.md` and `llms.txt` are older than `docs/features.json`. Cause: the text edit is half done and `npm run build:readme` did not run. Each other step passed, also `review-lock`, `test-gate` and `architecture`.
+- Not done: a green `npm test`, the review round, the push and the branch CI.
 
 ## Open
 
