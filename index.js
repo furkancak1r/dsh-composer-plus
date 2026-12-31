@@ -380,16 +380,16 @@ async function pendingBase(subprocess, root, pending, signal) {
 }
 
 /** One branch's commits for the Changes panel: the newest `limit` commits of its first-parent line (a merge stands for
- * the commits that it brought in), with their refs (tags). Undefined when the branch is gone. */
+ * the commits that it brought in), with their refs (tags), and the main branch's commit (`mainSha`: when it changes, the
+ * page asks for the commit matches again). Undefined when the branch is gone. */
 export async function branchCommits(subprocess, cwd, ref, signal, limit = GRAPH_MAX) {
   if (!isBranchRef(ref)) throw new Error('not a branch');
-  const known = await repoFacts(subprocess, cwd, signal);
-  if (known === undefined) return { repo: false };
-  const { hasHead, ...rest } = known;
-  const facts = { repo: true, ...rest };
+  const { branches, more: _, ...facts } = await branchList(subprocess, cwd, signal);
+  if (!facts.repo) return { repo: false };
   const root = facts.root;
-  const exists = ref === 'HEAD' ? hasHead : (await runGit(subprocess, root, ['show-ref', '--verify', '--quiet', ref], signal)).code === 0;
+  const exists = ref === 'HEAD' ? facts.head !== undefined : (await runGit(subprocess, root, ['show-ref', '--verify', '--quiet', ref], signal)).code === 0;
   if (!exists) return undefined;
+  const mainSha = (await mainBranch(subprocess, root, branches, signal))?.sha;
   const log = await runGit(subprocess, root, ['log', '--first-parent', '-z', `--max-count=${limit + 1}`, '--decorate=full', '--no-color',
     '--no-show-signature', '--format=%H%x1f%ct%x1f%an%x1f%D%x1f%s', '--end-of-options', ref, '--'], signal);
   if (log.code !== 0) throw new Error(`git log failed: ${log.stderr.trim()}`);
@@ -403,19 +403,21 @@ export async function branchCommits(subprocess, cwd, ref, signal, limit = GRAPH_
     commits.push({ sha, refs: parseRefs(decoration), author: String(author ?? '').slice(0, 100),
       time: Number(time) || 0, subject: subject.join('\x1f').slice(0, 300) });
   }
-  return { ...facts, ref, commits: commits.slice(0, limit), more: commits.length > limit || log.truncated };
+  return { ...facts, ref, ...(mainSha === undefined ? {} : { mainSha }), commits: commits.slice(0, limit), more: commits.length > limit || log.truncated };
 }
 
 /** The commit matches of a branch: at most this many commits on each side and this long in total (git range-diff needs
  * much more time and memory for more commits). The Host keeps the results of the last MATCH_KEPT pairs of tips. */
 export const MATCH_COMMITS = 100;
-const MATCH_MS = 4000;
+export const MATCH_MS = 4000;
 const MATCH_KEPT = 50;
 /** How many commits of a branch have a match in the main branch, for a branch that the main branch does not have:
  * `{ main, total, equal, changed }` (merge commits are not counted). Undefined when there is no count: the main branch, a
- * merged or deleted branch, too many commits, an error or the time limit.
+ * merged or deleted branch, a shallow repository, too many commits, a comparison that failed or the time limit. When git
+ * cannot read the branches, it throws, as the branch map does.
  * - equal: git cherry finds the same change (it does not compare spaces or the message).
- * - changed: git range-diff pairs the commit with a similar one, which is no proof that the main branch has the work.
+ * - changed: git range-diff pairs the commit with a similar one.
+ * Neither is a proof that the main branch has the work: a later commit there can change or revert it.
  * range-diff pairs one commit with one commit, so squashed commits can have no match. Commits of the main branch that the
  * branch took in by a merge are not compared: the count can be too low.
  * This is information for the user only: no guard and no cleanup may use it to decide about a removal.
@@ -430,8 +432,9 @@ export async function branchMatches(subprocess, cwd, ref, signal, { limit = MATC
     if (branch === undefined) return undefined;
     const main = await mainBranch(subprocess, list.root, list.branches, stop);
     if (stop.aborted) return undefined;
-    // Only full commit ids from here on: a branch that moves during the work changes nothing.
-    const key = `${list.root}\0${main.sha}\0${branch.sha}`;
+    // Only full commit ids from here on: a branch that moves during the work changes nothing. The same two ids have the
+    // same count in each folder.
+    const key = `${main.sha}\0${branch.sha}`;
     const found = cache.get(key) ?? await countMatches(subprocess, list.root, main.sha, branch.sha, stop, limit);
     if (found === undefined) return undefined;
     if (!cache.has(key)) {
@@ -446,11 +449,16 @@ export async function branchMatches(subprocess, cwd, ref, signal, { limit = MATC
 }
 /** The counts of `branchMatches` for two commit ids; undefined when git did not give a whole answer. */
 async function countMatches(subprocess, root, main, tip, stop, limit) {
-  // A partial clone must not load its missing files from the network for a label: then there is no count.
+  // A partial clone must not load its missing files from the network for a label: git may use no protocol here, so then
+  // there is no count (GIT_NO_LAZY_FETCH does the same, but an older git ignores it). `log.showSignature` of the user
+  // would start gpg for each signed commit.
+  const env = { GIT_ALLOW_PROTOCOL: 'none', GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'log.showSignature', GIT_CONFIG_VALUE_0: 'false' };
   const git = async (...args) => {
-    const r = await runGit(subprocess, root, args, stop, { env: { GIT_NO_LAZY_FETCH: '1' } });
+    const r = await runGit(subprocess, root, args, stop, { env });
     return r.code === 0 && !r.truncated && !stop.aborted ? r.stdout : undefined;
   };
+  // The first commits of a shallow repository look like commits that add all files, so git would pair unlike commits.
+  if (await git('rev-parse', '--is-shallow-repository') !== 'false\n') return undefined;
   const sides = `${main}...${tip}`;
   const counts = /^(\d+)\t(\d+)\n$/.exec(await git('rev-list', '--left-right', '--count', '--no-merges', sides) ?? '');
   if (counts === null) return undefined;
@@ -461,7 +469,7 @@ async function countMatches(subprocess, root, main, tip, stop, limit) {
   if (cherry === undefined) return undefined;
   const equal = new Set(cherry.split('\n').filter((line) => line.startsWith('- ')).map((line) => line.slice(2)));
   if (equal.size === total) return { total, equal: total, changed: 0 };
-  const pairs = await git('range-diff', '--no-color', '-s', '--no-notes', '--no-abbrev', sides);
+  const pairs = await git('range-diff', '--no-color', '-s', '--no-abbrev', sides);
   if (pairs === undefined) return undefined;
   // ` 9:  <id in main> !  1:  <id in the branch> <subject>`; `<` and `>` are commits without a pair. An equal change with
   // another message is `!` here too, so git cherry decides what is equal.

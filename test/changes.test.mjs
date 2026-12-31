@@ -1,10 +1,10 @@
 // Runs the real index.js git logic against a temporary repository through a child_process-backed subprocess shim.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdtempSync, writeFileSync, mkdirSync, rmSync, readFileSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, mkdirSync, rmSync, readFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { changes, fileDiff, parseNumstat, parseRefs, branchList, branchCommits, branchMatches, branchMap, branchMapOf, isBranchRef, runGit, grantsStore, apply, MAP_BRANCHES, CHANGES_PATH, DIFF_PATH, GRAPH_PATH, GRANTS_PATH } from '../index.js';
+import { changes, fileDiff, parseNumstat, parseRefs, branchList, branchCommits, branchMatches, branchMap, branchMapOf, isBranchRef, runGit, grantsStore, apply, MAP_BRANCHES, MATCH_COMMITS, MATCH_MS, CHANGES_PATH, DIFF_PATH, GRAPH_PATH, GRANTS_PATH } from '../index.js';
 
 const subprocess = {
   resolveExecutable: async () => execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim(),
@@ -344,6 +344,51 @@ try {
     mg('update-ref', 'refs/remotes/origin/trunk', 'work~8'); mg('symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/trunk');
     assert.deepEqual(await branchMatches(subprocess, dir, work), { main: 'origin/trunk', total: 8, equal: 0, changed: 0 });
     mg('symbolic-ref', '--delete', 'refs/remotes/origin/HEAD'); mg('update-ref', '-d', 'refs/remotes/origin/trunk'); mg('checkout', '-q', '-f', 'main');
+    // The page that closes stops the work (its request's signal), long before the time limit.
+    { const leave = new AbortController(); s2 = shim({ 'range-diff': 'slow' }); const start = s2.spawn; s2.spawn = (spec) => { const h = start(spec); if (spec.argv[1] === 'range-diff') leave.abort(); return h; };
+      const t0 = Date.now(); assert.equal(await branchMatches(s2, dir, work, leave.signal, { timeoutMs: 60000 }), undefined, 'the page is gone');
+      assert.ok(s2.ran.includes('range-diff') && Date.now() - t0 < 20000, 'the slow command was stopped'); }
+    // At most 50 counts are kept: the oldest one goes.
+    { const full = new Map(Array.from({ length: 50 }, (_, k) => [`k${k}`, {}])); await branchMatches(subprocess, dir, work, undefined, { cache: full });
+      assert.equal(full.size, 50); assert.ok(!full.has('k0') && full.has('k1')); }
+    // The limits that the pages promise.
+    { const page = readFileSync(new URL('../docs/limits/en.md', import.meta.url), 'utf8');
+      assert.ok(page.includes(`more than ${MATCH_COMMITS} commits that the other does not have, or when git needs more than ${MATCH_MS / 1000} seconds`)); }
+    // The next cases change a clone.
+    const copy = join(root, 'match-copy'); const from2 = `file://${dir}`; mg('clone', '-q', from2, copy);
+    const cg = (...a) => execFileSync('git', ['-C', copy, ...a], { encoding: 'utf8', env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } });
+    const put = (file, text, msg) => { writeFileSync(join(copy, file), text); cg('add', '.'); cg('commit', '-q', '-m', msg); };
+    cg('branch', '-q', 'work', 'origin/work'); assert.deepEqual(await branchMatches(subprocess, copy, work), all, 'the same in a clone');
+    // A long git note on a commit does not hide its similar change.
+    cg('notes', 'add', '-m', rows(200, 'note'), 'work~7'); assert.deepEqual(await branchMatches(subprocess, copy, work), all, 'a git note');
+    // `log.showSignature`: git starts no gpg for the label.
+    const sig = join(root, 'signed-commit'); const gpg = join(root, 'gpg.sh'); const mark = join(root, 'gpg-ran');
+    writeFileSync(gpg, `#!/bin/sh\necho x >> '${mark}'\n`, { mode: 0o755 });
+    writeFileSync(sig, cg('cat-file', 'commit', 'work').replace(/^(committer .*)$/m, '$1\ngpgsig -----BEGIN PGP SIGNATURE-----\n \n demo\n -----END PGP SIGNATURE-----'));
+    cg('update-ref', 'refs/heads/signed', cg('hash-object', '-t', 'commit', '-w', sig).trim()); cg('config', 'log.showSignature', 'true'); cg('config', 'gpg.program', gpg);
+    assert.deepEqual(await branchMatches(subprocess, copy, 'refs/heads/signed'), all, 'a signed commit'); assert.equal(existsSync(mark), false, 'no gpg');
+    cg('log', '-1', 'signed'); assert.equal(existsSync(mark), true, 'the test can see gpg'); cg('config', '--unset', 'log.showSignature');
+    // What the note says: "Same change" is no proof, because main can revert it later; a merge commit is not counted, so
+    // its own file (here only on the branch) is in no count.
+    cg('checkout', '-q', '-b', 'undone', 'main'); put('undone.txt', rows(10, 'undone'), 'Undone'); cg('checkout', '-q', 'main'); put('m1.txt', 'm1\n', 'Main 1');
+    cg('cherry-pick', 'undone'); cg('revert', '--no-edit', 'HEAD'); assert.equal(existsSync(join(copy, 'undone.txt')), false, 'main does not have the file');
+    assert.deepEqual(await branchMatches(subprocess, copy, 'refs/heads/undone'), { main: 'main', total: 1, equal: 1, changed: 0 });
+    cg('checkout', '-q', '-b', 'mixed', 'main'); put('mixed.txt', rows(10, 'mixed'), 'Mixed'); cg('checkout', '-q', 'main'); put('m2.txt', 'm2\n', 'Main 2');
+    cg('checkout', '-q', 'mixed'); cg('merge', '-q', '--no-ff', '--no-commit', 'main'); put('only-in-merge.txt', 'x\n', 'Merge main, with a file of its own');
+    cg('checkout', '-q', 'main'); cg('cherry-pick', 'mixed~1');
+    assert.deepEqual(await branchMatches(subprocess, copy, 'refs/heads/mixed'), { main: 'main', total: 1, equal: 1, changed: 0 });
+    // A shallow repository has first commits that look like commits which add all files: no count, not a wrong one.
+    const shallow = join(root, 'match-shallow'); mg('clone', '-q', '--depth', '1', '--no-single-branch', from2, shallow);
+    assert.equal(await branchMatches(subprocess, shallow, 'refs/remotes/origin/work'), undefined, 'a shallow clone');
+    const cutMain = join(root, 'match-cut'); mg('clone', '-q', from2, cutMain); mg('-C', cutMain, 'checkout', '-q', '--detach'); mg('-C', cutMain, 'branch', '-q', '-D', 'main');
+    assert.deepEqual(await branchMatches(subprocess, cutMain, 'refs/remotes/origin/work'), { ...all, main: 'origin/main' });
+    mg('-C', cutMain, 'fetch', '-q', '--depth', '1', 'origin', '+main:refs/remotes/origin/main');
+    assert.equal(await branchMatches(subprocess, cutMain, 'refs/remotes/origin/work'), undefined, 'only main is shallow');
+    // A partial clone: the label loads no missing file from the network (here the clone's source), so it has no count.
+    mg('config', 'uploadpack.allowFilter', 'true'); const lazy = join(root, 'match-lazy'); mg('clone', '-q', '--no-checkout', '--filter=blob:none', from2, lazy);
+    const missing = () => mg('-C', lazy, 'rev-list', '--objects', '--all', '--missing=print').split('\n').filter((line) => line.startsWith('?')).length;
+    const absent = missing(); assert.ok(absent > 0, 'the clone has missing files');
+    assert.equal(await branchMatches(subprocess, lazy, 'refs/remotes/origin/work'), undefined, 'a partial clone'); assert.equal(missing(), absent, 'nothing was loaded');
   }
   // Renames in numstat -z.
   assert.deepEqual(parseNumstat('1\t2\tx\0' + '0\t0\t\0old\0new\0' + '-\t-\tbin\0'), [
@@ -358,7 +403,8 @@ try {
   // Routes: only the session's own cwd is used; bad input is rejected.
   const routes = new Map();
   process.env.DSH_HOME = join(root, 'home');
-  apply({on:()=>{},connection: { fetch: { register: (r) => routes.set(r.path, r) } }, subprocess,
+  const ran = []; let onGit = () => {}; const watched = { ...subprocess, spawn: (spec) => { ran.push(spec.argv[1]); onGit(spec); return subprocess.spawn(spec); } };
+  apply({on:()=>{},connection: { fetch: { register: (r) => routes.set(r.path, r) } }, subprocess: watched,
     sessionQuery: { observeSession: async (id) => ({ header: { cwd: id === 'S' ? repo : id === 'T' ? tree : id === 'M' ? join(root, 'match') : undefined }, events: id === 'S' ? [{ type: 'workspace/changes', seq: 7, data: { turn: 2 } }, { type: 'turn/end', seq: 9, data: {} }] : [], [Symbol.dispose]() {} }) } });
   const call = async (path, query, init) => routes.get(path).fetch(new Request(`http://h${path}?${query}`, init));
   let r = await call(CHANGES_PATH, 'sessionId=S&mode=uncommitted'); assert.equal(r.status, 200); { const v = await r.json(); assert.equal(v.total, 3); assert.deepEqual(v.lastTurn, { seq: 7, turn: 2 }); }
@@ -378,8 +424,17 @@ try {
   r = await call(GRAPH_PATH, 'sessionId=X&ref=HEAD'); assert.deepEqual(await r.json(), { repo: false });
   // `match=1`: only the count of matches; no count is an answer without `match`, not an error. The map and the commits
   // of a branch have no count.
-  r = await call(GRAPH_PATH, 'sessionId=M&ref=refs%2Fheads%2Fwork&match=1'); assert.equal(r.status, 200);
-  assert.deepEqual(await r.json(), { match: { main: 'main', total: 9, equal: 3, changed: 2 } });
+  // A page that closes during the work ends it. Then one comparison serves each later request for the same two tips.
+  { const leave = new AbortController(); ran.length = 0; onGit = (spec) => { if (spec.argv[1] === 'cherry') leave.abort(); };
+    r = await call(GRAPH_PATH, 'sessionId=M&ref=refs%2Fheads%2Fwork&match=1', { signal: leave.signal }); assert.deepEqual(await r.json(), {}, 'the page is gone');
+    onGit = () => {}; assert.ok(ran.includes('cherry') && !ran.includes('range-diff'), 'the comparison ends with the request'); ran.length = 0; }
+  for (let k = 0; k < 2; k++) {
+    r = await call(GRAPH_PATH, 'sessionId=M&ref=refs%2Fheads%2Fwork&match=1'); assert.equal(r.status, 200);
+    assert.deepEqual(await r.json(), { match: { main: 'main', total: 9, equal: 3, changed: 2 } });
+  }
+  assert.equal(ran.filter((x) => x === 'range-diff').length, 1, 'one comparison for two requests');
+  // The commits of a branch name the main branch's commit: when it changes, the page asks for the matches again.
+  r = await call(GRAPH_PATH, 'sessionId=M&ref=refs%2Fheads%2Fwork'); assert.equal((await r.json()).mainSha, git(join(root, 'match'), 'rev-parse', 'main').trim());
   for (const query of ['sessionId=M&ref=refs%2Fheads%2Fmain&match=1', 'sessionId=M&ref=refs%2Fheads%2Fgone&match=1', 'sessionId=X&ref=HEAD&match=1']) {
     r = await call(GRAPH_PATH, query); assert.equal(r.status, 200, query); assert.deepEqual(await r.json(), {}, query);
   }

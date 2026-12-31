@@ -4970,20 +4970,22 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
         React.createElement('span', { style: { flex: 'none', opacity: 0.5, fontFamily: 'var(--ds-font-family-code)', fontSize: 11 } }, c.sha.slice(0, 7)));
       }));
     }
-    /** Above the commits of a branch that the main branch does not have: how many of them have a match there. It has its own
-     * request, so the commits show first. Without a count (an error, too many commits, an older Host) it shows nothing.
+    /** Below the commits of a branch that the main branch does not have: how many of them have a match there. It has its own
+     * request, so the commits show first, and it is outside their scroll box, so no row moves when it comes. Without a count
+     * (an error, too many commits, an older Host) it shows nothing. A new `ask` asks again; the last answer stays until then.
      * Information only: it must never say that the branch can go. */
-    function BranchMatch({ sessionId, branch, t }) {
+    function BranchMatch({ sessionId, branch, ask, t }) {
       const [match, setMatch] = React.useState(null);
       React.useEffect(() => {
         const ac = new AbortController();
         fetch(graphUrl(sessionId, branch, true), { signal: ac.signal }).then((r) => (r.ok ? r.json() : undefined))
-          .then((v) => { if (!ac.signal.aborted && v?.match) setMatch(v.match); }).catch(() => {});
+          .catch(() => undefined).then((v) => { if (!ac.signal.aborted) setMatch(v?.match ?? null); });
         return () => ac.abort();
-      }, [sessionId, branch]);
+      }, [sessionId, branch, ask]);
       if (match === null) return null;
       const { main, total, equal, changed } = match;
-      return React.createElement('div', { 'data-composer-plus-match': branch, role: 'note', style: { padding: '0 12px 10px', fontSize: 12, overflowWrap: 'anywhere' } },
+      return React.createElement('div', { 'data-composer-plus-match': branch, role: 'note', style: { flex: 'none', maxHeight: '40%', overflowY: 'auto', padding: '8px 12px',
+        borderTop: '1px solid var(--dsw-alias-border-l1, rgba(127,127,127,.25))', fontSize: 12, overflowWrap: 'anywhere' } },
         React.createElement('div', { style: { fontWeight: 600 } }, t('changes.match.count', { count: String(equal + changed), total: String(total), main })),
         React.createElement('div', { style: { marginTop: 2 } }, t('changes.match.kinds', { equal: String(equal), changed: String(changed) })),
         React.createElement('div', { style: { marginTop: 2, color: 'var(--dsw-alias-label-secondary, inherit)' } }, t('changes.match.note', { main })));
@@ -5000,8 +5002,10 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
       const [menuOpen, setMenuOpen] = React.useState(false);
       const [state, setState] = React.useState({ status: 'loading' });
       const [tick, setTick] = React.useState(0);
-      // ⟳ also asks for the commit matches again; the refresh on a timer does not.
+      // ⟳ also asks for the commit matches again, when its commits are here (one request, also when the tip is new). The
+      // refresh on a timer does not, but a new tip of the branch or of the main branch does.
       const [asks, setAsks] = React.useState(0);
+      const askAgain = React.useRef(false);
       const [ws, setWs] = React.useState(readWs);
       const toggleWs = () => setWs((on) => { saveWs(!on); return !on; });
       // Tree mode: the open branch (its commits), the open commit (its files), and the row to mark and scroll to after ←
@@ -5045,7 +5049,11 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
           pending: () => changesUrl(sessionId, 'pending', undefined, ws, pending) }[level]();
         fetch(url, { signal: ac.signal })
           .then((r) => (r.ok ? r.json() : Promise.reject(Object.assign(new Error(String(r.status)), { code: r.status }))))
-          .then((v) => { if (level === 'list' || level === 'branch') lastView.current[level] = { sessionId, key, v }; setState({ status: 'ready', key, sessionId, value: v }); },
+          .then((v) => {
+            if (level === 'list' || level === 'branch') lastView.current[level] = { sessionId, key, v };
+            if (askAgain.current && !ac.signal.aborted) { askAgain.current = false; setAsks((n) => n + 1); }
+            setState({ status: 'ready', key, sessionId, value: v });
+          },
             (error) => { if (!ac.signal.aborted) setState({ status: 'error', key, sessionId, code: error?.code }); })
           .finally(() => { if (loading.current === mine) loading.current = null; });
         return () => { ac.abort(); if (loading.current === mine) loading.current = null; };
@@ -5104,10 +5112,11 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
         React.createElement('span', { style: { flex: 1 } }),
         level === 'list' || level === 'branch' ? null : React.createElement('button', { type: 'button', 'data-composer-plus-ws': '', 'aria-pressed': ws, title: t('changes.ws.hint'), 'aria-label': t('changes.ws'),
           style: { ...pill, padding: '0 8px', ...(ws ? { background: 'var(--dsw-alias-interactive-bg-hover, rgba(127,127,127,.15))', borderColor: 'var(--dsw-alias-state-business-primary, #3b82f6)' } : {}) }, onClick: toggleWs }, '␣'),
-        React.createElement('button', { type: 'button', style: { ...pill, padding: '0 8px' }, title: t('changes.refresh'), 'aria-label': t('changes.refresh'), onClick: () => { setTick((n) => n + 1); setAsks((n) => n + 1); } }, '⟳'));
+        React.createElement('button', { type: 'button', style: { ...pill, padding: '0 8px' }, title: t('changes.refresh'), 'aria-label': t('changes.refresh'), onClick: () => { askAgain.current = true; setTick((n) => n + 1); } }, '⟳'));
       const note = (text) => React.createElement('div', { style: { padding: 16, opacity: 0.8 } }, text);
       let bar = null;
       let body;
+      let foot = null;
       if (fileChatsPath !== null) {
         bar = React.createElement('div', { style: { flex: 'none', padding: '0 12px 8px' } },
           React.createElement('button', { type: 'button', 'data-composer-plus-file-chats-back': '', style: { ...pill, height: 24, padding: '0 10px', fontSize: 12 }, onClick: () => setFileChatsOf(null) }, `← ${t('changes.fileChats.back')}`),
@@ -5152,11 +5161,12 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
         if (failed?.code === 404) body = note(t('changes.tree.gone'));
         else if (view === undefined) body = note(t(failed ? 'changes.failed' : 'changes.loading'));
         else if (!view.repo) body = note(t('changes.noRepo'));
-        else body = React.createElement(React.Fragment, null,
-          branch.state === 'main' || branch.reached ? null
-            : React.createElement(BranchMatch, { key: `${sessionId}:${branch.ref}:${view.commits[0]?.sha}:${asks}`, sessionId, branch: branch.ref, t }),
-          React.createElement(BranchCommits, { branch, value: view, focusKey, onOpen: (c) => setCommit(c) }),
-          view.more ? React.createElement('div', { style: { padding: 12, opacity: 0.7, fontSize: 12 } }, t('changes.tree.more', { count: String(view.commits.length) })) : null);
+        else {
+          body = React.createElement(React.Fragment, null,
+            React.createElement(BranchCommits, { branch, value: view, focusKey, onOpen: (c) => setCommit(c) }),
+            view.more ? React.createElement('div', { style: { padding: 12, opacity: 0.7, fontSize: 12 } }, t('changes.tree.more', { count: String(view.commits.length) })) : null);
+          if (branch.state !== 'main' && !branch.reached) foot = React.createElement(BranchMatch, { key: `${sessionId}:${branch.ref}`, sessionId, branch: branch.ref, ask: `${view.commits[0]?.sha}:${view.mainSha}:${asks}`, t });
+        }
       } else if (level === 'list') {
         if (view === undefined) body = note(t(failed ? 'changes.failed' : 'changes.loading'));
         else if (!view.repo) body = note(t('changes.noRepo'));
@@ -5184,7 +5194,7 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
       return React.createElement('section', { 'data-composer-plus-changes': '', style: { height: '100%', display: 'flex', flexDirection: 'column', fontSize: 13 } },
         openMessage === undefined ? null : React.createElement('style', null, JUMP_CSS),
         header, notes === undefined ? null : React.createElement(NotesBar, { sessionId, notes, inputActions, useInput, notify: (level, text) => notifyChat?.(sessionId, level, text), t }), bar,
-        React.createElement('div', { ref: scroller, style: { flex: 1, minHeight: 0, overflowY: 'auto', position: 'relative' } }, body));
+        React.createElement('div', { ref: scroller, style: { flex: 1, minHeight: 0, overflowY: 'auto', position: 'relative' } }, body), foot);
     }
 
     /** Feature ideas: a right-sidebar page that asks the chat's model for feature ideas about its project (one click, one

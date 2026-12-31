@@ -1673,7 +1673,7 @@ final class BranchTreeTests: XCTestCase {
     func testBranchMatch() throws {
         let m = try XCTUnwrap(BranchMatch(["match": ["main": "main", "total": 9, "equal": 3, "changed": 4]]))
         XCTAssertEqual(m.lines(bundle: uiBundle("en")), ["Commits with a match in main: 7 of 9", "Same change (spaces ignored): 3 · Similar change: 4",
-            "For information only. A similar change does not prove that main has the work, and squashed commits can show no match."])
+            "For information only. A match does not prove that main has the work: a similar change can miss a part of it, and the same change can be reverted later. Squashed commits can show no match. Merge commits are not counted."])
         XCTAssertEqual(m.lines(bundle: uiBundle("tr")).first, "main dalında karşılığı olan commit: 7 / 9")
         XCTAssertNil(BranchMatch([:])); XCTAssertNil(BranchMatch(["repo": true, "commits": [J]()])); XCTAssertNil(BranchMatch(["match": ["main": "main", "total": 9]]))
         func asks(_ state: String?, _ reached: Bool) -> Bool {
@@ -1682,6 +1682,14 @@ final class BranchTreeTests: XCTestCase {
         }
         XCTAssertTrue(asks("waiting", false)); XCTAssertTrue(asks("merged", false), "merged into a branch that main does not have")
         XCTAssertFalse(asks("merged", true)); XCTAssertFalse(asks("main", true)); XCTAssertFalse(asks(nil, false), "a Mac from before the map")
+        // The same commits ask no second time (back from a commit); a new branch commit, a new main commit and a pull do.
+        func key(_ tip: String, _ main: String?, _ pulls: Int) -> String {
+            var j: J = ["commits": [["sha": tip], ["sha": "old"]]]; j["mainSha"] = main
+            return BranchMatch.key(j, pulls: pulls)
+        }
+        XCTAssertEqual(key("a", "m", 0), key("a", "m", 0))
+        XCTAssertEqual(Set([key("a", "m", 0), key("b", "m", 0), key("a", "n", 0), key("a", nil, 0), key("a", "m", 1)]).count, 5)
+        XCTAssertFalse(BranchMatch.key([:], pulls: 0).isEmpty, "empty means: no commits yet")
     }
     func testCommitTags() {
         let side = GraphBranch(["ref": "refs/heads/side", "name": "side", "kind": "local", "sha": "s"])!

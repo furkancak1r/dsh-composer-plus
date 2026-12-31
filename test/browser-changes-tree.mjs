@@ -253,10 +253,20 @@ try {
       git(project, 'worktree', 'remove', side);
       await panel.getByRole('button', { name: 'Refresh' }).click(); await box('topic/matches').waitFor({ timeout: 8000 });
       assert.deepEqual(asked, [], 'the map asks for no match');
-      await box('topic/matches').click(); await note.waitFor({ timeout: 8000 });
-      assert.deepEqual((await note.innerText()).split('\n').map((line) => line.trim()).filter(Boolean), ['Commits with a match in main: 2 of 3', 'Same change (spaces ignored): 1 · Similar change: 1', 'For information only. A similar change does not prove that main has the work, and squashed commits can show no match.']);
+      // The answer waits here until the commits are on the screen: the note must not move them when it comes.
+      let answer; const held = new Promise((resolve) => { answer = resolve; });
+      const matchUrl = /composer-plus\.graph\?.*match=1/;
+      await page.route(matchUrl, async (route) => { await held; await route.continue(); });
+      await box('topic/matches').click();
+      const row = panel.locator('[data-composer-plus-commits="refs/heads/topic/matches"] [data-composer-plus-commit]').first();
+      await row.waitFor({ timeout: 8000 });
+      const rowTop = (await row.boundingBox()).y;
+      assert.equal(await note.count(), 0, 'no note before the answer');
+      answer(); await note.waitFor({ timeout: 8000 }); await page.unroute(matchUrl);
+      assert.equal((await row.boundingBox()).y, rowTop, 'the note does not move the commits');
+      assert.ok((await note.boundingBox()).y > rowTop, 'the note is below the commits');
+      assert.deepEqual((await note.innerText()).split('\n').map((line) => line.trim()).filter(Boolean), ['Commits with a match in main: 2 of 3', 'Same change (spaces ignored): 1 · Similar change: 1', 'For information only. A match does not prove that main has the work: a similar change can miss a part of it, and the same change can be reverted later. Squashed commits can show no match. Merge commits are not counted.']);
       assert.equal(asked.length, 1, 'one request for the open branch');
-      if (process.env.MATCH_PNG) await panel.screenshot({ path: process.env.MATCH_PNG });
       await panel.locator('[data-composer-plus-tree-back]').click(); await map.waitFor({ timeout: 2000 });
       for (const name of ['feature/login', 'main']) {
         await box(name).click(); await panel.locator(`[data-composer-plus-commits="refs/heads/${name}"]`).waitFor({ timeout: 8000 });

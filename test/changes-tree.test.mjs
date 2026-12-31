@@ -38,7 +38,7 @@ const MAIN = { repo: true, root: '/demo', branch: 'main', head: H, ref: 'refs/he
   c(I, [{ name: 'origin/main', kind: 'remote' }], 'Init', 1690000000)] };
 const SIDE = { repo: true, root: '/demo', branch: 'main', head: H, ref: 'refs/heads/side', more: false, commits: [
   c(S, [{ name: 'side', kind: 'local' }], 'Side work', 1699000000), c(I, [{ name: 'origin/main', kind: 'remote' }], 'Init', 1690000000)] };
-const OPEN = { repo: true, root: '/demo', branch: 'main', head: H, ref: 'refs/heads/open', more: false, commits: [c(S, [{ name: 'open', kind: 'local' }], 'Open')] };
+const OPEN = { repo: true, root: '/demo', branch: 'main', head: H, ref: 'refs/heads/open', mainSha: H, more: false, commits: [c(S, [{ name: 'open', kind: 'local' }], 'Open')] };
 const FILES = { repo: true, root: '/demo', branch: 'main', mode: 'commit', commit: S, files: [{ path: 'side.txt', added: 2, deleted: 0, binary: false }], total: 1, added: 2, deleted: 0 };
 const PENDING = { repo: true, root: '/demo', branch: 'main', mode: 'pending', files: [{ path: 'spike.txt', added: 3, deleted: 1, binary: false }], total: 1, added: 3, deleted: 1 };
 const UNCOMMITTED = { repo: true, root: '/demo', branch: 'main', upstream: 'origin/main', mode: 'uncommitted', files: [], total: 0, added: 0, deleted: 0 };
@@ -298,22 +298,35 @@ for (const [ref, shows] of [['refs/heads/main', false], ['refs/heads/side', fals
   assert.ok(sub(BranchCommits)); assert.equal(label() !== undefined, shows, `${ref}: ${shows ? 'a label' : 'no label'}`);
   if (!shows) { back().p.onClick(); await render(); }
 }
-assert.ok(!urls.some((u) => u.includes('match=')), 'the page itself never asks for the matches');
-// A new commit on the branch, or ⟳, asks again (another key); the 15 s refresh alone does not.
-const keyOf = () => label().p.key; const firstKey = keyOf(); const asked = urls.length; timerRun(); await render();
-assert.equal(urls.length, asked + 1, 'the timer reads the commits again'); assert.equal(keyOf(), firstKey, 'and does not start the comparison again');
-await refresh(); const secondKey = keyOf(); assert.notEqual(secondKey, firstKey, '⟳ asks again');
-OPEN.commits.unshift(c(M, [], 'New work')); await refresh(); assert.notEqual(keyOf(), secondKey, 'a new tip');
+// The note is below the scroll box of the commits: no row moves when it comes or goes.
+{ const parts = out.c; const k = parts.findIndex((e) => e?.p?.ref !== undefined); assert.equal(find(parts[k], (e) => e.t === BranchMatch), undefined, 'not between the rows'); assert.equal(parts[k + 1].t, BranchMatch, 'below them'); }
+// The 15 s refresh alone does not start the comparison again. A new commit on the branch, a new commit on the main branch
+// and ⟳ do, each one time (`ask` changes; the key stays, so the old answer stays on screen until the new one comes).
+const askOf = () => label().p.ask; const key = label().p.key; const seen = [askOf()]; const asked = urls.length;
+const tick = async () => { timerRun(); await render(); };
+await tick(); assert.equal(urls.length, asked + 1, 'the timer reads the commits again'); assert.equal(askOf(), seen[0], 'and does not start the comparison again');
+OPEN.commits.unshift(c(M, [], 'New work')); await tick(); assert.ok(!seen.includes(askOf()), 'a new tip of the branch, without ⟳'); seen.push(askOf());
+OPEN.mainSha = I; await tick(); assert.ok(!seen.includes(askOf()), 'a new tip of the main branch, without ⟳'); seen.push(askOf());
+await refresh(); assert.ok(!seen.includes(askOf()), '⟳ asks again'); seen.push(askOf());
+await tick(); assert.equal(askOf(), seen.at(-1), 'one time for each ⟳');
+// ⟳ with a new tip: the page asks one time, when the new commits are here.
+OPEN.commits.unshift(c(H, [], 'More work')); find(out, (e) => e.p?.['aria-label'] === 'changes.refresh').p.onClick();
+at = 0; effects = []; out = ChangesTab({ sessionId: 'chat-1', t, openLastTurn: () => {} }); for (const f of effects) f();
+assert.equal(askOf(), seen.at(-1), 'not before the commits'); await new Promise((r) => setTimeout(r, 0)); await render();
+assert.equal(askOf(), `${H}:${I}:${Number(seen.at(-1).split(':')[2]) + 1}`, 'the new tip and ⟳ in one change'); assert.equal(label().p.key, key, 'the same part');
 // The part itself: one request, then the text; nothing before the answer, without a count and after an error.
-const part = async (answer, unmount = false) => {
+const part = async (answer, unmount = false, next = undefined) => {
   const keep = slots; slots = []; const asked = []; const old = globalThis.fetch;
-  globalThis.fetch = async (url, init) => { asked.push(url); part.signal = init.signal; return answer(); };
-  const show = () => { at = 0; effects = []; const v = BranchMatch(label().p); for (const f of effects) f(); return v; };
+  globalThis.fetch = async (url, init) => { asked.push(url); part.signal = init.signal; return (asked.length === 1 ? answer : next)(); };
+  const show = (more) => { at = 0; effects = []; const v = BranchMatch({ ...label().p, ...more }); for (const f of effects) f(); return v; };
   try {
     assert.equal(show(), null, 'nothing before the answer');
     if (unmount) for (const s of slots) s?.cleanup?.();
     await new Promise((r) => setTimeout(r, 0)); const v = show(); assert.equal(asked.length, 1, 'one request');
-    assert.equal(asked[0], '/api/composer-plus.graph?sessionId=chat-1&ref=refs%2Fheads%2Fopen&match=1'); return v;
+    assert.equal(asked[0], '/api/composer-plus.graph?sessionId=chat-1&ref=refs%2Fheads%2Fopen&match=1');
+    if (next === undefined) return v;
+    const more = { ask: 'again' }; assert.equal(text(show(more)), text(v), 'a new `ask`: the old answer stays until the new one comes');
+    await new Promise((r) => setTimeout(r, 0)); const w = show(more); assert.equal(asked.length, 2, 'one more request'); return w;
   } finally { globalThis.fetch = old; slots = keep; }
 };
 const answer = (body, ok = true) => () => ({ ok, status: ok ? 200 : 500, json: async () => body });
@@ -325,4 +338,26 @@ assert.ok(text(await part(answer({ match: { main: 'main', total: 2, equal: 0, ch
 // No count, an older Host (it sends the commits), an error, no network: no text.
 for (const [name, how] of [['no count', answer({})], ['older Host', answer(OPEN)], ['error', answer({ error: 'x' }, false)], ['no network', () => { throw new Error('offline'); }]]) assert.equal(await part(how), null, name);
 assert.equal(await part(answer({ match: { main: 'main', total: 9, equal: 3, changed: 4 } }), true), null, 'an answer after the page is gone changes nothing'); assert.equal(part.signal.aborted, true);
+// Asked again: the new count replaces the old one; no count or an error takes the old note away (it can be wrong now).
+const first = answer({ match: { main: 'main', total: 9, equal: 3, changed: 4 } });
+assert.ok(text(await part(first, false, answer({ match: { main: 'main', total: 9, equal: 5, changed: 4 } }))).includes('"count":"9","total":"9"'));
+for (const [name, how] of [['no count', answer({})], ['error', answer({ error: 'x' }, false)], ['no network', () => { throw new Error('offline'); }]]) assert.equal(await part(first, false, how), null, `then ${name}`);
+// The text, in each language: no match (also an equal one) is a proof, and merge commits are not in the count. The feature
+// page and the limits page say it too.
+const SAYS = {
+  en: ['A match does not prove', 'Merge commits are not counted.'], zh: ['有对应提交并不能证明', '合并提交不计入。'],
+  tr: ['Karşılığı olması', 'Birleştirme commit’leri sayılmaz.'], es: ['Una coincidencia no demuestra', 'Los commits de fusión no se cuentan.'],
+  'pt-BR': ['Um correspondente não prova', 'Commits de mesclagem não são contados.'], fr: ['Une correspondance ne prouve pas', 'Les commits de fusion ne sont pas comptés.'],
+  de: ['Eine Entsprechung beweist nicht', 'Merge-Commits werden nicht gezählt.'], ru: ['Соответствие не доказывает', 'Коммиты слияния не учитываются.'],
+  ja: ['対応するコミットがあっても', 'マージコミットは数えません。'], ko: ['대응하는 커밋이 있어도', '병합 커밋은 세지 않습니다.'],
+  id: ['Adanya padanan tidak membuktikan', 'Commit merge tidak dihitung.'], vi: ['Việc có bản tương ứng không chứng minh', 'Commit merge không được đếm.'],
+  hi: ['मेल होना यह साबित नहीं करता', 'मर्ज कमिट नहीं गिने जाते।'],
+};
+const read = (file) => readFileSync(new URL('../' + file, import.meta.url), 'utf8');
+const [enNote, zhNote] = [...src.matchAll(/^ +'changes\.match\.note': '(.+)',$/gm)].map((m) => m[1]);
+for (const [lang, [proof, merges]] of Object.entries(SAYS)) {
+  const note = lang === 'en' ? enNote : lang === 'zh' ? zhNote : /"changes\.match\.note": "(.+)"/.exec(read(`locales/${lang}.json`))[1];
+  assert.ok(note.includes(proof) && note.includes('{main}'), `${lang}: a match is no proof: ${note}`); assert.ok(note.endsWith(merges), `${lang}: merge commits: ${note}`);
+  for (const page of [`docs/features/${lang}.md`, `docs/limits/${lang}.md`]) assert.ok(read(page).includes(merges), `${page}: merge commits`);
+}
 console.log('changes Tree checks passed (opens on the branch map; cards filter; box → commits → files; Merged → merge commit; Waiting → pending files; back, marks, gone branch, per chat; commit matches)');

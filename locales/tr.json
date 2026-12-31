@@ -4008,7 +4008,7 @@
     "changes.map.partial": "Bu deponun geçmişi uzun: yalnızca en yeni commit’ler okundu, bu yüzden bazı oklar yanlış olabilir.",
     "changes.match.count": "{main} dalında karşılığı olan commit: {count} / {total}",
     "changes.match.kinds": "Aynı değişiklik (boşluklar sayılmaz): {equal} · Benzer değişiklik: {changed}",
-    "changes.match.note": "Yalnızca bilgi içindir. Benzer değişiklik, işin {main} dalında olduğunu kanıtlamaz. Squash ile birleştirilen commit’lerin karşılığı görünmeyebilir.",
+    "changes.match.note": "Yalnızca bilgi içindir. Karşılığı olması, işin {main} dalında olduğunu kanıtlamaz: benzer değişiklikte bir parça eksik olabilir, aynı değişiklik de sonradan geri alınabilir. Squash ile birleştirilen commit’lerin karşılığı görünmeyebilir. Birleştirme commit’leri sayılmaz.",
     "notify.updated": "Composer Plus {version} yüklendi. Kullanmak için dsh’yi yeniden başlatın.",
     "notify.applied": "Composer Plus {version} yüklendi ve çalışıyor.",
     "feature.autoUpdate": "Otomatik güncellemeler",

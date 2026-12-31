@@ -23,20 +23,23 @@ Limits: no live update, no release, no removal of a branch or a folder. The merg
 
 ## Change
 
-- `branchMatches` (index.js): both tips from `branchList`, the main branch from `mainBranch`, the count of both sides (no merge commits), then `git cherry`, then `git range-diff` for the rest. At most 100 commits on each side and 4 seconds in total. The Host keeps the last results by the ids of both tips.
-- `GET composer-plus.graph?sessionId&ref&match=1` gives `{ match: { main, total, equal, changed } }`, or no `match`. An older Host ignores `match=1` and sends the commits, so the client shows no label.
-- `BranchMatch` (src/client/30-core.js): its own component and request, only for a branch that the main branch does not have. The commit list does not wait for it.
+- `branchMatches` (index.js): both tips from `branchList`, the main branch from `mainBranch`, the count of both sides (no merge commits), then `git cherry`, then `git range-diff` for the rest. At most 100 commits on each side and 4 seconds in total. No count in a shallow repository. The Host keeps the last 50 results by the ids of both tips.
+- `GET composer-plus.graph?sessionId&ref&match=1` gives `{ match: { main, total, equal, changed } }`, or no `match`. An older Host ignores `match=1` and sends the commits, so the client shows no label. The commits answer (`ref` without `match`) also has `mainSha`.
+- `BranchMatch` (src/client/30-core.js): its own component and request, only for a branch that the main branch does not have. The commit list does not wait for it. The note is below the scroll box, so no row moves.
 - Texts in 13 languages, the feature page, `llms.txt`, the limits pages and the FAQ about squash.
 - It is a part of `changesPanel`: no new switch and no new screenshot. The guards do not use `branchMatches`.
-- Only a full count is kept. An error or the time limit is not kept, so the next open or ⟳ tries again. The 15 s timer does not ask again.
-- Tether: the same note in `BranchView` (`BranchMatch` in Core.swift), with the words of the web UI. An older Mac sends no count, so there is no note. It is not installed on the iPhone.
+- Only a full count is kept. An error or the time limit is not kept, so the next open or ⟳ tries again. The 15 s timer asks again only when the branch or the main branch has a new tip.
+- Tether: the same note in `BranchView` (`BranchMatch` in Core.swift) below the list, with the words of the web UI. An older Mac sends no count, so there is no note. It is not installed on the iPhone.
 
 ## Known limits
 
 - When the branch took the main branch in by a merge, the count can be too low. It is never too high for this reason.
 - A `textconv` of the user's own git settings runs in `git range-diff`, and `--no-textconv` does not stop it.
+- The 4 seconds do not include the read of the session before the comparison. A few very large commits have no memory limit of their own.
+- The tests ran on git 2.54.0 on this Mac and on the git versions of the CI machines. Other versions are not tested.
+- No native speaker checked the 12 translations.
 
-## Checks (2026-12-31)
+## Checks before the review (2026-12-31, on `cb478554`)
 
 - `test/browser-changes-tree.mjs`: PASS on dsh 0.2.1-rc.2 and 0.3.0-rc.5 (headless, temporary DSH_HOME). The new step 5b reads "2 of 3" with 1 equal and 1 similar commit, and sees one request. Its first run was red: the test's similar commit was too different for `range-diff`. The test data changed, not the code.
 - `test/merged-worktree-cleanup.test.mjs` (the new test and two others) and `test/removal-guard.test.mjs`: pass. An equal cherry-pick in main opens neither guard.
@@ -62,6 +65,28 @@ The reviewer found no data-loss path: no guard and no cleanup uses the count.
 - P4-11, `docs/ROUTES.md` and the comment say that a git error gives no count. A failed `git for-each-ref` answers 500.
 - P4-12, `MATCH_PNG` in `test/browser-changes-tree.mjs` is an undocumented hook.
 - P4-13, not run by the reviewer: older git ignores `GIT_NO_LAZY_FETCH`. The 4 s do not include the session read. A few very large commits have no memory limit.
+
+## Corrections (2026-12-31)
+
+- P2-1 and P2-3: the note says in 13 languages that a match (also an equal one) is no proof, that the same change can be reverted later, and that merge commits are not counted. The feature pages and the limits pages say it too. Test: the last part of `test/changes-tree.test.mjs`, and a merge with its own file in `test/changes.test.mjs`.
+- P2-2: `git rev-parse --is-shallow-repository` must answer `false`, or there is no count. Tests: a shallow clone, and a clone where only main is shallow.
+- P3-4 and P4-13: the git commands of the count run with `log.showSignature=false` and `GIT_ALLOW_PROTOCOL=none` (in place of `GIT_NO_LAZY_FETCH`). Tests: a signed commit with a fake gpg, and a partial clone. The two other limits of P4-13 stay (see "Known limits").
+- P3-5: the phone waits up to 10 s on one address, and the gateway stops the Host request when the phone leaves (`graph` only reads). Test: `test/tether-gateway.test.mjs`.
+- P3-6 and P4-10: the note is below the commits, on the web and on the phone. The old count stays until the new one comes. One key (`branch tip : main tip : ⟳`) starts one request. Tests: `test/changes-tree.test.mjs`, and `test/browser-changes-tree.mjs` measures that the first row does not move.
+- P3-7: tests for the signal, the cache of the route, the limit of 50, the two default limits and the new keys. The root is not in the cache key now: two ids have the same count in each folder. `--no-notes` is gone: on git 2.54.0 the count is the same with a long note and without this option, and the test of the note stays.
+- P3-8: es, fr, pt-BR, vi and de use the same words in the UI and in the docs.
+- P4-9: `BranchMatch.key` in Core.swift: the same commits ask no second time. Test: `testBranchMatch`.
+- P4-11: the comment and `docs/ROUTES.md` say when the answer is `{}` and when it is 500.
+- P4-12: `MATCH_PNG` is gone.
+
+Proof that the tests can fail: a temporary script changed the source only in memory (18 changes: each P2 correction, gpg, partial clone, merge commits, the cache and its limit, the two default limits, the signal, `mainSha`, the gateway, and the three reasons to ask again). Each of the 18 runs ended with an assertion error. The script is deleted. The proof found two weak tests: the note test passed also without `--no-notes` (so the option is gone), and a red gateway test did not end (it ends now).
+
+## Checks after the corrections (2026-12-31, on this Mac, before the commit of the corrections)
+
+- `npm test`: 241/241, exit 0, 166 s (4 jobs).
+- `test/browser-changes-tree.mjs`: PASS on dsh 0.2.1-rc.2 and 0.3.0-rc.5 (headless, temporary DSH_HOME). It reads the new note, and the first commit row does not move when the count comes.
+- All iOS tests on the simulator iPhone 17 Pro (iOS 26.5): 144 pass, 3 skipped, 0 fail. `testBranchMatch` passes. No test draws the note of `BranchView`, and it is not installed on the iPhone.
+- Open: push of this branch, and the 11 CI jobs on its last commit. The merge into main is a separate decision.
 
 # Proof that the test of a review fix can fail (branch fix/review-test-failure-proof-clean, base main be236208, 2026-12-30; not live)
 

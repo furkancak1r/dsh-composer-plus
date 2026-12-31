@@ -2031,11 +2031,16 @@ struct BranchMatch: Equatable {
     }
     /// Only for a branch that the main branch does not have, as on the Mac.
     static func asks(_ b: GraphBranch) -> Bool { !b.state.isEmpty && b.state != "main" && !b.reached }
+    /// What a count belongs to, from the commits' answer: the branch's newest commit, the main branch's commit and the
+    /// number of pulls to refresh. The same key asks no second time (a return from a commit), a new one does.
+    static func key(_ j: J, pulls: Int) -> String {
+        "\((j["commits"] as? [J])?.first?["sha"] as? String ?? ""):\(j["mainSha"] as? String ?? ""):\(pulls)"
+    }
     /// The Mac's three lines: the count, the two kinds, and that it is no proof.
     func lines(bundle: Bundle = uiStrings) -> [String] {
         [String(localized: "changes.match.count", defaultValue: "Commits with a match in \(main): \(equal + changed) of \(total)", bundle: bundle),
          String(localized: "changes.match.kinds", defaultValue: "Same change (spaces ignored): \(equal) · Similar change: \(changed)", bundle: bundle),
-         String(localized: "changes.match.note", defaultValue: "For information only. A similar change does not prove that \(main) has the work, and squashed commits can show no match.", bundle: bundle)]
+         String(localized: "changes.match.note", defaultValue: "For information only. A match does not prove that \(main) has the work: a similar change can miss a part of it, and the same change can be reverted later. Squashed commits can show no match. Merge commits are not counted.", bundle: bundle)]
     }
 }
 /// The tags on a commit row of an open branch: not that branch itself; the current branch first, then local branches,

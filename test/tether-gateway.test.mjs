@@ -393,6 +393,16 @@ test('composer-plus routes: allowlisted methods pass with the query or body; swi
     phoneLeaves.abort()
     assert.equal(await leaving, 'gone')
     assert.equal(await Promise.race([t.dsh.hung.then(() => 'closed'), sleep(2000).then(() => 'still open')]), 'closed', 'dsh\'s request closes with the phone\'s')
+    // The branch tree only reads: the git processes of a commit match stop when the phone leaves the branch.
+    t.dsh.hang = 'graph'; t.dsh.hung = undefined
+    const reader = new AbortController()
+    const reading = call(t.gw, 'GET', '/plus/graph?sessionId=s&ref=refs%2Fheads%2Fx&match=1', undefined, auth, undefined, reader.signal).catch(() => 'gone')
+    await waitFor(() => t.dsh.hung !== undefined)
+    reader.abort()
+    assert.equal(await reading, 'gone')
+    const match = await Promise.race([t.dsh.hung.then(() => 'closed'), sleep(2000).then(() => 'still open')])
+    t.dsh.hungRes.end() // an answer that stays open would keep a red test from its end
+    assert.equal(match, 'closed', 'a commit match stops with the phone\'s request')
     // A route that changes the chat runs to its end on the Mac: the phone's first address gives up after 5 s, and a
     // rollback stopped there would stop the turn but never write its marker or the files.
     t.dsh.hang = 'rollback'; t.dsh.hung = undefined

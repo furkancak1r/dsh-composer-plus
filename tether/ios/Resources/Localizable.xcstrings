@@ -13136,13 +13136,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "For information only. A similar change does not prove that %@ has the work, and squashed commits can show no match."
+            "value": "For information only. A match does not prove that %@ has the work: a similar change can miss a part of it, and the same change can be reverted later. Squashed commits can show no match. Merge commits are not counted."
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Yalnızca bilgi içindir. Benzer değişiklik, işin %@ dalında olduğunu kanıtlamaz. Squash ile birleştirilen commit’lerin karşılığı görünmeyebilir."
+            "value": "Yalnızca bilgi içindir. Karşılığı olması, işin %@ dalında olduğunu kanıtlamaz: benzer değişiklikte bir parça eksik olabilir, aynı değişiklik de sonradan geri alınabilir. Squash ile birleştirilen commit’lerin karşılığı görünmeyebilir. Birleştirme commit’leri sayılmaz."
           }
         }
       }
