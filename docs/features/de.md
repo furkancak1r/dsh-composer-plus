@@ -1392,22 +1392,9 @@
 </td>
 <td valign="top">
 
-<a id="feature-reviewlock"></a>Standardmäßig aus. In Einstellungen → Composer Plus → Review-Sperre aktivieren. In einem Chat, dessen Aufgabe die after_review-Merge-Zeile enthält, zeichnet der Host den Projektbaum vor und nach jedem Lauf des Prüfer-Subagenten über den Turn-rollback-Schnappschussspeicher auf. Ein Review besteht nur, wenn der Prüfer keine Datei geändert hat und seine letzte Nachricht ein klares Urteil gibt (der review-guard-Satz ohne Befunde, review-guard-Befundzeilen oder Verdict: ready). Sonst werden ein git merge auf main, ein git push oder send-pack nach main oder gh pr merge vor der Ausführung verweigert, das Modell liest den Grund und beendet seinen Zug, und Subagenten des Chats können ebenfalls nicht mergen. Ein Prüfer-Lauf, der nicht abgeschlossen wurde, blockiert ebenfalls. Schnappschussfehler und ein schreibfähiger Werkzeugaufruf eines anderen Agenten im selben echten Ordner während des Reviews blockieren den Merge ebenfalls. Die Sperre startet nie eine weitere Review-Runde. Schalter des Hosts nur auf dem Desktop.
+<a id="feature-reviewlock"></a>Standardmäßig aus. In Einstellungen → Composer Plus → Review-Sperre aktivieren. In einem Chat, dessen Aufgabe die after_review-Merge-Zeile enthält, zeichnet der Host den Projektbaum vor und nach jedem Lauf des Prüfer-Subagenten über den Turn-rollback-Schnappschussspeicher auf. Ein Review besteht nur, wenn der Prüfer keine Datei geändert hat und seine letzte Nachricht ein klares Urteil gibt (der review-guard-Satz ohne Befunde, review-guard-Befundzeilen oder Verdict: ready). Sonst werden ein git merge auf main, ein git push oder send-pack nach main oder gh pr merge vor der Ausführung verweigert, das Modell liest den Grund und beendet seinen Zug, und Subagenten des Chats können ebenfalls nicht mergen. Nach einem Befund P0, P1 oder P2 läuft der Merge nur, wenn ein Commit nach diesem Review eine Datei geändert hat und die Test-Sperre für das Projekt an ist; ein zweites Review ist nicht nötig. Ein Prüfer-Lauf, der nicht abgeschlossen wurde, blockiert ebenfalls. Schnappschussfehler und ein schreibfähiger Werkzeugaufruf eines anderen Agenten im selben echten Ordner während des Reviews blockieren den Merge ebenfalls. Die Sperre startet nie eine weitere Review-Runde. Schalter des Hosts nur auf dem Desktop.
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/reviewLock.webp"><img src="../../assets/features/reviewLock.webp" width="160" alt="Screenshot: Review-Sperre"></a></td>
-</tr>
-<tr>
-<td align="center" valign="top">
-
-**Test-Sperre**
-
-</td>
-<td valign="top">
-
-<a id="feature-testgate"></a>Standardmäßig aus. In Einstellungen → Composer Plus → Test-Sperre aktivieren. Danach wartet in jedem Chat und Subagenten ein Merge oder Push nach main, bis der Test des Projekts mit genau denselben Dateien bestanden hat. Der Host führt den Testbefehl in einem sauberen Arbeitsbaum mit diesen Dateien aus, und der Chat zeigt den Befehl und den Exit-Code. Schlägt der Test fehl oder dauert er zu lange, wird der Aufruf vor der Ausführung verweigert und der Agent liest den Grund. Jedes Projekt hat eine Zeile mit eigenem Testbefehl (zum Beispiel `RUN_SCRIPT_TESTS=1 npm test`) und Zeitlimit. Ein Projekt ohne Testbefehl kann nicht nach main mergen, bis du einen schreibst oder **Ohne Test mergen** wählst.
-
-</td>
-<td align="center" valign="top"><a href="../../assets/features/testGate.webp"><img src="../../assets/features/testGate.webp" width="160" alt="Screenshot: Test-Sperre"></a></td>
 </tr>
 </table>

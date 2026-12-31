@@ -3,11 +3,12 @@
 // the agent, so the model reads the reason and ends its turn), and never starts a review round.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { installReviewLock, provideReviewLockHost, classifyVerdict, reviewOutcome, writeCapableTool, targetsMain, pushArgs, pushDestination, gitSubcommand, REVIEW_LOCK_PATH, REVIEW_CLEAN } from '../src/review-lock.mjs';
-import { snapshotStore, runGit, shellCommands } from '../index.js';
+import { installReviewLock, provideReviewLockHost, classifyVerdict, isReviewerRun, reviewOutcome, reviewTask, taskOf, writeCapableTool, targetsMain, pushArgs, pushDestination, gitSubcommand, REVIEW_LOCK_PATH, REVIEW_CLEAN } from '../src/review-lock.mjs';
+import { mainChanges } from '../src/main-changes.mjs';
+import { MERGE_MAIN_LINES, snapshotStore, runGit, shellCommands, withTaskLines } from '../index.js';
 
 const subprocess = {
   resolveExecutable: async () => execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim(),
@@ -23,10 +24,19 @@ const subprocess = {
   },
 };
 const git = (cwd, ...a) => execFileSync('git', ['-c', 'maintenance.auto=false', ...a], { cwd, encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } });
+// The same helpers as index.js gives: git with options, the working trees, and the reader of Test gate.
+const readGit = (cwd, args, signal, options) => runGit(subprocess, cwd, args, signal, options);
+const worktrees = async (cwd) => git(cwd, 'worktree', 'list', '--porcelain').trim().split('\n\n').map((b, i) => ({ path: /^worktree (.*)/.exec(b)[1], main: i === 0, branch: /^branch refs\/heads\/(.*)$/m.exec(b)?.[1] }));
+const readChanges = async ({ text, pwsh, cwd, signal }) => {
+  const seen = {};
+  const commands = shellCommands(text, pwsh, 0, false, seen);
+  return mainChanges({ text, commands, over: seen.over === true, cwd, dataPrograms: new Set(['echo', 'printf', 'grep', 'git', 'gh', 'cat', 'npm']), runGit: readGit, signal });
+};
 provideReviewLockHost({ shellCommands, argsOf: (raw) => (typeof raw === 'string' ? JSON.parse(raw) : raw), desktopRequest: () => true,
   json: (v, s = 200) => new Response(JSON.stringify(v), { status: s, headers: { 'content-type': 'application/json' } }) });
 const root = mkdtempSync(join(tmpdir(), 'cp-review-lock-'));
 const locks = [];
+const starts = []; // the before snapshot of each run, also of a run that is no review: it must end before the folder goes
 const findings = '[P3] src/x.mjs:10 - `const a = 1` - A minor finding.';
 const blockingP2 = '[P2] src/x.mjs:10 - `const a = 1` - An actionable P2 finding.';
 const blockingP1 = '[P1] src/x.mjs:12 - `const b = 2` - A P1 bug.';
@@ -49,7 +59,7 @@ try {
     const ctx = { logger: { warn: (text) => { warnings.push(text); } },
       on: (name, fn, opts) => { const list = events.get(name) ?? []; if (opts?.prepend) list.unshift(fn); else list.push(fn); events.set(name, list); },
       connection: { fetch: { register: (r) => routes.set(r.path, r) } } };
-    const host = { ctx, events, routes, agents, cancelled, warnings, emit: (name, ...args) => { for (const fn of events.get(name) ?? []) fn(...args); } };
+    const host = { ctx, events, routes, agents, cancelled, warnings, gate: 'on', asked: [], git: readGit, emit: (name, ...args) => { for (const fn of events.get(name) ?? []) fn(...args); } };
     const main = { id: chatId, status: 'running', session: { header: { cwd, origin: 'user' },
       snapshotEvents: () => [{ seq: 1, type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text: 'Merge after review.' }] } }] } };
     main.cancel = (cause) => { cancelled.push(cause); };
@@ -57,7 +67,9 @@ try {
     const home = join(root, 'home-' + chatId); mkdirSync(join(home, 'storages', 'dsh-composer-plus'), { recursive: true });
     if (switchOnFile) writeFileSync(join(home, 'storages', 'dsh-composer-plus', 'review-lock.json'), JSON.stringify({ on: true }));
     const lock = installReviewLock(ctx, home, { snapshots: store, get: (name) => (name === 'agents' ? { get: (id) => agents.get(id) } : undefined),
-      mergeKept: () => chatId !== 'chat-plain', quietTools, cwdOf: (s) => s?.header?.cwd, runGit: (c, args, signal) => runGit(subprocess, c, args, signal), ...(enable ? { on: true } : {}) });
+      mergeKept: () => chatId !== 'chat-plain', quietTools, cwdOf: (s) => s?.header?.cwd, runGit: (...a) => host.git(...a), worktrees,
+      mainChanges: async (call) => { if (host.unread) throw host.unread; return readChanges(call); },
+      testGate: async (project) => { host.asked.push(project); if (host.gate instanceof Error) throw host.gate; return host.gate; }, ...(enable ? { on: true } : {}) });
     locks.push(lock); host.lock = lock;
     /** One tool call through every pre-execute listener, nested as dsh runs them (cordis `waterfall`: outermost first).
      * `inner` is the decision of the gates below this plugin. */
@@ -66,11 +78,12 @@ try {
       const next = async () => { const fn = list.shift(); return fn ? fn(exec, next) : { kind: inner }; };
       return next();
     };
-    host.pre = (name, command, agent = main) => call({ name, arguments: { command }, agent });
+    host.pre = (name, command, agent = main, more = {}) => call({ name, arguments: { command, ...more }, agent });
     host.tool = (name, agent, inner) => call({ name, arguments: {}, agent }, inner);
-    host.start = (runId, childId, parent = chatId) => {
-      agents.set(childId, { id: childId, session: { header: { cwd, origin: 'subagent', parentSession: parent } } });
+    host.start = (runId, childId, parent = chatId, folder = cwd) => {
+      agents.set(childId, { id: childId, session: { header: { cwd: folder, origin: 'subagent', parentSession: parent } } });
       host.emit('subagent/start', { runId, id: childId, parentSessionId: parent, local: true, provider: 'in-process' });
+      starts.push(lock.runs.get(runId)?.ready);
     };
     /** The Host took the before snapshot of this run (or decided that the run does not count). */
     host.started = (runId) => reached(lock.runs.get(runId).ready, `the start of ${runId} is recorded`);
@@ -406,19 +419,38 @@ try {
     assert.equal((await merge(h)).kind, 'allow', 'merge passes after worker + clean reviewer');
     writeFileSync(join(repo, 'file.txt'), 'one\n');
   }
-  // 24. Phase 3A: open P0/P1/P2 findings (including bulleted/unformatted lines alongside P3) block merge into main; a clean re-review started after fixes supersedes blocking-findings (unlike integrity failures).
+  /** A repository of its own: main has one commit, and feat/x has one more, which the review reads. main is checked out. */
+  const project = (name) => {
+    const dir = join(root, name); mkdirSync(dir); git(dir, 'init', '-q', '-b', 'main');
+    const save = (files, message = 'c') => { for (const [file, text] of Object.entries(files)) writeFileSync(join(dir, file), text); git(dir, 'add', '--', ...Object.keys(files)); git(dir, 'commit', '-qm', message); };
+    save({ 'file.txt': 'one\n' }); git(dir, 'branch', 'feat/x');
+    const p = { dir, git: (...a) => git(dir, ...a),
+      on: (branch, act) => { git(dir, 'checkout', '-q', branch); try { act(); } finally { git(dir, 'checkout', '-q', 'main'); } },
+      commit: (branch, files) => p.on(branch, () => save(files)) };
+    p.commit('feat/x', { 'file.txt': 'two\n' });
+    return p;
+  };
+  const review = async (h, runId, output, stopReason) => { h.start(runId, `${h.main.id}-${runId}`); await h.started(runId); await h.end(runId, output, stopReason); };
+  /** A chat in a repository of its own, after a review of feat/x with this output. */
+  const reviewed = async (name, output = blockingP1, prepare = () => {}) => {
+    const p = project(name); await prepare(p);
+    const h = setup({ chatId: `chat-${name}`, cwd: p.dir });
+    await review(h, 'run-1', output);
+    return { p, h };
+  };
+  const denied = async (answer, reason, message) => { const res = await answer; assert.equal(res.kind, 'deny', message); assert.match(res.reason, reason, message); };
+  const allowed = async (answer, message) => { const res = await answer; assert.equal(res.kind, 'allow', `${message}: ${res.reason}`); };
+  const NO_CHANGE = /P0\/P1\/P2 findings.*no commit in this command changes a file after that review.*A second review is not necessary/;
+  // 24. Open P0/P1/P2 findings (also in a list and next to a P3) block the merge into main. A clean second review does not
+  // clear them: a file change after the review does.
   for (const [label, text] of [['P0', blockingP0], ['P1', blockingP1], ['P2', blockingP2], ['bulleted P1 + P3', `${findings}\n- [P1] b.js:2 - \`eval(y)\` - critical RCE`], ['unquoted P0 + P3', `${findings}\n[P0] b.js:2 - eval(y) - critical RCE`]]) {
     assert.equal(classifyVerdict(text).kind, 'blocking-findings', `${label} classified as blocking-findings`);
-    const h = setup({ chatId: `chat-block-${label.replace(/\W+/g, '-')}` });
-    h.start(`run-${label}`, `child-${label}`); await h.started(`run-${label}`);
-    await h.end(`run-${label}`, text);
-    const res = await merge(h);
-    assert.equal(res.kind, 'deny', `${label} finding blocks merge into main`);
-    assert.match(res.reason, /P0\/P1\/P2 findings/);
-    // A subsequent clean review started after blocking-findings ended unlocks merge.
-    h.start(`run-fix-${label}`, `child-fix-${label}`); await h.started(`run-fix-${label}`);
-    await h.end(`run-fix-${label}`, REVIEW_CLEAN);
-    assert.equal((await merge(h)).kind, 'allow', `${label}: subsequent clean re-review supersedes blocking-findings`);
+    const { p, h } = await reviewed(`block-${label.replace(/\W+/g, '-')}`, text);
+    await denied(merge(h), NO_CHANGE, `${label} finding blocks merge into main`);
+    await review(h, 'run-2', REVIEW_CLEAN);
+    await denied(merge(h), NO_CHANGE, `${label}: a clean second review without a file change clears nothing`);
+    p.commit('feat/x', { 'file.txt': 'corrected\n' });
+    await allowed(merge(h), `${label}: corrected after the review, Test gate on`);
   }
   // 25. Phase 3A: mergeTargetsMain is fail-closed when shellCommands throws on a git/gh command.
   {
@@ -432,5 +464,273 @@ try {
       provideReviewLockHost({ shellCommands });
     }
   }
+  // 26. Files changed after the review, but no test runs: Test gate is off, skipped for the project, or not readable. The
+  // reason names what is missing, and a clean second review does not replace the test.
+  for (const [name, gate, reason] of [['off', 'off', /Test gate is off, so no test runs/], ['skipped', 'skipped', /Test gate is set to "Merge without a test" for this project/],
+    ['error', new Error('test-gate.json is damaged'), /Test gate is not readable \(test-gate\.json is damaged\)/]]) {
+    const { p, h } = await reviewed(`gate-${name}`);
+    h.gate = gate; p.commit('feat/x', { 'file.txt': 'corrected\n' });
+    await denied(merge(h), reason, `Test gate ${name}`);
+    await review(h, 'run-2', REVIEW_CLEAN);
+    await denied(merge(h), reason, `Test gate ${name}, after a clean second review`);
+    assert.deepEqual([...new Set(h.asked)], [realpathSync(p.dir)], 'the lock asks for the project of the repository');
+    h.gate = 'on';
+    await allowed(merge(h), `Test gate on again after ${name}`);
+  }
+  // 27. Changes that correct nothing: a merge of main into the branch, a rebase, an amend, an empty commit, a commit of the
+  // files that the reviewer already saw, and the plan file. A correction after each of them opens the lock.
+  // Findings 6 and 7 of the review: an attempt that a revert takes back, and a clean rebase or squash next to a change that
+  // main made in the same file (main changes line 1, the branch has line 3).
+  const lines = (changed) => `${[1, 2, 3, 4, 5].map((n) => changed[n] ?? n).join('\n')}\n`;
+  const nearBranch = (p) => { p.commit('main', { 'lines.txt': lines({}) }); p.on('feat/x', () => p.git('merge', '-q', '--no-edit', 'main')); p.commit('feat/x', { 'lines.txt': lines({ 3: 'three' }) }); };
+  const nearMain = (p) => p.commit('main', { 'lines.txt': lines({ 1: 'one' }) });
+  for (const [name, change, prepare] of [
+    ['main-merge', (p) => { p.commit('main', { 'main.txt': 'main\n' }); p.on('feat/x', () => p.git('merge', '-q', '--no-edit', 'main')); }],
+    ['rebase', (p) => { p.commit('main', { 'main.txt': 'main\n' }); p.git('rebase', '-q', 'main', 'feat/x'); p.git('checkout', '-q', 'main'); }],
+    ['amend', (p) => p.on('feat/x', () => p.git('commit', '-q', '--amend', '-m', 'another message'))],
+    ['empty', (p) => p.on('feat/x', () => p.git('commit', '-q', '--allow-empty', '-m', 'empty'))],
+    ['open-files', (p) => p.on('feat/x', () => { p.git('add', 'new.txt'); p.git('commit', '-qm', 'open file'); }), (p) => writeFileSync(join(p.dir, 'new.txt'), 'reviewed\n')],
+    ['plan-only', (p) => p.commit('feat/x', { 'IMPLEMENTATION_PLAN.md': 'findings\n' })],
+    ['revert', (p) => { p.commit('feat/x', { 'file.txt': 'attempt\n' }); p.on('feat/x', () => p.git('revert', '--no-edit', 'HEAD')); p.commit('feat/x', { 'IMPLEMENTATION_PLAN.md': 'findings\n' }); }],
+    ['revert-after-main', (p) => { nearMain(p); p.on('feat/x', () => p.git('merge', '-q', '--no-edit', 'main')); p.commit('feat/x', { 'lines.txt': 'attempt\n' }); p.on('feat/x', () => p.git('revert', '--no-edit', 'HEAD')); }, nearBranch],
+    ['near-rebase', (p) => { nearMain(p); p.git('rebase', '-q', 'main', 'feat/x'); p.git('checkout', '-q', 'main'); }, nearBranch],
+    ['near-squash', (p) => { nearMain(p); p.on('feat/x', () => { const tip = p.git('rev-parse', 'HEAD').trim(); p.git('reset', '-q', '--hard', 'main'); p.git('merge', '-q', '--squash', tip); p.git('commit', '-qm', 'squash'); }); }, nearBranch],
+  ]) {
+    const { p, h } = await reviewed(`same-${name}`, blockingP2, prepare);
+    change(p);
+    await denied(merge(h), NO_CHANGE, `${name} is not a correction`);
+    p.commit('feat/x', { 'file.txt': 'corrected\n' });
+    await allowed(merge(h), `a correction after ${name}`);
+  }
+  // A new commit that takes a reviewed change out is a change.
+  {
+    const { p, h } = await reviewed('removal', blockingP2, (r) => r.commit('feat/x', { 'extra.txt': 'extra\n' }));
+    p.on('feat/x', () => { p.git('rm', '-q', 'extra.txt'); p.git('commit', '-qm', 'remove'); });
+    await allowed(merge(h), 'the file with the finding is removed');
+  }
+  // 28. The push after the allowed merge is allowed too. A merge that the lock did not see does not open the push.
+  const origin = (p) => { const bare = `${p.dir}.git`; git(root, 'init', '-q', '--bare', '-b', 'main', bare); p.git('remote', 'add', 'origin', bare); p.git('push', '-q', '-u', 'origin', 'main', 'feat/x'); }; // -u: git refuses a plain `git push` of a branch without an upstream
+  {
+    const { p, h } = await reviewed('push', blockingP1, origin);
+    p.git('merge', '-q', 'feat/x');
+    await denied(h.pre('bash', 'git push origin main'), NO_CHANGE, 'main has the reviewed commit without a correction');
+    p.git('reset', '-q', '--hard', 'origin/main');
+    p.commit('feat/x', { 'file.txt': 'corrected\n' });
+    await allowed(merge(h), 'corrected');
+    p.git('merge', '-q', 'feat/x');
+    await allowed(h.pre('bash', 'git push origin main'), 'the push after the allowed merge');
+    await denied(h.pre('bash', 'gh pr merge 1'), /merge that GitHub makes/, 'gh pr merge');
+    await allowed(h.pre('bash', 'git push origin feat/x'), 'a push of the branch');
+  }
+  // A push without a new commit for main is free, except one that deletes main or takes commits out of it (finding 10).
+  {
+    const { p, h } = await reviewed('push-none', blockingP1, (r) => { r.commit('main', { 'main.txt': 'main\n' }); origin(r); });
+    for (const text of ['git push --tags', 'git push origin main', 'git push', 'git push --dry-run origin :main', 'git push -n origin main', 'git push origin --delete feat/x', 'git push --force-with-lease origin feat/x', 'git commit -m "no git push origin :main"']) {
+      await allowed(h.pre('bash', text), text);
+    }
+    const wrap = "perl -e 'alarm 9; exec @ARGV' ";
+    for (const text of ['git push origin :main', 'git push origin "+:refs/heads/main"', 'git push origin --delete main', 'git push -d origin main', 'git push --mirror origin', `${wrap}git push origin :main`, `${wrap}git push origin --delete main`, 'git push --force origin main~1:main', 'git push origin +main~1:main']) {
+      await denied(h.pre('bash', text), /P0\/P1\/P2 findings.*This push deletes main or takes commits out of it/, text);
+    }
+    // An error of git is not the answer "main has the commit" (finding 12). A repository without a local main is no error.
+    p.commit('feat/x', { 'file.txt': 'corrected\n' });
+    h.git = (cwd, args, ...rest) => (args[0] === 'merge-base' ? { code: 128, stdout: '', stderr: 'fatal: bad object' } : readGit(cwd, args, ...rest));
+    await denied(h.pre('bash', 'git push origin feat/x:main'), /could not read what changed after that review \(git merge-base failed: fatal: bad object\)/, 'git merge-base fails');
+    h.git = readGit;
+    p.git('checkout', '-q', 'feat/x'); p.git('branch', '-q', '-D', 'main');
+    await allowed(h.pre('bash', 'git push origin feat/x:main'), 'no local main');
+  }
+  // 29. A review that changed files or did not finish stays a refusal, also after a new commit and with Test gate on.
+  for (const [name, output, stopReason, reason] of [['changed', blockingP1, 'completed', /changed files/], ['aborted', blockingP1, 'aborted', /did not complete/], ['silent', '', 'completed', /no clear verdict/]]) {
+    const p = project(`final-${name}`); const h = setup({ chatId: `chat-final-${name}`, cwd: p.dir });
+    h.start('run-1', `child-final-${name}`); await h.started('run-1');
+    if (name === 'changed') writeFileSync(join(p.dir, 'by-reviewer.txt'), 'x\n');
+    await h.end('run-1', output, stopReason);
+    p.commit('feat/x', { 'file.txt': 'corrected\n' });
+    await denied(merge(h), reason, `${name}: a correction does not replace a review`);
+  }
+  // 30. Parallel reviewers, one clean and one with a P2: the finding counts, in both end orders.
+  for (const [first, last] of orders) {
+    const p = project(`mixed-${first}`); const h = setup({ chatId: `chat-mixed-${first}`, cwd: p.dir });
+    h.start('run-a', `mixed-${first}-a`); h.start('run-b', `mixed-${first}-b`); await h.started('run-a'); await h.started('run-b');
+    for (const runId of [first, last]) await h.end(runId, runId === 'run-a' ? REVIEW_CLEAN : blockingP2);
+    await denied(merge(h), NO_CHANGE, `${first} first: the clean run does not hide the finding`);
+    p.commit('feat/x', { 'file.txt': 'corrected\n' });
+    await allowed(merge(h), `${first} first, corrected`);
+  }
+  // 31. A new finding after a correction needs a new correction.
+  {
+    const { p, h } = await reviewed('again');
+    p.commit('feat/x', { 'file.txt': 'corrected\n' });
+    await review(h, 'run-2', blockingP2);
+    await denied(merge(h), NO_CHANGE, 'the newest finding has no change after it');
+    p.commit('feat/x', { 'file.txt': 'corrected again\n' });
+    await allowed(merge(h), 'corrected again');
+  }
+  // 32. A commit in another repository corrects nothing here, and the review does not count there.
+  {
+    const { p, h } = await reviewed('here'); const other = project('elsewhere');
+    other.commit('feat/x', { 'file.txt': 'corrected\n' });
+    await denied(h.pre('bash', `git -C ${other.dir} merge feat/x`), /That review was in another repository/, 'another repository');
+    await denied(merge(h), NO_CHANGE, 'no correction in this repository');
+    p.commit('feat/x', { 'file.txt': 'corrected\n' });
+    await allowed(merge(h), 'corrected here');
+  }
+  // Each repository has its own result (finding 5): one review neither locks nor opens the other repository.
+  {
+    const { p, h } = await reviewed('repo-a', blockingP2); const other = project('repo-b');
+    const inOther = () => h.pre('bash', `git -C ${other.dir} merge feat/x`);
+    const reviewOther = async (runId, output) => { h.start(runId, `repo-b-${runId}`, h.main.id, other.dir); await h.started(runId); await h.end(runId, output); };
+    await reviewOther('run-2', REVIEW_CLEAN);
+    await allowed(inOther(), 'a clean review of B opens B');
+    await denied(merge(h), NO_CHANGE, 'A keeps its finding');
+    await reviewOther('run-3', blockingP1);
+    await denied(inOther(), NO_CHANGE, 'a finding in B');
+    p.commit('feat/x', { 'file.txt': 'corrected\n' });
+    await allowed(merge(h), 'the finding in B does not remove the state of A');
+    const both = `git merge feat/x && git -C ${other.dir} merge feat/x`;
+    await denied(h.pre('bash', both), NO_CHANGE, 'B is not corrected');
+    other.commit('feat/x', { 'file.txt': 'corrected\n' });
+    await allowed(h.pre('bash', both), 'both are corrected');
+  }
+  // 33. The lock reads the merge behind another program, with `workdir`, and in a working tree next to the chat's folder.
+  {
+    const { p, h } = await reviewed('wrapped'); const far = join(root, 'wrapped-far'); mkdirSync(far);
+    const chat = setup({ chatId: 'chat-wrapped-none', cwd: p.dir });
+    const forms = ["perl -e 'alarm 300; exec @ARGV' git merge feat/x", 'timeout 9 git merge feat/x', 'env A=1 git merge feat/x', 'A=1 git merge feat/x', `cd ${p.dir} && git merge feat/x`];
+    for (const text of forms) {
+      await denied(h.pre('bash', text), NO_CHANGE, text);
+      await denied(chat.pre('bash', text), /No reviewer subagent run is recorded.*a restart of dsh loses them/, `${text}, without a review`);
+    }
+    await denied(h.pre('bash', 'git merge feat/x', h.main, { workdir: p.dir }), NO_CHANGE, 'workdir');
+    const outside = setup({ chatId: 'chat-wrapped-outside', cwd: far });
+    await denied(outside.pre('bash', 'git merge feat/x', outside.main, { workdir: p.dir }), /No reviewer subagent run/, 'workdir of another folder');
+    await denied(h.pre('bash', 'B=feat/x; git merge "$B"'), /P0\/P1\/P2 findings/, 'a branch name that the lock cannot read');
+    p.commit('feat/x', { 'file.txt': 'corrected\n' });
+    for (const text of forms) await allowed(h.pre('bash', text), `${text}, corrected`);
+  }
+  // 34. Only a real review counts. dsh sends the task after the start event: until then the run is followed, then its task
+  // decides. `source`: 'agent-message' in newer versions of dsh, 'user' in 0.2.1-rc.2.
+  const taskEvent = (text, kind = 'agent-message', seq = 1) => ({ seq, type: 'user/message', data: { source: { kind }, content: [{ type: 'text', text }] } });
+  const subagentCall = (seq, args) => ({ seq, type: 'tool/call', data: { name: 'subagent', arguments: JSON.stringify(args) } });
+  for (const kind of ['agent-message', 'user']) {
+    const h = setup({ chatId: `chat-task-${kind}` });
+    const tell = (childId, text) => h.emit('session/event', { id: childId, header: {} }, taskEvent(text, kind));
+    h.start('run-code', `code-${kind}`); h.start('run-rev', `rev-${kind}`);
+    tell(`code-${kind}`, 'Fix the login bug. If Auto review denies a step, stop and report.'); tell(`rev-${kind}`, 'Run review-guard on the final diff.');
+    assert.deepEqual([...h.lock.runs.keys()], ['run-rev'], `${kind}: only the review is followed`);
+    await h.started('run-rev'); await h.end('run-code', 'Done.');
+    await denied(merge(h), /still running/, 'the review still runs');
+    await h.end('run-rev', REVIEW_CLEAN);
+    await allowed(merge(h), 'the text of the coding subagent does not count');
+  }
+  // A coding subagent next to the call of a review: each run gets its own call, so the text of the review does not count for it.
+  {
+    const h = setup({ chatId: 'chat-calls' }); const start = h.main.session.snapshotEvents();
+    const calls = [{ description: 'Son farkı incele', prompt: 'Run review-guard on the diff.' }, { description: 'Kodla', prompt: 'Write the login page.' }];
+    h.main.session.snapshotEvents = () => [...start, ...calls.map((c, i) => subagentCall(i + 2, c))];
+    h.start('run-code', 'calls-code'); h.start('run-rev', 'calls-rev');
+    h.emit('session/event', { id: 'calls-code', header: {} }, taskEvent('Write the login page.')); h.emit('session/event', { id: 'calls-rev', header: {} }, taskEvent('Run review-guard on the diff.'));
+    assert.deepEqual([...h.lock.runs.keys()], ['run-rev']);
+    await h.started('run-rev'); await h.end('run-rev', REVIEW_CLEAN);
+    // A fork starts with the messages of its parent: they are not its task.
+    h.start('run-fork', 'calls-fork'); const fork = { id: 'calls-fork', header: {}, inheritedEventCount: 5 };
+    h.emit('session/event', fork, taskEvent('Run review-guard on the diff.', 'user', 1));
+    assert.equal(h.lock.runs.get('run-fork').review, undefined, 'an inherited message does not decide');
+    h.emit('session/event', fork, taskEvent('Update the documents.', 'agent-message', 5));
+    assert.equal(h.lock.runs.has('run-fork'), false, 'its own task decides');
+    await allowed(merge(h), 'one clean review');
+  }
+  for (const [text, yes] of [['Run review-guard on the diff', true], ['Do a code review of this branch.', true], ['Please review the final diff.', true], ["Son diff'i incele", true],
+    ['Fix the review-guard findings', false], ['Correct the findings of review-guard.', false], ['Write the tests. Do not start a code review.', false],
+    ['If Auto review denies a step, stop and report.', false], ['The lead will run review-guard after you.', false], ['review-guard reported three findings.', false], ['Logları incele ve düzelt', false]]) {
+    assert.equal(reviewTask(text), yes, text);
+  }
+  // Findings 1 and 2 of the review: a text that only names a review asks for none, and a negation counts only for the review.
+  const mergeLine = MERGE_MAIN_LINES.after_review;
+  // Older chats have the line without the proof that the test can fail.
+  const formerMergeLine = mergeLine.replace('fix, show that the test fails without the fix (run it before the fix, or use a test copy), and run', 'fix, and run');
+  const wrong = [
+    ...['Edit no file and review the diff.', 'Without edits run review-guard on the branch.', 'Make no change and run review-guard.', 'This will be a code review of the branch.', 'You will run review-guard on the branch.',
+      'Do not edit files while you run review-guard.', 'Run exactly one review-guard round on aec1234e..b39bce45.', 'Read ~/.dsh/skills/review-guard/SKILL.md first.', 'Check the final diff with the skill `review-guard`.',
+      '/review-guard main..feat/x', 'Code review of feat/x', 'Goal: a strict, read-only code review.', 'You are the review-guard reviewer.', 'Son fark için tek review-guard turu yap.', 'review-guard çalıştır, bulguları yaz.'].map((text) => [text, true]),
+    ...['The review-guard round reported [P2] src/a.js:3. Correct it and commit.', 'The review-guard reviewer found a P2 in src/a.js. Correct it.', 'These findings came from review-guard round 1. Correct them.',
+      'review-guard turunun P2 bulgusunu düzelt.', 'The review-guard round is closed. Write the documents.', 'review-guard P2 finding: change src/a.js.', 'Correct what the code review found.', 'Do not commit, push or run a code review.',
+      'You do not need to run review-guard.', 'The lead must run review-guard later.', 'After the code review, write the documents.', 'There is no code review after this.', 'review-guard çalıştırma.', 'review-guard çalıştırıldı, 2 bulgu var.',
+      'Run node test/review-guard.test.mjs.', mergeLine, formerMergeLine, withTaskLines(`Write the login page.\n\n${mergeLine}`)].map((text) => [text, false]),
+  ].filter(([text, yes]) => reviewTask(text) !== yes);
+  assert.notEqual(formerMergeLine, mergeLine);
+  assert.deepEqual(wrong.map(([text, yes]) => `${yes ? 'is a review' : 'is no review'}: ${text.slice(0, 80)}`), []);
+  for (const name of ['reviewer', 'review-guard', 'damon-reviewer', 'review-lock-reviewer', 'reviewer-2', 'code-review', 'review-1', 'inceleme']) assert.equal(isReviewerRun({ info: { name }, task: 'Read the branch.' }), true, `the role ${name}`);
+  for (const name of ['review-lock-docs', 'review-lock-code', 'review-lock', 'review-fixes', 'reviewer-fixes']) assert.equal(isReviewerRun({ info: { name }, task: 'Update the documents.' }), false, `the name ${name}`);
+  // A subagent that corrects the finding is no review: its commit opens the merge, and its report does not lock the chat.
+  for (const [name, text] of [['task', 'The review-guard round reported [P2] file.txt:1. Correct it and commit.'], ['line', `Correct file.txt.\n\n${mergeLine}`]]) {
+    const { p, h } = await reviewed(`corrector-${name}`, blockingP2);
+    h.start('run-fix', `corrector-${name}`);
+    h.emit('session/event', { id: `corrector-${name}`, header: {} }, taskEvent(text));
+    p.commit('feat/x', { 'file.txt': 'corrected\n' });
+    await h.end('run-fix', 'Corrected and committed.');
+    await allowed(merge(h), `the ${name} of a correction`);
+  }
+  assert.equal(taskOf(taskEvent('<system-reminder>x')), undefined, 'a text of dsh is no task');
+  assert.equal(taskOf(taskEvent('Task', 'composer-plus-rollback')), undefined, 'a message of another source is no task');
+  // 35. A blocking finding counts in each form of a line, and a P3 in the same form does not block.
+  for (const form of ['1. [P1] a.js:1 - x', '2) [P2] a.js:1 - x', '### [P1] a.js:1', '**[P0]** a.js:1', '[P1]: a.js:1 - x', '> [P2] a.js:1', '| [P1] | a.js:1 |']) {
+    assert.equal(classifyVerdict(`${findings}\n${form}`).kind, 'blocking-findings', form);
+    assert.notEqual(classifyVerdict(`${findings}\n${form.replace(/P\d/, 'P3')}`).kind, 'blocking-findings', form.replace(/P\d/, 'P3'));
+  }
+  // Findings 3 and 4 of the review: other forms of a level next to a valid P3 line also block. A level without a finding does not.
+  const verdicts = [
+    ...['F1 [P2] src/a.js:3 - x', 'P2: src/a.js:3 - x', '**P1** src/a.js:3 - x', 'Finding 1 - [P1] src/a.js:3', 'Bulgu 1: [P2] src/a.js:3', '- P1 src/a.js:3', '(P0) src/a.js:3', '| 1 | P1 | src/a.js:3 |', 'P2 - the lock loses its state',
+      '[P1] No check of the token', '[P1] None of the callers reads the result', 'P0: 0, P1: 2, P2: 0', '1 P2 finding', '### [P1]\nsrc/a.js:3 - x', '### P2 findings\n\n- src/a.js:3 - x'].map((text) => [`${findings}\n${text}`, 'blocking-findings']),
+    ...['### [P1]\nNone', '### [P1]\n\nYok.', '| [P1] | 0 |', '[P1] none', 'P0: 0, P1: 0, P2: 0', 'P0 0, P1 0, P2 0, P3 0', 'P0-P2: none', 'P0/P1/P2 findings: none', '### P0\n### P1\n### P2', '| P0 | P1 | P2 |\n|---|---|---|\n| 0 | 0 | 0 |',
+      'P2 fixes need a test.'].flatMap((text) => [[`${text}\n${REVIEW_CLEAN}`, 'clean'], [`${text}\n${findings}`, 'findings']]),
+  ].filter(([text, kind]) => classifyVerdict(text).kind !== kind);
+  assert.deepEqual(verdicts.map(([text, kind]) => `${kind}: ${text}`), []);
+  // 36. The reader of the command fails: the answer is a refusal with the reason, not an error, also after a correction.
+  {
+    const { p, h } = await reviewed('reader-error');
+    p.commit('feat/x', { 'file.txt': 'corrected\n' });
+    h.unread = new Error('reader broke');
+    await denied(merge(h), /P0\/P1\/P2 findings.*The lock could not read this command \(reader broke\)/, 'an open finding');
+    h.unread = undefined;
+    await allowed(merge(h), 'the reader works again');
+    const none = setup({ chatId: 'chat-reader-none', cwd: p.dir }); none.unread = new Error('reader broke');
+    await denied(merge(none), /No reviewer subagent run is recorded/, 'no review');
+  }
+  // 37. The state of the repository cannot be read at the end of the review (finding 8): the finding stays open with the real
+  // cause, and the lock reads the state at the next merge call. Then only a commit from after that call counts.
+  {
+    const p = project('unread'); const h = setup({ chatId: 'chat-unread', cwd: p.dir });
+    p.git('worktree', 'add', '-q', '-b', 'other', `${p.dir}-far`); const far = realpathSync(`${p.dir}-far`);
+    h.git = (cwd, args, ...rest) => { if (args[0] === 'status' && cwd === far) throw new Error('status broke'); return readGit(cwd, args, ...rest); };
+    await review(h, 'run-1', blockingP2);
+    p.commit('feat/x', { 'file.txt': 'corrected\n' });
+    await denied(merge(h), /P0\/P1\/P2 findings.*could not read the repository at the end of that review \(status broke\)/, 'the cause');
+    h.git = readGit;
+    await denied(merge(h), /no commit in this command changes a file after that review.*could read the repository only now/, 'the state from now');
+    await denied(merge(h), /only now/, 'no commit since then');
+    p.commit('feat/x', { 'file.txt': 'corrected again\n' });
+    await allowed(merge(h), 'a commit after the first refusal with the state');
+  }
+  // An open file of another working tree that git cannot read has an unknown content. The other open files keep theirs.
+  {
+    const p = project('unread-file'); const h = setup({ chatId: 'chat-unread-file', cwd: p.dir });
+    const far = `${p.dir}-far`; p.git('worktree', 'add', '-q', '-b', 'other', far);
+    for (const file of ['a.txt', 'gone.txt', 'new.txt']) writeFileSync(join(far, file), 'reviewed\n');
+    h.git = (cwd, args, ...rest) => { if (args[0] === 'hash-object') rmSync(join(far, 'gone.txt'), { force: true }); return readGit(cwd, args, ...rest); };
+    await review(h, 'run-1', blockingP2);
+    h.git = readGit;
+    p.commit('feat/x', { 'gone.txt': 'later\n' });
+    await denied(merge(h), NO_CHANGE, 'the reviewer can have seen this content');
+    p.commit('feat/x', { 'a.txt': 'reviewed\n', 'new.txt': 'reviewed\n' });
+    await denied(merge(h), NO_CHANGE, 'the reviewed content');
+    p.commit('feat/x', { 'new.txt': 'corrected\n' });
+    await allowed(merge(h), 'a correction of an open file');
+  }
   console.log('review lock checks passed');
-} finally { for (const lock of locks) await reached(lock.settle(), 'the open review runs end').catch(() => {}); rmSync(root, { recursive: true, force: true }); }
+} finally {
+  await reached(Promise.allSettled(starts), 'the before snapshots end').catch(() => {});
+  for (const lock of locks) await reached(lock.settle(), 'the open review runs end').catch(() => {});
+  rmSync(root, { recursive: true, force: true });
+}

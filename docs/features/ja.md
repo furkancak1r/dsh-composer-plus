@@ -1392,22 +1392,9 @@
 </td>
 <td valign="top">
 
-<a id="feature-reviewlock"></a>既定ではオフ。設定 → Composer Plus → レビューロックでオンにします。タスクに after_review のマージ行があるチャットでは、Host が Turn rollback のスナップショット保管を使って、レビュアーのサブエージェント実行の前後でプロジェクトのツリーを記録します。レビューは、レビュアーがファイルを一切変更せず、最後のメッセージが明確な判定（review-guard の指摘なしの文、review-guard の指摘行、または Verdict: ready）を出したときだけ通ります。それ以外では main での git merge、main への git push や send-pack、gh pr merge が実行前に拒否され、モデルは理由を読んでターンを終えます。チャットのサブエージェントもマージできません。完了しなかったレビュアーの実行もマージを止めます。スナップショットのエラーや、レビュー中に同じ実フォルダーで別のエージェントが書き込み可能なツールを呼び出した場合もマージを止めます。ロックは 2 回目のレビューを始めません。デスクトップ専用の Host スイッチです。
+<a id="feature-reviewlock"></a>既定ではオフ。設定 → Composer Plus → レビューロックでオンにします。タスクに after_review のマージ行があるチャットでは、Host が Turn rollback のスナップショット保管を使って、レビュアーのサブエージェント実行の前後でプロジェクトのツリーを記録します。レビューは、レビュアーがファイルを一切変更せず、最後のメッセージが明確な判定（review-guard の指摘なしの文、review-guard の指摘行、または Verdict: ready）を出したときだけ通ります。それ以外では main での git merge、main への git push や send-pack、gh pr merge が実行前に拒否され、モデルは理由を読んでターンを終えます。チャットのサブエージェントもマージできません。P0、P1、P2 の指摘のあとは、そのレビューより後のコミットがファイルを変更し、プロジェクトのテストゲートがオンのときだけマージが実行されます。2 回目のレビューは不要です。完了しなかったレビュアーの実行もマージを止めます。スナップショットのエラーや、レビュー中に同じ実フォルダーで別のエージェントが書き込み可能なツールを呼び出した場合もマージを止めます。ロックは 2 回目のレビューを始めません。デスクトップ専用の Host スイッチです。
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/reviewLock.webp"><img src="../../assets/features/reviewLock.webp" width="160" alt="スクリーンショット: レビューロック"></a></td>
-</tr>
-<tr>
-<td align="center" valign="top">
-
-**テストゲート**
-
-</td>
-<td valign="top">
-
-<a id="feature-testgate"></a>既定ではオフ。設定 → Composer Plus → テストゲートでオンにします。オンにすると、どのチャットとサブエージェントでも、main へのマージや push は、まったく同じファイルでプロジェクトのテストが成功するまで待ちます。Host はそのファイルを持つクリーンな作業ツリーでテストコマンドを実行し、チャットにコマンドと終了コードが表示されます。テストが失敗したり時間がかかりすぎたりすると、呼び出しは実行前に拒否され、エージェントが理由を読みます。プロジェクトごとに、独自のテストコマンド（例: `RUN_SCRIPT_TESTS=1 npm test`）と時間制限を設定できる行があります。テストコマンドのないプロジェクトは、コマンドを入力するか **テストなしでマージ** を選ぶまで main にマージできません。
-
-</td>
-<td align="center" valign="top"><a href="../../assets/features/testGate.webp"><img src="../../assets/features/testGate.webp" width="160" alt="スクリーンショット: テストゲート"></a></td>
 </tr>
 </table>

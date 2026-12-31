@@ -1392,22 +1392,9 @@
 </td>
 <td valign="top">
 
-<a id="feature-reviewlock"></a>기본적으로 꺼져 있습니다. 설정 → Composer Plus → 리뷰 잠금에서 켭니다. 작업에 after_review 병합 줄이 있는 대화에서는 Host가 Turn rollback 스냅샷 저장소로 검토자 하위 에이전트 실행 전후의 프로젝트 트리를 기록합니다. 리뷰는 검토자가 파일을 하나도 바꾸지 않고 마지막 메시지가 명확한 판정(review-guard의 문제 없음 문장, review-guard 발견 줄, 또는 Verdict: ready)을 냈을 때만 통과합니다. 아니면 main에서의 git merge, main으로의 git push나 send-pack, gh pr merge가 실행 전에 거부되고 모델은 이유를 읽고 턴을 끝냅니다. 대화의 하위 에이전트도 병합할 수 없습니다. 완료되지 않은 검토자 실행도 병합을 막습니다. 스냅샷 오류와 리뷰 중 같은 실제 폴더에서 다른 에이전트의 쓰기 가능 도구 호출도 병합을 막습니다. 잠금은 두 번째 리뷰를 시작하지 않습니다. 데스크톱 전용 Host 스위치입니다.
+<a id="feature-reviewlock"></a>기본적으로 꺼져 있습니다. 설정 → Composer Plus → 리뷰 잠금에서 켭니다. 작업에 after_review 병합 줄이 있는 대화에서는 Host가 Turn rollback 스냅샷 저장소로 검토자 하위 에이전트 실행 전후의 프로젝트 트리를 기록합니다. 리뷰는 검토자가 파일을 하나도 바꾸지 않고 마지막 메시지가 명확한 판정(review-guard의 문제 없음 문장, review-guard 발견 줄, 또는 Verdict: ready)을 냈을 때만 통과합니다. 아니면 main에서의 git merge, main으로의 git push나 send-pack, gh pr merge가 실행 전에 거부되고 모델은 이유를 읽고 턴을 끝냅니다. 대화의 하위 에이전트도 병합할 수 없습니다. P0, P1 또는 P2 발견이 있으면, 그 리뷰 뒤에 커밋이 파일을 바꾸었고 프로젝트의 테스트 게이트가 켜져 있을 때만 병합이 실행됩니다. 두 번째 리뷰는 필요 없습니다. 완료되지 않은 검토자 실행도 병합을 막습니다. 스냅샷 오류와 리뷰 중 같은 실제 폴더에서 다른 에이전트의 쓰기 가능 도구 호출도 병합을 막습니다. 잠금은 두 번째 리뷰를 시작하지 않습니다. 데스크톱 전용 Host 스위치입니다.
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/reviewLock.webp"><img src="../../assets/features/reviewLock.webp" width="160" alt="스크린샷: 리뷰 잠금"></a></td>
-</tr>
-<tr>
-<td align="center" valign="top">
-
-**테스트 게이트**
-
-</td>
-<td valign="top">
-
-<a id="feature-testgate"></a>기본적으로 꺼져 있습니다. 설정 → Composer Plus → 테스트 게이트에서 켭니다. 그러면 모든 대화와 하위 에이전트에서 main으로의 병합이나 push는 정확히 같은 파일에서 프로젝트의 테스트가 통과할 때까지 기다립니다. Host는 그 파일이 있는 깨끗한 작업 트리에서 테스트 명령을 실행하고, 대화에 명령과 종료 코드가 표시됩니다. 테스트가 실패하거나 너무 오래 걸리면 호출은 실행 전에 거부되고 에이전트가 이유를 읽습니다. 프로젝트마다 자체 테스트 명령(예: `RUN_SCRIPT_TESTS=1 npm test`)과 시간 제한이 있는 행이 있습니다. 테스트 명령이 없는 프로젝트는 명령을 입력하거나 **테스트 없이 병합**을 선택할 때까지 main에 병합할 수 없습니다.
-
-</td>
-<td align="center" valign="top"><a href="../../assets/features/testGate.webp"><img src="../../assets/features/testGate.webp" width="160" alt="스크린샷: 테스트 게이트"></a></td>
 </tr>
 </table>

@@ -1392,22 +1392,9 @@
 </td>
 <td valign="top">
 
-<a id="feature-reviewlock"></a>Off by default. In Settings → Composer Plus → Review lock, turn it on. In a chat whose task has the after_review merge line, the Host records the project tree before and after each reviewer subagent run through the Turn rollback snapshot store. A review passes only when the reviewer changed no file and its final message gives a clear verdict (the review-guard no-findings sentence, review-guard finding lines, or Verdict: ready). Otherwise a git merge on main, a git push or send-pack into main, or gh pr merge is denied before it runs, the model reads the reason and ends the turn, and subagents of the chat cannot merge either. A reviewer run that did not complete blocks. Snapshot errors and a write-capable tool call of another agent in the same real folder during the review block the merge too. The lock never starts another review round. Desktop-only Host switch.
+<a id="feature-reviewlock"></a>Off by default. In Settings → Composer Plus → Review lock, turn it on. In a chat whose task has the after_review merge line, the Host records the project tree before and after each reviewer subagent run through the Turn rollback snapshot store. A review passes only when the reviewer changed no file and its final message gives a clear verdict (the review-guard no-findings sentence, review-guard finding lines, or Verdict: ready). Otherwise a git merge on main, a git push or send-pack into main, or gh pr merge is denied before it runs, the model reads the reason and ends the turn, and subagents of the chat cannot merge either. After a P0, P1 or P2 finding, the merge runs only when a commit changed a file after that review and Test gate is on for the project; a second review is not necessary. A reviewer run that did not complete blocks. Snapshot errors and a write-capable tool call of another agent in the same real folder during the review block the merge too. The lock never starts another review round. Desktop-only Host switch.
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/reviewLock.webp"><img src="../../assets/features/reviewLock.webp" width="160" alt="Screenshot: Review lock"></a></td>
-</tr>
-<tr>
-<td align="center" valign="top">
-
-**Test gate**
-
-</td>
-<td valign="top">
-
-<a id="feature-testgate"></a>Off by default. In Settings → Composer Plus → Test gate, turn it on. Then a merge or a push into main waits until the project's test passed on exactly the same files, in each chat and subagent. The Host runs the test command in a clean working tree that has these files, and the chat shows the command and the exit code. When the test fails or takes too long, the call is denied before it runs, and the agent reads why. Each project has a row with its own test command (for example `RUN_SCRIPT_TESTS=1 npm test`) and time limit. A project without a test command cannot merge into main until you write one or choose **Merge without a test**.
-
-</td>
-<td align="center" valign="top"><a href="../../assets/features/testGate.webp"><img src="../../assets/features/testGate.webp" width="160" alt="Screenshot: Test gate"></a></td>
 </tr>
 </table>

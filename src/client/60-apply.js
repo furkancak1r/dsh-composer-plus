@@ -1548,7 +1548,7 @@
             'feature.lostRuleWarning': "Lost rule warning",
             'feature.lostRuleWarning.description': "Warns when an instruction file or a .claude permission rule was in the last commit and is missing or weaker now. It only compares the last commit with the files now; it changes nothing.",
             'feature.reviewLock': "Review lock",
-            'feature.reviewLock.description': "Off by default. A review in a chat with the after_review merge line counts only when the reviewer changed no file and gave a clear verdict. When it does not count, the merge or push into main is denied before it runs, the model reads the reason and ends the turn, and subagents of the chat cannot merge either. A reviewer run that did not complete blocks. No second review starts.",
+            'feature.reviewLock.description': "Off by default. A review in a chat with the after_review merge line counts only when the reviewer changed no file and gave a clear verdict. When it does not count, the merge or push into main is denied before it runs, the model reads the reason and ends the turn, and subagents of the chat cannot merge either. After a P0, P1 or P2 finding, the merge runs only when a commit changed a file after that review and Test gate is on for the project; a second review is not necessary. A reviewer run that did not complete blocks. No second review starts.",
             'instructionCheck.hint': "Checks a project's instruction files when you pick it here. Read-only; no command from the files is run.",
             'instructionCheck.restart': "Restart dsh to use Instruction file check.",
             'instructionCheck.error': "Could not run the check: {error}",
@@ -1578,19 +1578,9 @@
             'lostRuleWarning.level.allow': "allow",
             'lostRuleWarning.level.ask': "ask",
             'lostRuleWarning.level.deny': "deny",
-            'reviewLock.hint': "The Host keeps this switch. When it is on, the merge or push into main of an after_review chat is denied before it runs unless the reviewer subagent changed no file and gave a clear verdict. The model reads the reason and ends the turn, and subagents of the chat cannot merge either. A reviewer run that did not complete blocks. No second review starts.",
+            'reviewLock.hint': "The Host keeps this switch. When it is on, the merge or push into main of an after_review chat is denied before it runs unless the reviewer subagent changed no file and gave a clear verdict. The model reads the reason and ends the turn, and subagents of the chat cannot merge either. After a P0, P1 or P2 finding, the merge runs only when a commit changed a file after that review and Test gate is on for the project; a second review is not necessary. A reviewer run that did not complete blocks. No second review starts.",
             'reviewLock.down': "Could not load the review lock setting: {error}",
             'reviewLock.restart': "Restart dsh to use Review lock.",
-            'feature.testGate': "Test gate",
-            'feature.testGate.description': "Off by default. Files reach main only when the project's test passed on exactly the same files. Before a chat or its subagent merges or pushes into main, the Host runs the test command in a clean working tree that has these files. When the test fails, takes too long or does not exist, the call is denied before it runs, and the agent reads why. The chat shows the command and the exit code. The call waits for the test, and that can take many minutes.",
-            'testGate.hint': "The test command of each project. An empty field uses the command that the project's files name. A command can set a variable, for example RUN_SCRIPT_TESTS=1 npm test. It runs with the file access of the chat.",
-            'testGate.found': "Empty: {command}",
-            'testGate.notFound': "No test command found",
-            'testGate.missing': "This project has no test command, so each merge into main is denied. Write a command, or choose \"Merge without a test\".",
-            'testGate.skip': "Merge without a test",
-            'testGate.invalid': "Enter whole minutes from 1 to 240.",
-            'testGate.down': "Could not load or save the test gate setting: {error}",
-            'testGate.restart': "Restart dsh to use Test gate.",
             'auditLog.hint': 'Every tool decision is recorded with a redacted reason, project, chat, profile and an argument hash. Policy rules only add restrictions; protected files, blocked commands and native approvals cannot be loosened.',
             'auditLog.error': 'Could not update the audit setting: {error}',
             'auditLog.down': 'Could not load the audit log: {error}',
@@ -3169,7 +3159,7 @@
             'feature.lostRuleWarning': "规则丢失警告",
             'feature.lostRuleWarning.description': "当最后一次提交中的指令文件或 .claude 权限规则现在缺失或变弱时发出警告。只比较最后一次提交和当前文件；不修改任何内容。",
             'feature.reviewLock': "审查锁",
-            'feature.reviewLock.description': "默认关闭。带有 after_review 合并行的对话中，只有审查者没有改动文件并给出明确结论时，审查才算数。不算数时，合并或推送到 main 会在运行前被拒绝，模型读取原因并结束本轮，该对话的子代理也不能合并。未完成的审查者运行也会阻止合并。不会启动第二次审查。",
+            'feature.reviewLock.description': "默认关闭。带有 after_review 合并行的对话中，只有审查者没有改动文件并给出明确结论时，审查才算数。不算数时，合并或推送到 main 会在运行前被拒绝，模型读取原因并结束本轮，该对话的子代理也不能合并。出现 P0、P1 或 P2 发现后，只有在该次审查之后有提交改动了文件，并且该项目的测试门禁已开启时，合并才会运行；不需要第二次审查。未完成的审查者运行也会阻止合并。不会启动第二次审查。",
             'instructionCheck.hint': "在此选择项目后检查其指令文件。只读；不执行文件中的命令。",
             'instructionCheck.restart': "重启 dsh 后即可使用指令文件检查。",
             'instructionCheck.error': "无法运行检查：{error}",
@@ -3199,19 +3189,9 @@
             'lostRuleWarning.level.allow': "允许",
             'lostRuleWarning.level.ask': "询问",
             'lostRuleWarning.level.deny': "拒绝",
-            'reviewLock.hint': "Host 保留此开关。开启后，after_review 对话中合并或推送到 main 会在运行前被拒绝，除非审查子代理没有改动文件并给出明确结论。模型读取原因并结束本轮，该对话的子代理也不能合并。未完成的审查者运行也会阻止合并。不会启动第二次审查。",
+            'reviewLock.hint': "Host 保留此开关。开启后，after_review 对话中合并或推送到 main 会在运行前被拒绝，除非审查子代理没有改动文件并给出明确结论。模型读取原因并结束本轮，该对话的子代理也不能合并。出现 P0、P1 或 P2 发现后，只有在该次审查之后有提交改动了文件，并且该项目的测试门禁已开启时，合并才会运行；不需要第二次审查。未完成的审查者运行也会阻止合并。不会启动第二次审查。",
             'reviewLock.down': "无法加载审查锁设置：{error}",
             'reviewLock.restart': "重启 dsh 后即可使用审查锁。",
-            'feature.testGate': "测试门禁",
-            'feature.testGate.description': "默认关闭。只有项目的测试在完全相同的文件上通过后，文件才能进入 main。在对话或其子代理合并或推送到 main 之前，Host 会在包含这些文件的干净工作树中运行测试命令。测试失败、超时或不存在时，该调用会在运行前被拒绝，智能体会看到原因。对话会显示命令和退出码。该调用会等待测试结束，可能需要很多分钟。",
-            'testGate.hint': "每个项目的测试命令。留空时使用项目文件中写明的命令。命令可以设置变量，例如 RUN_SCRIPT_TESTS=1 npm test。它以该对话的文件访问权限运行。",
-            'testGate.found': "留空：{command}",
-            'testGate.notFound': "未找到测试命令",
-            'testGate.missing': "此项目没有测试命令，因此每次合并到 main 都会被拒绝。请填写命令，或选择“不测试直接合并”。",
-            'testGate.skip': "不测试直接合并",
-            'testGate.invalid': "请输入 1 到 240 之间的整数分钟。",
-            'testGate.down': "无法加载或保存测试门禁设置：{error}",
-            'testGate.restart': "重启 dsh 后即可使用测试门禁。",
             'auditLog.hint': '每个工具决策都会记录已脱敏的原因、项目、对话、配置和参数哈希。策略规则只会增加限制；受保护文件、被阻止命令和原生审批不能被放宽。',
             'auditLog.error': '无法更新审计设置：{error}',
             'auditLog.down': '无法加载审计日志：{error}',
@@ -3892,9 +3872,6 @@
         const reviewLock = createJobSwitch(REVIEW_LOCK_ROUTE);
         if (typeof fetch === 'function') reviewLock.refresh();
         feature('reviewLock', () => []); // Host only: the review lock is enforced in the Host half.
-        const testGate = createJobSwitch(TEST_GATE_ROUTE);
-        if (typeof fetch === 'function') testGate.refresh();
-        feature('testGate', () => []); // Host only: the Host half runs the test before a merge or a push.
         // Branch per chat: the Host keeps the switch (its listener moves a chat whose branch folder is gone).
         const worktreeSwitch = createMobile(WORKTREES_ROUTE);
         // 1.15.0 kept this switch in the browser: a saved "off" goes to the Host once.
@@ -4607,7 +4584,7 @@
           const next = offProjects(); if (next === offBefore) return;
           offBefore = next; for (const id of statusSeats.getSnapshot().keys()) void todos.load(id);
         }), 'dsh-composer-plus: excluded projects');
-        const toggles = createToggles({ durableJobs, loginRunner, watchers, pdos, virtualMemory: corvid, mobileConnect: mobile, remoteComputers: computersSwitch, resumeAfterRestart: resume, outageResume: outageSwitch, stopSendFirst: sendFirst, projectMemory: memory, memoryHistory: memoryHistorySwitch, memoryPerChat: memoryChatSwitch, memorySuggest: memorySuggestSwitch, contentSearch, turnRollback: rollbackSwitch, nextPrediction: prediction, typingCompletion: completion, sessionBranch: branchSwitch, defaultWorkspace: defaultWs, goalCheck: goalSwitch, goalContinue: goalContinueSwitch, worktreeChats: worktreeSwitch, mergedWorktreeCleanup, agentProfiles, auditLog, diagnostics, instructionCheck, lostRuleWarning, reviewLock, testGate, branchTree,
+        const toggles = createToggles({ durableJobs, loginRunner, watchers, pdos, virtualMemory: corvid, mobileConnect: mobile, remoteComputers: computersSwitch, resumeAfterRestart: resume, outageResume: outageSwitch, stopSendFirst: sendFirst, projectMemory: memory, memoryHistory: memoryHistorySwitch, memoryPerChat: memoryChatSwitch, memorySuggest: memorySuggestSwitch, contentSearch, turnRollback: rollbackSwitch, nextPrediction: prediction, typingCompletion: completion, sessionBranch: branchSwitch, defaultWorkspace: defaultWs, goalCheck: goalSwitch, goalContinue: goalContinueSwitch, worktreeChats: worktreeSwitch, mergedWorktreeCleanup, agentProfiles, auditLog, diagnostics, instructionCheck, lostRuleWarning, reviewLock, branchTree,
           autoBackup, rescueConsole: rescueSwitch, protectedFiles: protectedSwitch, blockedCommands: blockedSwitch, taskBoard: boardSwitch, assistant: assistantSwitch, assistantFree: assistantFreeSwitch, assistantNotify: assistantNotifySwitch, assistantTodos: assistantTodosSwitch, assistantAutoQueue: assistantAutoQueueSwitch, assistantCallouts: calloutsSwitch, plannedSteps: plannedSwitch, advisor: advisorSwitch, turkishSkill, untangleCodebase: untangleSwitch, secretInput: secretSwitch, approveButton: approveSwitch });
         const apply = () => {
           const enabled = toggles.getSnapshot();
@@ -4641,12 +4618,12 @@
           order: 90,
           label: () => (ctx.locale === undefined ? 'Composer Plus' : ctx.locale.bind(LOCALE_NS)('settings.nav')),
           locale: LOCALE_NS,
-          inject: () => ({ hooks: { composerPlusToggles: toggles }, openMessage, languageForm: ctx.configForms.get('locale'), locale: ctx.locale, updater, whatsNew, mobile, computersSwitch, computers, addComputer, resume, outageSwitch, sendFirst, memory, memoryEditor, memoryHistorySwitch, memoryChatSwitch, memorySuggestSwitch, contentSearch, rollbackSwitch, branchSwitch, worktreeSwitch, mergedWorktreeCleanup, agentProfiles, auditLog, diagnostics, instructionCheck, lostRuleWarning, reviewLock, testGate,
+          inject: () => ({ hooks: { composerPlusToggles: toggles }, openMessage, languageForm: ctx.configForms.get('locale'), locale: ctx.locale, updater, whatsNew, mobile, computersSwitch, computers, addComputer, resume, outageSwitch, sendFirst, memory, memoryEditor, memoryHistorySwitch, memoryChatSwitch, memorySuggestSwitch, contentSearch, rollbackSwitch, branchSwitch, worktreeSwitch, mergedWorktreeCleanup, agentProfiles, auditLog, diagnostics, instructionCheck, lostRuleWarning, reviewLock,
             prediction, predictionModel, completion, completionModel, improveModel, defaultWs, goalSwitch, goalModel, branchTree, backups, autoBackup, rescueSwitch, protectedSwitch, blockedSwitch, durableJobs, loginRunner, watchers, pdos, boardSwitch, boardProgress, plannedSwitch, advisorSwitch, advisorModel, assistantSwitch, assistantModel, assistantFreeSwitch, assistantNotifySwitch, notifyProjects, assistantTodosSwitch, assistantAutoQueueSwitch, calloutsSwitch, untangleSwitch, secretSwitch, approveSwitch, issueReport, turkishSkill,
             setFeature: (id, on) => (id === 'mobileConnect' ? mobile.setOn(on) : id === 'remoteComputers' ? computersSwitch.setOn(on).then(() => computers.refresh()) : id === 'resumeAfterRestart' ? resume.setOn(on) : id === 'outageResume' ? setOutage(on) : id === 'stopSendFirst' ? sendFirst.setOn(on) : id === 'projectMemory' ? memory.setOn(on) : id === 'memoryHistory' ? memoryHistorySwitch.setOn(on) : id === 'memorySuggest' ? (memorySuggestSwitch.getSnapshot().busy ? Promise.resolve(memorySuggestSwitch.getSnapshot()) : memorySuggestSwitch.post({ on }, { on, busy: true })) : id === 'memoryPerChat' ? memoryChatSwitch.setOn(on) : id === 'contentSearch' ? contentSearch.setOn(on)
               : id === 'autoBackup' ? autoBackup.setOn(on) : id === 'rescueConsole' ? rescueSwitch.setOn(on) : id === 'protectedFiles' ? protectedSwitch.setOn(on) : id === 'blockedCommands' ? blockedSwitch.setOn(on)  : id === 'durableJobs' ? durableJobs.setOn(on) : id === 'loginRunner' ? loginRunner.setOn(on) : id === 'watchers' ? watchers.setOn(on) : id === 'pdos' ? pdos.setOn(on) : id === 'virtualMemory' ? corvid.setOn(on) : id === 'taskBoard' ? boardSwitch.setOn(on) : id === 'assistant' ? (assistantSwitch.getSnapshot().busy === true || assistantModel.getSnapshot().busy === true ? Promise.resolve(assistantSwitch.getSnapshot()) : assistantSwitch.post({ on }, { on, busy: true }).then((s) => { assistantStatus.refresh(); assistantTodosSwitch.morning?.refresh(); return s; })) : id === 'assistantFree' ? assistantFreeSwitch.setOn(on) : id === 'assistantNotify' ? assistantNotifySwitch.setOn(on) : id === 'assistantAutoQueue' ? assistantAutoQueueSwitch.setOn(on) : id === 'assistantTodos' ? assistantTodosSwitch.setOn(on).then((s) => { assistantTodosSwitch.morning?.refresh(); return s; }) : id === 'assistantCallouts' ? calloutsSwitch.setOn(on) : id === 'plannedSteps' ? plannedSwitch.setOn(on) : id === 'advisor' ? (advisorSwitch.getSnapshot().busy === true || advisorModel.getSnapshot().busy === true ? Promise.resolve(advisorSwitch.getSnapshot()) : advisorSwitch.post({ on }, { on, busy: true })) : id === 'turkishSkill' ? setTurkishSkill(on) : id === 'untangleCodebase' ? untangleSwitch.setOn(on) : id === 'secretInput' ? secretSwitch.setOn(on) : id === 'approveButton' ? approveSwitch.setOn(on)
               : id === 'turnRollback' ? rollbackSwitch.setOn(on) : id === 'nextPrediction' ? prediction.setOn(on) : id === 'typingCompletion' ? completion.setOn(on)
-              : id === 'sessionBranch' ? branchSwitch.setOn(on) : id === 'worktreeChats' ? worktreeSwitch.setOn(on) : id === 'mergedWorktreeCleanup' ? mergedWorktreeCleanup.setOn(on) : id === 'agentProfiles' ? agentProfiles.setOn(on) : id === 'auditLog' ? auditLog.setOn(on) : id === 'diagnostics' ? diagnostics.setOn(on) : id === 'instructionCheck' ? instructionCheck.setOn(on) : id === 'lostRuleWarning' ? lostRuleWarning.setOn(on) : id === 'reviewLock' ? reviewLock.setOn(on) : id === 'testGate' ? testGate.setOn(on) : id === 'defaultWorkspace' ? defaultWs.setOn(on) : id === 'goalCheck' ? goalSwitch.setOn(on) : id === 'goalContinue' ? goalContinueSwitch.setOn(on) : id === 'branchTree' ? branchTree.setOn(on)
+              : id === 'sessionBranch' ? branchSwitch.setOn(on) : id === 'worktreeChats' ? worktreeSwitch.setOn(on) : id === 'mergedWorktreeCleanup' ? mergedWorktreeCleanup.setOn(on) : id === 'agentProfiles' ? agentProfiles.setOn(on) : id === 'auditLog' ? auditLog.setOn(on) : id === 'diagnostics' ? diagnostics.setOn(on) : id === 'instructionCheck' ? instructionCheck.setOn(on) : id === 'lostRuleWarning' ? lostRuleWarning.setOn(on) : id === 'reviewLock' ? reviewLock.setOn(on) : id === 'defaultWorkspace' ? defaultWs.setOn(on) : id === 'goalCheck' ? goalSwitch.setOn(on) : id === 'goalContinue' ? goalContinueSwitch.setOn(on) : id === 'branchTree' ? branchTree.setOn(on)
               : toggles.update((draft) => { draft[id] = on; })) }),
         }, FeatureSettings));
       },

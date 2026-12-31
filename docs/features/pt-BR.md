@@ -1392,22 +1392,9 @@
 </td>
 <td valign="top">
 
-<a id="feature-reviewlock"></a>Desativado por padrão. Em Configurações → Composer Plus → Trava de revisão, ative. Em um chat cuja tarefa tem a linha de merge after_review, o Host registra a árvore do projeto antes e depois de cada execução do subagente revisor pelo armazenamento de instantâneos do Turn rollback. Uma revisão passa somente se o revisor não mudou nenhum arquivo e sua última mensagem dá um veredito claro (a frase sem achados do review-guard, linhas de achado do review-guard ou Verdict: ready). Caso contrário, um git merge em main, um git push ou send-pack para main ou gh pr merge é negado antes de rodar, o modelo lê o motivo e encerra o turno, e os subagentes do chat também não podem fazer merge. Uma execução do revisor que não foi concluída também bloqueia. Erros de instantâneo e uma chamada de ferramenta com escrita de outro agente na mesma pasta real durante a revisão também bloqueiam o merge. A trava nunca inicia outra rodada de revisão. Chave do Host somente desktop.
+<a id="feature-reviewlock"></a>Desativado por padrão. Em Configurações → Composer Plus → Trava de revisão, ative. Em um chat cuja tarefa tem a linha de merge after_review, o Host registra a árvore do projeto antes e depois de cada execução do subagente revisor pelo armazenamento de instantâneos do Turn rollback. Uma revisão passa somente se o revisor não mudou nenhum arquivo e sua última mensagem dá um veredito claro (a frase sem achados do review-guard, linhas de achado do review-guard ou Verdict: ready). Caso contrário, um git merge em main, um git push ou send-pack para main ou gh pr merge é negado antes de rodar, o modelo lê o motivo e encerra o turno, e os subagentes do chat também não podem fazer merge. Depois de um achado P0, P1 ou P2, o merge só roda se um commit mudou um arquivo após essa revisão e a Barreira de testes está ativada para o projeto; uma segunda revisão não é necessária. Uma execução do revisor que não foi concluída também bloqueia. Erros de instantâneo e uma chamada de ferramenta com escrita de outro agente na mesma pasta real durante a revisão também bloqueiam o merge. A trava nunca inicia outra rodada de revisão. Chave do Host somente desktop.
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/reviewLock.webp"><img src="../../assets/features/reviewLock.webp" width="160" alt="Captura de tela: Trava de revisão"></a></td>
-</tr>
-<tr>
-<td align="center" valign="top">
-
-**Barreira de testes**
-
-</td>
-<td valign="top">
-
-<a id="feature-testgate"></a>Desativado por padrão. Em Configurações → Composer Plus → Barreira de testes, ative. A partir daí, em cada chat e subagente, um merge ou push para o main espera até que o teste do projeto passe exatamente nos mesmos arquivos. O Host executa o comando de teste em uma árvore de trabalho limpa que tem esses arquivos, e o chat mostra o comando e o código de saída. Quando o teste falha ou demora demais, a chamada é negada antes de rodar e o agente lê o motivo. Cada projeto tem uma linha com o próprio comando de teste (por exemplo `RUN_SCRIPT_TESTS=1 npm test`) e limite de tempo. Um projeto sem comando de teste não pode fazer merge no main até você escrever um ou escolher **Fazer merge sem teste**.
-
-</td>
-<td align="center" valign="top"><a href="../../assets/features/testGate.webp"><img src="../../assets/features/testGate.webp" width="160" alt="Captura de tela: Barreira de testes"></a></td>
 </tr>
 </table>

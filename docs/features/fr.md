@@ -1392,22 +1392,9 @@
 </td>
 <td valign="top">
 
-<a id="feature-reviewlock"></a>Désactivé par défaut. Dans Paramètres → Composer Plus → Verrou de revue, activez-le. Dans un chat dont la tâche contient la ligne de fusion after_review, l’hôte enregistre l’arbre du projet avant et après chaque exécution du sous-agent réviseur via le stockage d’instantanés de Turn rollback. Une revue passe seulement si le réviseur n’a changé aucun fichier et que son dernier message donne un verdict clair (la phrase sans constat de review-guard, ses lignes de constat ou Verdict: ready). Sinon, un git merge sur main, un git push ou send-pack vers main, ou gh pr merge est refusé avant de s’exécuter, le modèle lit la raison et termine son tour, et les sous-agents du chat ne peuvent pas fusionner non plus. Une exécution du réviseur qui ne s’est pas terminée bloque aussi. Les erreurs d’instantané et un appel d’outil en écriture d’un autre agent dans le même dossier réel pendant la revue bloquent aussi la fusion. Le verrou ne lance jamais une autre revue. Interrupteur de l’hôte réservé au bureau.
+<a id="feature-reviewlock"></a>Désactivé par défaut. Dans Paramètres → Composer Plus → Verrou de revue, activez-le. Dans un chat dont la tâche contient la ligne de fusion after_review, l’hôte enregistre l’arbre du projet avant et après chaque exécution du sous-agent réviseur via le stockage d’instantanés de Turn rollback. Une revue passe seulement si le réviseur n’a changé aucun fichier et que son dernier message donne un verdict clair (la phrase sans constat de review-guard, ses lignes de constat ou Verdict: ready). Sinon, un git merge sur main, un git push ou send-pack vers main, ou gh pr merge est refusé avant de s’exécuter, le modèle lit la raison et termine son tour, et les sous-agents du chat ne peuvent pas fusionner non plus. Après un constat P0, P1 ou P2, la fusion ne s’exécute que si un commit a modifié un fichier après cette revue et si la Barrière de tests est activée pour le projet ; une deuxième revue n’est pas nécessaire. Une exécution du réviseur qui ne s’est pas terminée bloque aussi. Les erreurs d’instantané et un appel d’outil en écriture d’un autre agent dans le même dossier réel pendant la revue bloquent aussi la fusion. Le verrou ne lance jamais une autre revue. Interrupteur de l’hôte réservé au bureau.
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/reviewLock.webp"><img src="../../assets/features/reviewLock.webp" width="160" alt="Capture d’écran : Verrou de revue"></a></td>
-</tr>
-<tr>
-<td align="center" valign="top">
-
-**Barrière de tests**
-
-</td>
-<td valign="top">
-
-<a id="feature-testgate"></a>Désactivé par défaut. Dans Paramètres → Composer Plus → Barrière de tests, activez-la. Ensuite, dans chaque discussion et sous-agent, une fusion ou un push vers main attend que le test du projet réussisse sur exactement les mêmes fichiers. L’hôte lance la commande de test dans un arbre de travail propre qui contient ces fichiers, et la discussion affiche la commande et le code de sortie. Si le test échoue ou dure trop longtemps, l’appel est refusé avant de s’exécuter et l’agent lit la raison. Chaque projet a une ligne avec sa propre commande de test (par exemple `RUN_SCRIPT_TESTS=1 npm test`) et sa limite de temps. Un projet sans commande de test ne peut pas fusionner dans main tant que vous n’en écrivez pas une ou que vous ne choisissez pas **Fusionner sans test**.
-
-</td>
-<td align="center" valign="top"><a href="../../assets/features/testGate.webp"><img src="../../assets/features/testGate.webp" width="160" alt="Capture d’écran : Barrière de tests"></a></td>
 </tr>
 </table>

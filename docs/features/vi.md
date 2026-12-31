@@ -1392,22 +1392,9 @@
 </td>
 <td valign="top">
 
-<a id="feature-reviewlock"></a>Mặc định tắt. Trong Cài đặt → Composer Plus → Khóa rà soát, bật lên. Trong cuộc trò chuyện có nhiệm vụ mang dòng hợp nhất after_review, Host ghi lại cây dự án trước và sau mỗi lần chạy subagent rà soát bằng kho ảnh chụp Turn rollback. Một lần rà soát chỉ đạt khi người rà soát không thay đổi tệp nào và tin nhắn cuối đưa ra phán quyết rõ ràng (câu không có phát hiện của review-guard, dòng phát hiện review-guard, hoặc Verdict: ready). Nếu không, git merge trên main, git push hay send-pack vào main, hoặc gh pr merge bị từ chối trước khi chạy, mô hình đọc lý do và kết thúc lượt, và các subagent của cuộc trò chuyện cũng không thể hợp nhất. Một lần chạy rà soát không hoàn tất cũng chặn. Lỗi ảnh chụp và lệnh gọi công cụ ghi được của agent khác trong cùng thư mục thật lúc rà soát cũng chặn hợp nhất. Khóa không bao giờ bắt đầu vòng rà soát khác. Công tắc Host chỉ dành cho máy tính để bàn.
+<a id="feature-reviewlock"></a>Mặc định tắt. Trong Cài đặt → Composer Plus → Khóa rà soát, bật lên. Trong cuộc trò chuyện có nhiệm vụ mang dòng hợp nhất after_review, Host ghi lại cây dự án trước và sau mỗi lần chạy subagent rà soát bằng kho ảnh chụp Turn rollback. Một lần rà soát chỉ đạt khi người rà soát không thay đổi tệp nào và tin nhắn cuối đưa ra phán quyết rõ ràng (câu không có phát hiện của review-guard, dòng phát hiện review-guard, hoặc Verdict: ready). Nếu không, git merge trên main, git push hay send-pack vào main, hoặc gh pr merge bị từ chối trước khi chạy, mô hình đọc lý do và kết thúc lượt, và các subagent của cuộc trò chuyện cũng không thể hợp nhất. Sau một phát hiện P0, P1 hoặc P2, việc hợp nhất chỉ chạy khi một commit đã thay đổi một tệp sau lần rà soát đó và Cổng kiểm thử đang bật cho dự án; không cần lần rà soát thứ hai. Một lần chạy rà soát không hoàn tất cũng chặn. Lỗi ảnh chụp và lệnh gọi công cụ ghi được của agent khác trong cùng thư mục thật lúc rà soát cũng chặn hợp nhất. Khóa không bao giờ bắt đầu vòng rà soát khác. Công tắc Host chỉ dành cho máy tính để bàn.
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/reviewLock.webp"><img src="../../assets/features/reviewLock.webp" width="160" alt="Ảnh chụp màn hình: Khóa rà soát"></a></td>
-</tr>
-<tr>
-<td align="center" valign="top">
-
-**Cổng kiểm thử**
-
-</td>
-<td valign="top">
-
-<a id="feature-testgate"></a>Mặc định tắt. Trong Cài đặt → Composer Plus → Cổng kiểm thử, bật lên. Từ đó, trong mọi cuộc trò chuyện và subagent, việc hợp nhất hoặc push vào main phải chờ đến khi bài kiểm thử của dự án đạt trên đúng các tệp đó. Host chạy lệnh kiểm thử trong một cây làm việc sạch có các tệp này, và cuộc trò chuyện hiển thị lệnh cùng mã thoát. Khi bài kiểm thử không đạt hoặc chạy quá lâu, lệnh gọi bị từ chối trước khi chạy và tác tử đọc lý do. Mỗi dự án có một dòng với lệnh kiểm thử riêng (ví dụ `RUN_SCRIPT_TESTS=1 npm test`) và giới hạn thời gian. Dự án không có lệnh kiểm thử không thể hợp nhất vào main cho đến khi bạn viết một lệnh hoặc chọn **Hợp nhất không cần kiểm thử**.
-
-</td>
-<td align="center" valign="top"><a href="../../assets/features/testGate.webp"><img src="../../assets/features/testGate.webp" width="160" alt="Ảnh chụp màn hình: Cổng kiểm thử"></a></td>
 </tr>
 </table>

@@ -1392,22 +1392,9 @@
 </td>
 <td valign="top">
 
-<a id="feature-reviewlock"></a>默认关闭。在 设置 → Composer Plus → 审查锁 中开启。在任务带有 after_review 合并行的对话中，Host 通过 Turn rollback 快照存储记录每个审查子代理运行前后的项目树。只有审查者没有改动任何文件且最后一条消息给出明确结论（review-guard 的无发现句子、review-guard 发现行或 Verdict: ready）时审查才通过。否则在 main 上的 git merge、推送到 main 的 git push 或 send-pack、或 gh pr merge 会在执行前被拒绝，模型读取原因并结束本轮，该对话的子代理也不能合并。未完成的审查者运行也会阻止合并。快照错误以及审查期间同一真实文件夹中另一个 agent 的可写工具调用也会阻止合并。审查锁从不启动第二轮审查。仅桌面 Host 开关。
+<a id="feature-reviewlock"></a>默认关闭。在 设置 → Composer Plus → 审查锁 中开启。在任务带有 after_review 合并行的对话中，Host 通过 Turn rollback 快照存储记录每个审查子代理运行前后的项目树。只有审查者没有改动任何文件且最后一条消息给出明确结论（review-guard 的无发现句子、review-guard 发现行或 Verdict: ready）时审查才通过。否则在 main 上的 git merge、推送到 main 的 git push 或 send-pack、或 gh pr merge 会在执行前被拒绝，模型读取原因并结束本轮，该对话的子代理也不能合并。出现 P0、P1 或 P2 发现后，只有在该次审查之后有提交改动了文件，并且该项目的测试门禁已开启时，合并才会运行；不需要第二次审查。未完成的审查者运行也会阻止合并。快照错误以及审查期间同一真实文件夹中另一个 agent 的可写工具调用也会阻止合并。审查锁从不启动第二轮审查。仅桌面 Host 开关。
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/reviewLock.webp"><img src="../../assets/features/reviewLock.webp" width="160" alt="截图：审查锁"></a></td>
-</tr>
-<tr>
-<td align="center" valign="top">
-
-**测试门禁**
-
-</td>
-<td valign="top">
-
-<a id="feature-testgate"></a>默认关闭。在 设置 → Composer Plus → 测试门禁 中开启。之后，在每个对话和子代理中，合并或推送到 main 都要等项目的测试在完全相同的文件上通过。Host 在包含这些文件的干净工作树中运行测试命令，对话会显示命令和退出码。测试失败或超时时，该调用会在运行前被拒绝，智能体会看到原因。每个项目有一行，可设置自己的测试命令（例如 `RUN_SCRIPT_TESTS=1 npm test`）和时间上限。没有测试命令的项目不能合并到 main，直到你填写命令或选择 **不测试直接合并**。
-
-</td>
-<td align="center" valign="top"><a href="../../assets/features/testGate.webp"><img src="../../assets/features/testGate.webp" width="160" alt="截图：测试门禁"></a></td>
 </tr>
 </table>

@@ -101,9 +101,9 @@ const label = (id, key) => {
   if (id === 'en' || id === 'zh') return inClient(key)[id === 'en' ? 0 : 1];
   return Object.values(JSON.parse(read(`locales/${id}.json`))).find((texts) => typeof texts?.[key] === 'string')?.[key];
 };
-// null: Branch and worktree removal and Security and desktop routes have no label in the app.
+// null: Test gate (now a built-in mandatory guard), Branch and worktree removal and Security and desktop routes have no Settings label.
 const BULLETS = [
-  'feature.testGate',
+  null,
   'feature.goalCheck',
   'feature.approveButton',
   'feature.mobileConnect',

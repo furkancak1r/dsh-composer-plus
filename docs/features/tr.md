@@ -1392,22 +1392,9 @@
 </td>
 <td valign="top">
 
-<a id="feature-reviewlock"></a>Varsayılan olarak kapalıdır. Ayarlar → Composer Plus → İnceleme kilidi bölümünde açın. Görevinde after_review birleştirme satırı olan bir sohbette Host, her inceleyici alt ajan çalışmasının öncesinde ve sonrasında proje ağacını Turn rollback anlık görüntü deposuyla kaydeder. İnceleme yalnız inceleyici hiç dosya değiştirmediyse ve son mesajı açık bir sonuç verdiyse (review-guard bulgu yok cümlesi, review-guard bulgu satırları veya Verdict: ready) geçer. Aksi hâlde main üzerinde git merge, main'e git push ya da send-pack veya gh pr merge çalışmadan önce reddedilir, model nedeni okur ve turu bitirir; sohbetin alt ajanları da birleştiremez. Tamamlanmayan inceleyici çalışması da engeller. Anlık görüntü hataları ve inceleme sırasında aynı gerçek klasörde başka bir ajanın yazma yetkili araç çağrısı da birleştirmeyi engeller. Kilit hiçbir zaman ikinci inceleme turu başlatmaz. Yalnız masaüstü Host anahtarı.
+<a id="feature-reviewlock"></a>Varsayılan olarak kapalıdır. Ayarlar → Composer Plus → İnceleme kilidi bölümünde açın. Görevinde after_review birleştirme satırı olan bir sohbette Host, her inceleyici alt ajan çalışmasının öncesinde ve sonrasında proje ağacını Turn rollback anlık görüntü deposuyla kaydeder. İnceleme yalnız inceleyici hiç dosya değiştirmediyse ve son mesajı açık bir sonuç verdiyse (review-guard bulgu yok cümlesi, review-guard bulgu satırları veya Verdict: ready) geçer. Aksi hâlde main üzerinde git merge, main'e git push ya da send-pack veya gh pr merge çalışmadan önce reddedilir, model nedeni okur ve turu bitirir; sohbetin alt ajanları da birleştiremez. P0, P1 ya da P2 bulgusundan sonra birleştirme, yalnız o incelemeden sonra bir commit bir dosyayı değiştirdiyse ve proje için Test kapısı açıksa çalışır; ikinci inceleme gerekmez. Tamamlanmayan inceleyici çalışması da engeller. Anlık görüntü hataları ve inceleme sırasında aynı gerçek klasörde başka bir ajanın yazma yetkili araç çağrısı da birleştirmeyi engeller. Kilit hiçbir zaman ikinci inceleme turu başlatmaz. Yalnız masaüstü Host anahtarı.
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/reviewLock.webp"><img src="../../assets/features/reviewLock.webp" width="160" alt="Ekran görüntüsü: İnceleme kilidi"></a></td>
-</tr>
-<tr>
-<td align="center" valign="top">
-
-**Test kapısı**
-
-</td>
-<td valign="top">
-
-<a id="feature-testgate"></a>Varsayılan olarak kapalıdır. Ayarlar → Composer Plus → Test kapısı bölümünde açın. Bundan sonra her sohbette ve alt ajanda main'e birleştirme ya da push, projenin testi tam olarak aynı dosyalarda geçene kadar bekler. Host test komutunu bu dosyaları taşıyan temiz bir çalışma ağacında çalıştırır; sohbet komutu ve çıkış kodunu gösterir. Test başarısız olur ya da çok uzun sürerse çağrı çalışmadan önce reddedilir ve ajan nedenini okur. Her projenin kendi test komutu (örneğin `RUN_SCRIPT_TESTS=1 npm test`) ve süre sınırı olan bir satırı vardır. Test komutu olmayan bir proje, siz bir komut yazana ya da **Test olmadan birleştir** seçeneğini işaretleyene kadar main'e birleştiremez.
-
-</td>
-<td align="center" valign="top"><a href="../../assets/features/testGate.webp"><img src="../../assets/features/testGate.webp" width="160" alt="Ekran görüntüsü: Test kapısı"></a></td>
 </tr>
 </table>

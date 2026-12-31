@@ -1392,22 +1392,9 @@
 </td>
 <td valign="top">
 
-<a id="feature-reviewlock"></a>Desactivado por defecto. En Configuración → Composer Plus → Bloqueo de revisión, actívalo. En un chat cuya tarea tiene la línea de fusión after_review, el Host registra el árbol del proyecto antes y después de cada ejecución del subagente revisor mediante el almacén de instantáneas de Turn rollback. Una revisión pasa solo si el revisor no cambió ningún archivo y su último mensaje da un veredicto claro (la frase de sin hallazgos de review-guard, sus líneas de hallazgo o Verdict: ready). Si no, un git merge en main, un git push o send-pack a main o gh pr merge se deniega antes de ejecutarse, el modelo lee la razón y termina el turno, y los subagentes del chat tampoco pueden fusionar. Una ejecución del revisor que no se completó también bloquea. Los errores de instantánea y una llamada a herramienta con permiso de escritura de otro agente en la misma carpeta real durante la revisión también bloquean la fusión. El bloqueo nunca inicia otra ronda de revisión. Interruptor del Host solo en escritorio.
+<a id="feature-reviewlock"></a>Desactivado por defecto. En Configuración → Composer Plus → Bloqueo de revisión, actívalo. En un chat cuya tarea tiene la línea de fusión after_review, el Host registra el árbol del proyecto antes y después de cada ejecución del subagente revisor mediante el almacén de instantáneas de Turn rollback. Una revisión pasa solo si el revisor no cambió ningún archivo y su último mensaje da un veredicto claro (la frase de sin hallazgos de review-guard, sus líneas de hallazgo o Verdict: ready). Si no, un git merge en main, un git push o send-pack a main o gh pr merge se deniega antes de ejecutarse, el modelo lee la razón y termina el turno, y los subagentes del chat tampoco pueden fusionar. Tras un hallazgo P0, P1 o P2, la fusión solo se ejecuta si un commit cambió un archivo después de esa revisión y la Barrera de pruebas está activada para el proyecto; no hace falta una segunda revisión. Una ejecución del revisor que no se completó también bloquea. Los errores de instantánea y una llamada a herramienta con permiso de escritura de otro agente en la misma carpeta real durante la revisión también bloquean la fusión. El bloqueo nunca inicia otra ronda de revisión. Interruptor del Host solo en escritorio.
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/reviewLock.webp"><img src="../../assets/features/reviewLock.webp" width="160" alt="Captura: Bloqueo de revisión"></a></td>
-</tr>
-<tr>
-<td align="center" valign="top">
-
-**Barrera de pruebas**
-
-</td>
-<td valign="top">
-
-<a id="feature-testgate"></a>Desactivado por defecto. En Configuración → Composer Plus → Barrera de pruebas, actívala. Desde entonces, en cada chat y subagente, una fusión o un push a main espera hasta que la prueba del proyecto pase con exactamente los mismos archivos. El Host ejecuta el comando de prueba en un árbol de trabajo limpio que tiene esos archivos, y el chat muestra el comando y el código de salida. Si la prueba falla o tarda demasiado, la llamada se deniega antes de ejecutarse y el agente lee el motivo. Cada proyecto tiene una fila con su propio comando de prueba (por ejemplo `RUN_SCRIPT_TESTS=1 npm test`) y su límite de tiempo. Un proyecto sin comando de prueba no puede fusionar en main hasta que escribas uno o elijas **Fusionar sin prueba**.
-
-</td>
-<td align="center" valign="top"><a href="../../assets/features/testGate.webp"><img src="../../assets/features/testGate.webp" width="160" alt="Captura: Barrera de pruebas"></a></td>
 </tr>
 </table>

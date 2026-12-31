@@ -6,8 +6,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
-import { installTestGate, projectRule, testGateSettings, TEST_GATE_PATH } from '../src/test-gate.mjs';
-import { detectTestCommand, runGit, runGoalTest, shellCommands } from '../index.js';
+import { evaluateGithubRuns, installTestGate, parseGithubRepo } from '../src/test-gate.mjs';
+import { checkGithubCi, detectTestCommand, runGit, runGoalTest, shellCommands } from '../index.js';
 
 const subprocess = {
   resolveExecutable: async (name) => execFileSync('sh', ['-c', `command -v ${name}`], { encoding: 'utf8' }).trim(),
@@ -45,19 +45,14 @@ const project = ({ files = { 'package.json': JSON.stringify({ scripts: { test: '
 };
 const DATA = new Set(['echo', 'printf', 'grep', 'git', 'gh', 'cat', 'npm', 'docker']);
 const readGit = (cwd, args, signal) => runGit(subprocess, cwd, args, signal);
-/** The settings file as an object that the test can read and change. */
-const store = (state) => () => ({ read: async () => testGateSettings(state), change: async (f) => { const next = f(testGateSettings(state)); for (const k of Object.keys(state)) delete state[k]; return Object.assign(state, next); } });
-/** A Host with the gate on. `call(command)` runs one tool call through its listeners, as dsh does: the decision, then
- * `meanwhile` (the time of an approval), then the run. It answers the decision, the note and `ran`. */
-const host = (p, { on = true, rule, workspaces = [], admit = true, run, recheck, settings } = {}) => {
-  const state = { on, projects: rule === undefined ? {} : { [p.main]: rule } };
-  const events = new Map(); const routes = new Map();
-  const ctx = { on: (name, fn, o) => { const l = events.get(name) ?? []; if (o?.prepend) l.unshift(fn); else l.push(fn); events.set(name, l); }, effect: () => {},
-    get: (name) => (name === 'workspaceRegistry' ? { list: () => workspaces } : undefined),
-    connection: { browserPeer: 'me', admit: () => ({ peer: admit ? 'me' : 'other' }), fetch: { register: (r) => routes.set(r.path, r) } } };
+/** A Host with the mandatory built-in gate (always on, no Settings switch or skip bypass). `call(command)` runs one tool
+ * call through its listeners, as dsh does: the decision, then `meanwhile` (the time of an approval), then the run. */
+const host = (p, { run, recheck, checkCi } = {}) => {
+  const events = new Map();
+  const ctx = { on: (name, fn, o) => { const l = events.get(name) ?? []; if (o?.prepend) l.unshift(fn); else l.push(fn); events.set(name, l); }, effect: () => {} };
   const worktrees = async (cwd) => git(cwd, 'worktree', 'list', '--porcelain').split('\n\n').map((b, i) => ({ path: /^worktree (.*)/.exec(b)[1], main: i === 0, branch: /^branch refs\/heads\/(.*)$/m.exec(b)?.[1] }));
   const runTest = (session, dir, command, signal, ms) => runGoalTest({ subprocess }, session, dir, command, signal, ms);
-  installTestGate(ctx, join(root, 'home'), { settingsStore: settings ?? store(state), recheck, shellCommands, dataPrograms: DATA, detect: detectTestCommand, worktrees, runGit: readGit, cwdOf: (s) => s?.header?.cwd,
+  installTestGate(ctx, join(root, 'home'), { recheck, checkCi, shellCommands, dataPrograms: DATA, detect: detectTestCommand, worktrees, runGit: readGit, cwdOf: (s) => s?.header?.cwd,
     runTest: run === undefined ? runTest : (...a) => run(runTest, ...a) });
   let id = 0;
   const call = async (command, { cwd = p.main, name = 'bash', inner = 'allow', signal, meanwhile, ...args } = {}) => {
@@ -69,11 +64,7 @@ const host = (p, { on = true, rule, workspaces = [], admit = true, run, recheck,
     const done = await events.get('tools/post-execute')[0](exec, result, async () => ({ kind: 'accept' }));
     return { ...decision, ran, result, note: done.content?.[0].text ?? '' };
   };
-  const request = async (method, body) => {
-    const r = await routes.get(TEST_GATE_PATH).fetch(new Request(`http://localhost${TEST_GATE_PATH}`, { method, headers: { host: 'localhost', origin: 'http://localhost', 'sec-fetch-site': 'same-origin', 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }));
-    return { status: r.status, body: await r.json() };
-  };
-  return { call, request, state };
+  return { call };
 };
 const MERGE = 'git merge --no-ff feat/x -m "Merge feat/x"';
 
@@ -124,45 +115,21 @@ test('a commit after the test needs a new run', async () => {
   assert.equal(p.runs().length, 3);
 });
 
-test('a project without a test command: the reason names the project and the place in Settings, and the user has two ways out', async () => {
+test('a clean repository with neither a local test command nor GitHub workflows passes with a note', async () => {
   const p = project({ files: { 'readme.md': 'x' } }); const h = host(p);
   const r = await h.call(MERGE);
-  assert.equal(r.kind, 'deny');
-  assert.ok(r.reason.includes(`The project repo (${p.main}) has no test command`), r.reason);
-  assert.match(r.reason, /Settings → Composer Plus → Test gate, or chooses "Merge without a test" there\. Only the user can change this setting\./);
-  // Way 1: a command.
-  assert.equal((await h.request('POST', { project: p.main, rule: { command: 'sh check.sh' } })).status, 200);
-  assert.equal((await h.call(MERGE)).kind, 'allow');
-  assert.equal(p.runs().length, 1);
-  // Way 2: no test for this project. The chat says so.
-  await h.request('POST', { project: p.main, rule: { skip: true } });
-  commit(p.feat, 'more');
-  const free = await h.call(MERGE);
-  assert.equal(free.kind, 'allow');
-  assert.match(free.note, /no test ran, because the user chose "Merge without a test"/);
-  assert.equal(p.runs().length, 1);
-  assert.equal((await h.call('git merge "$BRANCH"')).kind, 'allow', 'a command that cannot be read passes in such a project');
-});
-
-test('the command of a project can set an environment variable, also for a worktree of the project', async () => {
-  const p = project({ check: 'pwd -P >> "$RUNS"; test "$RUN_SCRIPT_TESTS" = 1' });
-  assert.equal((await host(p).call(MERGE)).kind, 'deny', 'the detected command does not set it');
-  const h = host(p, { rule: { command: 'RUN_SCRIPT_TESTS=1 npm test' } });
-  const r = await h.call(`git -C ${p.main} merge feat/x`, { cwd: p.feat });
   assert.equal(r.kind, 'allow', r.reason);
-  assert.match(r.note, /`RUN_SCRIPT_TESTS=1 npm test` passed/);
-  // Another command is another test: the old pass does not count for it.
-  h.state.projects[p.main] = { command: 'RUN_SCRIPT_TESTS=1 sh check.sh' };
-  assert.equal((await h.call(MERGE)).kind, 'allow');
-  assert.equal(p.runs().length, 3);
+  assert.match(r.note, /no local test command or GitHub Actions workflow was found/);
+  // Unreadable commands are still denied (no skip bypass exists).
+  assert.equal((await h.call('git merge "$BRANCH"')).kind, 'deny');
 });
 
-test('a test over the time limit is stopped, and the reason names the limit and its place', async () => {
+test('a test over the 30 minute time limit is stopped cleanly', async () => {
   const p = project({ check: 'echo started; sleep 30' });
-  const h = host(p, { rule: { minutes: 7 }, run: (runTest, session, dir, command, signal, ms) => { assert.equal(ms, 7 * 60000); return runTest(session, dir, command, signal, 700); } });
+  const h = host(p, { run: (runTest, session, dir, command, signal, ms) => { assert.equal(ms, 30 * 60000); return runTest(session, dir, command, signal, 700); } });
   const r = await h.call(MERGE);
   assert.equal(r.kind, 'deny');
-  assert.match(r.reason, /`npm test` did not end in 7 min in .*feat-x, so it was stopped\. The user can change the time limit of this project in Settings → Composer Plus → Test gate\./);
+  assert.match(r.reason, /`npm test` did not end in 30 min in .*feat-x, so it was stopped\./);
   assert.match(r.reason, /started/, 'the end of the output');
   const plain = host(p, { run: async (_t, _s, _d, _c, _signal, ms) => { assert.equal(ms, 30 * 60000); return { ok: false, code: null, tail: 'bash was not found' }; } });
   assert.match((await plain.call(MERGE)).reason, /gave no exit code in .*: bash was not found/);
@@ -270,9 +237,8 @@ test('a change of the files or of the branch while the test runs does not count 
   assert.equal(moved.kind, 'deny'); assert.match(moved.reason, /failed/); assert.equal(runs, 2);
 });
 
-test('switched off, a denied call and other tools: the gate does nothing', async () => {
+test('a denied call and other tools: the gate does nothing, and mandatory enforcement runs on ask and pwsh', async () => {
   const p = project({ check: 'exit 1' });
-  assert.equal((await host(p, { on: false }).call(MERGE)).kind, 'allow');
   const h = host(p);
   for (const inner of ['deny', 'cancel']) assert.equal((await h.call(MERGE, { inner })).kind, inner);
   assert.equal((await h.call(MERGE, { name: 'read' })).kind, 'allow');
@@ -320,10 +286,10 @@ test('no other form of a merge or a push passes the gate', async () => {
   await denied([`cd ${main} || cd ${feat}; git merge feat/x`, `cd ${main} && git merge feat/x`, `cd ${feat}/../.. && git merge feat/x`, `env -C ${main} git merge feat/x`], { cwd: feat });
   await denied([`cd ${main}; git merge feat/x`], { cwd: '/' });
   await denied(["& 'C:\\Program Files\\Git\\cmd\\git.exe' push origin feat/x:main", '$g = "git"; & $g push origin feat/x:main', 'git push origin feat/x:main; if ($LASTEXITCODE -eq 0) { "ok" }', `Push-Location ${feat}; Pop-Location; git merge feat/x`, "iex 'git merge feat/x'", "'git merge feat/x' | iex"], { name: 'pwsh' });
-  // Two projects in one call: the rule of the first one does not count for the second one.
-  const free = project(); h.state.projects[free.main] = { skip: true };
-  for (const command of [`git -C ${free.main} merge "$X"; git -C ${main} merge feat/x`, `git -C ${free.main} merge feat/x; git -C ${main} merge feat/x`, `D=${main}; cd "$D" && git push origin feat/x:main`, 'gh -R a/b pr merge 5']) assert.equal((await h.call(command, { cwd: free.main })).kind, 'deny', command);
-  assert.equal((await h.call(`git merge "$X"`, { cwd: free.main })).kind, 'allow');
+  // Two projects in one call: both projects are gated, with no skip escape hatch.
+  const other = project({ files: { 'readme.md': 'docs' } });
+  for (const command of [`git -C ${other.main} merge "$X"; git -C ${main} merge feat/x`, `git -C ${other.main} merge feat/x; git -C ${main} merge feat/x`, `D=${main}; cd "$D" && git push origin feat/x:main`, 'gh -R a/b pr merge 5']) assert.equal((await h.call(command, { cwd: other.main })).kind, 'deny', command);
+  assert.equal((await h.call(`git merge "$X"`, { cwd: other.main })).kind, 'deny');
   // Shortened options that also push main, when main has a commit that its remote does not have.
   const short = ['git push --al origin', 'git push --mirro origin', 'git push --bra'];
   for (const command of short) assert.equal((await h.call(command)).kind, 'allow', `${command}: nothing new on main`);
@@ -358,14 +324,6 @@ test('Review lock answers again after a test ran', async () => {
   const r = await h.call(MERGE);
   assert.deepEqual([r.kind, r.reason, asked, r.note], ['deny', 'review lock', 1, '']);
   assert.equal((await h.call(MERGE)).kind, 'allow', 'no test ran, so the answer that Review lock gave for this call counts'); assert.equal(asked, 1);
-});
-
-test('settings that cannot be read now stop a merge and a push, and no other command', async () => {
-  const p = project(); const broken = Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
-  const h = host(p, { settings: (file, parse, strict) => { assert.equal(strict, true, 'a system error is no missing file'); return { read: async () => { throw broken; }, change: async () => { throw broken; } }; } });
-  const r = await h.call(MERGE); assert.equal(r.kind, 'deny'); assert.match(r.reason, /could not read the command, the repository or its settings \(EACCES/);
-  assert.equal((await h.call('git status')).kind, 'allow');
-  assert.equal((await h.request('GET')).status, 503); assert.equal((await h.request('POST', { on: false })).status, 503);
 });
 
 test('two chats share a pass only, and a stopped chat does not wait for the test of the other one', async () => {
@@ -405,29 +363,6 @@ test('commands that are near a merge or a push, and that put nothing untested on
   const pwsh = await g.call('git merge feat/x; if ($LASTEXITCODE -eq 0) { git push origin main }', { name: 'pwsh' }); assert.equal(pwsh.kind, 'allow', pwsh.reason);
 });
 
-test('settings: a damaged file is off, a rule is checked, and only the desktop window can change it', async () => {
-  assert.deepEqual(testGateSettings(undefined), { on: false, projects: {} });
-  assert.deepEqual(testGateSettings({ on: 'yes', projects: { '/a': { minutes: 0 }, '/b': { command: ' x ' }, '/c': 3 } }), { on: false, projects: { '/b': { command: 'x' } } });
-  assert.deepEqual(projectRule({ command: '', minutes: null, skip: false }), {});
-  for (const bad of [{ command: 'x'.repeat(2001) }, { command: 'a\0b' }, { minutes: 241 }, { minutes: 1.5 }, { skip: 1 }, [], null, 'x']) assert.equal(projectRule(bad), undefined);
-  const p = project(); const outside = join(p.home, 'plain'); mkdirSync(outside);
-  const h = host(p, { on: false, workspaces: [{ id: '1', path: p.main, title: 'Shop' }, { id: '2', path: p.feat, title: 'Shop branch' }, { id: '3', path: outside, title: 'Notes' }] });
-  assert.deepEqual((await h.request('GET')).body, { on: false });
-  assert.deepEqual((await h.request('POST', { on: true })).body, { on: true, minutes: 30, projects: [{ path: p.main, title: 'Shop', detected: 'npm test' }] });
-  assert.deepEqual((await h.request('POST', { project: p.main, rule: { command: 'RUN=1 npm test', minutes: 45 } })).body.projects, [{ path: p.main, title: 'Shop', detected: 'npm test', command: 'RUN=1 npm test', minutes: 45 }]);
-  assert.deepEqual((await h.request('POST', { project: p.main, rule: {} })).body.projects, [{ path: p.main, title: 'Shop', detected: 'npm test' }], 'an empty rule is removed');
-  assert.deepEqual(h.state.projects, {});
-  for (const bad of [{ on: 1 }, { on: true, project: p.main }, { project: 'relative', rule: {} }, { project: p.main, rule: { minutes: 0 } }, { project: p.main }, [], {}]) assert.equal((await h.request('POST', bad)).status, 400, JSON.stringify(bad));
-  const stranger = host(p, { admit: false });
-  assert.equal((await stranger.request('GET')).status, 403);
-  assert.equal((await stranger.request('POST', { on: false })).status, 403);
-  assert.equal(stranger.state.on, true);
-  // A project that dsh does not list shows after the gate met it.
-  const met = host(p); assert.deepEqual((await met.request('GET')).body.projects, []);
-  await met.call(MERGE);
-  assert.deepEqual((await met.request('GET')).body.projects.map((x) => x.path), [p.main]);
-});
-
 test('Phase 3A: universal detectTestCommand recognizes .NET (.sln/.csproj) and Swift (Package.swift) safely', async () => {
   const { symlinkSync } = await import('node:fs');
   const dirDotnetSln = join(root, 'detect-sln'); mkdirSync(dirDotnetSln); writeFileSync(join(dirDotnetSln, 'App.sln'), '');
@@ -450,4 +385,183 @@ test('Phase 3A: universal detectTestCommand recognizes .NET (.sln/.csproj) and S
     try { assert.equal(await detectTestCommand(dirFifo), undefined, 'FIFO ignored without hanging'); }
     finally { clearTimeout(unhang); }
   }
+});
+
+test('universal GitHub CI proof: parseGithubRepo, evaluateGithubRuns, and checkGithubCi fail closed', async () => {
+  assert.equal(parseGithubRepo('https://github.com/acme/app.git'), 'acme/app');
+  assert.equal(parseGithubRepo('https://github.com/acme/app/'), 'acme/app');
+  assert.equal(parseGithubRepo('git@github.com:acme/app.git'), 'acme/app');
+  assert.equal(parseGithubRepo('ssh://git@github.com/acme/app.git'), 'acme/app');
+  for (const bad of ['https://gitlab.com/acme/app.git', '/tmp/local.git', 'https://github.com/../app', 'https://github.com/a..b/app', 'https://github.com/acme/app/extra', '', null]) {
+    assert.equal(parseGithubRepo(bad), undefined, String(bad));
+  }
+  const sha = 'a'.repeat(40);
+  const other = 'b'.repeat(40);
+  const wf = ['.github/workflows/quality.yml'];
+  assert.deepEqual(evaluateGithubRuns([], sha, wf), { pass: false, state: 'none' });
+  assert.deepEqual(evaluateGithubRuns([{ id: 1, workflow_id: 10, name: 'CI', path: '.github/workflows/quality.yml', head_sha: other, status: 'completed', conclusion: 'success' }], sha, wf), { pass: false, state: 'none' });
+  assert.deepEqual(evaluateGithubRuns([
+    { id: 1, workflow_id: 10, name: 'Quality', path: '.github/workflows/quality.yml', head_sha: sha, status: 'completed', conclusion: 'failure' },
+    { id: 2, workflow_id: 10, name: 'Quality', path: '.github/workflows/quality.yml', head_sha: sha, status: 'completed', conclusion: 'success' },
+  ], sha, wf), { pass: true, sha, workflows: ['Quality'] }, 'newer passing run of same workflow supersedes older failure');
+  assert.equal(evaluateGithubRuns([
+    { id: 1, workflow_id: 10, name: 'Quality', path: '.github/workflows/quality.yml', head_sha: sha, status: 'completed', conclusion: 'success' },
+    { id: 2, workflow_id: 10, name: 'Quality', path: '.github/workflows/quality.yml', head_sha: sha, status: 'completed', conclusion: 'failure' },
+  ], sha, wf).state, 'failed', 'newer failure overrides older pass');
+  assert.equal(evaluateGithubRuns([
+    { id: 1, workflow_id: 10, name: 'Quality', path: '.github/workflows/quality.yml', head_sha: sha, status: 'completed', conclusion: 'success' },
+    { id: 2, workflow_id: 11, name: 'Windows', path: '.github/workflows/windows.yml', head_sha: sha, status: 'in_progress', conclusion: null },
+  ], sha, ['.github/workflows/quality.yml', '.github/workflows/windows.yml']).state, 'pending', 'any in-progress workflow blocks');
+  assert.equal(evaluateGithubRuns([
+    { id: 1, workflow_id: 10, name: 'Quality', path: '.github/workflows/quality.yml', head_sha: sha, status: 'completed', conclusion: 'skipped' },
+  ], sha, wf).state, 'failed', 'skipped conclusion does not count as passing');
+  assert.deepEqual(evaluateGithubRuns([
+    { id: 1, workflow_id: 99, name: 'pages-build-deployment', path: 'dynamic/pages/pages-build-deployment', head_sha: sha, status: 'completed', conclusion: 'success' },
+  ], sha, wf), { pass: false, state: 'none' }, 'GitHub dynamic workflows never count as repo CI');
+  assert.equal(evaluateGithubRuns([
+    { id: 1, head_sha: sha, status: 'completed', conclusion: 'success' },
+  ], sha, wf).state, 'error', 'malformed run missing workflow_id fails closed');
+
+  // checkGithubCi with fake subprocess: passing, pagination overflow, failing exit code, bad JSON, missing gh, invalid repo/sha.
+  const fakeSub = (response) => ({
+    resolveExecutable: async () => (response.missing ? null : '/usr/bin/gh'),
+    spawn: ({ argv }) => {
+      response.argv = argv;
+      return {
+        done: Promise.resolve({ exitCode: response.code ?? 0, signal: null }),
+        collected: { stdout: { readFrom: () => ({ text: response.stdout ?? '', lossy: response.lossy === true }) }, stderr: { readFrom: () => ({ text: response.stderr ?? '' }) } },
+      };
+    },
+  });
+  const okSub = { stdout: JSON.stringify({ total_count: 1, workflow_runs: [{ id: 5, workflow_id: 1, name: 'Quality', path: '.github/workflows/quality.yml', head_sha: sha, status: 'completed', conclusion: 'success' }] }) };
+  assert.deepEqual(await checkGithubCi(fakeSub(okSub), { dir: root, repo: 'acme/app', sha, workflowFiles: wf }), { pass: true, sha, workflows: ['Quality'] });
+  assert.deepEqual(okSub.argv, ['/usr/bin/gh', 'api', '--hostname=github.com', `repos/acme/app/actions/runs?head_sha=${sha}&per_page=100`]);
+  const pagedSub = { stdout: JSON.stringify({ total_count: 105, workflow_runs: [{ id: 5, workflow_id: 1, name: 'Quality', path: '.github/workflows/quality.yml', head_sha: sha, status: 'completed', conclusion: 'success' }] }) };
+  assert.equal((await checkGithubCi(fakeSub(pagedSub), { dir: root, repo: 'acme/app', sha, workflowFiles: wf })).state, 'error', 'over-100 runs pagination fails closed');
+  assert.equal((await checkGithubCi(fakeSub({ missing: true }), { dir: root, repo: 'acme/app', sha })).state, 'error');
+  assert.equal((await checkGithubCi(fakeSub({ code: 1, stderr: 'HTTP 401' }), { dir: root, repo: 'acme/app', sha })).state, 'error');
+  assert.equal((await checkGithubCi(fakeSub({ stdout: '{bad' }), { dir: root, repo: 'acme/app', sha })).state, 'error');
+  assert.equal((await checkGithubCi(fakeSub({ stdout: '{}', lossy: true }), { dir: root, repo: 'acme/app', sha })).state, 'error');
+  assert.equal((await checkGithubCi(fakeSub(okSub), { dir: root, repo: 'acme/..', sha })).state, 'error');
+  assert.equal((await checkGithubCi(fakeSub(okSub), { dir: root, repo: './app', sha })).state, 'error');
+  assert.equal((await checkGithubCi(fakeSub(okSub), { dir: root, repo: 'acme/app', sha: 'short' })).state, 'error');
+});
+
+test('universal GitHub CI proof lets a CI-only repo merge/push when exact tree passed CI, without bypassing local tests', async () => {
+  const p = project({ files: { 'README.md': 'monorepo' } });
+  mkdirSync(join(p.feat, '.github', 'workflows'), { recursive: true });
+  const featSha = commit(p.feat, 'ci-workflow', { '.github/workflows/quality.yml': 'name: Quality\non: [push]\n' });
+  // Point origin URL at GitHub for remote parsing while keeping push/fetch tests offline.
+  git(p.main, 'remote', 'set-url', 'origin', 'https://github.com/acme/monorepo.git');
+
+  let ciState = { pass: false, state: 'none' };
+  const queried = [];
+  let rechecked = 0;
+  const h = host(p, {
+    checkCi: async ({ repo, sha }) => { queried.push([repo, sha]); return typeof ciState === 'function' ? ciState(sha) : ciState; },
+    recheck: async () => { rechecked += 1; return undefined; },
+  });
+
+  // 1. No passing CI run yet -> denied with clear CI guidance.
+  const none = await h.call(MERGE);
+  assert.equal(none.kind, 'deny');
+  assert.match(none.reason, /No passing GitHub CI run was found for these files/);
+  assert.deepEqual(queried, [['acme/monorepo', featSha]]);
+
+  // 2. Pending / failed CI -> denied with CI reason.
+  ciState = { pass: false, state: 'pending', reason: `GitHub CI is still running on ${featSha.slice(0, 8)} (Quality)` };
+  const pend = await h.call(MERGE);
+  assert.equal(pend.kind, 'deny');
+  assert.match(pend.reason, /GitHub CI is still running/);
+
+  // 3. Green CI on exact featSha -> allowed, Review lock rechecked, and cached per (project, tree, repo).
+  queried.length = 0;
+  ciState = (sha) => (sha === featSha ? { pass: true, sha: featSha, workflows: ['Quality'] } : { pass: false, state: 'none' });
+  const ok = await h.call(MERGE);
+  assert.equal(ok.kind, 'allow', ok.reason);
+  assert.match(ok.note, /GitHub CI passed on the same files.*Quality/);
+  assert.equal(rechecked, 1);
+
+  // Merge locally (--no-ff creates a new merge commit whose parent featSha has the exact same tree):
+  // cached pass counts immediately for the same repo, and switching origin to another repo misses cache!
+  git(p.main, 'merge', '-q', '--no-ff', 'feat/x', '-m', 'Merge feat/x');
+  git(p.main, 'remote', 'set-url', 'origin', p.origin);
+  git(p.main, 'fetch', '-q', 'origin');
+  git(p.main, 'remote', 'set-url', 'origin', 'https://github.com/acme/monorepo.git');
+  const pushCached = await h.call('git push origin main');
+  assert.equal(pushCached.kind, 'allow', pushCached.reason);
+  assert.match(pushCached.note, /GitHub CI passed on the same files before/);
+  assert.equal(queried.length, 1, 'cached pass avoided duplicate GitHub query');
+
+  // Switching remote URL to another repo must NOT reuse the cached pass from acme/monorepo.
+  git(p.main, 'remote', 'set-url', 'origin', 'https://github.com/other/real.git');
+  ciState = { pass: false, state: 'none' };
+  const wrongRepo = await h.call('git push origin main');
+  assert.equal(wrongRepo.kind, 'deny', 'CI pass cache is scoped to the target repository');
+  git(p.main, 'remote', 'set-url', 'origin', 'https://github.com/acme/monorepo.git');
+
+  // Fresh host checks parent commit with matching tree, and refuses if target merge commit itself failed CI.
+  const freshQueries = [];
+  const mergeSha = git(p.main, 'rev-parse', 'HEAD');
+  const failedTarget = host(p, {
+    checkCi: async ({ sha }) => (sha === mergeSha ? { pass: false, state: 'failed', reason: 'Quality failed' } : { pass: true, sha, workflows: ['Quality'] }),
+  });
+  assert.equal((await failedTarget.call('git push origin main')).kind, 'deny', 'failed target commit must not fall back to older passing parent');
+
+  const freshHost = host(p, { checkCi: async ({ sha }) => { freshQueries.push(sha); return sha === featSha ? { pass: true, sha: featSha, workflows: ['Quality'] } : { pass: false, state: 'none' }; } });
+  const pushFresh = await freshHost.call('git push origin main');
+  assert.equal(pushFresh.kind, 'allow', pushFresh.reason);
+  assert.ok(freshQueries.includes(featSha), 'checked parent commit whose tree matches the merge commit tree');
+
+  // Abort during checkCi returns cancel, not deny.
+  const ac = new AbortController();
+  const abortHost = host(p, { checkCi: async () => { ac.abort(); return { pass: false, state: 'error', reason: 'aborted' }; } });
+  assert.equal((await abortHost.call('git push origin main', { signal: ac.signal })).kind, 'cancel', 'abort during CI check cancels cleanly');
+
+  // 4. Changing files after green CI -> new tree has no green CI -> denied!
+  commit(p.main, 'untested-edit', { 'extra.txt': 'changed' });
+  const changed = await freshHost.call('git push origin main');
+  assert.equal(changed.kind, 'deny');
+
+  // 5. Repo WITH a local root test command STILL runs the local test (CI must never bypass local tests, even if package.json is deleted in a dirty worktree).
+  const local = project({ check: 'exit 1' });
+  mkdirSync(join(local.feat, '.github', 'workflows'), { recursive: true });
+  commit(local.feat, 'wf', { '.github/workflows/lint.yml': 'name: Lint\n' });
+  git(local.main, 'remote', 'set-url', 'origin', 'https://github.com/acme/local.git');
+  let ciCalled = false;
+  const localHost = host(local, { checkCi: async () => { ciCalled = true; return { pass: true, sha: 'a'.repeat(40), workflows: ['Lint'] }; } });
+  const localDenied = await localHost.call(MERGE);
+  assert.equal(localDenied.kind, 'deny');
+  assert.equal(ciCalled, false, 'local test command takes precedence over GitHub CI');
+  rmSync(join(local.feat, 'package.json'));
+  const dirtyBypass = await localHost.call(MERGE);
+  assert.equal(dirtyBypass.kind, 'deny');
+  assert.equal(ciCalled, false, 'deleting package.json in a dirty tree must never fall back to CI');
+
+  // 6. Non-ASCII workflow filenames (e.g. Turkish characters) are read unquoted with -z and still enforce GitHub CI.
+  const uni = project({ files: { 'README.md': 'uni' } });
+  mkdirSync(join(uni.feat, '.github', 'workflows'), { recursive: true });
+  commit(uni.feat, 'unicode-wf', { '.github/workflows/türkçe.yml': 'name: Turkce\non: [push]\n' });
+  git(uni.main, 'remote', 'set-url', 'origin', 'https://github.com/acme/uni.git');
+  const uniHost = host(uni, { checkCi: async () => ({ pass: false, state: 'none' }) });
+  const uniDenied = await uniHost.call(MERGE);
+  assert.equal(uniDenied.kind, 'deny', 'non-ASCII workflow file must enforce CI, never fail open');
+  assert.match(uniDenied.reason, /No passing GitHub CI run was found/);
+
+  // 7. Failing git ls-tree when checking .github/workflows must fail closed (never treat as workflow-less repo).
+  const lsFail = project({ files: { 'README.md': 'lsfail' } });
+  const lsEvents = new Map();
+  installTestGate(
+    { on: (name, fn, o) => { const l = lsEvents.get(name) ?? []; if (o?.prepend) l.unshift(fn); else l.push(fn); lsEvents.set(name, l); }, effect: () => {} },
+    join(root, 'home'),
+    {
+      shellCommands, dataPrograms: DATA, detect: detectTestCommand, cwdOf: (s) => s?.header?.cwd,
+      worktrees: async (cwd) => git(cwd, 'worktree', 'list', '--porcelain').split('\n\n').map((b, i) => ({ path: /^worktree (.*)/.exec(b)[1], main: i === 0, branch: /^branch refs\/heads\/(.*)$/m.exec(b)?.[1] })),
+      runGit: (cwd, args, signal) => (args[0] === 'ls-tree' ? Promise.resolve({ code: 128, stdout: '', truncated: false, stderr: 'bad tree' }) : readGit(cwd, args, signal)),
+      runTest: (session, dir, command, signal, ms) => runGoalTest({ subprocess }, session, dir, command, signal, ms),
+    },
+  );
+  const lsDecision = await lsEvents.get('tools/pre-execute')[0]({ name: 'bash', callId: 'ls1', arguments: JSON.stringify({ command: MERGE }), agent: { id: 'chat', session: { header: { cwd: lsFail.main } } } }, async () => ({ kind: 'allow' }));
+  assert.equal(lsDecision.kind, 'deny', 'ls-tree failure must fail closed');
+  assert.match(lsDecision.reason, /Could not read \.github\/workflows/);
 });

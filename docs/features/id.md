@@ -1392,22 +1392,9 @@
 </td>
 <td valign="top">
 
-<a id="feature-reviewlock"></a>Nonaktif secara bawaan. Di Pengaturan → Composer Plus → Kunci tinjauan, aktifkan. Di obrolan yang tugasnya memuat baris merge after_review, Host mencatat pohon proyek sebelum dan sesudah setiap eksekusi subagen peninjau lewat penyimpanan snapshot Turn rollback. Tinjauan lulus hanya bila peninjau tidak mengubah berkas apa pun dan pesan terakhirnya memberi putusan jelas (kalimat tanpa temuan review-guard, baris temuan review-guard, atau Verdict: ready). Jika tidak, git merge di main, git push atau send-pack ke main, atau gh pr merge ditolak sebelum berjalan, model membaca alasannya dan mengakhiri giliran, dan subagen obrolan juga tidak dapat melakukan merge. Eksekusi peninjau yang tidak selesai juga memblokir. Kesalahan snapshot dan panggilan alat tulis oleh agen lain di folder nyata yang sama selama tinjauan juga memblokir merge. Kunci tidak pernah memulai putaran tinjauan lain. Sakelar Host khusus desktop.
+<a id="feature-reviewlock"></a>Nonaktif secara bawaan. Di Pengaturan → Composer Plus → Kunci tinjauan, aktifkan. Di obrolan yang tugasnya memuat baris merge after_review, Host mencatat pohon proyek sebelum dan sesudah setiap eksekusi subagen peninjau lewat penyimpanan snapshot Turn rollback. Tinjauan lulus hanya bila peninjau tidak mengubah berkas apa pun dan pesan terakhirnya memberi putusan jelas (kalimat tanpa temuan review-guard, baris temuan review-guard, atau Verdict: ready). Jika tidak, git merge di main, git push atau send-pack ke main, atau gh pr merge ditolak sebelum berjalan, model membaca alasannya dan mengakhiri giliran, dan subagen obrolan juga tidak dapat melakukan merge. Setelah temuan P0, P1, atau P2, merge hanya berjalan bila sebuah commit mengubah berkas setelah tinjauan itu dan Gerbang pengujian aktif untuk proyek; tinjauan kedua tidak diperlukan. Eksekusi peninjau yang tidak selesai juga memblokir. Kesalahan snapshot dan panggilan alat tulis oleh agen lain di folder nyata yang sama selama tinjauan juga memblokir merge. Kunci tidak pernah memulai putaran tinjauan lain. Sakelar Host khusus desktop.
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/reviewLock.webp"><img src="../../assets/features/reviewLock.webp" width="160" alt="Tangkapan layar: Kunci tinjauan"></a></td>
-</tr>
-<tr>
-<td align="center" valign="top">
-
-**Gerbang pengujian**
-
-</td>
-<td valign="top">
-
-<a id="feature-testgate"></a>Nonaktif secara bawaan. Di Pengaturan → Composer Plus → Gerbang pengujian, aktifkan. Setelah itu, di setiap obrolan dan subagen, merge atau push ke main menunggu sampai pengujian proyek lulus pada berkas yang persis sama. Host menjalankan perintah pengujian di pohon kerja bersih yang memiliki berkas itu, dan obrolan menampilkan perintah serta kode keluarnya. Bila pengujian gagal atau terlalu lama, panggilan ditolak sebelum berjalan dan agen membaca alasannya. Setiap proyek punya baris dengan perintah pengujian sendiri (misalnya `RUN_SCRIPT_TESTS=1 npm test`) dan batas waktu. Proyek tanpa perintah pengujian tidak dapat merge ke main sampai Anda menulisnya atau memilih **Merge tanpa pengujian**.
-
-</td>
-<td align="center" valign="top"><a href="../../assets/features/testGate.webp"><img src="../../assets/features/testGate.webp" width="160" alt="Tangkapan layar: Gerbang pengujian"></a></td>
 </tr>
 </table>

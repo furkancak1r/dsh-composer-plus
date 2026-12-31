@@ -88,6 +88,193 @@ Proof that the tests can fail: a temporary script changed the source only in mem
 - All iOS tests on the simulator iPhone 17 Pro (iOS 26.5): 144 pass, 3 skipped, 0 fail. `testBranchMatch` passes. No test draws the note of `BranchView`, and it is not installed on the iPhone.
 - Open: push of this branch, and the 11 CI jobs on its last commit. The merge into main is a separate decision.
 
+# Review lock: one review round (branch fix/review-lock-one-round-clean, base main aec1234e, 2026-12-31; not live)
+
+Goal: a chat with a P0/P1/P2 finding can merge after the correction without a second review, but only with proof that a file changed after the review and that the tests pass. This changes the behavior of `26920b56`, which is in main. The owner decides about main after the report: no merge, no push into main, no live copy in this task.
+
+## Finish condition
+
+- `node test/review-lock.test.mjs` exits 0 and has at least one case for each of the seven points below.
+- `npm test` exits 0.
+- One review round by a new subagent is closed: each finding is corrected, and each P0/P1/P2 correction has a test.
+- Each job of `CI_JOBS` is green on the last commit of the branch. Then stop and report.
+
+## The seven points
+
+1. Open P0/P1/P2 finding, no file change after the review: refuse.
+2. Files changed, and Test gate is on for the project: allow. Test gate then tests the final files.
+3. The same with Test gate off or skipped: refuse, and name what is missing.
+4. A merge of main into the branch alone is not a correction.
+5. The reviewer changed files or did not finish: refuse, as before.
+6. Only a real review counts, not each subagent.
+7. Results are lost after a restart: no storage. The refusal says it.
+
+## Design
+
+- Record: a review with an open P0-P2 finding keeps the state of the repository at its end (`src/review-fix.mjs`): the tip of each branch, tag and working tree, and the content ids of the files that no commit had. Another failure of a review (changed files, not complete, no verdict) stays final.
+- Proof, both parts are necessary: the commit that goes to main does not have the files of a recorded state, and it has a new commit that changes a file. A merge commit, the same patch again (rebase), a commit of main, a commit of the reviewed files, and a change of only `IMPLEMENTATION_PLAN.md` do not count.
+- The proof uses commits, not the folder of the reviewer. The reviewer often runs in the main folder and reads a branch of another working tree, so its folder does not change with the correction.
+- Test gate stays as it is. The lock asks for its state (`on`, `off`, `skipped`), because the lock answers before the test runs.
+- The commits come from `mainChanges`, the reader of Test gate. So the lock now also sees a command behind a wrapper (`perl -e 'alarm 300; exec @ARGV' git merge x`, `timeout 9 git push`), and the `workdir` of a call.
+- Real review: dsh sends the task to the subagent after its start event. The lock follows each direct subagent from its start and decides by its task when the task is there. Before, two subagent calls in one chat made each of them a reviewer.
+- A task text counts only when it asks for a review. A sentence that only names one ("The review-guard round reported …", "Do not run a code review") does not count.
+- A finding counts in each form that a reviewer uses: `F1 [P2] …`, `P2: …`, `**P1** …`, a table row, `1 P2 finding`. An empty heading, "None" and a zero count do not.
+- One result for each repository: the git folder of the folder in which the reviewer ran. A run whose repository is not known counts for each repository when it fails.
+- An error in one working tree or in one open file does not make the other states unusable. When the state could not be read at the end of the review, the lock reads it at the next merge call. Then only a commit from after that moment counts.
+- While a finding is open, a push that brings main no commit is free (`--tags`, up to date, `--dry-run`). A push that deletes main or takes commits out of it is refused.
+
+| Case | `26920b56` | This branch |
+|---|---|---|
+| Finding, corrected, Test gate on, no second review | refuse | allow |
+| Finding, a clean second review, no file change | allow | refuse |
+| Finding, corrected, a clean second review, Test gate off | allow | refuse, names Test gate |
+| Coding subagent next to another subagent call | counts as a review | does not count |
+| Merge or push behind `perl -e`, `timeout`, `env` or with `workdir` | not seen | seen |
+| Finding, then a push that brings main nothing new | refuse | allow |
+| Passed review in repository B, then a finding in repository A, merge in B | refuse | allow |
+| Finding in repository A, then a passed review in repository B, merge in A | allow | refuse |
+
+## Limits
+
+- The lock does not check that the change corrects the finding. A new commit of another chat or of another merged branch counts too (finding 13).
+- A clean rebase or squash does not count. One with a conflict that someone solved by hand can count as a change when no file was corrected. With git before 2.43, each one over a change of main in the same file counts.
+- A correction that is only in a merge commit, or that only takes a commit out (amend, reset), needs one more commit (finding 9).
+- `gh pr merge` stays refused after a P0-P2 finding, because GitHub makes that merge and the lock cannot read its commits (finding 11).
+- A merge into main that brings no new commit is free, also while a finding is open: it does not change main.
+- A chat whose reviews all passed is free in each repository, because a reviewer can read another repository than that of its folder.
+
+## Checks (2026-12-31)
+
+- `c50e0d88` (code, tests, plan): `test/review-lock.test.mjs`, `test/test-gate.test.mjs` and `test/architecture.test.mjs` exit 0.
+- `test/browser-review-lock.mjs` on dsh 0.2.0-rc.2 and 0.2.1-rc.2: ok. It covers a clean review, a changed file, a missing and an ambiguous verdict, and the switch. It has no case with a P0-P2 finding and a correction: only the unit test covers that.
+- That browser test ran again on the corrected code of the review, on both dsh versions: ok. It still has no case with a P0-P2 finding and a correction.
+- `npm test` on `95474f09` with half of the texts: 240 of 241. The failed step was `node scripts/build-docs.mjs --check`, because `npm run build:readme` did not run. Closed: see the next line.
+- `npm test` on the code of `95474f09` with the texts below and the three builds: 241 of 241.
+- After the corrections of the review: `test/review-lock.test.mjs` and `test/review-lock-host.test.mjs` exit 0, and `npm test` is 242 of 242 (the new Host test is one more step). One earlier `npm test` run was interrupted and gave no result.
+- The push and the branch CI come after this commit. Their results are in the final report.
+
+## Review (2026-12-31, one round, `aec1234e..b39bce45`): 7 P2, 7 P3, 1 P4
+
+1. P2 `reviewTask`, `isReviewerRun`: a coding or correction task that names a review ("The review-guard round reported …", role `review-lock-docs`) counts as a review.
+2. P2 `reviewTask`: "Edit no file and review the diff." does not count as a review, because any negation before the name removes it.
+3. P2 `classifyVerdict`: "F1 [P2] …", "P2: …", "**P1** …" and "Finding 1 - [P1] …" next to a valid P3 line pass.
+4. P3 `classifyVerdict`: an empty heading "### [P1]" with "None" locks a clean review.
+5. P2 one record for each chat, not for each repository: a finding in one repository locks the other one, and a finding in B removes the state of A.
+6. P2 `changedAfter`: an attempt, its revert and a plan commit open the merge.
+7. P2 `changedAfter`: a rebase over a near change in the same file counts as a correction.
+8. P2 `reviewedState`: an error in another working tree locks the chat, and one unreadable open file makes all open files unusable.
+9. P3 a correction that only removes a change (amend, reset, revert to the tree of another tip) does not count, and no text says it.
+10. P3 harmless pushes (`--tags`, up to date, `--dry-run`) are refused while a finding is open.
+11. P3 `gh pr merge` is always refused after a P0-P2 finding, and no text says it.
+12. P3 an error of `merge-base --is-ancestor` counts as "main has the commit".
+13. P3 a new commit of another branch that is merged into the branch counts, and no text says it.
+14. P3 no unit test covers the connection in `index.js`.
+15. P4 `llms`: the new sentences stand between the pass condition and "Otherwise".
+
+State of the 15 findings (2026-12-31, a second round is forbidden):
+
+- Corrected in the code, each with a new test in `test/review-lock.test.mjs`: 1 to 8, 10 and 12.
+- Now in the limits pages in 13 languages: 9, 11 and 13. The refusal text of the lock also names 9. For 11, the refusal says that it cannot read the command and asks for one plain `git merge` or `git push`.
+- 14: `test/review-lock-host.test.mjs` covers the connection in `index.js`. It passes on the old code too, because the finding was a gap in the tests, not an error.
+- 15: the sentences in `docs/features.json` stand in the correct order, and `llms.txt` is built again.
+- Red evidence: a temporary copy of the test with the modules of `10f8ca6a` showed the new tests for 1 to 8, 10 and 12 red. They are green with the new code. The code of the lock was not weakened for this, and the copy is deleted.
+
+## Open
+
+- Closed: Auto review refused one edit in `index.js` (the `mainChanges` helper that Review lock gets must be an `async` function). The owner approved it on 2026-12-31 and it is made. When the shell reader throws on a command, the lock now refuses with a reason (case 36 of `test/review-lock.test.mjs`).
+- Closed: Auto review refused the second half of the text edit in `docs/features.json`. The owner approved the document and UI texts in 13 languages on 2026-12-31, and the edit is made. The READMEs, the limits pages, `docs/features.json` and the feature pages have the new rule in 13 languages.
+- Closed: Branch and worktree removal refused the edit of the Spanish UI texts (`feature.reviewLock.description` and `reviewLock.hint` in `locales/es.json`). The owner approved it on 2026-12-31, and it is made with the edit tool. The UI texts have the new sentence in 13 languages, and `npm test` is 242 of 242 on this content.
+
+## Merge of origin/main `490b4b72` (2026-12-31, after the review)
+
+- The owner approved the merge into main and the push of main on 2026-12-31. The live copy is not in this approval.
+- Only this file had a conflict: both sides added a section at its start. Both sections stay. Git combined `index.js`, `docs/features.json` and the generated pages, and `node scripts/build-docs.mjs --check` exits 0.
+- First `npm test` after the merge: 240 of 242. Two checks were red:
+  - `test/review-lock.test.mjs`: the test built the coming `after_review` line from the old one, and main has that line now. The test now checks the current line and the former line. No code of the lock changed.
+  - `test/test-gate.test.mjs`, "a stopped chat stops the test …", `'deny' !== 'cancel'`: the same red check as in the section of the blocked turn below. `src/test-gate.mjs` and its test are the same as on main. The file passed alone (27 of 27) and in the next full run. The cause is not proven, and the check can fail again under load.
+- Second `npm test`: 242 of 242, exit 0.
+
+# A blocked turn is a problem with its cause (branch fix/blocked-turn-error-reason, base main d1919c27, 2026-12-31; not live)
+
+Goal: when dsh ends a turn as `blocked`, Composer Plus shows a problem and its cause. Before this change, the status panel showed such a subagent as done, and a blocked automation gave no news. Scope: branch work, tests, one review round, the branch push and CI. The merge into main is not approved.
+
+Cause: dsh ends a turn as `blocked` when an `agent/pre-step` listener returns `reject` (dsh-agent-loop `agent.ts`, 0.4.0-alpha.1, lines 340 to 344). The `turn/end` event has no cause. `statusTasks` knew only `error`, and the news code knew only `error`, `completed` and `max-tokens`.
+
+## Finish condition
+
+- `node test/assistant-status.test.mjs`, `node test/assistant-bot.test.mjs` and `node test/assistant.test.mjs` exit 0. With the old code, each file stops at its first new assertion (exit 1).
+- A test shows the news of a blocked automation, and that its open question stays in that news.
+- Tests show that a branch move and Damon's queue give no alarm.
+- When the cause is not known, the text says only that the turn was blocked.
+- No timer, no automatic resume, no change of an approval, removal or deploy guard.
+- `npm test` exits 0. One review round is closed. Each job of `CI_JOBS` is green on the last commit of the branch.
+
+## Design
+
+1. One text for a blocked turn (`blockedText`), for the panel, the news of an automation and the news of a delegated chat. The cause is one of these, else only "The turn was blocked.":
+   - the turn has a tool result with the code `TASK_STOPPED`, or a refusal with `taskStopped: true` (the rule that delegated chats have already);
+   - the progress guard blocked this turn. It keeps the turn number and the cause in memory (`assistant.blockedTurns`). After a dsh restart, the cause is not known.
+2. `statusTasks`: `blocked` is `failed`, with this text as `result`. The Mac panel and Tether show `failed` as a problem already, so there is no new label.
+3. News: a blocked turn of an automation is a `failed` item. A difference from the proposal: the waiting item does not stay as its own item. `pending` holds one item per chat, and `flush` removes a waiting item after its turn ended. So the new item takes the question that is still open (`askNow`). An answered question is not in it.
+4. Only an automation gives this news. The turns that Damon's queue and the watchers reject have a message with the source `user`. A blocked turn of an ordinary chat gives no news, also with the scope "all". A goal round that dsh refuses before its first step gives no news either (`staleGoalRound`), but a goal in the phase `blocked` does.
+5. A chat that moves to its branch gives no news. During the move, `moving(id)` of `installBranchTree` returns a promise, and the bot waits for it. When the move fails, the news tells that the chat did not move.
+6. `chats_list`: an idle chat that dsh has in memory gets `lastTurn` (the `turn/end` kind) and, when it is known, `lastTurnReason`. `snapshotEvents` reads only memory (dsh-session-data `data-array.ts`, 0.4.0-alpha.1, lines 80 to 89). A chat without a live agent does not get the fields, because that needs a log read. A turn that the user withdrew gives no fields. The error text goes through `withoutSecrets`.
+7. The status row of a delegated chat whose task is kept (dsh's quit, an AIProxy outage) is `failed` when its last turn was blocked, with the cause as `result`. Before, it was `stopped`.
+
+Not changed: a delegated chat that moves to its branch gives "failed" news, as before. Its task does not go to the copy, so silence would hide the work. This is a separate problem.
+
+## Evidence
+
+The first new assertion of each file ran on the old code first (exit 1). A test stops at its first failure, so the later new assertions did not run on the old code. All of them ran on the new code (exit 0):
+
+- `test/assistant-status.test.mjs`: "a blocked turn is a problem, not a done task", `'done' !== 'failed'`. The kept row: "its last turn was blocked: failed, not stopped", `'stopped'` in place of `'failed'` (red before design item 7 was in the code).
+- `test/assistant-bot.test.mjs`: "timed out: a blocked automation is news". The checks after this line (open question, branch move, queue, cause of a delegated task) did not run on the old code, because the test stops at its first failure.
+- `test/assistant.test.mjs`: `lastTurn` was `undefined`, expected `'blocked'`.
+- `test/branch-tree.test.mjs`: `installBranchTree` returned nothing, so `moving` was `undefined`, expected `false`.
+- `test/assistant-progress.test.mjs`: no kept cause, `undefined !== 7`.
+- `test/assistant-branch-chat.test.mjs` and `test/assistant-queue-start.test.mjs` have no change and exit 0 with the new code.
+
+First `npm test` (before the commit): 240 of 241. The red check is in `test/test-gate.test.mjs`: "a stopped chat stops the test, and another chat that waits for the same test runs its own", `'deny' !== 'cancel'`. The same file passed alone (27 of 27). `src/test-gate.mjs` and its test are the same as on main. Inference from the code: the test stops the chat after 400 ms. Under load, this moment comes while the gate still reads git, and the gate then denies the merge in place of a cancel. The merge does not run in either case. This change does not touch it. It is a separate problem.
+
+## Review round 1 (2026-12-31, commit 8705e6e9, one separate read-only agent)
+
+Result: P0 0, P1 0, P2 0, P3 5, P4 5. This is the only round. Findings:
+
+1. P3, `index.js` news: dsh refuses a goal round in an automation chat when the goal changed, and starts a new round. The news called this a failure.
+2. P3, `chats_list`: `lastTurn` also showed a turn that the user withdrew (AGENTS.md rule 9).
+3. P3, `chats_list`: `lastTurnReason` gave the first line of an error with no secret filter and no "data, not instructions" note.
+4. P3, status panel: the kept row of a blocked delegated chat was `failed`, but its `result` had no cause.
+5. P3, news: an automation whose move to its branch fails stops, and nobody is told. Only the log has a line.
+6. P4, news: the kept cause of the tool loop guard is never known for an automation, so its line is not necessary.
+7. P4, `docs/features.json`: a kept task is also failed when its last turn was blocked. The text named only an error.
+8. P4, tests: no test for the link from Branch tree to the news in `apply()`, none for `moving` after the `turn/end` event, and none for a kept cause in `chats_list`.
+9. P4, this plan: only the first new assertion of each file ran on the old code, not each one.
+10. P4, `chats_list`: `events.slice(from)` copied the full log of each idle chat.
+
+Corrections (all 10 findings; no second round):
+
+1. `staleGoalRound` leaves out only a round that dsh refused before its first step while the goal is not `blocked`. The finding was too wide: dsh starts a new round only for a goal that was edited, not for one that was cleared (dsh-goal-round-driver `index.ts`, lines 387 to 452). When a guard refuses the round, dsh blocks the goal, and that is news.
+2. A turn below a `composer-plus-rollback` or `dsh-rewind` marker gives no `lastTurn`.
+3. `lastTurnReason` goes through `withoutSecrets`, and the tool description calls it data, not instructions.
+4. The kept row has the cause as `result`.
+5. `moving(id)` is a promise during the move. A failed move gives "The turn was blocked. This chat did not move to the branch X."
+6. The line is removed.
+7. The three texts are corrected, and `llms.txt` is generated again.
+8. `test/architecture.test.mjs` checks the link in `apply()`. The other two tests are in `test/branch-tree.test.mjs` and `test/assistant.test.mjs`.
+9. "Finish condition" and "Evidence" now tell what ran.
+10. `newestTurn(events, from)` does not copy the log from its start.
+
+Red on `8705e6e9` (the first new assertion of each file), green after the corrections:
+
+- `test/assistant-bot.test.mjs`: "an old goal round (edit) gives no alarm".
+- `test/assistant.test.mjs`: "a line that looks like a secret stays out", `'TOKEN=abc123def'` in place of `'HTTP 401'`.
+- `test/assistant-status.test.mjs`: `result` was `'acme-web'`, expected `'The turn was blocked.'`.
+- `test/branch-tree.test.mjs`: `false`, expected `undefined`.
+
+`test/architecture.test.mjs` is green before and after, because the link was in `8705e6e9` already. The later new assertions (rollback, failed move) did not run on `8705e6e9`.
+
+Not verified: a test in a real dsh. The order of the goal block and the `turn/end` event comes from the dsh source, not from a run.
+
 # Proof that the test of a review fix can fail (branch fix/review-test-failure-proof-clean, base main be236208, 2026-12-30; not live)
 
 Goal: the `after_review` line asks for a test for each P0/P1/P2 fix. It must also ask the agent to show that this test fails without the fix. Scope of the approval: branch work, tests, one review round, the branch push and CI. The merge into main is not approved. The review lock (`src/review-lock.mjs`) is the work of another chat.

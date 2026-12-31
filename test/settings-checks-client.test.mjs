@@ -9,7 +9,7 @@ let mod; globalThis.window = { __ModuleLoader__: { load: (m) => { mod = m; } }, 
 globalThis.document = { visibilityState: 'visible', querySelector: () => null, addEventListener() {}, removeEventListener() {} };
 const src = readFileSync(new URL('../client.js', import.meta.url), 'utf8');
 eval(src);
-const React = { createElement: (t, p, ...c) => ({ t, p: p ?? {}, c: c.flat() }), Fragment: 'F', useState: (v) => [v, () => {}], useEffect: () => {}, useSyncExternalStore: (_s, get) => get(), useMemo: (f) => f(), useCallback: (f) => f, useRef: (v) => ({ current: v }) };
+const React = { createElement: (t, p, ...c) => ({ t, p: p ?? {}, c: c.flat() }), Fragment: 'F', useId: () => 'id', useState: (v) => [v, () => {}], useEffect: () => {}, useSyncExternalStore: (_s, get) => get(), useMemo: (f) => f(), useCallback: (f) => f, useRef: (v) => ({ current: v }) };
 const plugin = mod.factory((n) => (n === 'react' ? React : n === '@deepseek-ai/dsh-client-ui-primitives' ? { Switch: 'Switch', Menu: 'Menu', Input: 'Input' } : {}));
 const calls = [];
 let answer = () => Response.json({ on: true, projects: [{ id: 'p1', title: 'acme-web' }] });
@@ -18,9 +18,9 @@ globalThis.fetch = async (url, init) => {
   return answer(String(url), init);
 };
 const tick = async () => { for (let i = 0; i < 6; i++) await new Promise((r) => setImmediate(r)); };
-let settings;
+let settings; let SettingsComp;
 plugin.apply({ effect: () => {}, configForms: { get: () => ({}) }, locale: { register: () => () => {}, bind: () => (k) => k },
-  slots: { inject: (_n, f) => f(), register: (o) => { if (o.id === 'composer-plus') settings = o; return () => {}; } } });
+  slots: { inject: (_n, f) => f(), register: (o, c) => { if (o.id === 'composer-plus') { settings = o; SettingsComp = c; } return () => {}; } } });
 const props = settings.inject();
 const t = (k, v) => (v ? `${k}:${JSON.stringify(v)}` : k);
 for (const [id, route, failMsg] of [['instructionCheck', '/api/composer-plus.instruction-check', 'Unknown project'], ['lostRuleWarning', '/api/composer-plus.lost-rule-warning', 'Unknown project']]) {

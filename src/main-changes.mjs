@@ -310,7 +310,8 @@ export async function mainChanges({ text, commands, over = false, cwd, dataProgr
     if (next === null) throw new Unread(behind(name));
     git.move(f, f.branch, next);
     if (next === base || await git.ancestor(f, next.commit, own)) return;
-    found.push({ what: 'merge', dir: f.dir, main: f.branch, name, ...next });
+    const mergeRemote = REMOTE_MAIN.exec(own ?? '')?.[1];
+    found.push({ what: 'merge', dir: f.dir, main: f.branch, name, ...(mergeRemote ? { remote: mergeRemote } : {}), ...next });
   };
 
   const push = async (dir, args) => {
@@ -347,7 +348,7 @@ export async function mainChanges({ text, commands, over = false, cwd, dataProgr
       if (tip === undefined) continue; // git does not know the name, so it pushes nothing
       if (tip === null) throw new Unread(OWN);
       if (await published(f, tip.commit, at)) continue;
-      found.push({ what: 'push', dir: f.dir, main: to, name, ...tip });
+      found.push({ what: 'push', dir: f.dir, main: to, name, ...(at ? { remote: at } : {}), ...tip });
     }
   };
 
