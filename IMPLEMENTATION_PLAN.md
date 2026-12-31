@@ -50,7 +50,25 @@ Goal: a chat with a P0/P1/P2 finding can merge after the correction without a se
 - That browser test ran before `95474f09` (the `async` helper in `index.js`). It did not run again after it.
 - `npm test` on `95474f09` with half of the texts: 240 of 241. The failed step was `node scripts/build-docs.mjs --check`, because `npm run build:readme` did not run. Closed: see the next line.
 - `npm test` on the code of `95474f09` with the texts below and the three builds: 241 of 241.
-- Not done: the review round, the push and the branch CI.
+- Not done: the corrections of the review, the push and the branch CI.
+
+## Review (2026-12-31, one round, `aec1234e..b39bce45`): 7 P2, 7 P3, 1 P4
+
+1. P2 `reviewTask`, `isReviewerRun`: a coding or correction task that names a review ("The review-guard round reported …", role `review-lock-docs`) counts as a review.
+2. P2 `reviewTask`: "Edit no file and review the diff." does not count as a review, because any negation before the name removes it.
+3. P2 `classifyVerdict`: "F1 [P2] …", "P2: …", "**P1** …" and "Finding 1 - [P1] …" next to a valid P3 line pass.
+4. P3 `classifyVerdict`: an empty heading "### [P1]" with "None" locks a clean review.
+5. P2 one record for each chat, not for each repository: a finding in one repository locks the other one, and a finding in B removes the state of A.
+6. P2 `changedAfter`: an attempt, its revert and a plan commit open the merge.
+7. P2 `changedAfter`: a rebase over a near change in the same file counts as a correction.
+8. P2 `reviewedState`: an error in another working tree locks the chat, and one unreadable open file makes all open files unusable.
+9. P3 a correction that only removes a change (amend, reset, revert to the tree of another tip) does not count, and no text says it.
+10. P3 harmless pushes (`--tags`, up to date, `--dry-run`) are refused while a finding is open.
+11. P3 `gh pr merge` is always refused after a P0-P2 finding, and no text says it.
+12. P3 an error of `merge-base --is-ancestor` counts as "main has the commit".
+13. P3 a new commit of another branch that is merged into the branch counts, and no text says it.
+14. P3 no unit test covers the connection in `index.js`.
+15. P4 `llms`: the new sentences stand between the pass condition and "Otherwise".
 
 ## Open
 
