@@ -6,8 +6,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
-import { installTestGate, projectRule, testGateSettings, TEST_GATE_PATH } from '../src/test-gate.mjs';
-import { detectTestCommand, runGit, runGoalTest, shellCommands } from '../index.js';
+import { evaluateGithubRuns, installTestGate, parseGithubRepo, projectRule, testGateSettings, TEST_GATE_PATH } from '../src/test-gate.mjs';
+import { checkGithubCi, detectTestCommand, runGit, runGoalTest, shellCommands } from '../index.js';
 
 const subprocess = {
   resolveExecutable: async (name) => execFileSync('sh', ['-c', `command -v ${name}`], { encoding: 'utf8' }).trim(),
@@ -49,7 +49,7 @@ const readGit = (cwd, args, signal) => runGit(subprocess, cwd, args, signal);
 const store = (state) => () => ({ read: async () => testGateSettings(state), change: async (f) => { const next = f(testGateSettings(state)); for (const k of Object.keys(state)) delete state[k]; return Object.assign(state, next); } });
 /** A Host with the gate on. `call(command)` runs one tool call through its listeners, as dsh does: the decision, then
  * `meanwhile` (the time of an approval), then the run. It answers the decision, the note and `ran`. */
-const host = (p, { on = true, rule, workspaces = [], admit = true, run, recheck, settings } = {}) => {
+const host = (p, { on = true, rule, workspaces = [], admit = true, run, recheck, checkCi, settings } = {}) => {
   const state = { on, projects: rule === undefined ? {} : { [p.main]: rule } };
   const events = new Map(); const routes = new Map();
   const ctx = { on: (name, fn, o) => { const l = events.get(name) ?? []; if (o?.prepend) l.unshift(fn); else l.push(fn); events.set(name, l); }, effect: () => {},
@@ -57,7 +57,7 @@ const host = (p, { on = true, rule, workspaces = [], admit = true, run, recheck,
     connection: { browserPeer: 'me', admit: () => ({ peer: admit ? 'me' : 'other' }), fetch: { register: (r) => routes.set(r.path, r) } } };
   const worktrees = async (cwd) => git(cwd, 'worktree', 'list', '--porcelain').split('\n\n').map((b, i) => ({ path: /^worktree (.*)/.exec(b)[1], main: i === 0, branch: /^branch refs\/heads\/(.*)$/m.exec(b)?.[1] }));
   const runTest = (session, dir, command, signal, ms) => runGoalTest({ subprocess }, session, dir, command, signal, ms);
-  installTestGate(ctx, join(root, 'home'), { settingsStore: settings ?? store(state), recheck, shellCommands, dataPrograms: DATA, detect: detectTestCommand, worktrees, runGit: readGit, cwdOf: (s) => s?.header?.cwd,
+  installTestGate(ctx, join(root, 'home'), { settingsStore: settings ?? store(state), recheck, checkCi, shellCommands, dataPrograms: DATA, detect: detectTestCommand, worktrees, runGit: readGit, cwdOf: (s) => s?.header?.cwd,
     runTest: run === undefined ? runTest : (...a) => run(runTest, ...a) });
   let id = 0;
   const call = async (command, { cwd = p.main, name = 'bash', inner = 'allow', signal, meanwhile, ...args } = {}) => {
@@ -450,4 +450,173 @@ test('Phase 3A: universal detectTestCommand recognizes .NET (.sln/.csproj) and S
     try { assert.equal(await detectTestCommand(dirFifo), undefined, 'FIFO ignored without hanging'); }
     finally { clearTimeout(unhang); }
   }
+});
+
+test('universal GitHub CI proof: parseGithubRepo, evaluateGithubRuns, and checkGithubCi fail closed', async () => {
+  assert.equal(parseGithubRepo('https://github.com/acme/app.git'), 'acme/app');
+  assert.equal(parseGithubRepo('https://github.com/acme/app/'), 'acme/app');
+  assert.equal(parseGithubRepo('git@github.com:acme/app.git'), 'acme/app');
+  assert.equal(parseGithubRepo('ssh://git@github.com/acme/app.git'), 'acme/app');
+  for (const bad of ['https://gitlab.com/acme/app.git', '/tmp/local.git', 'https://github.com/../app', 'https://github.com/a..b/app', 'https://github.com/acme/app/extra', '', null]) {
+    assert.equal(parseGithubRepo(bad), undefined, String(bad));
+  }
+  const sha = 'a'.repeat(40);
+  const other = 'b'.repeat(40);
+  const wf = ['.github/workflows/quality.yml'];
+  assert.deepEqual(evaluateGithubRuns([], sha, wf), { pass: false, state: 'none' });
+  assert.deepEqual(evaluateGithubRuns([{ id: 1, workflow_id: 10, name: 'CI', path: '.github/workflows/quality.yml', head_sha: other, status: 'completed', conclusion: 'success' }], sha, wf), { pass: false, state: 'none' });
+  assert.deepEqual(evaluateGithubRuns([
+    { id: 1, workflow_id: 10, name: 'Quality', path: '.github/workflows/quality.yml', head_sha: sha, status: 'completed', conclusion: 'failure' },
+    { id: 2, workflow_id: 10, name: 'Quality', path: '.github/workflows/quality.yml', head_sha: sha, status: 'completed', conclusion: 'success' },
+  ], sha, wf), { pass: true, sha, workflows: ['Quality'] }, 'newer passing run of same workflow supersedes older failure');
+  assert.equal(evaluateGithubRuns([
+    { id: 1, workflow_id: 10, name: 'Quality', path: '.github/workflows/quality.yml', head_sha: sha, status: 'completed', conclusion: 'success' },
+    { id: 2, workflow_id: 10, name: 'Quality', path: '.github/workflows/quality.yml', head_sha: sha, status: 'completed', conclusion: 'failure' },
+  ], sha, wf).state, 'failed', 'newer failure overrides older pass');
+  assert.equal(evaluateGithubRuns([
+    { id: 1, workflow_id: 10, name: 'Quality', path: '.github/workflows/quality.yml', head_sha: sha, status: 'completed', conclusion: 'success' },
+    { id: 2, workflow_id: 11, name: 'Windows', path: '.github/workflows/windows.yml', head_sha: sha, status: 'in_progress', conclusion: null },
+  ], sha, ['.github/workflows/quality.yml', '.github/workflows/windows.yml']).state, 'pending', 'any in-progress workflow blocks');
+  assert.equal(evaluateGithubRuns([
+    { id: 1, workflow_id: 10, name: 'Quality', path: '.github/workflows/quality.yml', head_sha: sha, status: 'completed', conclusion: 'skipped' },
+  ], sha, wf).state, 'failed', 'skipped conclusion does not count as passing');
+  assert.deepEqual(evaluateGithubRuns([
+    { id: 1, workflow_id: 99, name: 'pages-build-deployment', path: 'dynamic/pages/pages-build-deployment', head_sha: sha, status: 'completed', conclusion: 'success' },
+  ], sha, wf), { pass: false, state: 'none' }, 'GitHub dynamic workflows never count as repo CI');
+  assert.equal(evaluateGithubRuns([
+    { id: 1, head_sha: sha, status: 'completed', conclusion: 'success' },
+  ], sha, wf).state, 'error', 'malformed run missing workflow_id fails closed');
+
+  // checkGithubCi with fake subprocess: passing, pagination overflow, failing exit code, bad JSON, missing gh, invalid repo/sha.
+  const fakeSub = (response) => ({
+    resolveExecutable: async () => (response.missing ? null : '/usr/bin/gh'),
+    spawn: ({ argv }) => {
+      response.argv = argv;
+      return {
+        done: Promise.resolve({ exitCode: response.code ?? 0, signal: null }),
+        collected: { stdout: { readFrom: () => ({ text: response.stdout ?? '', lossy: response.lossy === true }) }, stderr: { readFrom: () => ({ text: response.stderr ?? '' }) } },
+      };
+    },
+  });
+  const okSub = { stdout: JSON.stringify({ total_count: 1, workflow_runs: [{ id: 5, workflow_id: 1, name: 'Quality', path: '.github/workflows/quality.yml', head_sha: sha, status: 'completed', conclusion: 'success' }] }) };
+  assert.deepEqual(await checkGithubCi(fakeSub(okSub), { dir: root, repo: 'acme/app', sha, workflowFiles: wf }), { pass: true, sha, workflows: ['Quality'] });
+  assert.deepEqual(okSub.argv, ['/usr/bin/gh', 'api', '--hostname=github.com', `repos/acme/app/actions/runs?head_sha=${sha}&per_page=100`]);
+  const pagedSub = { stdout: JSON.stringify({ total_count: 105, workflow_runs: [{ id: 5, workflow_id: 1, name: 'Quality', path: '.github/workflows/quality.yml', head_sha: sha, status: 'completed', conclusion: 'success' }] }) };
+  assert.equal((await checkGithubCi(fakeSub(pagedSub), { dir: root, repo: 'acme/app', sha, workflowFiles: wf })).state, 'error', 'over-100 runs pagination fails closed');
+  assert.equal((await checkGithubCi(fakeSub({ missing: true }), { dir: root, repo: 'acme/app', sha })).state, 'error');
+  assert.equal((await checkGithubCi(fakeSub({ code: 1, stderr: 'HTTP 401' }), { dir: root, repo: 'acme/app', sha })).state, 'error');
+  assert.equal((await checkGithubCi(fakeSub({ stdout: '{bad' }), { dir: root, repo: 'acme/app', sha })).state, 'error');
+  assert.equal((await checkGithubCi(fakeSub({ stdout: '{}', lossy: true }), { dir: root, repo: 'acme/app', sha })).state, 'error');
+  assert.equal((await checkGithubCi(fakeSub(okSub), { dir: root, repo: 'acme/..', sha })).state, 'error');
+  assert.equal((await checkGithubCi(fakeSub(okSub), { dir: root, repo: './app', sha })).state, 'error');
+  assert.equal((await checkGithubCi(fakeSub(okSub), { dir: root, repo: 'acme/app', sha: 'short' })).state, 'error');
+});
+
+test('universal GitHub CI proof lets a CI-only repo merge/push when exact tree passed CI, without bypassing local tests', async () => {
+  const p = project({ files: { 'README.md': 'monorepo' } });
+  mkdirSync(join(p.feat, '.github', 'workflows'), { recursive: true });
+  const featSha = commit(p.feat, 'ci-workflow', { '.github/workflows/quality.yml': 'name: Quality\non: [push]\n' });
+  // Point origin URL at GitHub for remote parsing while keeping push/fetch tests offline.
+  git(p.main, 'remote', 'set-url', 'origin', 'https://github.com/acme/monorepo.git');
+
+  let ciState = { pass: false, state: 'none' };
+  const queried = [];
+  let rechecked = 0;
+  const h = host(p, {
+    checkCi: async ({ repo, sha }) => { queried.push([repo, sha]); return typeof ciState === 'function' ? ciState(sha) : ciState; },
+    recheck: async () => { rechecked += 1; return undefined; },
+  });
+
+  // 1. No passing CI run yet -> denied with clear CI guidance.
+  const none = await h.call(MERGE);
+  assert.equal(none.kind, 'deny');
+  assert.match(none.reason, /No passing GitHub CI run was found for these files/);
+  assert.deepEqual(queried, [['acme/monorepo', featSha]]);
+
+  // 2. Pending / failed CI -> denied with CI reason.
+  ciState = { pass: false, state: 'pending', reason: `GitHub CI is still running on ${featSha.slice(0, 8)} (Quality)` };
+  const pend = await h.call(MERGE);
+  assert.equal(pend.kind, 'deny');
+  assert.match(pend.reason, /GitHub CI is still running/);
+
+  // 3. Green CI on exact featSha -> allowed, Review lock rechecked, and cached per (project, tree, repo).
+  queried.length = 0;
+  ciState = (sha) => (sha === featSha ? { pass: true, sha: featSha, workflows: ['Quality'] } : { pass: false, state: 'none' });
+  const ok = await h.call(MERGE);
+  assert.equal(ok.kind, 'allow', ok.reason);
+  assert.match(ok.note, /GitHub CI passed on the same files.*Quality/);
+  assert.equal(rechecked, 1);
+
+  // Merge locally (--no-ff creates a new merge commit whose parent featSha has the exact same tree):
+  // cached pass counts immediately for the same repo, and switching origin to another repo misses cache!
+  git(p.main, 'merge', '-q', '--no-ff', 'feat/x', '-m', 'Merge feat/x');
+  git(p.main, 'remote', 'set-url', 'origin', p.origin);
+  git(p.main, 'fetch', '-q', 'origin');
+  git(p.main, 'remote', 'set-url', 'origin', 'https://github.com/acme/monorepo.git');
+  const pushCached = await h.call('git push origin main');
+  assert.equal(pushCached.kind, 'allow', pushCached.reason);
+  assert.match(pushCached.note, /GitHub CI passed on the same files before/);
+  assert.equal(queried.length, 1, 'cached pass avoided duplicate GitHub query');
+
+  // Switching remote URL to another repo must NOT reuse the cached pass from acme/monorepo.
+  git(p.main, 'remote', 'set-url', 'origin', 'https://github.com/other/real.git');
+  ciState = { pass: false, state: 'none' };
+  const wrongRepo = await h.call('git push origin main');
+  assert.equal(wrongRepo.kind, 'deny', 'CI pass cache is scoped to the target repository');
+  git(p.main, 'remote', 'set-url', 'origin', 'https://github.com/acme/monorepo.git');
+
+  // Fresh host checks parent commit with matching tree, and refuses if target merge commit itself failed CI.
+  const freshQueries = [];
+  const mergeSha = git(p.main, 'rev-parse', 'HEAD');
+  const failedTarget = host(p, {
+    checkCi: async ({ sha }) => (sha === mergeSha ? { pass: false, state: 'failed', reason: 'Quality failed' } : { pass: true, sha, workflows: ['Quality'] }),
+  });
+  assert.equal((await failedTarget.call('git push origin main')).kind, 'deny', 'failed target commit must not fall back to older passing parent');
+
+  const freshHost = host(p, { checkCi: async ({ sha }) => { freshQueries.push(sha); return sha === featSha ? { pass: true, sha: featSha, workflows: ['Quality'] } : { pass: false, state: 'none' }; } });
+  const pushFresh = await freshHost.call('git push origin main');
+  assert.equal(pushFresh.kind, 'allow', pushFresh.reason);
+  assert.ok(freshQueries.includes(featSha), 'checked parent commit whose tree matches the merge commit tree');
+
+  // Abort during checkCi returns cancel, not deny.
+  const ac = new AbortController();
+  const abortHost = host(p, { checkCi: async () => { ac.abort(); return { pass: false, state: 'error', reason: 'aborted' }; } });
+  assert.equal((await abortHost.call('git push origin main', { signal: ac.signal })).kind, 'cancel', 'abort during CI check cancels cleanly');
+
+  // 4. Changing files after green CI -> new tree has no green CI -> denied!
+  commit(p.main, 'untested-edit', { 'extra.txt': 'changed' });
+  const changed = await freshHost.call('git push origin main');
+  assert.equal(changed.kind, 'deny');
+
+  // 5. Repo WITH a local root test command STILL runs the local test (CI must never bypass local tests, even if package.json is deleted in a dirty worktree).
+  const local = project({ check: 'exit 1' });
+  mkdirSync(join(local.feat, '.github', 'workflows'), { recursive: true });
+  commit(local.feat, 'wf', { '.github/workflows/lint.yml': 'name: Lint\n' });
+  git(local.main, 'remote', 'set-url', 'origin', 'https://github.com/acme/local.git');
+  let ciCalled = false;
+  const localHost = host(local, { checkCi: async () => { ciCalled = true; return { pass: true, sha: 'a'.repeat(40), workflows: ['Lint'] }; } });
+  const localDenied = await localHost.call(MERGE);
+  assert.equal(localDenied.kind, 'deny');
+  assert.equal(ciCalled, false, 'local test command takes precedence over GitHub CI');
+  rmSync(join(local.feat, 'package.json'));
+  const dirtyBypass = await localHost.call(MERGE);
+  assert.equal(dirtyBypass.kind, 'deny');
+  assert.equal(ciCalled, false, 'deleting package.json in a dirty tree must never fall back to CI');
+});
+
+test('settings view prefers main repo title over worktree title and sorts projects alphabetically', async () => {
+  const p1 = project(); const p2 = project();
+  const h = host(p1, {
+    workspaces: [
+      { id: 'w-wt', path: p1.feat, title: 'feat/x' },
+      { id: 'w-main', path: p1.main, title: 'Zebra' },
+      { id: 'w-only-wt', path: p2.feat, title: 'feat/branch-name' },
+    ],
+  });
+  const res = await h.request('GET');
+  assert.equal(res.status, 200);
+  assert.deepEqual(res.body.projects.map((x) => [x.path, x.title]), [
+    [p2.main, 'repo'],
+    [p1.main, 'Zebra'],
+  ]);
 });

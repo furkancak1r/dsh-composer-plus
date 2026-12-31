@@ -42,7 +42,7 @@ import { installDiagnostics } from './src/diagnostics.mjs';
 import { installInstructionCheck, INSTRUCTION_CHECK_PATH, LOST_RULE_PATH } from './src/instruction-check.mjs';
 import { installReviewLock, provideReviewLockHost, REVIEW_LOCK_PATH } from './src/review-lock.mjs';
 import { mainChanges } from './src/main-changes.mjs';
-import { installTestGate, testGateSettings } from './src/test-gate.mjs';
+import { evaluateGithubRuns, installTestGate, parseGithubRepo, testGateSettings } from './src/test-gate.mjs';
 import { installKeepBom } from './src/keep-bom.mjs';
 import { goalEvidence } from './src/goal-evidence.mjs';
 import { desktopRequest, installDesktopRequest } from './src/desktop-request.mjs';
@@ -1751,6 +1751,38 @@ export async function ghIssueCreate(subprocess, cwd, { title, body, repo }, env 
   throw refused(`gh could not open the issue: ${why.slice(0, 300)}`);
 }
 
+/** Read-only GitHub Actions CI check for Test gate: queries `gh api --hostname=github.com repos/<repo>/actions/runs`
+ * via argv-only subprocess (never a shell) and judges runs with `evaluateGithubRuns`. Fails closed on any error or
+ * truncated pagination (>100 runs). */
+export async function checkGithubCi(subprocess, { dir, repo, sha, workflowFiles, signal }, env = process.env) {
+  const validRepo = typeof repo === 'string' ? parseGithubRepo(`https://github.com/${repo}`) : undefined;
+  if (validRepo !== repo || !/^[0-9a-f]{40}$/.test(String(sha ?? ''))) {
+    return { pass: false, state: 'error', reason: 'Invalid repository or commit for GitHub CI check' };
+  }
+  let gh;
+  try { gh = await subprocess.resolveExecutable('gh'); } catch { gh = undefined; }
+  if (!isText(gh, 4096)) return { pass: false, state: 'error', reason: 'GitHub CLI (gh) is not installed' };
+  const tokens = Object.fromEntries(GH_TOKENS.filter((name) => isText(env[name], 4096)).map((name) => [name, env[name]]));
+  const r = await runTool(subprocess, gh, dir, ['api', '--hostname=github.com', `repos/${repo}/actions/runs?head_sha=${sha}&per_page=100`], signal, {
+    timeoutMs: TIMEOUT_MS,
+    env: { GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', GH_SPINNER_DISABLED: '1', NO_COLOR: '1', ...tokens },
+  });
+  signal?.throwIfAborted();
+  if (r.timedOut) return { pass: false, state: 'error', reason: 'GitHub CI check timed out' };
+  if (r.code !== 0) {
+    const why = r.stderr.split('\n').map((line) => line.trim()).find((line) => line !== '') ?? `exit code ${r.code}`;
+    return { pass: false, state: 'error', reason: `GitHub CI check failed (${why.slice(0, 160)})` };
+  }
+  if (r.truncated) return { pass: false, state: 'error', reason: 'GitHub CI response was truncated' };
+  let data;
+  try { data = JSON.parse(r.stdout); } catch { return { pass: false, state: 'error', reason: 'Could not read GitHub CI runs' }; }
+  if (!Array.isArray(data?.workflow_runs)) return { pass: false, state: 'error', reason: 'Could not read GitHub CI runs' };
+  if (typeof data.total_count === 'number' && data.total_count > data.workflow_runs.length) {
+    return { pass: false, state: 'error', reason: `Too many GitHub CI runs (${data.total_count}) to verify safely` };
+  }
+  return evaluateGithubRuns(data.workflow_runs, sha, workflowFiles);
+}
+
 /** Ideas saved for later: at most this many per project. A full list refuses a new idea; it never drops an old one. */
 export const LATER_MAX = 50;
 /** Ideas saved for later, per project folder: `{ [cwd]: [{ id, title, summary, why?, effort?, at }] }` (newest first) in
@@ -2764,6 +2796,7 @@ export function apply(ctx, config) {
     worktrees,
     runGit: (cwd, args, signal) => runGit(ctx.subprocess, cwd, args, signal),
     runTest: (session, dir, command, signal, ms) => runGoalTest({ subprocess: ctx.subprocess, sandbox: serviceGetter(ctx)('sandbox'), sandboxPolicy: serviceGetter(ctx)('sandboxPolicy') }, session, dir, command, signal, ms),
+    checkCi: (opts) => checkGithubCi(ctx.subprocess, opts),
     recheck: (exec) => lock.check(exec),
   });
   provideReviewLockHost({ shellCommands, argsOf, desktopRequest, json });

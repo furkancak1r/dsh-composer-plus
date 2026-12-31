@@ -9,7 +9,7 @@ let mod; globalThis.window = { __ModuleLoader__: { load: (m) => { mod = m; } }, 
 globalThis.document = { visibilityState: 'visible', querySelector: () => null, addEventListener() {}, removeEventListener() {} };
 const src = readFileSync(new URL('../client.js', import.meta.url), 'utf8');
 eval(src);
-const React = { createElement: (t, p, ...c) => ({ t, p: p ?? {}, c: c.flat() }), Fragment: 'F', useState: (v) => [v, () => {}], useEffect: () => {}, useSyncExternalStore: (_s, get) => get(), useMemo: (f) => f(), useCallback: (f) => f, useRef: (v) => ({ current: v }) };
+const React = { createElement: (t, p, ...c) => ({ t, p: p ?? {}, c: c.flat() }), Fragment: 'F', useId: () => 'id', useState: (v) => [v, () => {}], useEffect: () => {}, useSyncExternalStore: (_s, get) => get(), useMemo: (f) => f(), useCallback: (f) => f, useRef: (v) => ({ current: v }) };
 const plugin = mod.factory((n) => (n === 'react' ? React : n === '@deepseek-ai/dsh-client-ui-primitives' ? { Switch: 'Switch', Menu: 'Menu', Input: 'Input' } : {}));
 const calls = [];
 let answer = () => Response.json({ on: true, projects: [{ id: 'p1', title: 'acme-web' }] });
@@ -18,9 +18,9 @@ globalThis.fetch = async (url, init) => {
   return answer(String(url), init);
 };
 const tick = async () => { for (let i = 0; i < 6; i++) await new Promise((r) => setImmediate(r)); };
-let settings;
+let settings; let SettingsComp;
 plugin.apply({ effect: () => {}, configForms: { get: () => ({}) }, locale: { register: () => () => {}, bind: () => (k) => k },
-  slots: { inject: (_n, f) => f(), register: (o) => { if (o.id === 'composer-plus') settings = o; return () => {}; } } });
+  slots: { inject: (_n, f) => f(), register: (o, c) => { if (o.id === 'composer-plus') { settings = o; SettingsComp = c; } return () => {}; } } });
 const props = settings.inject();
 const t = (k, v) => (v ? `${k}:${JSON.stringify(v)}` : k);
 for (const [id, route, failMsg] of [['instructionCheck', '/api/composer-plus.instruction-check', 'Unknown project'], ['lostRuleWarning', '/api/composer-plus.lost-rule-warning', 'Unknown project']]) {
@@ -46,5 +46,57 @@ for (const [id, route, failMsg] of [['instructionCheck', '/api/composer-plus.ins
   await store.setOn(true);
   assert.deepEqual(calls.filter((c) => c[1] === 'POST').at(-1), [route, 'POST', { on: true }], `${id}: switch POST body`);
   assert.equal(store.getSnapshot().on, true, `${id}: switch state from the Host`);
+}
+// TestGatePanel: refreshes on mount so newly seen projects appear, and filters rows with the search box.
+{
+  const effects = [];
+  let searchValue = '';
+  const origUseState = React.useState;
+  const origUseEffect = React.useEffect;
+  let inPanel = false;
+  React.useEffect = (fn) => { effects.push(fn); };
+  React.useState = (init) => [inPanel && init === '' ? searchValue : init, (v) => { searchValue = v; }];
+  try {
+    let refreshes = 0;
+    const fakeStore = {
+      subscribe: () => () => {},
+      available: () => true,
+      getSnapshot: () => ({
+        on: true,
+        minutes: 30,
+        projects: [
+          { path: '/tmp/alpha', title: 'alpha', detected: 'npm test' },
+          { path: '/tmp/promes', title: 'promes', detected: null },
+        ],
+      }),
+      refresh: () => { refreshes += 1; return Promise.resolve(); },
+    };
+    const walk = (node, out = []) => {
+      if (!node || typeof node !== 'object') return out;
+      if (Array.isArray(node)) { for (const n of node) walk(n, out); return out; }
+      out.push(node);
+      if (typeof node.t === 'function' && (node.t.name === 'TestGatePanel' || node.t.name === 'TestGateRow')) {
+        const was = inPanel;
+        if (node.t.name === 'TestGatePanel') inPanel = true;
+        try { walk(node.t(node.p), out); } finally { inPanel = was; }
+      }
+      if (node.c) walk(node.c, out);
+      return out;
+    };
+    const page = SettingsComp({ ...props, testGate: fakeStore, useComposerPlusToggles: (sel) => sel({ testGate: true }), setFeature: () => {}, t });
+    const nodes = walk(page);
+    assert.ok(effects.length > 0, 'TestGatePanel registers mount effect');
+    for (const fn of effects) fn();
+    assert.ok(refreshes >= 1, 'TestGatePanel refreshes store on mount');
+    assert.ok(nodes.some((n) => n.p?.['data-test-gate-search'] !== undefined), 'TestGatePanel renders search box');
+    assert.deepEqual(nodes.filter((n) => n.p?.['data-test-gate-project']).map((n) => n.p['data-test-gate-project']), ['/tmp/alpha', '/tmp/promes']);
+    // Filtering by "promes" keeps only promes.
+    searchValue = 'promes';
+    const filtered = walk(SettingsComp({ ...props, testGate: fakeStore, useComposerPlusToggles: (sel) => sel({ testGate: true }), setFeature: () => {}, t }));
+    assert.deepEqual(filtered.filter((n) => n.p?.['data-test-gate-project']).map((n) => n.p['data-test-gate-project']), ['/tmp/promes']);
+  } finally {
+    React.useState = origUseState;
+    React.useEffect = origUseEffect;
+  }
 }
 console.log('settings checks client checks passed');

@@ -127,11 +127,21 @@
     }
     function TestGatePanel({ store, t }) {
       const state = React.useSyncExternalStore(store.subscribe, store.getSnapshot);
+      const [query, setQuery] = React.useState('');
+      React.useEffect(() => { store.refresh(); }, [store]);
       if (state.on !== true || !Array.isArray(state.projects)) return null;
+      const shown = query.trim() === '' ? state.projects : state.projects.filter((project) => matchesQuery(query, project.title, project.path));
       return React.createElement('div', { 'data-composer-plus-test-gate': '', style: { marginTop: 8, display: 'flex', flexDirection: 'column', gap: 8 } },
         React.createElement('div', { style: { ...noteStyle, marginTop: 0 } }, t('testGate.hint')),
-        state.projects.length === 0 ? React.createElement('div', { style: { ...noteStyle, marginTop: 0 } }, t('instructionCheck.noProjects')) : null,
-        ...state.projects.map((project) => React.createElement(TestGateRow, { key: project.path, project, minutes: state.minutes, store, busy: state.busy === true, t })));
+        state.projects.length > 0 ? React.createElement('input', {
+          type: 'search', value: query, placeholder: t('projectPicker.search'), 'aria-label': t('projectPicker.search'),
+          'data-test-gate-search': '',
+          style: { font: 'inherit', fontSize: 12, width: '100%', boxSizing: 'border-box', color: 'var(--dsw-alias-label-primary)', background: 'var(--dsw-alias-bg-l1,transparent)', border: '.5px solid var(--dsw-alias-border-l2)', borderRadius: 6, padding: '4px 8px' },
+          onChange: (event) => setQuery(event.target.value),
+        }) : null,
+        state.projects.length === 0 ? React.createElement('div', { style: { ...noteStyle, marginTop: 0 } }, t('instructionCheck.noProjects'))
+          : shown.length === 0 ? React.createElement('div', { role: 'status', style: { ...noteStyle, marginTop: 0 } }, t('settings.searchEmpty')) : null,
+        ...shown.map((project) => React.createElement(TestGateRow, { key: project.path, project, minutes: state.minutes, store, busy: state.busy === true, t })));
     }
     /** Backup (dsh-backup's work): the Host keeps the archives and runs one action at a time; this store reads its state
      * and polls it while an action runs. One action at a time here too: a click while one runs or while one is being

@@ -47,11 +47,61 @@ export function testGateSettings(v) {
 
 const lasted = (ms) => (ms < 90000 ? `${Math.max(1, Math.round(ms / 1000))} s` : `${Math.round(ms / 60000)} min`);
 const some = (list, max = 5) => list.slice(0, max).join(', ') + (list.length > max ? ` and ${list.length - max} more` : '');
+const SHA40 = /^[0-9a-f]{40}$/;
+const GH_SEG = /^[A-Za-z0-9._-]+$/;
+
+/** GitHub `owner/repo` from an origin remote URL, or undefined for non-GitHub remotes. */
+export function parseGithubRepo(url) {
+  if (typeof url !== 'string') return undefined;
+  const s = url.trim();
+  const m = /^https?:\/\/github\.com\/([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/i.exec(s)
+    ?? /^(?:ssh:\/\/)?git@github\.com[:/]([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/i.exec(s);
+  if (m === null) return undefined;
+  const [, owner, repo] = m;
+  if (!GH_SEG.test(owner) || !GH_SEG.test(repo) || owner === '.' || owner === '..' || repo === '.' || repo === '..' || owner.includes('..') || repo.includes('..')) return undefined;
+  return `${owner}/${repo}`;
+}
+
+/** Judges GitHub Actions workflow runs for one exact commit SHA: every matching repository workflow that ran on `sha`
+ * must have its latest run completed with `success`, and at least one workflow from `.github/workflows/` (matching
+ * `workflowFiles` when supplied) must have passed. Fail closed on pending, failed, malformed, dynamic-only or empty runs. */
+export function evaluateGithubRuns(runs, sha, workflowFiles) {
+  if (!SHA40.test(String(sha ?? '')) || !Array.isArray(runs)) return { pass: false, state: 'none' };
+  const allowed = Array.isArray(workflowFiles) && workflowFiles.length > 0 ? new Set(workflowFiles) : undefined;
+  const latest = new Map();
+  for (const r of runs) {
+    if (!plainObject(r) || r.head_sha !== sha) continue;
+    if ((typeof r.workflow_id !== 'number' && typeof r.workflow_id !== 'string') || typeof r.status !== 'string') {
+      return { pass: false, state: 'error', reason: `Malformed GitHub CI run entry on ${sha.slice(0, 8)}` };
+    }
+    const wfPath = isText(r.path, 400) ? r.path : '';
+    // Ignore GitHub dynamic workflows (e.g. pages-build-deployment, dynamic CodeQL) so they never stand in for repo CI.
+    if (!wfPath.startsWith('.github/workflows/')) continue;
+    if (allowed !== undefined && !allowed.has(wfPath)) continue;
+    const key = String(r.workflow_id);
+    const id = Number(r.id);
+    const prev = latest.get(key);
+    if (prev === undefined || (Number.isFinite(id) && id > prev.id)) latest.set(key, { id: Number.isFinite(id) ? id : 0, run: r });
+  }
+  if (latest.size === 0) return { pass: false, state: 'none' };
+  const pending = []; const failed = []; const passedNames = [];
+  for (const { run } of latest.values()) {
+    const label = isText(run.name, 120) ? run.name : isText(run.path, 200) ? basename(run.path) : String(run.workflow_id);
+    if (run.status !== 'completed') pending.push(label);
+    else if (run.conclusion !== 'success') failed.push(`${label} (${isText(run.conclusion, 40) ? run.conclusion : 'unknown'})`);
+    else passedNames.push(label);
+  }
+  if (pending.length > 0) return { pass: false, state: 'pending', reason: `GitHub CI is still running on ${sha.slice(0, 8)} (${some(pending)})` };
+  if (failed.length > 0) return { pass: false, state: 'failed', reason: `GitHub CI did not pass on ${sha.slice(0, 8)} (${some(failed)})` };
+  if (passedNames.length === 0) return { pass: false, state: 'none' };
+  return { pass: true, sha, workflows: passedNames };
+}
 
 /** Host half. `settingsStore(file, parse, strict)`, `shellCommands`, `dataPrograms`, `detect(dir)`, `worktrees(dir, signal)`,
- * `runGit(dir, args, signal)`, `cwdOf(session)` and `runTest(session, dir, command, signal, ms)` come from index.js
- * (src/** never imports it). `recheck(exec)` asks Review lock again after a test: a denial, or undefined. */
-export function installTestGate(ctx, home, { settingsStore, shellCommands, dataPrograms, detect, worktrees, runGit, runTest, cwdOf, recheck, dir = join(home, 'storages', 'dsh-composer-plus') }) {
+ * `runGit(dir, args, signal)`, `cwdOf(session)`, `runTest(session, dir, command, signal, ms)` and optional
+ * `checkCi({ dir, repo, sha, signal })` come from index.js (src/** never imports it). `recheck(exec)` asks Review lock
+ * again after a test: a denial, or undefined. */
+export function installTestGate(ctx, home, { settingsStore, shellCommands, dataPrograms, detect, worktrees, runGit, runTest, checkCi, cwdOf, recheck, dir = join(home, 'storages', 'dsh-composer-plus') }) {
   const store = settingsStore(join(dir, 'test-gate.json'), testGateSettings, true);
   const passed = new Map(); // project, tree and command → the pass
   const running = new Map(); // the same key → the test that runs now: two chats share it
@@ -115,6 +165,68 @@ export function installTestGate(ctx, home, { settingsStore, shellCommands, dataP
     try { return await run; } finally { running.delete(key); }
   };
 
+  /** Commits whose git tree equals `tree` (the target commit itself, any immediate parent with the same tree such as a
+   * `--no-ff` merge parent, and recent commits on `remoteName`). Capped at 5 SHAs, target commit first. */
+  const matchingCommits = async (dir, commit, tree, remoteName, signal) => {
+    const shas = [];
+    const add = (s) => { if (SHA40.test(s) && !shas.includes(s) && shas.length < 5) shas.push(s); };
+    add(commit);
+    const parentLine = await git(dir, ['rev-list', '--parents', '-n', '1', commit], signal);
+    signal?.throwIfAborted();
+    for (const parent of (parentLine ?? '').split(/\s+/).slice(1)) {
+      if (!SHA40.test(parent)) continue;
+      const pTree = await git(dir, ['rev-parse', '--verify', '--quiet', `${parent}^{tree}`], signal);
+      signal?.throwIfAborted();
+      if (pTree === tree) add(parent);
+    }
+    const safeRemote = /^\w[\w.-]*$/.test(String(remoteName ?? '')) ? remoteName : 'origin';
+    const remoteList = await git(dir, ['rev-list', `--remotes=${safeRemote}`, '--max-count=40', '--format=%H%x09%T'], signal);
+    signal?.throwIfAborted();
+    for (const line of (remoteList ?? '').split('\n')) {
+      const [h, t] = line.split('\t');
+      if (t === tree) add(h);
+    }
+    return shas;
+  };
+  /** Resolves the GitHub `owner/repo` and remote name for `change` (push target remote/URL, else merge upstream/origin). */
+  const githubTargetOf = async (change, signal) => {
+    const rawRemote = isText(change.remote, 1024) ? change.remote : 'origin';
+    const direct = parseGithubRepo(rawRemote);
+    if (direct !== undefined) return { repo: direct, remoteName: 'origin' };
+    if (!/^\w[\w.-]*$/.test(rawRemote)) return undefined;
+    const url = await git(change.dir, ['remote', 'get-url', rawRemote], signal);
+    signal?.throwIfAborted();
+    const repo = parseGithubRepo(url);
+    return repo === undefined ? undefined : { repo, remoteName: rawRemote };
+  };
+  /** Universal CI proof for repositories without a local root test command: checks whether GitHub Actions CI passed on
+   * an exact matching git tree (`change.tree`) when the tree defines `.github/workflows/*.y(a)ml` and target remote is
+   * GitHub. A failed/pending/errored target commit fails closed immediately without falling back to older commits. */
+  const verifyCi = async (project, change, target, signal) => {
+    if (typeof checkCi !== 'function' || target === undefined) return undefined;
+    const wf = await git(change.dir, ['ls-tree', '-r', '--name-only', change.tree, '--', '.github/workflows'], signal);
+    signal?.throwIfAborted();
+    const workflowFiles = (wf ?? '').split('\n').map((n) => n.trim()).filter((n) => n.startsWith('.github/workflows/') && /\.ya?ml$/i.test(n));
+    if (workflowFiles.length === 0) return undefined;
+    const shas = await matchingCommits(change.dir, change.commit, change.tree, target.remoteName, signal);
+    if (shas.length === 0) return { pass: false, state: 'none' };
+    // Check the target commit itself first: if CI ran on it and failed/pending/errored, fail closed immediately.
+    const first = await checkCi({ dir: project, repo: target.repo, sha: shas[0], workflowFiles, signal });
+    signal?.throwIfAborted();
+    if (first?.pass === true) return first;
+    if (first?.state && first.state !== 'none') return first;
+    // Target commit has no runs of its own (e.g. a local --no-ff merge commit): inspect matching-tree parents/remote tips.
+    let passedRun;
+    for (const sha of shas.slice(1)) {
+      signal?.throwIfAborted();
+      const res = await checkCi({ dir: project, repo: target.repo, sha, workflowFiles, signal });
+      signal?.throwIfAborted();
+      if (res?.state && res.state !== 'none' && res.pass !== true) return res;
+      if (res?.pass === true && passedRun === undefined) passedRun = res;
+    }
+    return passedRun ?? { pass: false, state: 'none' };
+  };
+
   /** One new state of main: `{pass, note, ran?}` or `{pass: false, reason}`. `run: false`: only an earlier pass counts. */
   const check = async (change, session, settings, signal, run) => {
     const what = change.what === 'merge' ? `merge of ${change.name} into ${change.main}` : `push into ${change.main}`;
@@ -124,15 +236,34 @@ export function installTestGate(ctx, home, { settingsStore, shellCommands, dataP
     const rule = settings.projects[project] ?? {};
     if (rule.skip) return { pass: true, note: `${NAME}no test ran, because the user chose "Merge without a test" for ${project}.` };
     const folder = await folderOf(change, signal);
+    const make = `git worktree add --detach .worktrees/test-gate-${change.commit.slice(0, 8)} ${change.commit}`;
+    const cleanTree = folder !== undefined && folder.open === undefined;
     const command = rule.command ?? await detect(folder?.path ?? project);
     if (command === undefined) {
-      return { pass: false, reason: `${stopped}The project ${basename(project)} (${project}) has no test command, and its files name none. Tell the user this reason and end the turn. The user writes the command of this project in ${PLACE}, or chooses "Merge without a test" there. Only the user can change this setting.${NO_WAY_ROUND}` };
+      // Only fall back to GitHub CI when `folder` is a verified clean tree of `change.tree` (prevents deleting/corrupting
+      // package.json in a dirty tree or checking a stale folder to bypass a local test).
+      if (!cleanTree) {
+        if (folder === undefined) return { pass: false, reason: `${stopped}No working tree has the files of commit ${change.commit.slice(0, 8)}, so the project's tests cannot be verified on them. Make one with \`${make}\`, install its packages, then run this command again.${NO_WAY_ROUND}` };
+        return { pass: false, reason: `${stopped}The project's tests must be verified on the exact files that go to main, but ${folder.path} has changes that no commit has: ${some(folder.open)}. Commit or ignore them, or make a clean working tree with \`${make}\`. Then run this command again.${NO_WAY_ROUND}` };
+      }
+      const target = typeof checkCi === 'function' ? await githubTargetOf(change, signal) : undefined;
+      const ciKey = target === undefined ? undefined : JSON.stringify([project, change.tree, 'ci', target.repo]);
+      const earlierCi = ciKey === undefined ? undefined : passed.get(ciKey);
+      if (earlierCi !== undefined) return { pass: true, note: `${NAME}GitHub CI passed on the same files before (commit ${earlierCi.sha.slice(0, 8)}).` };
+      if (!run) return { pass: false, reason: `${STOPPED}The commits that it names changed after the gate read them. Run it again when no other work changes these branches.${NO_WAY_ROUND}` };
+      const ci = await verifyCi(project, change, target, signal);
+      if (ci?.pass === true) {
+        keep(passed, ciKey, { sha: ci.sha, workflows: ci.workflows });
+        return { pass: true, ran: true, note: `${NAME}GitHub CI passed on the same files (commit ${ci.sha.slice(0, 8)}: ${some(ci.workflows)}).` };
+      }
+      const ciNote = ci?.reason ? ` ${ci.reason}. Pass GitHub CI on a branch commit with these exact files first, or ask the user.`
+        : ci?.state === 'none' ? ' No passing GitHub CI run was found for these files. Push the branch and pass GitHub CI on these exact files first, or ask the user.' : '';
+      return { pass: false, reason: `${stopped}The project ${basename(project)} (${project}) has no test command, and its files name none.${ciNote} Tell the user this reason and end the turn. The user writes the command of this project in ${PLACE}, or chooses "Merge without a test" there. Only the user can change this setting.${NO_WAY_ROUND}` };
     }
     const key = JSON.stringify([project, change.tree, command]);
     const earlier = passed.get(key);
     if (earlier !== undefined) return { pass: true, note: `${NAME}\`${command}\` passed on the same files before (exit code 0, in ${earlier.path}).` };
     if (!run) return { pass: false, reason: `${STOPPED}The commits that it names changed after the gate read them. Run it again when no other work changes these branches.${NO_WAY_ROUND}` };
-    const make = `git worktree add --detach .worktrees/test-gate-${change.commit.slice(0, 8)} ${change.commit}`;
     if (folder === undefined) return { pass: false, reason: `${stopped}No working tree has the files of commit ${change.commit.slice(0, 8)}, so \`${command}\` cannot run on them. Make one with \`${make}\`, install its packages, then run this command again.${NO_WAY_ROUND}` };
     if (folder.open !== undefined) return { pass: false, reason: `${stopped}\`${command}\` must run on the same files that go to main, but ${folder.path} has changes that no commit has: ${some(folder.open)}. Commit or ignore them, or make a clean working tree with \`${make}\` and install its packages. Then run this command again.${NO_WAY_ROUND}` };
     const minutes = rule.minutes ?? TEST_GATE_MINUTES;
@@ -229,19 +360,44 @@ export function installTestGate(ctx, home, { settingsStore, shellCommands, dataP
     return Array.isArray(content) ? { ...decision, content: [{ type: 'text', text: `${note}\n\n` }, ...content] } : decision;
   });
 
-  /** The projects for Settings: dsh's projects, each project with a rule, and each project that the gate met. */
+  /** The projects for Settings: dsh's projects, each project with a rule, and each project that the gate met.
+   * Prefers the main repository workspace's title over linked worktree branch titles and sorts alphabetically. */
   const view = async (signal) => {
     const settings = await store.read();
     if (!settings.on) return { on: false };
     let listed = [];
     try { listed = (serviceGetter(ctx)('workspaceRegistry')?.list?.() ?? []).filter((w) => isText(w?.path, 4096)); } catch { /* the saved rules are enough */ }
     const titles = new Map();
+    const unique = [];
+    const seenPaths = new Set();
     for (const w of listed) {
-      const path = await projectAt(w.path, signal).catch(() => undefined);
-      if (path !== undefined && !titles.has(path)) titles.set(path, isText(w.title, 200) ? w.title : basename(path));
+      if (seenPaths.has(w.path)) continue;
+      seenPaths.add(w.path);
+      unique.push(w);
+    }
+    for (let i = 0; i < unique.length; i += 8) {
+      signal?.throwIfAborted();
+      const batch = await Promise.all(unique.slice(i, i + 8).map(async (w) => {
+        const real = await realpath(w.path).catch(() => undefined);
+        const path = real === undefined ? undefined : await projectAt(real, signal).catch(() => undefined);
+        return { w, real, path };
+      }));
+      signal?.throwIfAborted();
+      for (const { w, real, path } of batch) {
+        if (path === undefined) continue;
+        if (real === path) titles.set(path, isText(w.title, 200) ? w.title : basename(path));
+        else if (!titles.has(path)) titles.set(path, basename(path));
+      }
     }
     for (const path of [...Object.keys(settings.projects), ...seen.keys()]) if (!titles.has(path)) titles.set(path, basename(path));
-    return { on: true, minutes: TEST_GATE_MINUTES, projects: await Promise.all([...titles].map(async ([path, title]) => ({ path, title, detected: (await detect(path)) ?? null, ...settings.projects[path] }))) };
+    signal?.throwIfAborted();
+    const projects = await Promise.all([...titles].map(async ([path, title]) => {
+      signal?.throwIfAborted();
+      return { path, title, detected: (await detect(path)) ?? null, ...settings.projects[path] };
+    }));
+    signal?.throwIfAborted();
+    projects.sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }) || a.path.localeCompare(b.path));
+    return { on: true, minutes: TEST_GATE_MINUTES, projects };
   };
   ctx.connection.fetch.register({
     path: TEST_GATE_PATH, methods: ['GET', 'POST'], requestBody: 'buffered',
