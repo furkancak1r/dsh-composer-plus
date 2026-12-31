@@ -7,7 +7,7 @@
 // 3. "Damon'a sor" of the second card writes its data ("Görev: …") into the composer; it is sent. The fake model, as
 //    the prompt rule asks, starts a replacement and calls todo_list_remove with task in the same turn: the card leaves the
 //    stack, for this page and the Host (no click on Gizle).
-// 4. The tabs stay where you last chose; a new Sorun card takes the panel to Sorun once.
+// 4. The tabs stay where you last chose, also when new Sorun cards arrive (no auto-switch to Sorun).
 // 5. A subagent that ends its turn without an answer: a Sorun card that says "Yanıt vermeden bitti" (error report
 //    2026-12-28, H1). No other card says it. No page errors.
 // PLAYWRIGHT=/path/to/playwright node test/browser-dismiss-task.mjs /path/to/dsh/lib/bin.js [...]
@@ -166,7 +166,7 @@ try {
       assert.equal((await status()).tasks.some((t) => t.title === 'Rapor dışa aktarma'), false, 'the Host leaves it out');
       await pause(800); await shot('3-damon-kaldirdi');
       note('3: the sent card: Damon started a replacement and dismissed the card in the same turn (no Gizle click)');
-      // 4. Tabs stay where you last chose; a new Sorun card takes the panel to Sorun once (Furkan, 2026-12-21).
+      // 4. Tabs stay where you last chose; new Sorun cards never auto-switch the panel (Furkan, 2026-12-31).
       const tab = (g) => stack.locator(`[role="tab"][data-tab="${g}"]`);
       const refresh = async () => {
         const res = page.waitForResponse((r) => r.url().includes('/api/composer-plus.assistant-todos') && r.request().method() === 'GET');
@@ -177,19 +177,19 @@ try {
       assert.equal(await tab('bitti').getAttribute('aria-selected'), 'true', 'a refresh with no new Sorun card keeps the chosen tab');
       injected.push({ id: 'new-sorun-1', text: 'Sorun: Yeni bir hata geldi', owner: 'agent', created: Date.now() });
       await refresh();
-      await until(async () => (await tab('sorun').getAttribute('aria-selected')) === 'true', 'a new Sorun card takes the panel to Sorun');
-      await until(async () => (await stack.locator('[data-card="sorun"][data-key="new-sorun-1"]').count()) === 1, 'the new Sorun card shows');
+      assert.equal(await tab('bitti').getAttribute('aria-selected'), 'true', 'a new Sorun card does not auto-switch away from Bitti');
+      await tab('sorun').click();
+      await until(async () => (await stack.locator('[data-card="sorun"][data-key="new-sorun-1"]').count()) === 1, 'manual click shows the new Sorun card');
       await tab('bitti').click(); await until(async () => (await tab('bitti').getAttribute('aria-selected')) === 'true', 'Bitti is picked again');
-      await refresh();
-      assert.equal(await tab('bitti').getAttribute('aria-selected'), 'true', 'the same Sorun card does not take it back to Sorun');
       injected.push({ id: 'new-sorun-2', text: 'Sorun: Bir hata daha', owner: 'agent', created: Date.now() + 1 });
       await refresh();
-      await until(async () => (await tab('sorun').getAttribute('aria-selected')) === 'true', 'another new Sorun card takes it to Sorun once more');
-      note('4: tabs stay put on refresh; a new Sorun card switches to Sorun once');
+      assert.equal(await tab('bitti').getAttribute('aria-selected'), 'true', 'another new Sorun card still keeps Bitti selected');
+      note('4: tabs stay put on refresh and when new Sorun cards arrive');
       // 5. A task that ends without an answer is a problem, not a finished task.
       await rpc('session/prompt', { request: { requestId: `empty-${Date.now()}`, sessionId, mode: 'queue', content: [{ type: 'text', text: 'DEMO-EMPTY-TASK' }] } });
       const empty = await until(async () => (await status()).tasks.find((t) => t.title === 'Günlük özet' && t.state !== 'running'), 'the task without an answer ends');
       assert.deepEqual({ state: empty.state, noReply: empty.noReply }, { state: 'failed', noReply: true }, 'the Host marks the task without an answer');
+      await tab('sorun').click();
       const said = stack.locator('[data-card]').filter({ hasText: 'Yanıt vermeden bitti' });
       await until(async () => (await said.count()) === 1, 'one card says Yanıt vermeden bitti');
       assert.deepEqual([await said.getAttribute('data-card'), await said.getAttribute('data-key')], ['sorun', empty.id], 'the card is the Sorun card of that task');

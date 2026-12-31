@@ -1310,31 +1310,34 @@ const cardsOf = (tr, g) => find(tr, (n) => n.t === 'li' && n.p.className === 'cp
   assert.equal(tabBtn(tr, 'sorun'), undefined, 'and no Sorun tab');
   assert.ok(JSON.parse(mem.get('dsh-composer-plus.status-tasks-dismissed')).includes(`c-fail|${NOW - 200000}`));
   dismissFail = false;
-  // A new Sorun card takes the panel to Sorun once; after that it stays where you last chose (no automatic jump to
-  // Sorun again for the same card, and a new Senden card does not move the panel either) (Furkan, 2026-12-21).
+  // Tabs never auto-switch, including when a new Sorun card arrives (Furkan, 2026-12-31: "sorun paneline otomatik
+  // geçişi kapat"). The Sorun tab appears with its updated count, while the panel stays on the current tab.
   tasks = [...tasks, { id: 'c-fail2', title: 'Crash 2', state: 'failed', started: NOW - 800000, ended: NOW - 100000 }]; await panelProps.store.load('s-assistant');
   tr = panel(); assert.ok(tabBtn(tr, 'sorun'), 'the Sorun tab is back with the new card');
-  assert.equal(tabPanel(tr).p['data-tab'], 'sorun', 'a new Sorun card takes the panel to Sorun once');
+  assert.equal(tabCount(tabBtn(tr, 'sorun')), '1', 'the Sorun tab shows its count');
+  assert.equal(tabPanel(tr).p['data-tab'], 'suruyor', 'a new Sorun card does not auto-switch the panel away from Sürüyor');
   await panelProps.store.load('s-assistant'); tr = panel();
-  assert.equal(tabPanel(tr).p['data-tab'], 'sorun', 'the same Sorun card does not move a tab you chose');
-  tr = showTab('suruyor'); await panelProps.store.load('s-assistant'); tr = panel();
-  assert.equal(tabPanel(tr).p['data-tab'], 'suruyor', 'a refresh with the same Sorun card keeps your tab');
+  assert.equal(tabPanel(tr).p['data-tab'], 'suruyor', 'a refresh with the Sorun card keeps your tab');
   const savedItems = items;
   items = [...items, { id: 's-new', text: 'Senden: New for you', owner: 'user', created: NOW, critical: true }]; await panelProps.store.load('s-assistant'); tr = panel();
   assert.equal(tabPanel(tr).p['data-tab'], 'suruyor', 'a new Senden card does not move the panel either');
   assert.equal(tabCount(tabBtn(tr, 'senden')), '1', 'the Senden card is there');
   items = savedItems;
   tasks = [...tasks, { id: 'c-fail3', title: 'Crash 3', state: 'failed', started: NOW - 700000, ended: NOW - 90000 }]; await panelProps.store.load('s-assistant'); tr = panel();
-  assert.equal(tabPanel(tr).p['data-tab'], 'sorun', 'another new Sorun card takes it to Sorun once more');
+  assert.equal(tabPanel(tr).p['data-tab'], 'suruyor', 'another new Sorun card still keeps the panel on Sürüyor');
+  assert.equal(tabCount(tabBtn(tr, 'sorun')), '2', 'both Sorun cards are counted on the tab');
+  tr = showTab('sorun'); assert.equal(tabPanel(tr).p['data-tab'], 'sorun', 'manual click opens Sorun');
   tasks = tasks.filter((t) => t.id !== 'c-fail2' && t.id !== 'c-fail3'); await panelProps.store.load('s-assistant'); tr = panel();
   assert.equal(tabPanel(tr).p['data-tab'], 'suruyor', 'when Sorun goes, the panel falls back to the first tab with cards and stays');
-  // Error report 2026-12-28 (H1): a task that ended without an answer opens Sorun and says why; a long title stays whole
-  // in the tooltip, and "Damon'a sor" writes the reason. A failed task without the mark has no such line.
+  // Error report 2026-12-28 (H1): a task that ended without an answer appears in Sorun and says why (without
+  // auto-switching away from the active tab); a long title stays whole in the tooltip, and "Damon'a sor" writes the
+  // reason. A failed task without the mark has no such line.
   {
     const longTitle = 'Gece güvenlik denetimi '.repeat(12).trim(); const kept = tasks;
     tasks = [...tasks, { id: 'c-none', title: longTitle, state: 'failed', noReply: true, started: NOW - 700000, ended: NOW - 80000 }, { id: 'c-bad', title: 'Crash 4', state: 'failed', started: NOW - 700000, ended: NOW - 85000 }];
     await panelProps.store.load('s-assistant'); tr = panel();
-    assert.equal(tabPanel(tr).p['data-tab'], 'sorun', 'the alert takes the panel to Sorun');
+    assert.equal(tabPanel(tr).p['data-tab'], 'suruyor', 'the alert does not auto-switch away from Sürüyor');
+    tr = showTab('sorun');
     const byKey = (key) => cardsOf(tr, 'sorun').find((n) => n.p['data-key'] === key);
     assert.equal(find(byKey('c-none'), (n) => n.p?.className === 'cp-st-sub' && text(n) === 'status.task.noReply').length, 1, 'the reason on the card');
     assert.equal(find(byKey('c-none'), (n) => n.p?.className === 'cp-cs-title')[0].p.title, longTitle, 'the whole title in the tooltip');
@@ -1343,6 +1346,52 @@ const cardsOf = (tr, g) => find(tr, (n) => n.t === 'li' && n.p.className === 'cp
     assert.match(composer.draft, /status\.task\.noReply/, 'the text for Damon names the reason'); assert.doesNotMatch(composer.draft, /status\.task\.failed/);
     composer.draft = '';
     tasks = kept; await panelProps.store.load('s-assistant'); showTab('suruyor');
+  }
+  // Regression (review P1 + P2, 2026-12-31):
+  // P1: a fresh chat that loads empty on Notlar (no manual click) stays on Notlar when a new Sorun card arrives.
+  // P2: an unclicked default tab stays local to its projectId scope and never leaks into statusTabs across filters.
+  {
+    const savedTasks = tasks, savedItems2 = items, savedProjs = projects;
+    const drawFor = (sid, extra = {}) => {
+      seatProps.seats.set(sid, body);
+      rt.reset();
+      const out = Panels({ ...panelProps, useSessions, useSessionStatus, t, ...extra });
+      const entry = out.c[0].find((p) => p.portal?.p?.sessionId === sid);
+      assert.ok(entry, `panel for ${sid}`);
+      rt.reset();
+      return entry.portal.t(entry.portal.p);
+    };
+    // P1: fresh session loads empty -> Notlar -> new Sorun card arrives -> stays on Notlar.
+    const sid = 's-no-auto-sorun';
+    tasks = []; items = []; projects = [{ id: 'w-a', title: 'Alpha', count: 0, chats: [] }, { id: 'w-b', title: 'Beta', count: 0, chats: [] }];
+    panelProps.projectScope.set('');
+    await panelProps.store.load(sid);
+    rt.clear();
+    let ftr = drawFor(sid);
+    assert.equal(tabPanel(ftr).p['data-tab'], 'notes', 'P1: empty chat opens on Notlar');
+    tasks = [{ id: 'f-sorun', title: 'Fresh fail', state: 'failed', started: NOW - 50000, ended: NOW - 10000 }];
+    await panelProps.store.load(sid); ftr = drawFor(sid);
+    assert.ok(tabBtn(ftr, 'sorun'), 'P1: Sorun tab appears');
+    assert.equal(tabPanel(ftr).p['data-tab'], 'notes', 'P1: new Sorun card does not auto-switch away from Notlar');
+    seatProps.seats.clear(sid, body);
+    // P2: fresh session switches projectId filter without any manual tab click; unclicked default never leaks via statusTabs.
+    const sid2 = 's-scope-default';
+    tasks = [
+      { id: 'ta', title: 'Alpha run', state: 'running', started: NOW - 10000, projectId: 'w-a' },
+      { id: 'tb', title: 'Beta done', state: 'done', started: NOW - 20000, ended: NOW - 5000, projectId: 'w-b' },
+    ];
+    await panelProps.store.load(sid2);
+    rt.clear();
+    panelProps.projectScope.set('w-a');
+    assert.equal(tabPanel(drawFor(sid2)).p['data-tab'], 'suruyor', 'P2: Alpha opens on Sürüyor');
+    panelProps.projectScope.set('w-b');
+    assert.equal(tabPanel(drawFor(sid2)).p['data-tab'], 'bitti', 'P2: switching project filter to Beta opens on Bitti instead of inheriting Alpha default');
+    rt.clear();
+    assert.equal(tabPanel(drawFor(sid2)).p['data-tab'], 'bitti', 'P2: remount under Beta sees no leaked statusTabs pick from Alpha');
+    seatProps.seats.clear(sid2, body);
+    panelProps.projectScope.set('');
+    tasks = savedTasks; items = savedItems2; projects = savedProjs;
+    await panelProps.store.load('s-assistant'); rt.clear(); showTab('suruyor');
   }
   // Two windows: the other one hid Hotels after this panel read the list; this Gördüm keeps that key (it reads the list again).
   mem.set('dsh-composer-plus.status-tasks-dismissed', '[]'); rt.clear(); tr = showTab('bitti');

@@ -7156,7 +7156,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
         setProjectMenuPos((old) => (old && old.left === left && old.top === top && old.width === width && old.maxHeight === maxHeight ? old : { left, top, width, maxHeight }));
       };
       const [tabPick, setTabPick] = React.useState(() => statusTabs.get(sessionId) ?? null); // the tab that you chose (else the first tab with cards)
-      const sorunSeen = React.useRef(null); // the Sorun cards already shown: a new one takes the panel to Sorun once
+      const defaultTab = React.useRef({ scope: projectId ?? '', tab: null, seen: false }); // initial settled tab for this project scope (never written to statusTabs)
       const [dismissed, setDismissed] = React.useState(readDismissed);
       const [doneSeen, setDoneSeen] = React.useState(() => readNumber(DONE_SEEN_KEY));
       const [summaryOpen, setSummaryOpen] = React.useState(false); // the summary window (SummaryDialog): a click, or Get summary's answer
@@ -7614,23 +7614,19 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       const tabCount = { sorun: cards.groups.sorun.length, senden: cards.groups.senden.length, suruyor: runs.length + queued.length,
         bitti: cards.groups.bitti.length, notes: openDecisions };
       const tabs = ['sorun', 'senden', 'suruyor', 'bitti', 'notes'].filter((g) => g !== 'sorun' || tabCount.sorun > 0);
-      // The tabs never move by themselves between Senden, Sürüyor, Bitti and Notlar: the last pick stays (also after a
-      // refresh, a card leaving or the panel folding). A new Sorun card takes the panel to Sorun once (Furkan,
-      // 2026-12-21: "otomatik geçiş yapmasın en son nerede ise orada kalsın; sorun a geçebilir, yeni öge geldiyse tek
-      // seferlik"). A pick whose tab went falls back to the first tab with cards (not Notlar) and stays there.
+      // The tabs never move by themselves: the last pick stays, also when a new Sorun card arrives, after a refresh, a
+      // card leaving or the panel folding (Furkan, 2026-12-31: "sorun paneline otomatik geçişi kapat"). On the first
+      // settled read for this project scope, any tab with cards can open by default; after that, a new Sorun card never
+      // auto-switches the panel (even from an initially empty Notlar tab), while non-Sorun cards can still lift an
+      // initially empty Notlar tab. Default tabs stay local to their project scope and never pollute statusTabs.
+      const scopeKey = projectId ?? '';
+      if (defaultTab.current.scope !== scopeKey) defaultTab.current = { scope: scopeKey, tab: null, seen: false };
       const hasPick = tabPick !== null && tabs.includes(tabPick);
-      let chosen = hasPick ? tabPick : tabs.find((g) => g !== 'notes' && tabCount[g] > 0) ?? 'notes';
-      // A pick whose tab went falls back once and stays; the first default pick is not stored (a later card still shows).
-      let nextPick = tabPick !== null && !hasPick ? chosen : null;
-      const sorunKeys = cards.groups.sorun.map((c) => String(c.seenKey ?? c.key));
-      if (sorunSeen.current === null) sorunSeen.current = new Set(sorunKeys);
-      else {
-        const fresh = sorunKeys.some((k) => !sorunSeen.current.has(k));
-        sorunSeen.current = new Set(sorunKeys);
-        if (fresh && chosen !== 'sorun' && tabs.includes('sorun')) { chosen = 'sorun'; nextPick = 'sorun'; }
-      }
-      if (nextPick !== null) { statusTabs.set(sessionId, nextPick); setTabPick(nextPick); }
-      const tab = chosen;
+      const hasDefault = defaultTab.current.tab !== null && tabs.includes(defaultTab.current.tab);
+      const autoTab = tabs.find((g) => g !== 'notes' && (!defaultTab.current.seen || g !== 'sorun') && tabCount[g] > 0);
+      const tab = hasPick ? tabPick : hasDefault ? defaultTab.current.tab : autoTab ?? 'notes';
+      if (tabPick !== null && !hasPick) { statusTabs.set(sessionId, tab); setTabPick(tab); }
+      else if (tabPick === null && known) defaultTab.current = { scope: scopeKey, tab: tab === 'notes' ? null : tab, seen: true };
       const setTab = (g) => {
         if (tab === 'bitti' && g !== 'bitti') { const at = Date.now(); setDoneSeen(at); try { localStorage.setItem(DONE_SEEN_KEY, String(at)); } catch { /* this page only */ } }
         statusTabs.set(sessionId, g); setTabPick(g); setOpen(true);
