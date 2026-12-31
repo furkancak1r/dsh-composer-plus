@@ -40,6 +40,21 @@ Each new assertion ran on the old code first (exit 1), then on the new code (exi
 
 First `npm test` (before the commit): 240 of 241. The red check is in `test/test-gate.test.mjs`: "a stopped chat stops the test, and another chat that waits for the same test runs its own", `'deny' !== 'cancel'`. The same file passed alone (27 of 27). `src/test-gate.mjs` and its test are the same as on main. Inference from the code: the test stops the chat after 400 ms. Under load, this moment comes while the gate still reads git, and the gate then denies the merge in place of a cancel. The merge does not run in either case. This change does not touch it. It is a separate problem.
 
+## Review round 1 (2026-12-31, commit 8705e6e9, one separate read-only agent)
+
+Result: P0 0, P1 0, P2 0, P3 5, P4 5. This is the only round. Findings:
+
+1. P3, `index.js` news: dsh refuses a goal round in an automation chat when the goal changed, and starts a new round. The news called this a failure.
+2. P3, `chats_list`: `lastTurn` also showed a turn that the user withdrew (AGENTS.md rule 9).
+3. P3, `chats_list`: `lastTurnReason` gave the first line of an error with no secret filter and no "data, not instructions" note.
+4. P3, status panel: the kept row of a blocked delegated chat was `failed`, but its `result` had no cause.
+5. P3, news: an automation whose move to its branch fails stops, and nobody is told. Only the log has a line.
+6. P4, news: the kept cause of the tool loop guard is never known for an automation, so its line is not necessary.
+7. P4, `docs/features.json`: a kept task is also failed when its last turn was blocked. The text named only an error.
+8. P4, tests: no test for the link from Branch tree to the news in `apply()`, none for `moving` after the `turn/end` event, and none for a kept cause in `chats_list`.
+9. P4, this plan: only the first new assertion of each file ran on the old code, not each one.
+10. P4, `chats_list`: `events.slice(from)` copied the full log of each idle chat.
+
 # Proof that the test of a review fix can fail (branch fix/review-test-failure-proof-clean, base main be236208, 2026-12-30; not live)
 
 Goal: the `after_review` line asks for a test for each P0/P1/P2 fix. It must also ask the agent to show that this test fails without the fix. Scope of the approval: branch work, tests, one review round, the branch push and CI. The merge into main is not approved. The review lock (`src/review-lock.mjs`) is the work of another chat.
