@@ -93,7 +93,7 @@ State of the 15 findings (2026-12-31, a second round is forbidden):
 
 - Closed: Auto review refused one edit in `index.js` (the `mainChanges` helper that Review lock gets must be an `async` function). The owner approved it on 2026-12-31 and it is made. When the shell reader throws on a command, the lock now refuses with a reason (case 36 of `test/review-lock.test.mjs`).
 - Closed: Auto review refused the second half of the text edit in `docs/features.json`. The owner approved the document and UI texts in 13 languages on 2026-12-31, and the edit is made. The READMEs, the limits pages, `docs/features.json` and the feature pages have the new rule in 13 languages.
-- Branch and worktree removal refused the edit of the Spanish UI texts (`feature.reviewLock.description` and `reviewLock.hint` in `locales/es.json`). The edit was not sent again and was not made in another way. Effect: the UI texts have the new sentence in 12 languages, and the Spanish UI does not name the rule for a corrected finding. No test finds this gap.
+- Closed: Branch and worktree removal refused the edit of the Spanish UI texts (`feature.reviewLock.description` and `reviewLock.hint` in `locales/es.json`). The owner approved it on 2026-12-31, and it is made with the edit tool. The UI texts have the new sentence in 13 languages, and `npm test` is 242 of 242 on this content.
 
 # Weekly error fixes: task lines, removal refusal, BOM, old approve button (branch fix/weekly-composer-error-fixes-clean, base main efc86a2b, 2026-12-30; not live)
 
