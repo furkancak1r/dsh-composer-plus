@@ -43,9 +43,16 @@ Goal: a chat with a P0/P1/P2 finding can merge after the correction without a se
 - A correction that is only in a merge commit does not count.
 - A merge into main that brings no new commit is free, also while a finding is open: it does not change main.
 
+## Checks (2026-12-31)
+
+- `c50e0d88` (code, tests, plan): `test/review-lock.test.mjs`, `test/test-gate.test.mjs` and `test/architecture.test.mjs` exit 0.
+- `test/browser-review-lock.mjs` on dsh 0.2.0-rc.2 and 0.2.1-rc.2: ok. It covers a clean review, a changed file, a missing and an ambiguous verdict, and the switch. It has no case with a P0-P2 finding and a correction: only the unit test covers that.
+- Not done: `npm test`, the review round, the push and the branch CI.
+
 ## Open
 
-- Auto review refused one edit in `index.js`: the `mainChanges` helper that Review lock gets must be an `async` function. The edit was not sent again and was not made in another way. Effect: when the shell reader throws on a command, the check of the lock fails with an error, not with a refusal that has a reason. How dsh handles that error: not verified. This edit needs the approval of the owner.
+- Closed: Auto review refused one edit in `index.js` (the `mainChanges` helper that Review lock gets must be an `async` function). The owner approved it on 2026-12-31 and it is made. When the shell reader throws on a command, the lock now refuses with a reason (case 36 of `test/review-lock.test.mjs`).
+- Auto review refused the second half of the text edit in `docs/features.json` (id, vi, zh, ja, ko, ru, hi). The edit was not sent again and was not made in another way. Effect: these seven languages still have the old text, and the first half (llms, en, tr, es, pt-BR, fr, de), the READMEs and the limits pages are changed but not committed. The UI texts, `npm run build:readme`, `npm test`, the review round and the push wait for the approval of the owner.
 
 # Weekly error fixes: task lines, removal refusal, BOM, old approve button (branch fix/weekly-composer-error-fixes-clean, base main efc86a2b, 2026-12-30; not live)
 

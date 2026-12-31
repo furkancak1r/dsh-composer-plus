@@ -67,7 +67,8 @@ try {
     const home = join(root, 'home-' + chatId); mkdirSync(join(home, 'storages', 'dsh-composer-plus'), { recursive: true });
     if (switchOnFile) writeFileSync(join(home, 'storages', 'dsh-composer-plus', 'review-lock.json'), JSON.stringify({ on: true }));
     const lock = installReviewLock(ctx, home, { snapshots: store, get: (name) => (name === 'agents' ? { get: (id) => agents.get(id) } : undefined),
-      mergeKept: () => chatId !== 'chat-plain', quietTools, cwdOf: (s) => s?.header?.cwd, runGit: readGit, worktrees, mainChanges: readChanges,
+      mergeKept: () => chatId !== 'chat-plain', quietTools, cwdOf: (s) => s?.header?.cwd, runGit: readGit, worktrees,
+      mainChanges: async (call) => { if (host.unread) throw host.unread; return readChanges(call); },
       testGate: async (project) => { host.asked.push(project); if (host.gate instanceof Error) throw host.gate; return host.gate; }, ...(enable ? { on: true } : {}) });
     locks.push(lock); host.lock = lock;
     /** One tool call through every pre-execute listener, nested as dsh runs them (cordis `waterfall`: outermost first).
@@ -605,6 +606,17 @@ try {
   for (const form of ['1. [P1] a.js:1 - x', '2) [P2] a.js:1 - x', '### [P1] a.js:1', '**[P0]** a.js:1', '[P1]: a.js:1 - x', '> [P2] a.js:1', '| [P1] | a.js:1 |']) {
     assert.equal(classifyVerdict(`${findings}\n${form}`).kind, 'blocking-findings', form);
     assert.notEqual(classifyVerdict(`${findings}\n${form.replace(/P\d/, 'P3')}`).kind, 'blocking-findings', form.replace(/P\d/, 'P3'));
+  }
+  // 36. The reader of the command fails: the answer is a refusal with the reason, not an error, also after a correction.
+  {
+    const { p, h } = await reviewed('reader-error');
+    p.commit('feat/x', { 'file.txt': 'corrected\n' });
+    h.unread = new Error('reader broke');
+    await denied(merge(h), /P0\/P1\/P2 findings.*The lock could not read this command \(reader broke\)/, 'an open finding');
+    h.unread = undefined;
+    await allowed(merge(h), 'the reader works again');
+    const none = setup({ chatId: 'chat-reader-none', cwd: p.dir }); none.unread = new Error('reader broke');
+    await denied(merge(none), /No reviewer subagent run is recorded/, 'no review');
   }
   console.log('review lock checks passed');
 } finally {

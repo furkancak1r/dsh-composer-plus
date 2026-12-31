@@ -2772,7 +2772,7 @@ export function apply(ctx, config) {
   const gitOf = (cwd, args, signal, options) => runGit(ctx.subprocess, cwd, args, signal, options);
   lock = installReviewLock(ctx, home, {
     snapshots, get: serviceGetter(ctx), mergeKept, quietTools: QUIET_TOOLS, cwdOf, worktrees, runGit: gitOf,
-    mainChanges: ({ text, pwsh, cwd, signal }) => {
+    mainChanges: async ({ text, pwsh, cwd, signal }) => {
       const seen = {};
       const commands = shellCommands(text, pwsh, 0, false, seen);
       return mainChanges({ text, commands, over: seen.over === true, cwd, dataPrograms: DATA_PROGRAMS, runGit: gitOf, signal });
