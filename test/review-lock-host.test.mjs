@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import './temp-home.mjs'; // before index.js: apply() must not get the real DSH_HOME
 import { execFileSync, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as host from '../index.js';
@@ -67,8 +67,9 @@ try {
   emit('subagent/start', run);
   emit('subagent/end', { ...run, stopReason: 'completed', lastAssistantMessage: [{ type: 'text', text: '[P2] file.txt:1 - `two` - A finding.' }] });
   await denied(/P0\/P1\/P2 findings.*no commit in this command changes a file/, 'no correction');
-  const saved = JSON.parse(readFileSync(join(store, 'review-lock-results.json'), 'utf8')).chats;
-  assert.deepEqual(saved.map(([id, results]) => [id, results.map((r) => r.status)]), [['s-chat', ['blocking-findings']]], 'the Host saves the result next to its settings');
+  const results = join(store, 'review-lock-results');
+  const saved = readdirSync(results).map((name) => JSON.parse(readFileSync(join(results, name), 'utf8')));
+  assert.deepEqual(saved.map((chat) => [chat.id, chat.results.map((r) => r.status)]), [['s-chat', ['blocking-findings']]], 'the Host saves the result next to its settings');
   // The open file is in another working tree than the folder of the reviewer: the Host lists each working tree.
   git(tree, 'add', 'open.txt'); git(tree, 'commit', '-qm', 'open file');
   await denied(/no commit in this command changes a file/, 'a commit of a file that the reviewer read');

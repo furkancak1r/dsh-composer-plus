@@ -146,16 +146,20 @@ test('a test over the 30 minute time limit is stopped cleanly', async () => {
 test('a stopped chat stops the test, and another chat that waits for the same test runs its own', async () => {
   // The stop comes when the test command runs and the second chat waits for it. After a fixed time, the gate can still read
   // git: a git that the stop ends gives no answer, so the gate answers "deny" and no test started (seen with a high load).
-  const p = project({ check: 'pwd -P >> "$RUNS"; while [ ! -e "$RUNS.go" ]; do sleep 0.05; done' }); const h = host(p); const first = new AbortController();
-  const one = h.call(MERGE, { signal: first.signal });
-  await until(() => p.runs().length === 1, 'the test of the first chat runs');
-  const two = h.call(MERGE);
-  await until(() => h.waits() === 1, 'the second chat waits for this test');
-  first.abort();
-  const stopped = await one; // the test cannot end by itself before "go"
-  assert.equal(stopped.kind, 'cancel'); assert.equal(stopped.ran, false, 'the merge did not run');
-  writeFileSync(join(p.home, 'runs.go'), '');
-  assert.equal((await two).kind, 'allow'); assert.equal(p.runs().length, 2, 'its own test');
+  // The loop has a limit, and "go" always comes: a failed assertion must not leave a shell that runs without an end.
+  const p = project({ check: 'pwd -P >> "$RUNS"; i=0; while [ ! -e "$RUNS.go" ]; do i=$((i+1)); [ $i -le 1200 ] || exit 1; sleep 0.05; done' }); const h = host(p); const first = new AbortController();
+  const go = () => writeFileSync(join(p.home, 'runs.go'), '');
+  try {
+    const one = h.call(MERGE, { signal: first.signal });
+    await until(() => p.runs().length === 1, 'the test of the first chat runs');
+    const two = h.call(MERGE);
+    await until(() => h.waits() === 1, 'the second chat waits for this test');
+    first.abort();
+    const stopped = await one; // the test cannot end by itself before "go"
+    assert.equal(stopped.kind, 'cancel'); assert.equal(stopped.ran, false, 'the merge did not run');
+    go();
+    assert.equal((await two).kind, 'allow'); assert.equal(p.runs().length, 2, 'its own test');
+  } finally { go(); }
 });
 
 test('a push from a detached worktree (HEAD:main) needs a pass for its files', async () => {

@@ -3,7 +3,7 @@
 // the agent, so the model reads the reason and ends its turn), and never starts a review round.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { installReviewLock, provideReviewLockHost, classifyVerdict, isReviewerRun, reviewOutcome, reviewTask, taskOf, writeCapableTool, targetsMain, pushArgs, pushDestination, gitSubcommand, REVIEW_LOCK_PATH, REVIEW_CLEAN } from '../src/review-lock.mjs';
@@ -763,12 +763,13 @@ try {
   }
   // 38. The results are on disk: after a restart of dsh (a new lock with the same home), the lock decides as before.
   const NO_RECORD = /No reviewer subagent run is recorded/;
-  const fileOf = (chatId) => join(root, `home-${chatId}`, 'storages', 'dsh-composer-plus', 'review-lock-results.json');
+  const resultsDir = (chatId) => join(root, `home-${chatId}`, 'storages', 'dsh-composer-plus', 'review-lock-results');
+  const fileOf = (chatId) => { const names = readdirSync(resultsDir(chatId)); assert.equal(names.length, 1, 'one file for one chat'); return join(resultsDir(chatId), names[0]); };
   const restart = async (h) => { const next = setup({ chatId: h.main.id, cwd: h.main.session.header.cwd }); await next.lock.ready; return next; };
   for (const [name, output] of [['clean', REVIEW_CLEAN], ['minor', findings], ['count', zero]]) {
     const { h } = await reviewed(`disk-${name}`, output);
     await allowed(merge(await restart(h)), `${name}: a review that passed counts after a restart`);
-    if (process.platform !== 'win32') assert.equal(statSync(fileOf(h.main.id)).mode & 0o777, 0o600, 'only the owner reads the file');
+    if (process.platform !== 'win32') for (const [path, mode] of [[fileOf(h.main.id), 0o600], [resultsDir(h.main.id), 0o700]]) assert.equal(statSync(path).mode & 0o777, mode, 'only the owner reads the results');
   }
   {
     // An open finding keeps the state of the repository at the end of its review, also the open files.
@@ -805,21 +806,23 @@ try {
     const { h } = await reviewed('disk-damaged', REVIEW_CLEAN); const file = fileOf(h.main.id); const good = readFileSync(file, 'utf8');
     const open = await reviewed('disk-changed', blockingP2); const finding = readFileSync(fileOf(open.h.main.id), 'utf8');
     const change = (text, edit) => { const value = JSON.parse(text); edit(value); return JSON.stringify(value); };
-    const asPass = change(finding, (v) => { const [[, [record]]] = v.chats; v.chats[0][0] = h.main.id; record.pass = true; record.status = 'pass'; });
+    const asPass = change(finding, (v) => { v.id = h.main.id; v.results[0].pass = true; v.results[0].status = 'pass'; });
     for (const [name, text] of [['empty', ''], ['cut', good.slice(0, -9)], ['not JSON', 'x'], ['null', 'null'], ['no content', '{}'], ['a list', '[]'],
       ['another version', change(good, (v) => { v.version += 1; })], ['no digest', change(good, (v) => { delete v.digest; })], ['a finding as a pass', asPass],
-      ['the pass of another chat', good.replaceAll(h.main.id, 'chat-other-id')], ['the repository', change(good, (v) => { v.chats[0][1][0].repo = '/other'; })], ['a second chat', change(good, (v) => { v.chats.push(['chat-x', v.chats[0][1]]); })]]) {
+      ['another chat id', change(good, (v) => { v.id = 'chat-x'; })], ['the repository', change(good, (v) => { v.results[0].repo = '/other'; })], ['a second result', change(good, (v) => { v.results.push(v.results[0]); })],
+      ['the file of another chat', finding]]) {
       writeFileSync(file, good); await allowed(merge(await restart(h)), `the file before the change (${name})`);
       writeFileSync(file, text); const next = await restart(h);
       await denied(merge(next), NO_RECORD, name);
-      assert.ok(name === 'the pass of another chat' || next.warnings.some((w) => /saved results.*do not count/.test(w)), `the log names the damaged file (${name})`);
+      assert.ok(next.warnings.some((w) => /saved results.*do not count/.test(w)), `the log names the damaged file (${name})`);
       await review(next, 'run-2', REVIEW_CLEAN);
       await allowed(merge(await restart(next)), `a new review after ${name}`);
     }
     rmSync(file); await denied(merge(await restart(h)), NO_RECORD, 'no file');
     mkdirSync(file); await denied(merge(await restart(h)), NO_RECORD, 'a folder in place of the file'); rmSync(file, { recursive: true });
-    // A file that this version wrote for another chat has no record of this chat.
-    writeFileSync(file, finding); await denied(merge(await restart(h)), NO_RECORD, 'the file of another chat');
+    // A pass of another chat in its own file, and a copy of this pass with another name, give this chat nothing.
+    writeFileSync(join(resultsDir(h.main.id), 'copy.json'), good); await denied(merge(await restart(h)), NO_RECORD, 'another file name');
+    rmSync(resultsDir(h.main.id), { recursive: true }); writeFileSync(resultsDir(h.main.id), good); await denied(merge(await restart(h)), NO_RECORD, 'a file in place of the folder');
   }
   // dsh stops while a review runs: no older pass opens the merge, an older finding stays, and a new review can pass. A
   // subagent that is no review changes nothing.
@@ -918,14 +921,40 @@ try {
     p.commit('feat/x', { 'file.txt': 'corrected\n' });
     await allowed(merge(await restart(next)), 'a commit after the first refusal, then a restart');
   }
-  // The file holds the newest chats. A change of one chat keeps the other ones, and the newest one is never too large.
+  // Two dsh processes write at the same time: no old pass comes back, and no result of another chat goes away.
+  const aPass = { pass: true, status: 'pass', verdict: 'clean', repo: '/r' };
   {
-    const store = reviewResults(join(root, 'limit', 'results.json')); const pass = { pass: true, status: 'pass', verdict: 'clean', repo: '/r' };
-    for (let i = 0; i <= 100; i++) await store.put(`chat-${i}`, [pass]);
-    const ids = [...(await store.load()).keys()];
-    assert.equal(ids.length, 100); assert.equal(ids.includes('chat-0'), false, 'the oldest chat goes'); assert.equal(ids.at(-1), 'chat-100');
-    await store.put('chat-5', [{ ...pass, repo: '/other' }]); await store.put('chat-6', []);
-    assert.deepEqual([...(await store.load()).keys()].filter((id) => ['chat-4', 'chat-5', 'chat-6', 'chat-7'].includes(id)), ['chat-4', 'chat-7', 'chat-5']);
+    const place = join(root, 'two'); const [one, two] = [reviewResults(place), reviewResults(place)];
+    for (let i = 0; i < 20; i++) {
+      await one.put('chat-gone', [aPass]);
+      await Promise.all([one.put('chat-gone', []).then(() => one.put(`chat-one-${i}`, [aPass])), two.put(`chat-two-${i}`, [aPass])]);
+      const ids = [...(await one.load()).keys()];
+      assert.equal(ids.includes('chat-gone'), false, `round ${i}: the old pass stays away`);
+      assert.equal(ids.length, 2 * (i + 1), `round ${i}: each other result is there`);
+    }
+  }
+  // The store cannot read a file (root can read each file, and Windows has no such mode): its older pass does not stay, and
+  // the other chats keep their results.
+  if (process.platform !== 'win32' && process.getuid() !== 0) {
+    const place = join(root, 'unreadable'); const store = reviewResults(place); const files = () => readdirSync(place).map((name) => join(place, name));
+    for (const id of ['chat-a', 'chat-b']) await store.put(id, [aPass]);
+    for (const file of files()) chmodSync(file, 0o000);
+    await store.put('chat-a', []); await store.put('chat-c', [aPass]);
+    for (const file of files()) chmodSync(file, 0o600);
+    assert.deepEqual([...(await store.load()).keys()].sort(), ['chat-b', 'chat-c']);
+  }
+  // The folder holds the newest chats, by the time of their files. A change of one chat keeps the other ones, and the newest
+  // one is never too large. A file that a stop of dsh left in the middle of a write is no result.
+  {
+    const place = join(root, 'limit'); const store = reviewResults(place); let before = new Set();
+    const putAt = async (id, results, time) => { await store.put(id, results); for (const name of readdirSync(place)) if (!before.has(name)) utimesSync(join(place, name), time, time); before = new Set(readdirSync(place)); };
+    for (let i = 0; i < 100; i++) await putAt(`chat-${i}`, [aPass], 1e9 + i);
+    assert.equal((await store.load()).size, 100);
+    await store.put('chat-0', [{ ...aPass, repo: '/other' }]); await store.put('chat-100', [aPass]); await store.put('chat-6', []);
+    const chats = await store.load();
+    assert.deepEqual(['chat-0', 'chat-1', 'chat-2', 'chat-6', 'chat-100'].filter((id) => chats.has(id)), ['chat-0', 'chat-2', 'chat-100'], 'the chat with the oldest file goes, and a changed chat is new');
+    assert.equal(chats.size, 99, 'chat-1 is over the limit, and chat-6 has no result'); assert.equal(chats.get('chat-0')[0].repo, '/other');
+    writeFileSync(join(place, 'x.json.1.tmp'), 'half'); assert.equal((await store.load()).size, 99);
     const large = { pass: false, status: 'blocking-findings', reason: 'x', repo: '/r', state: { repo: '/r', tips: [], trees: new Set(), open: new Set(['x'.repeat(9e6)]) } };
     await store.put('chat-large', [large]);
     assert.deepEqual([...(await store.load()).keys()], ['chat-large']);

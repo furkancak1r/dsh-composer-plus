@@ -12,8 +12,8 @@
 // Each repository has its own result: that of the folder in which the reviewer ran. While a finding is open, a merge that
 // GitHub makes (`gh pr merge`) stays refused, and a push is free when it brings main no commit and takes none out of it.
 // shortcut: a chat whose reviews all passed is free in each repository, because a reviewer can read another one than its own.
-// The results are also on disk (review-results.mjs), so a restart of dsh keeps them. While a review of a chat runs, the file
-// has no pass of this chat: when dsh stops in the middle of a review, no older pass opens the merge.
+// The results are also on disk (review-results.mjs), so a restart of dsh keeps them. While a review of a chat runs, the file of
+// the chat has no pass: when dsh stops in the middle of a review, no older pass opens the merge.
 // A quit of dsh stops the reviewer first, so the run ends as "aborted". A run that did not complete, or whose folder the lock
 // could not compare, is a failure only in this dsh. The file gets no pass of the chat and keeps its older finding or failure:
 // after a restart, the merge needs a new review, as before the results were on disk.
@@ -329,7 +329,7 @@ export function installReviewLock(ctx, home, { snapshots, get, mergeKept, quietT
   const storeFile = join(dir, 'review-lock.json');
   let on = initial === true;
   const log = (text) => ctx.logger?.warn?.(`dsh-composer-plus: ${text}`);
-  const disk = reviewResults(join(dir, 'review-lock-results.json'), (text) => log(`review lock: ${text}`));
+  const disk = reviewResults(join(dir, 'review-lock-results'), (text) => log(`review lock: ${text}`));
   const saved = Promise.all([readSwitch(storeFile), disk.load()]).then(([v, chats]) => {
     on = v;
     for (const [id, list] of chats) reviews.set(id, new Map(list.map((result) => [result.repo, result])));
