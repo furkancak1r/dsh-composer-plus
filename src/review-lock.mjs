@@ -27,14 +27,6 @@ export const REVIEW_LOCK_PATH = '/api/composer-plus.review-lock';
 export const REVIEW_CLEAN = 'İncelenen kapsamda doğrulanmış bulgu yok.';
 const REVIEW_CLEAN_EN = 'No verified findings in the reviewed scope.';
 const INCOMPLETE = /İnceleme tamamlanamadı\s*:|İnceleme tamamlanamadı\b/;
-const SAME = String.raw`(?:(?![.!?](?:\s|$)).)*`; // the rest of a sentence ("a.js" does not end one)
-/** Other words for an incomplete review. They count only next to a count line, and only when the sentence is about the review
- * or about what the reviewer could not read: "The earlier fix was incomplete." is about the code. */
-const INCOMPLETE_TALLY = new RegExp([
-  String.raw`\breview\b${SAME}\b(?:incomplete|unfinished|partial(?:ly)?|unable to)\b`, String.raw`\b(?:incomplete|unfinished|partial)\s+(?:code\s+)?review\b`,
-  String.raw`\breview\b${SAME}(?:not|n['’]t)\s+(?:be\s+)?(?:fully\s+)?(?:complete|finish|done)`,
-  String.raw`\bI\b${SAME}(?:\bnot|n['’]t|\bunable to)\s+(?:able to\s+)?(?:fully\s+)?(?:complete|finish|review|read|open|access|see)\b`,
-  String.raw`[İi]ncele${SAME}(?:tamamla(?:nama|nma|yama)|bit(?:me|ireme)|(?:eksik|yarım)\s+kal)[dm]`, String.raw`(?:okuyama|açama|göreme|inceleyeme|erişeme)[dm]`].join('|'), 'iu');
 // review-guard: one finding per line: [P-Level] File:Line - `Snippet` - explanation.
 const FINDING_LINE = /^\[P[0-4]\]\s+\S.*?\s+-\s+`[^`]+`\s+-\s+\S/;
 /** A role is a reviewer when it ends with the word (`review-lock-reviewer`, `reviewer-2`), not when it only has it (`review-lock-docs`). */
@@ -85,7 +77,7 @@ const levelsOf = (text) => [...text.matchAll(/P([0-4])/gi)].map((m) => Number(m[
 const blocks = (levels) => levels.some((level) => level <= 2);
 const isClean = (line) => line === REVIEW_CLEAN || line === REVIEW_CLEAN.replace(/\.$/, '') || line === REVIEW_CLEAN_EN || line === REVIEW_CLEAN_EN.replace(/\.$/, '') || /^Verdict:\s*ready\.?$/i.test(line);
 const TALLY_WORD = String.raw`(?:results?|summary|counts?|findings?|verdict|final|review|open|total|by|severity|[İi]nceleme|sonu[çc]\p{L}*|özet\p{L}*|açık|toplam|bulgu\p{L}*|say[ıi]\p{L}*)`;
-const TALLIES = [String.raw`P[0-4]\s*[:=]?\s*\d{1,3}`, String.raw`\d{1,3}\s*[×x]?\s*P[0-4]`].map((item) => new RegExp(
+const TALLIES = [String.raw`P[0-4](?:\s*[:=]\s*|\s+)\d{1,3}`, String.raw`\d{1,3}\s*[×x]?\s*P[0-4]`].map((item) => new RegExp(
   String.raw`^(?:[-•+]\s*)?(?:(?:${TALLY_WORD}\s+)*${TALLY_WORD}\s*:\s*)?${item}(?:(?:\s*[,;/·]\s*|\s+)(?:(?:and|ve)\s+)?${item}){4}(?:\s+(?:findings?|bulgu))?\s*\.?$`, 'iu'));
 /** The [level, number] pairs of a line that has the number of findings of each level P0 to P4 one time and nothing else, or
  * undefined. A doubtful number ("0?", "0-2"), a quote and an unknown name in front ("Expected form:") make it unclear. */
@@ -143,8 +135,8 @@ function blockingLines(lines) {
 }
 
 /** 'clean' (review-guard no-findings sentence), 'findings' (minor P3/P4 findings), 'blocking-findings' (open P0-P2
- * findings that block merge into main), 'no-verdict' or 'ambiguous'. A line with the count of each level decides only when no
- * finding line and no clean sentence does. */
+ * findings that block merge into main), 'no-verdict' or 'ambiguous'. A line with the count of each level decides only when the
+ * message has no other text: the text can say that the review is negative or incomplete, or that the line is a quote. */
 export function classifyVerdict(value) {
   const text = blocksText(value).replace(/\r\n/g, '\n').trim();
   if (text === '') return { kind: 'no-verdict', reason: 'empty' };
@@ -159,8 +151,7 @@ export function classifyVerdict(value) {
   if (blocking > 0) return { kind: 'blocking-findings', count: blocking };
   if (findings > 0) return { kind: 'findings' };
   const tallies = lines.map(tallyOf).filter(Boolean);
-  if (tallies.length > 0 && INCOMPLETE_TALLY.test(text)) return { kind: 'no-verdict', reason: 'incomplete' };
-  if (tallies.length > 0 && tallies.flat().every(([level, n]) => level > 2 || n === 0)) return { kind: tallies.flat().some(([, n]) => n > 0) ? 'findings' : 'clean' };
+  if (tallies.length === lines.length && tallies.flat().every(([level, n]) => level > 2 || n === 0)) return { kind: tallies.flat().some(([, n]) => n > 0) ? 'findings' : 'clean' };
   return { kind: 'ambiguous', reason: 'unrecognized' };
 }
 
@@ -179,7 +170,7 @@ export function reviewOutcome({ before, after, verdict, contaminated = false } =
   if (v.kind === 'blocking-findings') return { pass: false, status: 'blocking-findings', reason: 'the reviewer reported open P0/P1/P2 findings that must be resolved before merging into main' };
   if (v.kind === 'clean' || v.kind === 'findings') return { pass: true, status: 'pass', verdict: v.kind };
   if (v.kind === 'no-verdict') return { pass: false, status: 'no-verdict', reason: 'the reviewer gave no clear verdict' };
-  return { pass: false, status: 'ambiguous', reason: 'the reviewer gave an ambiguous verdict: the lock accepts finding lines, one clean sentence, or a line with the count of each level P0 to P4' };
+  return { pass: false, status: 'ambiguous', reason: 'the reviewer gave an ambiguous verdict: the lock accepts finding lines, one clean sentence, or only a line with the count of each level P0 to P4' };
 }
 
 const texts = (...values) => values.filter((v) => typeof v === 'string' && v.trim() !== '');
@@ -479,7 +470,7 @@ export function installReviewLock(ctx, home, { snapshots, get, mergeKept, quietT
           const after = await snapshots.snapshot(run.childId, run.cwd, 1);
           if (typeof after !== 'string' || after === '') throw new Error('the after snapshot failed');
           compared = true;
-          if (failed) {
+          if (failed && (run.contaminated || run.before === after)) { // a file change of the reviewer is a result, also of a stopped one
             outcome = { pass: false, status: 'reviewer-failed', reason: 'the reviewer run did not complete' };
           } else {
             outcome = reviewOutcome({ before: run.before, after, verdict, contaminated: run.contaminated });
@@ -490,7 +481,7 @@ export function installReviewLock(ctx, home, { snapshots, get, mergeKept, quietT
           outcome = { pass: false, status: 'snapshot-error', reason: `the folder snapshot failed: ${String(error?.message ?? error)}` };
         }
         const result = { ...outcome, runId: run.runId, childId: run.childId, repo: run.repo, cwd: run.cwd };
-        const cut = !compared || (info.stopReason !== 'completed' && ['reviewer-failed', 'no-verdict'].includes(outcome.status));
+        const cut = !compared || (info.stopReason !== 'completed' && outcome.status !== 'changed-files');
         // Read at the end, not at the start: a parallel run that failed meanwhile must block too.
         // A failure stays, and a clean run does not clear an open P0-P2 finding: only a file change after it does (check).
         // A new failure or a new finding takes the place of an open finding, so the newest finding needs a change after it.

@@ -688,22 +688,24 @@ try {
       'P2 fixes need a test.'].flatMap((text) => [[`${text}\n${REVIEW_CLEAN}`, 'clean'], [`${text}\n${findings}`, 'findings']]),
   ].filter(([text, kind]) => classifyVerdict(text).kind !== kind);
   assert.deepEqual(verdicts.map(([text, kind]) => `${kind}: ${text}`), []);
-  // One line with the number of findings of each level is a verdict. It decides only when no finding line and no clean
-  // sentence does. An unclear line stays "ambiguous" or a finding: it never opens the merge.
+  // A message that has only a line with the number of findings of each level is a verdict. With other text, the line can be a
+  // quote, an example or a part of a negative review, so the message stays "ambiguous". An unclear line never opens the merge.
   const zero = 'P0: 0, P1: 0, P2: 0, P3: 0, P4: 0'; const minor = 'P0: 0, P1: 0, P2: 0, P3: 2, P4: 1';
   const opens = (kind) => kind === 'clean' || kind === 'findings';
   const counted = [
     ...[zero, `${zero}.`, `**${zero}**`, `- ${zero}`, `Result: ${zero}`, `Findings: ${zero}`, `Sonuç: ${zero}`, `Bulgu sayıları: ${zero}`, `İnceleme sonucu: ${zero}`, 'P0=0 P1=0 P2=0 P3=0 P4=0', 'P0: 0 | P1: 0 | P2: 0 | P3: 0 | P4: 0', '0 P0, 0 P1, 0 P2, 0 P3, 0 P4',
-      '0 P0, 0 P1, 0 P2, 0 P3 and 0 P4 findings.', '[P0] 0, [P1] 0, [P2] 0, [P3] 0, [P4] 0', 'P4: 0, P3: 0, P2: 0, P1: 0, P0: 0', `I read the diff and ran the tests.\n\n${zero}`, `${zero}\n${zero}`].map((text) => [text, 'clean']),
+      '0 P0, 0 P1, 0 P2, 0 P3 and 0 P4 findings.', '[P0] 0, [P1] 0, [P2] 0, [P3] 0, [P4] 0', 'P4: 0, P3: 0, P2: 0, P1: 0, P0: 0', `\n${zero}\n\n`, `${zero}\n${zero}`].map((text) => [text, 'clean']),
     ...[minor, `${minor}.`, `Summary: ${minor}`, '0 P0, 0 P1, 0 P2, 2 P3, 1 P4', `${zero}\n${findings}`].map((text) => [text, 'findings']),
     ...['P0: 0, P1: 1, P2: 0, P3: 0, P4: 0', 'P0: 1, P1: 0, P2: 0, P3: 0, P4: 0.', '0 P0, 0 P1, 3 P2, 0 P3, 0 P4', `${zero}\n${blockingP1}`, `${zero}\nP0: 0, P1: 0, P2: 1`, `Before: P0: 0, P1: 0, P2: 1, P3: 0, P4: 0\n${zero}`].map((text) => [text, 'blocking-findings']),
-    ...[`P0: 0, P1: 0, P2: 1, P3: 0, P4: 0\n${REVIEW_CLEAN}`, 'P0: 0, P1: 0, P2: 0', 'P0: 0, P1: 0, P2: 0.', 'P0: 0, P1: 0, P2: 0, P3: 0, P3: 0', 'P0: 0, P1: 0, P2: 0, P3: 0, P4: 0, P0: 0', `> ${zero}`, `Expected form: ${zero}`, `Previous round: ${zero}`].map((text) => [text, 'ambiguous']),
-    ...[`The review is incomplete: no access to src/.\n${zero}`, `I could not complete the review.\n${zero}`, `İnceleme tamamlanamadı: src/ yok.\n${zero}`].map((text) => [text, 'no-verdict']),
-    ...['The review of src/a.js is incomplete.', 'This is a partial review.', 'The review could not be completed.', "I couldn't finish the review.", 'I was unable to read src/a.js.', "I can't read src/a.js.", 'İnceleme eksik kaldı.', 'İncelemeyi tamamlayamadım.', 'src/a.js dosyasını okuyamadım.'].map((text) => [`${text}\n${zero}`, 'no-verdict']),
-    // The same words about the code or about a test do not make the review incomplete.
-    ...['The earlier fix was incomplete, and it is complete now.', 'I could not run the browser test.', 'An agent cannot read the file.', 'The partial index is correct.', 'Eksik kalan test eklendi.'].map((text) => [`${text}\n${zero}`, 'clean']),
+    ...[`P0: 0, P1: 0, P2: 1, P3: 0, P4: 0\n${REVIEW_CLEAN}`, 'P0: 0, P1: 0, P2: 0', 'P0: 0, P1: 0, P2: 0.', 'P0: 0, P1: 0, P2: 0, P3: 0, P3: 0', 'P0: 0, P1: 0, P2: 0, P3: 0, P4: 0, P0: 0', `> ${zero}`, `Expected form: ${zero}`, `Previous round: ${zero}`,
+      'P00 P10 P20 P30 P40', 'P00, P10, P20, P30, P40', `\`\`\`\n${zero}\n\`\`\``].map((text) => [text, 'ambiguous']),
+    [`İnceleme tamamlanamadı: src/ yok.\n${zero}`, 'no-verdict'],
+    // Review of this branch, P2-1 and P2-2: a negative, a quoted and an incomplete review next to the line.
+    ...['Verdict: not ready', 'Do not merge this branch.', 'One P1 remains open: src/a.js loses data.', 'Critical: src/a.js:3 deletes user data.', 'Previous round:', 'Expected form:',
+      'The review is incomplete: no access to src/.', 'I could not complete the review.', 'src/b.js was not reviewed.', 'Not reviewed: src/b.js', 'Could not read src/b.js.', 'We could not read src/b.js.', 'The review stopped after src/a.js.', 'The diff could not be read.',
+      'src/b.js incelenemedi.', 'Dosyaya erişilemedi.', 'İnceleme yarıda kaldı.', 'İncelemeyi tamamlayamadım.', 'I read the diff and ran the tests.', 'review '.repeat(20000)].flatMap((text) => [zero, minor].flatMap((line) => [[`${text}\n${line}`, 'ambiguous'], [`${line}\n\n${text}`, 'ambiguous']])),
   ].filter(([text, kind]) => classifyVerdict(text).kind !== kind);
-  assert.deepEqual(counted.map(([text, kind]) => `${kind}, not ${classifyVerdict(text).kind}: ${text}`), []);
+  assert.deepEqual(counted.map(([text, kind]) => `${kind}, not ${classifyVerdict(text).kind}: ${text.slice(0, 120)}`), []);
   for (const number of ['0?', '0-2', '~0', '0+', '0/1', '?', 'x', '', '0.5', '-1', '1000', 'none?']) for (const at of [0, 2, 4]) {
     const line = [0, 1, 2, 3, 4].map((level) => `P${level}: ${level === at ? number : 0}`).join(', ');
     assert.equal(opens(classifyVerdict(line).kind), false, `a doubtful number does not open the merge: ${line}`);
@@ -857,10 +859,23 @@ try {
     const found = await reviewed('disk-stopped-found', REVIEW_CLEAN);
     await second(found.h); await found.h.end('run-2', '', 'aborted'); await review(found.h, 'run-3', blockingP2);
     await denied(merge(await restart(found.h)), NO_CHANGE, 'the finding from after the stopped review');
-    // The stopped reviewer changed a file: that is a result, and it stays.
-    const wrote = await reviewed('disk-stopped-wrote', REVIEW_CLEAN);
-    await second(wrote.h); writeFileSync(join(wrote.p.dir, 'file.txt'), 'by the reviewer\n'); await wrote.h.end('run-2', '', 'aborted');
-    await denied(merge(await restart(wrote.h)), /changed files/, 'the stopped reviewer changed a file');
+    // The stopped reviewer changed a file: that is a result, and it stays, also when the reviewer already wrote some text.
+    // When another agent ran a tool there, the lock cannot name who changed the file: a stopped run then has no result.
+    for (const [name, output] of [['silent', ''], ['text', 'I read src/a.js.']]) {
+      const wrote = await reviewed(`disk-stopped-wrote-${name}`, REVIEW_CLEAN);
+      await second(wrote.h); writeFileSync(join(wrote.p.dir, 'file.txt'), 'by the reviewer\n'); await wrote.h.end('run-2', output, 'aborted');
+      await denied(merge(wrote.h), /changed files/, `${name}: the stopped reviewer changed a file, this dsh`);
+      await denied(merge(await restart(wrote.h)), /changed files/, `${name}: the stopped reviewer changed a file`);
+      const shared = await reviewed(`disk-stopped-shared-${name}`, REVIEW_CLEAN);
+      await second(shared.h);
+      await shared.h.tool('write', { id: 'other-root', session: { header: { cwd: shared.p.dir, origin: 'user' } } });
+      writeFileSync(join(shared.p.dir, 'new.txt'), 'by another agent\n'); await shared.h.end('run-2', output, 'aborted');
+      await denied(merge(shared.h), /another agent ran a write-capable tool|did not complete/, `${name}: another agent used the folder, this dsh`);
+      const after = await restart(shared.h);
+      await denied(merge(after), NO_RECORD, `${name}: another agent used the folder, after a restart`);
+      await review(after, 'run-3', REVIEW_CLEAN);
+      await allowed(merge(await restart(after)), `${name}: a new review after the restart`);
+    }
   }
   {
     // A stopped review in one repository also takes the pass of the other one out of the file: one pass opens each repository.
