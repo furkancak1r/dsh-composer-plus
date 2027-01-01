@@ -1,3 +1,73 @@
+# Weekly error correction (branch fix/weekly-error-review-2026-w53, base main 94293276, 2027-01-01; not live)
+
+Goal: correct three causes of lost time that the weekly error review found. Words of the owner: "Onaylıyorum (canlı değil): Composer Plus deposunda haftalık hata düzeltme dalı açılsın; review kilidi sayı satırını tanısın, review sonucu diske kaydedilsin, hız ve test kapısı testleri düzeltilsin; testler, tek review, push ve main dahil" ("I approve (not live): open a weekly error correction branch in the Composer Plus repository; the review lock recognizes the count line, the review result is saved to disk, the speed test and the test gate test are corrected; tests, one review, push and main included").
+
+Limits: no live update, no copy to the live folder, no release, no npm publish, no restart of dsh, no removal of a branch or a folder, no message to a person. Not approved, so not changed: a merge after another agent used the folder of the reviewer stays refused, and a turn does not end by itself after a refusal. The gates do not get weaker.
+
+## Finish condition
+
+- Each new test fails without its correction.
+- `npm test` exits 0 on this Mac.
+- One review round by a new subagent is closed: each finding is corrected, and each P0/P1/P2 correction has a test that fails without it.
+- The 11 CI jobs are green on the last commit of the branch and on main.
+
+## Change 1: the count line (`src/review-lock.mjs`)
+
+- Today a last message with only "P0: 0, P1: 0, P2: 0, P3: 0, P4: 0" is "ambiguous", and that refusal is final for the chat.
+- New: one line that has the number of findings of each level P0 to P4, each level one time, and nothing else. All zero: `clean`. P0-P2 zero and P3 or P4 above zero: `findings`. P0-P2 above zero stays `blocking-findings`.
+- Still refused: a missing or repeated level, a doubtful number ("0?", "0-2", "~0", "0+"), a quoted line, or a text in front that does not name a result ("Expected form:", "Previous round:").
+- The line only decides when nothing else does. A finding line, the clean sentence and their conflicts give the same result as before.
+- A full stop at the end of a count line made "P0: 0, P1: 0, P2: 0." an open finding. It is a count line now.
+
+## Change 2: the results on disk (`src/review-lock.mjs`, `index.js`)
+
+- File `review-lock-results.json` in the storage folder, mode 0600, written to a temporary file and renamed. It is not in `review-lock.json`: a damaged switch file reads as off.
+- It holds the same results as the memory, by chat and by repository. An open finding keeps the state of the repository at the end of its review. No message text and no task text.
+- A version and a SHA-256 digest cover all records, so also the chat id of each record. A damaged, missing or changed file gives no record, and without a record the merge is refused.
+- While a review of a chat runs, the file has no pass of this chat. When dsh stops in the middle of a review, no older pass opens the merge, and an older failure stays.
+- A quit of dsh stops the reviewer first, so its run ends as "aborted". The lock cannot tell this stop from a stop by the user or by the parent chat (dsh 0.3.0 gives the same cause, `parent`, for each of them). So a run that did not complete, or whose folder the lock could not compare, is a failure only in this dsh. The file gets no pass of the chat and keeps its older finding or failure. After a restart, the merge needs a new review, and that review can pass.
+- A reviewer that changed files stays a failure on disk, also when it was stopped.
+- When a write fails, the file goes away, so no older pass stays in it.
+- At most 100 chats, the newest stay. The lock drops whole chats, never one record of a chat.
+- The file name is in the list of security settings files, so the tools of the agents cannot change it.
+
+## Change 3: the two tests
+
+`test/test-gate.test.mjs`, "a stopped chat stops the test":
+
+- Before: the test stopped the chat after a fixed 400 ms and expected `cancel`.
+- Measured: 41 runs with a stop after 0 to 240 ms. The stop at 66 ms gave `deny` ("No working tree has the files of commit …"), with no test started and no merge. Each other run gave `cancel`. So a stop while the gate reads git can give `deny`.
+- Not proven: that the earlier failure with a high load was this moment. At 400 ms, the gate must still read git for that.
+- New: the test waits for the events (the test command runs, the second chat waits for it) and then stops the chat. "Two chats share a pass only" and "a test over the 30 minute time limit" have no fixed time now either.
+- `src/test-gate.mjs` is not changed. In both answers the merge does not run.
+
+`test/perf.test.mjs`, case 4:
+
+- The case was not flaky, it was too weak: it passed also without the warmup, because the cases before it call the same loop.
+- New case 0b measures the first `assertFast` of the process with a copy of the loop that V8 has optimized before.
+- `test/perf.mjs` is not changed.
+
+## Proof that the new tests fail without the corrections
+
+- Count line: the cases of `classifyVerdict` were red before the change. Five wrong forms of an incomplete review were red before `INCOMPLETE_TALLY` became narrow.
+- Results on disk: the cases with a second Host on the same folder were red before the change. "Silent: no pass after a restart" was red before the rule for a run that did not complete.
+- File guard: "write the review results" gave `ask` in place of `deny`. The shell commands were refused before already.
+- Speed test: a copy of the test without the warmup gave 0.022 units, and the limit is 0.2. The copy is deleted. Not tested: Node 24. On Node 22 the loop is fast from the first call, so the proof holds only for a Node with the two flags.
+- Gate test: the gate did not change, so there is no red run for it. The changed tests passed four times.
+
+## Checks before the review (2027-01-01, on this Mac, Node 26.15.1, before the commits)
+
+- `npm test`: 242/242, exit 0, 151 s (4 jobs).
+- `test/review-lock-host.test.mjs`: the real Host (`apply`) writes the result of the chat to `review-lock-results.json`.
+- The texts of the feature page, the limits page, the FAQ and `llms.txt` name the count line and the file on disk in 13 languages. No native speaker checked the 12 translations.
+
+## Known limits
+
+- The digest finds damage and a plain edit. A program that also writes a new digest, or puts an older copy of the whole file back, is not found. The guard for security settings files stops the tools of the agents.
+- A pass is bound to its chat, as before, not to a tree: a correction of a P3 or P4 finding after the review must still merge. An open finding is bound to the state of its repository.
+- A failure with a result (an open finding, changed files, an unclear verdict) now also stays after a restart of dsh. Before, a restart removed it. A run without a result does not stay.
+- The `after_review` text in `index.js` does not name the count line. The approval does not name that text.
+
 # Commit match label in Changes → Tree (branch feat/branch-commit-match-label, base main d1919c27, 2026-12-31; not live)
 
 Goal: an open branch that is not in the main branch shows how many of its commits have a match there, for example "7 of 9 commits have a match in main". Words of the owner: "1-2 yap" ("do 1 and 2"). This branch is item 2. The label is information only. It never permits a removal.
