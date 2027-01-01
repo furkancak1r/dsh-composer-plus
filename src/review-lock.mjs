@@ -12,16 +12,29 @@
 // Each repository has its own result: that of the folder in which the reviewer ran. While a finding is open, a merge that
 // GitHub makes (`gh pr merge`) stays refused, and a push is free when it brings main no commit and takes none out of it.
 // shortcut: a chat whose reviews all passed is free in each repository, because a reviewer can read another one than its own.
-// shortcut: the results stay in memory, so a restart of dsh loses them and the merge is denied. The reason says it.
+// The results are also on disk (review-results.mjs), so a restart of dsh keeps them. While a review of a chat runs, the file
+// has no pass of this chat: when dsh stops in the middle of a review, no older pass opens the merge.
+// A quit of dsh stops the reviewer first, so the run ends as "aborted". A run that did not complete, or whose folder the lock
+// could not compare, is a failure only in this dsh. The file gets no pass of the chat and keeps its older finding or failure:
+// after a restart, the merge needs a new review, as before the results were on disk.
 import { mkdir, readFile, realpath, rename, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { changedAfter, projectOf, repoAt, reviewedState } from './review-fix.mjs';
+import { reviewResults } from './review-results.mjs';
 
 export const REVIEW_LOCK_PATH = '/api/composer-plus.review-lock';
 export const REVIEW_CLEAN = 'İncelenen kapsamda doğrulanmış bulgu yok.';
 const REVIEW_CLEAN_EN = 'No verified findings in the reviewed scope.';
 const INCOMPLETE = /İnceleme tamamlanamadı\s*:|İnceleme tamamlanamadı\b/;
+const SAME = String.raw`(?:(?![.!?](?:\s|$)).)*`; // the rest of a sentence ("a.js" does not end one)
+/** Other words for an incomplete review. They count only next to a count line, and only when the sentence is about the review
+ * or about what the reviewer could not read: "The earlier fix was incomplete." is about the code. */
+const INCOMPLETE_TALLY = new RegExp([
+  String.raw`\breview\b${SAME}\b(?:incomplete|unfinished|partial(?:ly)?|unable to)\b`, String.raw`\b(?:incomplete|unfinished|partial)\s+(?:code\s+)?review\b`,
+  String.raw`\breview\b${SAME}(?:not|n['’]t)\s+(?:be\s+)?(?:fully\s+)?(?:complete|finish|done)`,
+  String.raw`\bI\b${SAME}(?:\bnot|n['’]t|\bunable to)\s+(?:able to\s+)?(?:fully\s+)?(?:complete|finish|review|read|open|access|see)\b`,
+  String.raw`[İi]ncele${SAME}(?:tamamla(?:nama|nma|yama)|bit(?:me|ireme)|(?:eksik|yarım)\s+kal)[dm]`, String.raw`(?:okuyama|açama|göreme|inceleyeme|erişeme)[dm]`].join('|'), 'iu');
 // review-guard: one finding per line: [P-Level] File:Line - `Snippet` - explanation.
 const FINDING_LINE = /^\[P[0-4]\]\s+\S.*?\s+-\s+`[^`]+`\s+-\s+\S/;
 /** A role is a reviewer when it ends with the word (`review-lock-reviewer`, `reviewer-2`), not when it only has it (`review-lock-docs`). */
@@ -71,6 +84,17 @@ const ABOUT_LEVEL = /^\s+(?:(?:fix(?:es)?|corrections?|tests?|levels?|rules?|dü
 const levelsOf = (text) => [...text.matchAll(/P([0-4])/gi)].map((m) => Number(m[1]));
 const blocks = (levels) => levels.some((level) => level <= 2);
 const isClean = (line) => line === REVIEW_CLEAN || line === REVIEW_CLEAN.replace(/\.$/, '') || line === REVIEW_CLEAN_EN || line === REVIEW_CLEAN_EN.replace(/\.$/, '') || /^Verdict:\s*ready\.?$/i.test(line);
+const TALLY_WORD = String.raw`(?:results?|summary|counts?|findings?|verdict|final|review|open|total|by|severity|[İi]nceleme|sonu[çc]\p{L}*|özet\p{L}*|açık|toplam|bulgu\p{L}*|say[ıi]\p{L}*)`;
+const TALLIES = [String.raw`P[0-4]\s*[:=]?\s*\d{1,3}`, String.raw`\d{1,3}\s*[×x]?\s*P[0-4]`].map((item) => new RegExp(
+  String.raw`^(?:[-•+]\s*)?(?:(?:${TALLY_WORD}\s+)*${TALLY_WORD}\s*:\s*)?${item}(?:(?:\s*[,;/·]\s*|\s+)(?:(?:and|ve)\s+)?${item}){4}(?:\s+(?:findings?|bulgu))?\s*\.?$`, 'iu'));
+/** The [level, number] pairs of a line that has the number of findings of each level P0 to P4 one time and nothing else, or
+ * undefined. A doubtful number ("0?", "0-2"), a quote and an unknown name in front ("Expected form:") make it unclear. */
+function tallyOf(raw) {
+  const line = raw.replace(/[*_`|()[\]]/g, ' ').trim();
+  if (!TALLIES.some((re) => re.test(line))) return undefined;
+  const levels = levelsOf(line); const numbers = line.replace(/P[0-4]/gi, ' ').match(/\d+/g);
+  return new Set(levels).size === 5 ? levels.map((level, i) => [level, Number(numbers[i])]) : undefined;
+}
 
 /** The level at the start of a line and the text after it, or undefined. */
 function levelAt(line) {
@@ -84,7 +108,8 @@ function levelAt(line) {
   }
 }
 /** The counts of a line that has only levels and counts (`P0: 0, P1: 2`, `Summary: 0 P0, 2 P1`), or undefined. */
-function countsOf(line) {
+function countsOf(text) {
+  const line = text.replace(/\s*\.$/, ''); // "P2: 0." is a count too
   const counts = [...line.matchAll(COUNT)].map((m) => [Number(m[1] ?? m[4]), Number(m[2] ?? m[3])]);
   return counts.length === 0 || /\p{L}/u.test(line.replace(COUNT, '').replace(/^[^\p{L}]*[\p{L}\s]{1,30}:/u, '').replace(/(?<!\p{L})(?:and|ve|open|findings?|issues?|bulgu(?:lar|su)?)(?!\p{L})/giu, '')) ? undefined : counts;
 }
@@ -118,7 +143,8 @@ function blockingLines(lines) {
 }
 
 /** 'clean' (review-guard no-findings sentence), 'findings' (minor P3/P4 findings), 'blocking-findings' (open P0-P2
- * findings that block merge into main), 'no-verdict' or 'ambiguous'. */
+ * findings that block merge into main), 'no-verdict' or 'ambiguous'. A line with the count of each level decides only when no
+ * finding line and no clean sentence does. */
 export function classifyVerdict(value) {
   const text = blocksText(value).replace(/\r\n/g, '\n').trim();
   if (text === '') return { kind: 'no-verdict', reason: 'empty' };
@@ -132,6 +158,9 @@ export function classifyVerdict(value) {
   if (clean > 1) return { kind: 'ambiguous', reason: 'repeated' };
   if (blocking > 0) return { kind: 'blocking-findings', count: blocking };
   if (findings > 0) return { kind: 'findings' };
+  const tallies = lines.map(tallyOf).filter(Boolean);
+  if (tallies.length > 0 && INCOMPLETE_TALLY.test(text)) return { kind: 'no-verdict', reason: 'incomplete' };
+  if (tallies.length > 0 && tallies.flat().every(([level, n]) => level > 2 || n === 0)) return { kind: tallies.flat().some(([, n]) => n > 0) ? 'findings' : 'clean' };
   return { kind: 'ambiguous', reason: 'unrecognized' };
 }
 
@@ -150,7 +179,7 @@ export function reviewOutcome({ before, after, verdict, contaminated = false } =
   if (v.kind === 'blocking-findings') return { pass: false, status: 'blocking-findings', reason: 'the reviewer reported open P0/P1/P2 findings that must be resolved before merging into main' };
   if (v.kind === 'clean' || v.kind === 'findings') return { pass: true, status: 'pass', verdict: v.kind };
   if (v.kind === 'no-verdict') return { pass: false, status: 'no-verdict', reason: 'the reviewer gave no clear verdict' };
-  return { pass: false, status: 'ambiguous', reason: 'the reviewer gave an ambiguous verdict' };
+  return { pass: false, status: 'ambiguous', reason: 'the reviewer gave an ambiguous verdict: the lock accepts finding lines, one clean sentence, or a line with the count of each level P0 to P4' };
 }
 
 const texts = (...values) => values.filter((v) => typeof v === 'string' && v.trim() !== '');
@@ -308,10 +337,14 @@ export function provideReviewLockHost(helpers) {
 export function installReviewLock(ctx, home, { snapshots, get, mergeKept, quietTools, cwdOf, runGit, worktrees, mainChanges, testGate, on: initial, dir = join(home, 'storages', 'dsh-composer-plus') } = {}) {
   const storeFile = join(dir, 'review-lock.json');
   let on = initial === true;
-  const saved = readSwitch(storeFile).then((v) => { on = v; });
+  const log = (text) => ctx.logger?.warn?.(`dsh-composer-plus: ${text}`);
+  const disk = reviewResults(join(dir, 'review-lock-results.json'), (text) => log(`review lock: ${text}`));
+  const saved = Promise.all([readSwitch(storeFile), disk.load()]).then(([v, chats]) => {
+    on = v;
+    for (const [id, list] of chats) reviews.set(id, new Map(list.map((result) => [result.repo, result])));
+  });
   let writeQueue = Promise.resolve();
   const setOn = (value) => { const done = writeQueue.then(async () => { await writeSwitch(storeFile, value); on = value; }); writeQueue = done.catch(() => {}); return done; };
-  const log = (text) => ctx.logger?.warn?.(`dsh-composer-plus: ${text}`);
 
   const agents = () => { try { return get?.('agents'); } catch { return undefined; } };
   const parents = new Map(); // child id -> direct parent id (from subagent/start; covers a child whose header lacks it)
@@ -319,8 +352,23 @@ export function installReviewLock(ctx, home, { snapshots, get, mergeKept, quietT
   // root chat id -> git folder of the repository -> result of its ended runs there: a failure stays, else the newest pass.
   // The key '' is a run whose repository is not known: its failure counts for each repository.
   const reviews = new Map();
+  let saving = Promise.resolve();
+  const passed = (rootId) => [...reviews.get(rootId)?.values() ?? []].some((r) => r.pass);
+  /** The result of a repository after one more run: a failure stays, and a pass does not clear an open finding. */
+  const joined = (earlier, result) => (earlier?.pass === false && (earlier.status !== FINDING || result.pass) ? { ...earlier, blockedBy: 'an earlier review run of this chat' } : result);
+  /** What the file keeps of a result. `cut`: a run without a result is part of it, and `kept` is what the other runs gave. */
+  const lasting = (result) => (result?.cut ? result.kept : result);
+  /** Writes the results of one chat as they are when its turn comes, without the passes while a review of the chat runs. */
+  const save = (rootId) => {
+    saving = saving.then(() => {
+      const results = [...reviews.get(rootId)?.values() ?? []];
+      const open = results.some((r) => r.cut) || [...runs.values()].some((run) => run.rootId === rootId && run.open);
+      return disk.put(rootId, results.map(lasting).filter((r) => r !== undefined && !(open && r.pass)));
+    }).catch((error) => log(`review lock: could not save the results: ${errorText(error)}`));
+    return saving;
+  };
   /** Waits for the results of the runs that ended (of one chat, or of all chats). A run that did not end is not awaited. */
-  const settle = async (rootId) => { await Promise.allSettled([...runs.values()].filter((run) => rootId === undefined || run.rootId === rootId).map((run) => run.finish)); };
+  const settle = async (rootId) => { await Promise.allSettled([...runs.values()].filter((run) => rootId === undefined || run.rootId === rootId).map((run) => run.finish)); await saving; };
 
   const parentOf = (id) => { let p = parents.get(id); if (p === undefined) { try { p = agents()?.get?.(id)?.session?.header?.parentSession; } catch { p = undefined; } } return typeof p === 'string' && p !== '' ? p : undefined; };
   const rootOf = (id) => { let at = id; const seen = new Set(); while (typeof at === 'string' && at !== '' && !seen.has(at)) { seen.add(at); let a; try { a = agents()?.get?.(at); } catch { a = undefined; } if (a?.session?.header?.origin !== 'subagent') return at; at = parentOf(at); } return undefined; };
@@ -338,7 +386,7 @@ export function installReviewLock(ctx, home, { snapshots, get, mergeKept, quietT
   /** Decides if a run is a review, and stops to follow another one. A run that nothing describes counts as a review. */
   const decide = (run, task) => {
     run.review = isReviewerRun({ info: run.info, header: run.header, calls: callsOf(run.rootId), task });
-    if (run.review === false) { run.skip = true; runs.delete(run.runId); }
+    if (run.review === false) { run.skip = true; runs.delete(run.runId); if (run.open && passed(run.rootId)) void save(run.rootId); }
   };
 
   ctx.on?.('subagent/start', (info) => {
@@ -360,10 +408,13 @@ export function installReviewLock(ctx, home, { snapshots, get, mergeKept, quietT
     const review = isReviewerRun({ info, header });
     if (review === false) return;
     const cwd = folderOf(child?.session) ?? folderOf(parent?.session);
-    const run = { runId: info.runId, childId: info.id, rootId, cwd, info, header, review, repo: '', realFolder: undefined, before: undefined, startError: undefined, contaminated: false, skip: false, finish: undefined };
+    // `open`: the run counts, and its result is not recorded yet.
+    const run = { runId: info.runId, childId: info.id, rootId, cwd, info, header, review, repo: '', realFolder: undefined, before: undefined, startError: undefined, contaminated: false, skip: false, open: false, finish: undefined };
     runs.set(info.runId, run);
     run.ready = saved.then(async () => {
       if (!on || !lockOf(rootId)) { run.skip = true; return; }
+      run.open = true;
+      const marked = passed(rootId) ? save(rootId) : undefined;
       try {
         if (!cwd) throw new Error('the reviewer folder is unknown');
         run.realFolder = await realpath(cwd).catch(() => undefined);
@@ -372,6 +423,7 @@ export function installReviewLock(ctx, home, { snapshots, get, mergeKept, quietT
         if (typeof before !== 'string' || before === '') throw new Error('the folder is not a git repository');
         run.before = before;
       } catch (error) { run.startError = String(error?.message ?? error); }
+      await marked;
     });
   });
   ctx.on?.('session/event', (session, event) => {
@@ -415,7 +467,7 @@ export function installReviewLock(ctx, home, { snapshots, get, mergeKept, quietT
       try {
         await run.ready;
         if (run.skip) return;
-        let outcome;
+        let outcome; let compared = false; // the lock has both tree ids
         try {
           if (run.startError !== undefined) throw new Error(run.startError);
           if (typeof run.before !== 'string') throw new Error('the before snapshot is missing');
@@ -426,6 +478,7 @@ export function installReviewLock(ctx, home, { snapshots, get, mergeKept, quietT
           state?.catch(() => {});
           const after = await snapshots.snapshot(run.childId, run.cwd, 1);
           if (typeof after !== 'string' || after === '') throw new Error('the after snapshot failed');
+          compared = true;
           if (failed) {
             outcome = { pass: false, status: 'reviewer-failed', reason: 'the reviewer run did not complete' };
           } else {
@@ -436,15 +489,19 @@ export function installReviewLock(ctx, home, { snapshots, get, mergeKept, quietT
         } catch (error) {
           outcome = { pass: false, status: 'snapshot-error', reason: `the folder snapshot failed: ${String(error?.message ?? error)}` };
         }
-        let result = { ...outcome, runId: run.runId, childId: run.childId, repo: run.repo, cwd: run.cwd };
+        const result = { ...outcome, runId: run.runId, childId: run.childId, repo: run.repo, cwd: run.cwd };
+        const cut = !compared || (info.stopReason !== 'completed' && ['reviewer-failed', 'no-verdict'].includes(outcome.status));
         // Read at the end, not at the start: a parallel run that failed meanwhile must block too.
         // A failure stays, and a clean run does not clear an open P0-P2 finding: only a file change after it does (check).
         // A new failure or a new finding takes the place of an open finding, so the newest finding needs a change after it.
         const results = reviews.get(run.rootId) ?? new Map();
         const earlier = results.get(run.repo);
-        if (earlier?.pass === false && (earlier.status !== FINDING || result.pass)) result = { ...earlier, blockedBy: 'an earlier review run of this chat' };
-        reviews.set(run.rootId, results.set(run.repo, result));
-        log(`review lock ${run.rootId}: ${result.status}`);
+        const now = joined(earlier, result);
+        if (cut || earlier?.cut) Object.assign(now, { cut: true, kept: cut ? lasting(earlier) : joined(lasting(earlier), result) });
+        reviews.set(run.rootId, results.set(run.repo, now));
+        log(`review lock ${run.rootId}: ${now.status}`);
+        run.open = false;
+        await save(run.rootId);
       } finally { runs.delete(info.runId); }
     })();
   });
@@ -511,7 +568,7 @@ export function installReviewLock(ctx, home, { snapshots, get, mergeKept, quietT
   /** Why a command must not run in the repository `repo` while a P0-P2 finding of the review `rec` is open, or undefined.
    * `targets` and `changes` are the two readings of the command there: each new state of main must have a file change from
    * after the review. `rec` undefined: this repository has no review, and `other` is the open one of another repository. */
-  const openFinding = async (rec, other, repo, { targets, changes }, signal) => {
+  const openFinding = async (rootId, rec, other, repo, { targets, changes }, signal) => {
     const { reason } = rec ?? other;
     const unread = changes.find((c) => c.refuse !== undefined)?.refuse ?? (targets.some((t) => t.sub === 'unreadable' || t.sub === 'gh-pr-merge') ? 'It cannot read what this command puts on main. Write one plain git merge or git push in each call.' : undefined);
     if (unread !== undefined) return `${reason}. ${unread}`;
@@ -521,6 +578,7 @@ export function installReviewLock(ctx, home, { snapshots, get, mergeKept, quietT
       try {
         const state = await reviewedState({ runGit, worktrees, cwd: rec.repo === '' ? rec.cwd : changes[0].dir, signal }); // the folder of the reviewer can be gone
         rec.state ??= state;
+        await save(rootId);
       } catch { return `${reason}. The lock could not read the repository at the end of that review (${rec.unread}). Run this command again. ${END}`; }
     }
     if (rec?.state.repo !== repo) return `${reason}. That review was in another repository, so it does not count for this one. ${END}`;
@@ -576,7 +634,7 @@ export function installReviewLock(ctx, home, { snapshots, get, mergeKept, quietT
     const tail = ` The lock does not start a second review round. ${END}`;
     if (running) return stop(`${head}The reviewer subagent is still running or its result is not recorded yet.${tail}`);
     if (!results && targets.length === 0 && changes.every((c) => c.refuse !== undefined)) return stop(head + changes[0].refuse);
-    if (!results) return stop(`${head}No reviewer subagent run is recorded for this chat. The lock keeps the results in memory only: a restart of dsh loses them, and a review before the lock was on has none.${tail}`);
+    if (!results) return stop(`${head}No reviewer subagent run is recorded for this chat. A review has no result when it ran before the lock was on, when dsh stopped during it, or when the saved results are damaged, changed or gone.${tail}`);
     // Each repository of the command needs its own result. A command whose repository is not known meets each open result.
     const groups = new Map(); // git folder, or '' → what the command does there
     const add = async (name, item) => {
@@ -591,7 +649,7 @@ export function installReviewLock(ctx, home, { snapshots, get, mergeKept, quietT
       for (const rec of own.length > 0 ? own : [undefined]) {
         if (rec?.pass) continue;
         if (rec !== undefined && rec.status !== FINDING) return stop(`${head}${rec.reason ?? rec.status}${rec.blockedBy ? ` (${rec.blockedBy})` : ''}.${tail}`);
-        const reason = await openFinding(rec, open[0], repo, group, exec.signal);
+        const reason = await openFinding(rootId, rec, open[0], repo, group, exec.signal);
         if (reason !== undefined) return stop(head + reason[0].toUpperCase() + reason.slice(1));
       }
     }

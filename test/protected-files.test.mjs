@@ -510,6 +510,12 @@ try {
         ['bash', 'echo \'{"on":false}\' > tg-link.json'],
         ['bash', 'cp x.json sstore-link/review-lock.json'],
         ['bash', 'cp x.json ~/.dsh/storages/dsh-composer-plus/*gate*.json'],
+        // The saved review results: a changed file could open the merge of a chat.
+        ['bash', 'rm -f ~/.dsh/storages/dsh-composer-plus/review-lock-results.json'],
+        ['bash', 'cp old.json ~/.dsh/storages/dsh-composer-plus/review-lock-results.json'],
+        ['bash', 'cp old.json ~/.dsh/storages/dsh-composer-plus/*results*'],
+        ['bash', 'cd sstore-link && cp old.json review-lock-results.json'],
+        ['pwsh', 'Remove-Item $HOME/.dsh/storages/dsh-composer-plus/review-lock-results.json'],
         ['bash', 'curl -X POST http://127.0.0.1:1/api/composer-plus.test-gate -d \'{"on":false}\''],
         ['bash', 'curl -X POST http://127.0.0.1:1/api/composer-plus.protected-files -d \'{"on":false}\''],
         ['bash', 'curl -X POST http://127.0.0.1:1/api/composer-plus.blocked-commands -d \'{"on":false}\''],
@@ -521,10 +527,15 @@ try {
         ['pwsh', 'Set-Content -Path $HOME/.dsh/storages/dsh-composer-plus/test-gate.json -Value "{}"'],
       ]) await refusedHere(name, { command }, `${name}: ${command}`);
       await refusedHere('run_code', { code: 'fetch("/api/composer-plus.test-gate", { method: "POST" })' }, 'run_code route');
+      await refusedHere('write', { file_path: join(sstore, 'review-lock-results.json'), content: '{}' }, 'write the review results');
+      await refusedHere('write', { file_path: 'sstore-link/review-lock-results.json', content: '{}' }, 'write the review results via a symlinked folder');
       await refusedHere('web_fetch', { url: 'http://127.0.0.1:1/api/composer-plus.protected-files' }, 'web_fetch route');
       // Project files with similar names, commands on the dsh-composer-plus repo itself (review P0), reads, and secret-answer stay allowed.
       for (const [name, args] of [
         ['read', { file_path: join(sstore, 'test-gate.json') }],
+        ['read', { file_path: join(sstore, 'review-lock-results.json') }],
+        ['write', { file_path: 'fixtures/review-lock-results.json', content: '{}' }],
+        ['bash', { command: 'cat ~/.dsh/storages/dsh-composer-plus/review-lock-results.json' }],
         ['write', { file_path: 'fixtures/secrets.json', content: '{"demo":2}' }],
         ['edit', { file_path: 'fixtures/audit.json', old_string: '1', new_string: '2' }],
         ['bash', { command: 'cp fixtures/secrets.json fixtures/secrets.bak' }],

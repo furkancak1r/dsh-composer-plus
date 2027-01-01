@@ -8317,7 +8317,8 @@ export function installNotifyGuard(ctx) {
 
 /* Security settings self-protection (Phase 0): only the user changes Composer Plus's security gate settings files
  * (protected-files.json, blocked-commands.json, test-gate.json, review-lock.json, secrets.json, audit.json and the
- * merged-worktree-cleanup log) or calls their desktop-only settings routes. Follows the exact fail-closed structure of
+ * merged-worktree-cleanup log) or calls their desktop-only settings routes. Only the Host writes the review results
+ * (review-lock-results.json): a changed file could open a merge. Follows the exact fail-closed structure of
  * installNotifyGuard, scoped to the Composer Plus storage folder so project files named secrets.json or audit.json are
  * never blocked. Always on: no switch, no port, no model call. */
 export const SECURITY_SETTINGS_FILES = Object.freeze([
@@ -8325,6 +8326,7 @@ export const SECURITY_SETTINGS_FILES = Object.freeze([
   'blocked-commands.json',
   'test-gate.json',
   'review-lock.json',
+  'review-lock-results.json',
   'secrets.json',
   'audit.json',
 ]);
@@ -8339,7 +8341,7 @@ const SECURITY_ROUTE_NAMES = Object.freeze([
   'merged-worktree-cleanup',
 ]);
 const SECURITY_ROUTE_RE = /composer-plus\.(?:protected-files|blocked-commands|test-gate|review-lock|secrets|audit-log|merged-worktree-cleanup)(?![a-z0-9-])/iu;
-const SECURITY_FILE_RE = /(?:protected-files|blocked-commands|test-gate|review-lock|secrets|audit)\.json|merged-worktree-cleanup/iu;
+const SECURITY_FILE_RE = /(?:protected-files|blocked-commands|test-gate|review-lock(?:-results)?|secrets|audit)\.json|merged-worktree-cleanup/iu;
 const SECURITY_STORE_PATH_RE = /(?:storages[\\/]+dsh-composer-plus|\.dsh[\\/]+storages)/iu;
 export const settingsRefusal = (what) => `Composer Plus → Security settings: ${what}. Only the user changes Composer Plus security settings in dsh Settings. Do not change them in another way (a script, another shell, a variable, a request to the Host). Ask the user. To inspect the settings, use the read tool or a read-only command (cat, grep, jq, git log).`;
 export function installSettingsGuard(ctx, home, dir = join(home, 'storages', 'dsh-composer-plus')) {

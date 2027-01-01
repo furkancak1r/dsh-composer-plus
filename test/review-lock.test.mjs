@@ -3,11 +3,12 @@
 // the agent, so the model reads the reason and ends its turn), and never starts a review round.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { installReviewLock, provideReviewLockHost, classifyVerdict, isReviewerRun, reviewOutcome, reviewTask, taskOf, writeCapableTool, targetsMain, pushArgs, pushDestination, gitSubcommand, REVIEW_LOCK_PATH, REVIEW_CLEAN } from '../src/review-lock.mjs';
 import { mainChanges } from '../src/main-changes.mjs';
+import { reviewResults } from '../src/review-results.mjs';
 import { MERGE_MAIN_LINES, snapshotStore, runGit, shellCommands, withTaskLines } from '../index.js';
 
 const subprocess = {
@@ -600,7 +601,7 @@ try {
     const forms = ["perl -e 'alarm 300; exec @ARGV' git merge feat/x", 'timeout 9 git merge feat/x', 'env A=1 git merge feat/x', 'A=1 git merge feat/x', `cd ${p.dir} && git merge feat/x`];
     for (const text of forms) {
       await denied(h.pre('bash', text), NO_CHANGE, text);
-      await denied(chat.pre('bash', text), /No reviewer subagent run is recorded.*a restart of dsh loses them/, `${text}, without a review`);
+      await denied(chat.pre('bash', text), /No reviewer subagent run is recorded.*when dsh stopped during it/, `${text}, without a review`);
     }
     await denied(h.pre('bash', 'git merge feat/x', h.main, { workdir: p.dir }), NO_CHANGE, 'workdir');
     const outside = setup({ chatId: 'chat-wrapped-outside', cwd: far });
@@ -687,6 +688,36 @@ try {
       'P2 fixes need a test.'].flatMap((text) => [[`${text}\n${REVIEW_CLEAN}`, 'clean'], [`${text}\n${findings}`, 'findings']]),
   ].filter(([text, kind]) => classifyVerdict(text).kind !== kind);
   assert.deepEqual(verdicts.map(([text, kind]) => `${kind}: ${text}`), []);
+  // One line with the number of findings of each level is a verdict. It decides only when no finding line and no clean
+  // sentence does. An unclear line stays "ambiguous" or a finding: it never opens the merge.
+  const zero = 'P0: 0, P1: 0, P2: 0, P3: 0, P4: 0'; const minor = 'P0: 0, P1: 0, P2: 0, P3: 2, P4: 1';
+  const opens = (kind) => kind === 'clean' || kind === 'findings';
+  const counted = [
+    ...[zero, `${zero}.`, `**${zero}**`, `- ${zero}`, `Result: ${zero}`, `Findings: ${zero}`, `Sonuç: ${zero}`, `Bulgu sayıları: ${zero}`, `İnceleme sonucu: ${zero}`, 'P0=0 P1=0 P2=0 P3=0 P4=0', 'P0: 0 | P1: 0 | P2: 0 | P3: 0 | P4: 0', '0 P0, 0 P1, 0 P2, 0 P3, 0 P4',
+      '0 P0, 0 P1, 0 P2, 0 P3 and 0 P4 findings.', '[P0] 0, [P1] 0, [P2] 0, [P3] 0, [P4] 0', 'P4: 0, P3: 0, P2: 0, P1: 0, P0: 0', `I read the diff and ran the tests.\n\n${zero}`, `${zero}\n${zero}`].map((text) => [text, 'clean']),
+    ...[minor, `${minor}.`, `Summary: ${minor}`, '0 P0, 0 P1, 0 P2, 2 P3, 1 P4', `${zero}\n${findings}`].map((text) => [text, 'findings']),
+    ...['P0: 0, P1: 1, P2: 0, P3: 0, P4: 0', 'P0: 1, P1: 0, P2: 0, P3: 0, P4: 0.', '0 P0, 0 P1, 3 P2, 0 P3, 0 P4', `${zero}\n${blockingP1}`, `${zero}\nP0: 0, P1: 0, P2: 1`, `Before: P0: 0, P1: 0, P2: 1, P3: 0, P4: 0\n${zero}`].map((text) => [text, 'blocking-findings']),
+    ...[`P0: 0, P1: 0, P2: 1, P3: 0, P4: 0\n${REVIEW_CLEAN}`, 'P0: 0, P1: 0, P2: 0', 'P0: 0, P1: 0, P2: 0.', 'P0: 0, P1: 0, P2: 0, P3: 0, P3: 0', 'P0: 0, P1: 0, P2: 0, P3: 0, P4: 0, P0: 0', `> ${zero}`, `Expected form: ${zero}`, `Previous round: ${zero}`].map((text) => [text, 'ambiguous']),
+    ...[`The review is incomplete: no access to src/.\n${zero}`, `I could not complete the review.\n${zero}`, `İnceleme tamamlanamadı: src/ yok.\n${zero}`].map((text) => [text, 'no-verdict']),
+    ...['The review of src/a.js is incomplete.', 'This is a partial review.', 'The review could not be completed.', "I couldn't finish the review.", 'I was unable to read src/a.js.', "I can't read src/a.js.", 'İnceleme eksik kaldı.', 'İncelemeyi tamamlayamadım.', 'src/a.js dosyasını okuyamadım.'].map((text) => [`${text}\n${zero}`, 'no-verdict']),
+    // The same words about the code or about a test do not make the review incomplete.
+    ...['The earlier fix was incomplete, and it is complete now.', 'I could not run the browser test.', 'An agent cannot read the file.', 'The partial index is correct.', 'Eksik kalan test eklendi.'].map((text) => [`${text}\n${zero}`, 'clean']),
+  ].filter(([text, kind]) => classifyVerdict(text).kind !== kind);
+  assert.deepEqual(counted.map(([text, kind]) => `${kind}, not ${classifyVerdict(text).kind}: ${text}`), []);
+  for (const number of ['0?', '0-2', '~0', '0+', '0/1', '?', 'x', '', '0.5', '-1', '1000', 'none?']) for (const at of [0, 2, 4]) {
+    const line = [0, 1, 2, 3, 4].map((level) => `P${level}: ${level === at ? number : 0}`).join(', ');
+    assert.equal(opens(classifyVerdict(line).kind), false, `a doubtful number does not open the merge: ${line}`);
+  }
+  for (const [name, text, kind] of [['zero', zero, 'allow'], ['minor', minor, 'allow'], ['short', 'P0: 0, P1: 0, P2: 0', 'deny']]) {
+    const { h } = await reviewed(`count-${name}`, text);
+    assert.equal((await merge(h)).kind, kind, `the merge after only "${text}"`);
+  }
+  {
+    const { p, h } = await reviewed('count-open', 'P0: 0, P1: 0, P2: 1, P3: 0, P4: 0');
+    await denied(merge(h), NO_CHANGE, 'a count of an open P2');
+    p.commit('feat/x', { 'file.txt': 'corrected\n' });
+    await allowed(merge(h), 'corrected after a count line');
+  }
   // 36. The reader of the command fails: the answer is a refusal with the reason, not an error, also after a correction.
   {
     const { p, h } = await reviewed('reader-error');
@@ -727,6 +758,163 @@ try {
     await denied(merge(h), NO_CHANGE, 'the reviewed content');
     p.commit('feat/x', { 'new.txt': 'corrected\n' });
     await allowed(merge(h), 'a correction of an open file');
+  }
+  // 38. The results are on disk: after a restart of dsh (a new lock with the same home), the lock decides as before.
+  const NO_RECORD = /No reviewer subagent run is recorded/;
+  const fileOf = (chatId) => join(root, `home-${chatId}`, 'storages', 'dsh-composer-plus', 'review-lock-results.json');
+  const restart = async (h) => { const next = setup({ chatId: h.main.id, cwd: h.main.session.header.cwd }); await next.lock.ready; return next; };
+  for (const [name, output] of [['clean', REVIEW_CLEAN], ['minor', findings], ['count', zero]]) {
+    const { h } = await reviewed(`disk-${name}`, output);
+    await allowed(merge(await restart(h)), `${name}: a review that passed counts after a restart`);
+    if (process.platform !== 'win32') assert.equal(statSync(fileOf(h.main.id)).mode & 0o777, 0o600, 'only the owner reads the file');
+  }
+  {
+    // An open finding keeps the state of the repository at the end of its review, also the open files.
+    const { p, h } = await reviewed('disk-finding', blockingP2, (r) => writeFileSync(join(r.dir, 'new.txt'), 'reviewed\n'));
+    await denied(merge(await restart(h)), NO_CHANGE, 'the finding is open after a restart');
+    p.on('feat/x', () => { p.git('add', 'new.txt'); p.git('commit', '-qm', 'open file'); });
+    await denied(merge(await restart(h)), NO_CHANGE, 'a commit of a file that the reviewer read');
+    p.commit('feat/x', { 'file.txt': 'corrected\n' });
+    const next = await restart(h);
+    await allowed(merge(next), 'corrected after the restart, without a second review');
+    await review(next, 'run-2', REVIEW_CLEAN);
+    assert.equal((await restart(next)).lock.reviews.get(h.main.id).size, 1, 'one result for the repository');
+    assert.doesNotMatch(readFileSync(fileOf(h.main.id), 'utf8'), /actionable|const a/, 'no text of the reviewer is in the file');
+  }
+  for (const [name, output, reason] of [['vague', 'yapıldı', /ambiguous verdict/], ['empty', '', /no clear verdict/]]) {
+    const { h } = await reviewed(`disk-${name}`, output);
+    const next = await restart(h);
+    await denied(merge(next), reason, `${name}: the failure stays`);
+    await review(next, 'run-2', REVIEW_CLEAN);
+    await denied(merge(await restart(next)), /earlier review run/, `${name}: a second round does not clear it`);
+  }
+  {
+    // Each repository keeps its own result.
+    const { p, h } = await reviewed('disk-a', blockingP1); const other = project('disk-b');
+    h.start('run-b', 'disk-b-child', h.main.id, other.dir); await h.started('run-b'); await h.end('run-b', REVIEW_CLEAN);
+    const next = await restart(h);
+    await allowed(next.pre('bash', `git -C ${other.dir} merge feat/x`), 'the clean repository');
+    await denied(merge(next), NO_CHANGE, 'the repository with the finding');
+    p.commit('feat/x', { 'file.txt': 'corrected\n' });
+    await allowed(merge(next), 'corrected');
+  }
+  // A damaged, missing or changed file opens nothing. The same file without the change opens the merge.
+  {
+    const { h } = await reviewed('disk-damaged', REVIEW_CLEAN); const file = fileOf(h.main.id); const good = readFileSync(file, 'utf8');
+    const open = await reviewed('disk-changed', blockingP2); const finding = readFileSync(fileOf(open.h.main.id), 'utf8');
+    const change = (text, edit) => { const value = JSON.parse(text); edit(value); return JSON.stringify(value); };
+    const asPass = change(finding, (v) => { const [[, [record]]] = v.chats; v.chats[0][0] = h.main.id; record.pass = true; record.status = 'pass'; });
+    for (const [name, text] of [['empty', ''], ['cut', good.slice(0, -9)], ['not JSON', 'x'], ['null', 'null'], ['no content', '{}'], ['a list', '[]'],
+      ['another version', change(good, (v) => { v.version += 1; })], ['no digest', change(good, (v) => { delete v.digest; })], ['a finding as a pass', asPass],
+      ['the pass of another chat', good.replaceAll(h.main.id, 'chat-other-id')], ['the repository', change(good, (v) => { v.chats[0][1][0].repo = '/other'; })], ['a second chat', change(good, (v) => { v.chats.push(['chat-x', v.chats[0][1]]); })]]) {
+      writeFileSync(file, good); await allowed(merge(await restart(h)), `the file before the change (${name})`);
+      writeFileSync(file, text); const next = await restart(h);
+      await denied(merge(next), NO_RECORD, name);
+      assert.ok(name === 'the pass of another chat' || next.warnings.some((w) => /saved results.*do not count/.test(w)), `the log names the damaged file (${name})`);
+      await review(next, 'run-2', REVIEW_CLEAN);
+      await allowed(merge(await restart(next)), `a new review after ${name}`);
+    }
+    rmSync(file); await denied(merge(await restart(h)), NO_RECORD, 'no file');
+    mkdirSync(file); await denied(merge(await restart(h)), NO_RECORD, 'a folder in place of the file'); rmSync(file, { recursive: true });
+    // A file that this version wrote for another chat has no record of this chat.
+    writeFileSync(file, finding); await denied(merge(await restart(h)), NO_RECORD, 'the file of another chat');
+  }
+  // dsh stops while a review runs: no older pass opens the merge, an older finding stays, and a new review can pass. A
+  // subagent that is no review changes nothing.
+  {
+    const second = async (h) => { h.start('run-2', `${h.main.id}-second`); await h.started('run-2'); };
+    const { h } = await reviewed('disk-running', REVIEW_CLEAN);
+    await allowed(merge(await restart(h)), 'the pass');
+    await second(h); const next = await restart(h);
+    await denied(merge(next), NO_RECORD, 'the older pass does not count');
+    await review(next, 'run-3', REVIEW_CLEAN);
+    await allowed(merge(await restart(next)), 'a new review passes');
+    const open = await reviewed('disk-running-open', blockingP2);
+    await second(open.h); const later = await restart(open.h);
+    await denied(merge(later), NO_CHANGE, 'the older finding stays');
+    open.p.commit('feat/x', { 'file.txt': 'corrected\n' });
+    await allowed(merge(later), 'corrected');
+    // A quit of dsh stops the reviewer first, so the run ends as "aborted". Such a run has no result: this dsh refuses the
+    // merge, and the file gets no pass and no failure from it. Without this rule, each quit locks the chat for good.
+    for (const [name, output, reason] of [['silent', '', 'aborted'], ['text', REVIEW_CLEAN, 'aborted'], ['error', '', 'error']]) {
+      const { h: cut } = await reviewed(`disk-stopped-${name}`, REVIEW_CLEAN);
+      await second(cut); await cut.end('run-2', output, reason);
+      await denied(merge(cut), /did not complete|no clear verdict/, `${name}: this dsh`);
+      await review(cut, 'run-3', REVIEW_CLEAN);
+      await denied(merge(cut), /earlier review run/, `${name}: this dsh, after a clean review`);
+      const after = await restart(cut);
+      await denied(merge(after), NO_RECORD, `${name}: no pass after a restart`);
+      await review(after, 'run-4', REVIEW_CLEAN);
+      await allowed(merge(await restart(after)), `${name}: a new review after the restart`);
+    }
+    const kept = await reviewed('disk-stopped-open', blockingP2);
+    await second(kept.h); await kept.h.end('run-2', '', 'aborted');
+    await denied(merge(kept.h), /no clear verdict/, 'this dsh');
+    const back = await restart(kept.h);
+    await denied(merge(back), NO_CHANGE, 'the finding from before the stopped review');
+    kept.p.commit('feat/x', { 'file.txt': 'corrected\n' });
+    await allowed(merge(back), 'the finding is corrected');
+    const found = await reviewed('disk-stopped-found', REVIEW_CLEAN);
+    await second(found.h); await found.h.end('run-2', '', 'aborted'); await review(found.h, 'run-3', blockingP2);
+    await denied(merge(await restart(found.h)), NO_CHANGE, 'the finding from after the stopped review');
+    // The stopped reviewer changed a file: that is a result, and it stays.
+    const wrote = await reviewed('disk-stopped-wrote', REVIEW_CLEAN);
+    await second(wrote.h); writeFileSync(join(wrote.p.dir, 'file.txt'), 'by the reviewer\n'); await wrote.h.end('run-2', '', 'aborted');
+    await denied(merge(await restart(wrote.h)), /changed files/, 'the stopped reviewer changed a file');
+  }
+  {
+    // A stopped review in one repository also takes the pass of the other one out of the file: one pass opens each repository.
+    const { h } = await reviewed('disk-stop-a', REVIEW_CLEAN); const other = project('disk-stop-b');
+    h.start('run-b', 'disk-stop-b-child', h.main.id, other.dir); await h.started('run-b'); await h.end('run-b', '', 'aborted');
+    await denied((await restart(h)).pre('bash', `git -C ${other.dir} merge feat/x`), NO_RECORD, 'the repository of the stopped review');
+    // The snapshot after a complete review fails, for example because dsh closes: this run has no result either.
+    const p = project('disk-snapshot'); let calls = 0;
+    const store = { ...snapshots, snapshot: (...args) => { calls += 1; if (calls === 2) throw new Error('the subprocess service is closed'); return snapshots.snapshot(...args); } };
+    const broken = setup({ chatId: 'chat-disk-snapshot', cwd: p.dir, store });
+    await review(broken, 'run-1', REVIEW_CLEAN);
+    await denied(merge(broken), /snapshot failed/, 'this dsh');
+    const next = await restart(broken);
+    await denied(merge(next), NO_RECORD, 'after a restart');
+    await review(next, 'run-2', REVIEW_CLEAN); await allowed(merge(next), 'a new review');
+  }
+  {
+    const { h } = await reviewed('disk-worker', REVIEW_CLEAN);
+    h.start('run-code', 'disk-worker-child'); await h.started('run-code');
+    h.emit('session/event', { id: 'disk-worker-child', header: {} }, taskEvent('Write the login page.')); await h.lock.settle();
+    await allowed(merge(await restart(h)), 'a coding subagent does not remove the pass');
+  }
+  // The write of a new result fails: the file keeps no older pass.
+  {
+    const { h } = await reviewed('disk-full', REVIEW_CLEAN); const file = fileOf(h.main.id);
+    await allowed(merge(await restart(h)), 'the pass');
+    mkdirSync(`${file}.${process.pid}.tmp`);
+    await review(h, 'run-2', blockingP2);
+    await denied(merge(h), NO_CHANGE, 'this dsh still knows the finding');
+    assert.ok(h.warnings.some((w) => /could not save the review results/.test(w)), 'the log names the error');
+    await denied(merge(await restart(h)), NO_RECORD, 'after a restart');
+  }
+  // The state that the lock could read only at the first refusal is kept too.
+  {
+    const p = project('disk-late'); const h = setup({ chatId: 'chat-disk-late', cwd: p.dir });
+    h.git = (cwd, args, ...rest) => { if (args[0] === 'status') throw new Error('status broke'); return readGit(cwd, args, ...rest); };
+    await review(h, 'run-1', blockingP2);
+    const next = await restart(h);
+    await denied(merge(next), /could read the repository only now/, 'the state from now');
+    p.commit('feat/x', { 'file.txt': 'corrected\n' });
+    await allowed(merge(await restart(next)), 'a commit after the first refusal, then a restart');
+  }
+  // The file holds the newest chats. A change of one chat keeps the other ones, and the newest one is never too large.
+  {
+    const store = reviewResults(join(root, 'limit', 'results.json')); const pass = { pass: true, status: 'pass', verdict: 'clean', repo: '/r' };
+    for (let i = 0; i <= 100; i++) await store.put(`chat-${i}`, [pass]);
+    const ids = [...(await store.load()).keys()];
+    assert.equal(ids.length, 100); assert.equal(ids.includes('chat-0'), false, 'the oldest chat goes'); assert.equal(ids.at(-1), 'chat-100');
+    await store.put('chat-5', [{ ...pass, repo: '/other' }]); await store.put('chat-6', []);
+    assert.deepEqual([...(await store.load()).keys()].filter((id) => ['chat-4', 'chat-5', 'chat-6', 'chat-7'].includes(id)), ['chat-4', 'chat-7', 'chat-5']);
+    const large = { pass: false, status: 'blocking-findings', reason: 'x', repo: '/r', state: { repo: '/r', tips: [], trees: new Set(), open: new Set(['x'.repeat(9e6)]) } };
+    await store.put('chat-large', [large]);
+    assert.deepEqual([...(await store.load()).keys()], ['chat-large']);
+    assert.deepEqual((await store.load()).get('chat-large')[0].state, large.state, 'the sets come back');
   }
   console.log('review lock checks passed');
 } finally {
