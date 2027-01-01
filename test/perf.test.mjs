@@ -15,6 +15,15 @@ for (const major of [23, 24, 26]) assert.deepEqual(v8Flags(major), two, `Node ${
 assert.deepEqual(FLAGS, v8Flags(Number.parseInt(process.versions.node, 10)));
 for (const flag of two) assert.equal(process.execArgv.includes(flag), FLAGS.includes(flag), `Node ${process.versions.node} runs this file with ${FLAGS.join(' ') || 'no flag'} (execArgv: ${process.execArgv})`);
 
+// 0b. The first assertFast of a process warms the calibration up before it measures. This must stay the first assertFast of
+// this file, and no line before it calls `calibration`. `same` is the same loop in a function of its own, which V8 has
+// optimized before, so a stable unit gives about 1 unit. Without the warmup, both units of this one run come from a loop that
+// V8 has not optimized yet (Node 26: about 500 ms in place of 11), so the result is about 0.02 units.
+const same = () => { let sink = 0; for (let i = 0; i < 13000000; i++) sink += (Math.imul(i, 2654435761) >>> 0) % 97; return sink; };
+for (let i = 0; i < 6; i++) same();
+const first = assertFast('the same loop as the unit', 100, same, 1); // only the lower limit below is the subject of this case
+assert.ok(first.units > 0.2, `the first assertFast measures with a warm unit: ${first.units.toFixed(3)} units, ${first.ms.toFixed(1)} ms`);
+
 // 1. Work of 30 calibration units fails a budget of 5 units, and the message names the label and the budget.
 assert.throws(() => assertFast('thirty units', 5, times(30), 3), /^AssertionError.*thirty units: median \d+\.\d calibration units over 3 runs is over 5 \(median CPU time/);
 // 2. Work of one unit passes the same budget, and the result has the value, the CPU time and the units.
@@ -26,12 +35,12 @@ assert.ok(one.units > 0.2 && one.units < 5 && one.ms > 0, `one unit: ${one.units
 const wait = new Int32Array(new SharedArrayBuffer(4));
 const waited = assertFast('a wait and one unit', 5, () => { Atomics.wait(wait, 0, 0, 300); return calibration(); }, 3);
 assert.ok(waited.units < 5, `a wait does not count: ${waited.units} units`);
-// 4. After the warmup of the first assertFast, the calibration unit is stable: a unit that V8 had not optimized yet
-// would be 40 to 60 times longer than a later one and make every budget that much looser.
+// 4. The calibration unit stays stable: a unit that V8 had not optimized yet would be 40 to 60 times longer than a later one
+// and make every budget that much looser. The cases above also call the loop, so only case 0b proves the warmup.
 const usage = process.threadCpuUsage ?? process.cpuUsage;
 const cpuMs = () => { const { user, system } = usage(); return (user + system) / 1000; };
 const units = Array.from({ length: 10 }, () => { const started = cpuMs(); calibration(); return cpuMs() - started; });
-assert.ok(Math.max(...units) < 5 * Math.min(...units), `the calibration unit is stable after the warmup: ${units.map((ms) => ms.toFixed(1)).join(', ')} ms`);
+assert.ok(Math.max(...units) < 5 * Math.min(...units), `the calibration unit is stable: ${units.map((ms) => ms.toFixed(1)).join(', ')} ms`);
 // 5. `npm test` starts each test file that imports test/perf.mjs once, with no flag: test/perf.mjs alone chooses the
 // flags. A flag in `test:all`, such as V8's single-thread mode, would hold on each Node version, and that mode also
 // moves the garbage collector's work onto the measured thread (see test/perf.mjs). Each importer imports

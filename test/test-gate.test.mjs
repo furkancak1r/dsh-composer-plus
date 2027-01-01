@@ -52,8 +52,10 @@ const host = (p, { run, recheck, checkCi } = {}) => {
   const ctx = { on: (name, fn, o) => { const l = events.get(name) ?? []; if (o?.prepend) l.unshift(fn); else l.push(fn); events.set(name, l); }, effect: () => {} };
   const worktrees = async (cwd) => git(cwd, 'worktree', 'list', '--porcelain').split('\n\n').map((b, i) => ({ path: /^worktree (.*)/.exec(b)[1], main: i === 0, branch: /^branch refs\/heads\/(.*)$/m.exec(b)?.[1] }));
   const runTest = (session, dir, command, signal, ms) => runGoalTest({ subprocess }, session, dir, command, signal, ms);
-  installTestGate(ctx, join(root, 'home'), { recheck, checkCi, shellCommands, dataPrograms: DATA, detect: detectTestCommand, worktrees, runGit: readGit, cwdOf: (s) => s?.header?.cwd,
+  const { running } = installTestGate(ctx, join(root, 'home'), { recheck, checkCi, shellCommands, dataPrograms: DATA, detect: detectTestCommand, worktrees, runGit: readGit, cwdOf: (s) => s?.header?.cwd,
     runTest: run === undefined ? runTest : (...a) => run(runTest, ...a) });
+  let waits = 0; // how many times a chat found that the same test runs already
+  const get = running.get.bind(running); running.get = (key) => { const busy = get(key); if (busy !== undefined) waits += 1; return busy; };
   let id = 0;
   const call = async (command, { cwd = p.main, name = 'bash', inner = 'allow', signal, meanwhile, ...args } = {}) => {
     const exec = { name, callId: `c${++id}`, arguments: JSON.stringify({ command, ...args }), agent: { id: 'chat', session: { header: { cwd } } }, signal };
@@ -64,8 +66,10 @@ const host = (p, { run, recheck, checkCi } = {}) => {
     const done = await events.get('tools/post-execute')[0](exec, result, async () => ({ kind: 'accept' }));
     return { ...decision, ran, result, note: done.content?.[0].text ?? '' };
   };
-  return { call };
+  return { call, waits: () => waits };
 };
+/** Waits for an event, never for a fixed time. Past the limit the test fails and names what did not happen. */
+const until = async (ready, what) => { const end = Date.now() + 60000; while (!ready()) { assert.ok(Date.now() < end, `not reached in 60 s: ${what}`); await new Promise((r) => setTimeout(r, 10)); } };
 const MERGE = 'git merge --no-ff feat/x -m "Merge feat/x"';
 
 test('a merge runs the test in the worktree of the branch, and the chat shows the command and the exit code', async () => {
@@ -126,7 +130,11 @@ test('a clean repository with neither a local test command nor GitHub workflows 
 
 test('a test over the 30 minute time limit is stopped cleanly', async () => {
   const p = project({ check: 'echo started; sleep 30' });
-  const h = host(p, { run: (runTest, session, dir, command, signal, ms) => { assert.equal(ms, 30 * 60000); return runTest(session, dir, command, signal, 700); } });
+  // A short limit in place of the 30 minutes. On a computer with a high load npm can need more time to start the command.
+  const h = host(p, { run: async (runTest, session, dir, command, signal, ms) => {
+    assert.equal(ms, 30 * 60000);
+    for (let limit = 700; ; limit *= 2) { const r = await runTest(session, dir, command, signal, limit); if (/started/.test(r.tail) || limit > 15000) return r; }
+  } });
   const r = await h.call(MERGE);
   assert.equal(r.kind, 'deny');
   assert.match(r.reason, /`npm test` did not end in 30 min in .*feat-x, so it was stopped\./);
@@ -136,11 +144,18 @@ test('a test over the 30 minute time limit is stopped cleanly', async () => {
 });
 
 test('a stopped chat stops the test, and another chat that waits for the same test runs its own', async () => {
-  const p = project({ check: 'sleep 1' }); const h = host(p); const first = new AbortController();
-  const one = h.call(MERGE, { signal: first.signal }); const two = h.call(MERGE);
-  setTimeout(() => first.abort(), 400);
-  assert.equal((await one).kind, 'cancel');
-  assert.equal((await two).kind, 'allow');
+  // The stop comes when the test command runs and the second chat waits for it. After a fixed time, the gate can still read
+  // git: a git that the stop ends gives no answer, so the gate answers "deny" and no test started (seen with a high load).
+  const p = project({ check: 'pwd -P >> "$RUNS"; while [ ! -e "$RUNS.go" ]; do sleep 0.05; done' }); const h = host(p); const first = new AbortController();
+  const one = h.call(MERGE, { signal: first.signal });
+  await until(() => p.runs().length === 1, 'the test of the first chat runs');
+  const two = h.call(MERGE);
+  await until(() => h.waits() === 1, 'the second chat waits for this test');
+  first.abort();
+  const stopped = await one; // the test cannot end by itself before "go"
+  assert.equal(stopped.kind, 'cancel'); assert.equal(stopped.ran, false, 'the merge did not run');
+  writeFileSync(join(p.home, 'runs.go'), '');
+  assert.equal((await two).kind, 'allow'); assert.equal(p.runs().length, 2, 'its own test');
 });
 
 test('a push from a detached worktree (HEAD:main) needs a pass for its files', async () => {
@@ -327,12 +342,15 @@ test('Review lock answers again after a test ran', async () => {
 });
 
 test('two chats share a pass only, and a stopped chat does not wait for the test of the other one', async () => {
-  const p = project(); let runs = 0;
-  const h = host(p, { run: async (runTest, ...a) => { runs += 1; await new Promise((r) => setTimeout(r, 1500)); return runs === 1 ? { ok: false, code: 1, tail: 'read-only sandbox' } : runTest(...a); } });
-  const one = h.call(MERGE); await new Promise((r) => setTimeout(r, 700));
+  const p = project(); let runs = 0; let end;
+  const held = new Promise((r) => { end = r; }); // the test of the first chat ends only when this test says so
+  const h = host(p, { run: async (runTest, ...a) => { runs += 1; if (runs > 1) return runTest(...a); await held; return { ok: false, code: 1, tail: 'read-only sandbox' }; } });
+  const one = h.call(MERGE); await until(() => runs === 1, 'the test of the first chat runs');
   const stop = new AbortController(); const two = h.call(MERGE); const three = h.call(MERGE, { signal: stop.signal });
-  const start = Date.now(); setTimeout(() => stop.abort(), 300);
-  assert.equal((await three).kind, 'cancel'); assert.ok(Date.now() - start < 700, 'it stopped before the test of the other chat ended');
+  await until(() => h.waits() === 2, 'both other chats wait for this test');
+  stop.abort();
+  const answer = await Promise.race([three, new Promise((r) => setTimeout(r, 20000, 'no answer before the test of the other chat ended').unref())]);
+  assert.equal(answer.kind, 'cancel', String(answer)); end();
   assert.equal((await one).kind, 'deny'); assert.equal((await two).kind, 'allow'); assert.equal(runs, 2);
 });
 
